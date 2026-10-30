@@ -1,0 +1,221 @@
+/**
+ * 后端调用统一入口。
+ *
+ * 所有与 Go 侧的交互都必须经过 Wails 自动生成的绑定（wailsjs/go/...），
+ * 禁止使用 fetch / axios 直接请求本地服务。
+ * 绑定由以下命令生成（wails dev / wails build 亦会自动执行）：
+ *
+ *   wails generate module
+ */
+import {
+  DescribePage,
+  GetBootstrap,
+  GetMenuTree,
+  GetTrendRepoDetail,
+  GetTrendShiftMeta,
+  ListListeningPorts,
+  ListTrendRepos,
+  LogMessage,
+  OpenExternalLink,
+  RefreshTrendData,
+  UpdateTrendData,
+  AIInterpretRepo,
+  AIChat,
+  GetSettings,
+  SaveSettings,
+  GetGpuSnapshot,
+} from '../../wailsjs/go/app/App'
+
+import { EventsOn } from '../../wailsjs/runtime/runtime'
+
+import type {
+  Bootstrap,
+  MenuNode,
+  PageDescriptor,
+  RuntimeInfo,
+  UIPreferences,
+} from '@/types/workbench'
+
+import type {
+  TrendListOptions,
+  TrendListResult,
+  TrendMeta,
+  TrendRepoDetail,
+} from '@/types/trendshift'
+
+import type { PortSnapshot } from '@/types/ports'
+
+import type { GpuSnapshot } from '@/types/gpu'
+
+import type { AppSettings, UpdateResult } from '@/types/settings'
+
+/** Wails 运行时是否可用（浏览器里直接跑 npm run dev 时为 false） */
+export function isWailsRuntime(): boolean {
+  if (typeof window === 'undefined') return false
+  const w = window as unknown as Record<string, unknown>
+  return typeof w.go !== 'undefined' || typeof w.runtime !== 'undefined'
+}
+
+/** 读取启动引导数据 */
+export async function fetchBootstrap(): Promise<Bootstrap> {
+  const raw = await GetBootstrap()
+  return raw as unknown as Bootstrap
+}
+
+/** 读取导航树 */
+export async function fetchMenuTree(): Promise<MenuNode[]> {
+  const raw = await GetMenuTree()
+  return raw as unknown as MenuNode[]
+}
+
+/** 读取页面描述 */
+export async function fetchPageDescriptor(viewKey: string): Promise<PageDescriptor> {
+  const raw = await DescribePage(viewKey)
+  return raw as unknown as PageDescriptor
+}
+
+/** 将前端日志转发到 Go 侧统一日志流 */
+export function logToBackend(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
+  try {
+    void LogMessage(level, message)
+  } catch {
+    // 浏览器预览环境下忽略
+  }
+}
+
+/** 结构化日志，等价于 Go 侧的 zerolog 调用 */
+export const logger = {
+  debug: (msg: string, ...args: unknown[]) => emit('debug', msg, args),
+  info: (msg: string, ...args: unknown[]) => emit('info', msg, args),
+  warn: (msg: string, ...args: unknown[]) => emit('warn', msg, args),
+  error: (msg: string, ...args: unknown[]) => emit('error', msg, args),
+}
+
+function emit(level: 'debug' | 'info' | 'warn' | 'error', msg: string, args: unknown[]): void {
+  const text = args.length > 0 ? `${msg} ${JSON.stringify(args)}` : msg
+  // eslint-disable-next-line no-console
+  console[level === 'debug' ? 'log' : level](`[workbench] ${text}`)
+  logToBackend(level, text)
+}
+
+export type { Bootstrap, MenuNode, PageDescriptor, RuntimeInfo, UIPreferences }
+
+// ---------------------------------------------------------------------------
+// TrendShift 榜单
+// ---------------------------------------------------------------------------
+
+/** 读取 TrendShift 数据元信息（数据日期、时效性、榜单清单） */
+export async function fetchTrendMeta(): Promise<TrendMeta> {
+  const raw = await GetTrendShiftMeta()
+  return raw as unknown as TrendMeta
+}
+
+/** 按条件查询某个榜单的仓库列表 */
+export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListResult> {
+  const raw = await ListTrendRepos(
+    opt.source ?? '',
+    opt.keyword ?? '',
+    opt.sortBy ?? 'rank',
+    opt.order ?? 'asc',
+    opt.onlyNew ?? false,
+  )
+  return raw as unknown as TrendListResult
+}
+
+/** 读取某仓库的跨榜单详情 */
+export async function fetchTrendRepoDetail(repo: string): Promise<TrendRepoDetail> {
+  const raw = await GetTrendRepoDetail(repo)
+  return raw as unknown as TrendRepoDetail
+}
+
+/** 重新加载本地快照文件（对应采集脚本重新生成 JSON 之后） */
+export async function refreshTrendData(): Promise<TrendMeta> {
+  const raw = await RefreshTrendData()
+  return raw as unknown as TrendMeta
+}
+
+/**
+ * 更新 GitHub 榜单数据：后端运行采集脚本并重新加载快照。
+ *
+ * 这是「点击更新 / 自动更新」的核心调用；返回脚本输出与最新元信息，
+ * 失败时通过 result.error / result.success 表达，不抛异常（便于前端展示日志）。
+ */
+export async function updateTrendData(): Promise<UpdateResult> {
+  const raw = await UpdateTrendData()
+  return raw as unknown as UpdateResult
+}
+
+/** 用系统默认浏览器打开链接 */
+export async function openExternal(url: string): Promise<void> {
+  await OpenExternalLink(url)
+}
+
+// ---------------------------------------------------------------------------
+// AI 大模型接入
+// ---------------------------------------------------------------------------
+
+/** 对榜单中的仓库生成中文解读（AI 能力需在设置中启用并配置） */
+export async function aiInterpretRepo(
+  repo: string,
+  language: string,
+  description: string,
+  stars: number,
+): Promise<string> {
+  return await AIInterpretRepo(repo, language, description, stars)
+}
+
+/** 通用 AI 对话入口（保留扩展） */
+export async function aiChat(prompt: string): Promise<string> {
+  return await AIChat(prompt)
+}
+
+/** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */
+export async function getSettings(): Promise<AppSettings> {
+  const raw = await GetSettings()
+  return raw as unknown as AppSettings
+}
+
+/** 持久化设置（AI 配置 + 自动更新间隔） */
+export async function saveSettings(s: AppSettings): Promise<void> {
+  await SaveSettings(s as never)
+}
+
+/**
+ * 订阅「榜单已更新」后台事件（自动采集完成时触发）。
+ *
+ * 返回取消订阅函数。事件附带最新元信息 TrendMeta。
+ */
+export function onTrendUpdated(cb: (meta: TrendMeta) => void): () => void {
+  return EventsOn('trend:updated', (meta: TrendMeta) => cb(meta))
+}
+
+// ---------------------------------------------------------------------------
+// 监听端口
+// ---------------------------------------------------------------------------
+
+/**
+ * 采集本机当前所有监听端口。
+ *
+ * 每次调用都在 Go 侧实时采集，不缓存，因此刷新就是重新取一次。
+ */
+export async function fetchListeningPorts(): Promise<PortSnapshot> {
+  const raw = await ListListeningPorts()
+  return raw as unknown as PortSnapshot
+}
+
+// ---------------------------------------------------------------------------
+// GPU 监控
+// ---------------------------------------------------------------------------
+
+/**
+ * 采集一次 GPU 指标与进程占用。
+ *
+ * 采样在 Go 侧完成（WDDM 性能计数器 + nvidia-smi），服务端带 800ms 节流，
+ * 所以这里按 1 秒轮询不会放大开销。返回的 history 是最近若干采样点，
+ * 前端按每个点的 time 映射到 windowSec 秒窗口上绘制。
+ */
+export async function fetchGpuSnapshot(): Promise<GpuSnapshot> {
+  const raw = await GetGpuSnapshot()
+  return raw as unknown as GpuSnapshot
+}
+

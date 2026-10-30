@@ -1,0 +1,91 @@
+# 百里觅码工作台配置示例
+#
+# 使用方式：复制本文件为 config.yaml，放到以下任一位置即可被自动加载：
+#   1. 项目根目录 ./config.yaml
+#   2. ./configs/config.yaml
+#   3. $HOME/.workbench/config.yaml
+# 也可通过命令行显式指定：workbench --config /path/to/config.yaml
+#
+# 所有配置项均可被环境变量覆盖，前缀 WORKBENCH_，层级用下划线连接，
+# 例如 WORKBENCH_APP_WIDTH=1600 等价于 app.width: 1600。
+
+app:
+  # 应用标识（用于日志、单实例锁等）
+  name: workbench
+  # 窗口标题
+  title: 百里觅码工作台
+  # 初始窗口尺寸
+  width: 1360
+  height: 860
+  # 最小窗口尺寸
+  minWidth: 1080
+  minHeight: 680
+  # 调试模式，等价于命令行 --debug
+  debug: false
+
+log:
+  # trace / debug / info / warn / error / fatal
+  level: info
+  # console：开发期可读输出；json：生产环境便于采集
+  format: console
+  # 日志文件路径。留空则写入默认位置：
+  #   %LOCALAPPDATA%\workbench\logs\workbench.log     常规日志
+  #   %LOCALAPPDATA%\workbench\logs\crash.log         启动阶段致命错误
+  #
+  # 之所以默认落盘而不是只输出到控制台：构建产物是 GUI 子系统程序，
+  # 双击启动时没有控制台，仅输出到标准输出等于「日志全部丢失」，
+  # 一旦启动异常，现象就是「双击没反应」且无从排查。
+  file: ""
+  # 说明：日志文件按追加方式写入，不做自动轮转。个人使用量极小，
+  # 若长期运行需要清理，直接删除该文件即可。
+
+ui:
+  # 左侧导航栏宽度（像素）
+  sidebarWidth: 248
+  # 启动时是否收起左侧导航
+  sidebarCollapsed: false
+  # 首页对应的 viewKey（该选项卡固定不可关闭）
+  homeViewKey: home
+
+trendshift:
+  # TrendShift 榜单快照 JSON 路径。
+  #
+  # 该文件由 Agent 侧采集脚本生成，桌面应用只读不写、不做网络抓取：
+  #   cd G:\AIDevlop\agent-vibercoding\trendshift-data\scripts
+  #   python run_sync.py
+  #
+  # 留空则使用内置默认路径，也可用环境变量 TRENDSHIFT_SNAPSHOT 覆盖。
+  snapshotPath: ""
+  # 运行采集脚本的 Python 解释器；留空用 "python"。
+  pythonBin: python
+  # 采集脚本 run_sync.py 的绝对路径；留空则按 snapshotPath 自动推导
+  # （默认 = snapshot 所在目录的 ../scripts/run_sync.py）。
+  runScript: ""
+  # 自动采集间隔（分钟）。>0 时应用启动后按此间隔后台运行采集脚本并更新榜单；
+  # <=0（默认）表示关闭自动更新，只能手动点「更新数据」。
+  autoRefreshMinutes: 0
+
+# AI 大模型接入配置（榜单「AI 解读」等功能使用）。
+#
+# 协议 protocol 支持三种，前端「设置」页可一键切换：
+#   openai    OpenAI /v1/chat/completions 兼容协议，覆盖 OpenAI 及
+#             DeepSeek、通义千问、智谱 GLM、Kimi 等国内兼容厂商
+#   anthropic Anthropic /v1/messages 协议（Claude）
+#   gemini    Google Gemini generateContent 协议
+#
+# baseURL / model 留空时按协议使用官方默认地址与默认模型；
+# 国内兼容厂商通常只需把 baseURL 改成各自网关（如 https://api.deepseek.com/v1）。
+ai:
+  # 总开关：关闭后前端不会暴露「AI 解读」等入口
+  enabled: false
+  protocol: openai
+  # 接口基址；留空=协议官方默认。国内厂商示例：https://api.deepseek.com/v1
+  baseURL: ""
+  # 鉴权密钥；仅保存在本地配置文件，请勿提交到版本库
+  apiKey: ""
+  # 模型标识；留空=协议默认（如 openai 默认 gpt-4o-mini）
+  model: ""
+  # 单次生成最大 token 数
+  maxTokens: 1024
+  # 单次请求超时（秒）
+  timeoutSec: 60

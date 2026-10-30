@@ -1,0 +1,529 @@
+// Package app 是 Wails 与前端之间的绑定层。
+//
+// 约定：
+//   - 本包内的 App 结构体方法即为前端可调用的 API（首字母大写的导出方法）；
+//   - 方法入参/返回值必须是 JSON 可序列化类型，不使用 channel/函数等；
+//   - 业务逻辑放在 internal/ 下的领域包中，本层只做编排与协议转换。
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/rs/zerolog"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"workbench/internal/ai"
+	"workbench/internal/config"
+	"workbench/internal/gpu"
+	"workbench/internal/navigation"
+	"workbench/internal/ports"
+	"workbench/internal/trendshift"
+	"workbench/internal/version"
+)
+
+// App 工作台应用实例。
+type App struct {
+	ctx   context.Context
+	cfg   *config.Config
+	log   zerolog.Logger
+	nav   *navigation.Service
+	ts    *trendshift.Service
+	ports *ports.Service
+	gpu   *gpu.Service
+
+	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
+	autoRefreshStop chan struct{}
+}
+
+// New 创建应用实例。
+func New(
+	cfg *config.Config,
+	log zerolog.Logger,
+	nav *navigation.Service,
+	ts *trendshift.Service,
+	portSvc *ports.Service,
+	gpuSvc *gpu.Service,
+) *App {
+	return &App{
+		cfg:   cfg,
+		log:   log,
+		nav:   nav,
+		ts:    ts,
+		ports: portSvc,
+		gpu:   gpuSvc,
+	}
+}
+
+// Startup Wails 启动回调，保存 context 以便调用 runtime 能力。
+func (a *App) Startup(ctx context.Context) {
+	a.ctx = ctx
+	a.log.Info().
+		Str("app", a.cfg.App.Name).
+		Str("version", version.String()).
+		Msg("工作台已启动")
+
+	// 若配置了自动采集间隔，启动后台定时更新榜单
+	a.startAutoRefresh()
+}
+
+// Shutdown Wails 退出回调。
+func (a *App) Shutdown(ctx context.Context) {
+	if a.autoRefreshStop != nil {
+		close(a.autoRefreshStop)
+		a.autoRefreshStop = nil
+	}
+	// 释放 PDH 查询句柄
+	if err := a.gpu.Close(); err != nil {
+		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
+	}
+	a.log.Info().Msg("工作台正在退出")
+}
+
+// ---------------------------------------------------------------------------
+// 以下为暴露给前端的 API
+// ---------------------------------------------------------------------------
+
+// RuntimeInfo 应用运行信息，用于状态栏展示。
+type RuntimeInfo struct {
+	AppName  string `json:"appName"`
+	AppTitle string `json:"appTitle"`
+	Version  string `json:"version"`
+	Commit   string `json:"commit"`
+	Go       string `json:"go"`
+	Platform string `json:"platform"`
+	Debug    bool   `json:"debug"`
+}
+
+// UIPreferences 前端界面偏好，来源于配置文件。
+type UIPreferences struct {
+	SidebarWidth     int    `json:"sidebarWidth"`
+	SidebarCollapsed bool   `json:"sidebarCollapsed"`
+	HomeViewKey      string `json:"homeViewKey"`
+}
+
+// Bootstrap 启动引导数据，一次性返回前端初始化所需的全部内容。
+type Bootstrap struct {
+	Runtime     RuntimeInfo        `json:"runtime"`
+	Preferences UIPreferences      `json:"preferences"`
+	Menu        []*navigation.Node `json:"menu"`
+}
+
+// GetBootstrap 返回应用启动所需的引导数据。
+func (a *App) GetBootstrap() Bootstrap {
+	info := version.Get()
+	return Bootstrap{
+		Runtime: RuntimeInfo{
+			AppName:  a.cfg.App.Name,
+			AppTitle: a.cfg.App.Title,
+			Version:  info.Version,
+			Commit:   info.Commit,
+			Go:       info.GoVersion,
+			Platform: info.Platform,
+			Debug:    a.cfg.App.Debug,
+		},
+		Preferences: UIPreferences{
+			SidebarWidth:     a.cfg.UI.SidebarWidth,
+			SidebarCollapsed: a.cfg.UI.SidebarCollapsed,
+			HomeViewKey:      a.cfg.UI.HomeViewKey,
+		},
+		Menu: a.nav.Tree(),
+	}
+}
+
+// GetMenuTree 返回导航树。
+func (a *App) GetMenuTree() []*navigation.Node {
+	return a.nav.Tree()
+}
+
+// DescribePage 返回指定视图的页面描述，供前端创建选项卡使用。
+func (a *App) DescribePage(viewKey string) (*navigation.PageDescriptor, error) {
+	desc, err := a.nav.Describe(viewKey)
+	if err != nil {
+		a.log.Warn().Str("viewKey", viewKey).Msg("查询页面描述失败")
+		return nil, err
+	}
+	return desc, nil
+}
+
+// LogMessage 接收前端日志并写入统一日志流，便于排查问题。
+func (a *App) LogMessage(level string, message string) {
+	l := a.log.With().Str("source", "frontend").Logger()
+
+	var event *zerolog.Event
+	switch level {
+	case "debug":
+		event = l.Debug()
+	case "warn":
+		event = l.Warn()
+	case "error":
+		event = l.Error()
+	default:
+		event = l.Info()
+	}
+	event.Msg(message)
+}
+
+// ---------------------------------------------------------------------------
+// TrendShift 榜单 API
+// ---------------------------------------------------------------------------
+
+// GetTrendShiftMeta 返回 TrendShift 数据元信息（数据日期、时效性、榜单清单）。
+func (a *App) GetTrendShiftMeta() trendshift.Meta {
+	return a.ts.Meta()
+}
+
+// ListTrendRepos 按条件查询某个榜单的仓库列表。
+//
+// source 取值：daily / weekly / monthly / yearly / live-mentions / github-trending
+// sortBy 取值：rank / repo / stars / stars_gained / score / language / times_listed
+// order  取值：asc / desc
+func (a *App) ListTrendRepos(source string, keyword string, sortBy string, order string, onlyNew bool) (*trendshift.ListResult, error) {
+	res, err := a.ts.List(trendshift.ListOptions{
+		Source:  source,
+		Keyword: keyword,
+		SortBy:  sortBy,
+		Order:   order,
+		OnlyNew: onlyNew,
+	})
+	if err != nil {
+		a.log.Warn().
+			Str("source", source).
+			Str("keyword", keyword).
+			Err(err).
+			Msg("查询榜单数据失败")
+		return nil, err
+	}
+	return res, nil
+}
+
+// GetTrendRepoDetail 返回某个仓库的跨榜单详情。
+func (a *App) GetTrendRepoDetail(repo string) (*trendshift.RepoDetail, error) {
+	detail, err := a.ts.Detail(repo)
+	if err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("查询仓库详情失败")
+		return nil, err
+	}
+	return detail, nil
+}
+
+// RefreshTrendData 重新加载本地快照文件。
+//
+// 注意：这里只重读本地 JSON，不触发网络抓取。
+// 真正的采集由 Agent 侧的定时任务完成，见 trendshift-data/scripts/run_sync.py。
+func (a *App) RefreshTrendData() (trendshift.Meta, error) {
+	if err := a.ts.Refresh(); err != nil {
+		a.log.Warn().Err(err).Msg("重新加载 TrendShift 快照失败")
+		return a.ts.Meta(), err
+	}
+	a.log.Info().Str("path", a.ts.SnapshotPath()).Msg("TrendShift 快照已重新加载")
+	return a.ts.Meta(), nil
+}
+
+// UpdateTrendData 反向驱动采集脚本重新生成数据并重新加载快照。
+//
+// 这是「点击更新 / 自动更新」的核心：运行 trendshift-data/scripts/run_sync.py
+// （由配置项 pythonBin / runScript 指定，均可留空走默认推导），
+// 脚本执行成功后重载本地 JSON 快照。返回脚本输出与最新元信息供前端展示。
+func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	a.log.Info().
+		Str("python", a.cfg.TrendShift.PythonBin).
+		Str("script", a.cfg.TrendShift.RunScript).
+		Msg("开始更新 TrendShift 榜单数据")
+	res := a.ts.Update(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript)
+	if res.Success {
+		a.log.Info().Msg("TrendShift 数据更新完成")
+	} else {
+		a.log.Warn().Str("error", res.Error).Msg("TrendShift 数据更新失败")
+	}
+	return res, nil
+}
+
+// ---------------------------------------------------------------------------
+// AI 大模型接入 API
+// ---------------------------------------------------------------------------
+
+// AISettings 设置页使用的 AI 配置视图模型（与 config.AI 字段对应）。
+type AISettings struct {
+	Enabled    bool   `json:"enabled"`
+	Protocol   string `json:"protocol"`
+	BaseURL    string `json:"baseURL"`
+	APIKey     string `json:"apiKey"`
+	Model      string `json:"model"`
+	MaxTokens  int    `json:"maxTokens"`
+	TimeoutSec int    `json:"timeoutSec"`
+}
+
+// AppSettings 设置页所需的全部配置。
+type AppSettings struct {
+	AI                 AISettings `json:"ai"`
+	AutoRefreshMinutes int        `json:"autoRefreshMinutes"`
+	SnapshotPath       string     `json:"snapshotPath"`
+	ScriptPath         string     `json:"scriptPath"`
+	PythonBin          string     `json:"pythonBin"`
+}
+
+// GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
+func (a *App) GetSettings() AppSettings {
+	script := a.cfg.TrendShift.RunScript
+	if script == "" {
+		// 仅用于前端展示推导结果，不强制文件存在
+		script = a.ts.DerivedScriptPath()
+	}
+	return AppSettings{
+		AI: AISettings{
+			Enabled:    a.cfg.AI.Enabled,
+			Protocol:   a.cfg.AI.Protocol,
+			BaseURL:    a.cfg.AI.BaseURL,
+			APIKey:     a.cfg.AI.APIKey,
+			Model:      a.cfg.AI.Model,
+			MaxTokens:  a.cfg.AI.MaxTokens,
+			TimeoutSec: a.cfg.AI.TimeoutSec,
+		},
+		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
+		SnapshotPath:       a.ts.SnapshotPath(),
+		ScriptPath:         script,
+		PythonBin:          a.cfg.TrendShift.PythonBin,
+	}
+}
+
+// SaveSettings 持久化设置（AI 配置 + 榜单自动更新间隔）到配置文件。
+//
+// 保存后即时生效：AI 配置下一次调用即使用新值；自动更新间隔变化会重启后台定时器。
+func (a *App) SaveSettings(s AppSettings) error {
+	a.cfg.AI = config.AI{
+		Enabled:    s.AI.Enabled,
+		Protocol:   s.AI.Protocol,
+		BaseURL:    s.AI.BaseURL,
+		APIKey:     s.AI.APIKey,
+		Model:      s.AI.Model,
+		MaxTokens:  s.AI.MaxTokens,
+		TimeoutSec: s.AI.TimeoutSec,
+	}
+	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
+	a.cfg.Normalize()
+
+	if err := a.cfg.Save(); err != nil {
+		a.log.Warn().Err(err).Msg("保存配置失败")
+		return err
+	}
+
+	// 自动更新间隔变化：重启后台定时器
+	a.startAutoRefresh()
+
+	a.log.Info().Msg("设置已保存")
+	return nil
+}
+
+// aiClient 按当前配置构造 AI 客户端（懒校验密钥）。
+func (a *App) aiClient() (ai.Client, error) {
+	if !a.cfg.AI.Enabled {
+		return nil, fmt.Errorf("AI 功能未启用，请在「系统管理 → 设置」中开启")
+	}
+	if a.cfg.AI.APIKey == "" {
+		return nil, fmt.Errorf("未配置 AI API Key，请在「系统管理 → 设置」中填写")
+	}
+	return ai.New(a.cfg.AI)
+}
+
+// buildInterpretPrompt 构造「AI 解读」仓库的提示词。
+func buildInterpretPrompt(repo, language, description string, stars int64) string {
+	var sb strings.Builder
+	sb.WriteString("你是一个经验丰富的开发者，请用简体中文介绍下面这个 GitHub 开源仓库。\n\n")
+	sb.WriteString("要求：\n")
+	sb.WriteString("1. 用一两句话说明它是什么、主要用途；\n")
+	sb.WriteString("2. 说明它解决了什么实际问题（比官方描述更接地气）；\n")
+	sb.WriteString("3. 适合什么场景或人群使用。\n")
+	sb.WriteString("不要使用 Markdown 标题，直接分段给出要点即可，总长度控制在 200 字以内。\n\n")
+	sb.WriteString("仓库信息：\n")
+	fmt.Fprintf(&sb, "- 仓库：%s\n", repo)
+	if language != "" {
+		fmt.Fprintf(&sb, "- 主要语言：%s\n", language)
+	}
+	if stars > 0 {
+		fmt.Fprintf(&sb, "- Star 数：%d\n", stars)
+	}
+	if description != "" {
+		fmt.Fprintf(&sb, "- 官方描述：%s\n", description)
+	}
+	return sb.String()
+}
+
+// AIInterpretRepo 对榜单中的某个仓库生成中文解读。
+func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (string, error) {
+	client, err := a.aiClient()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+	defer cancel()
+
+	prompt := buildInterpretPrompt(repo, language, description, stars)
+	text, err := client.Chat(ctx, []ai.Message{
+		{
+			Role:    "system",
+			Content: "你是一个简洁专业的开源项目解说员，擅长用通俗中文解释技术项目。",
+		},
+		{
+			Role:    "user",
+			Content: prompt,
+		},
+	})
+	if err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("AI 解读失败")
+		return "", err
+	}
+	return text, nil
+}
+
+// AIChat 通用对话入口（保留扩展：未来可做 AI 助手面板）。
+func (a *App) AIChat(prompt string) (string, error) {
+	client, err := a.aiClient()
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+	defer cancel()
+	return client.Chat(ctx, []ai.Message{
+		{Role: "user", Content: prompt},
+	})
+}
+
+// ---------------------------------------------------------------------------
+// 后台自动采集
+// ---------------------------------------------------------------------------
+
+// startAutoRefresh 按配置启动/重启后台自动采集定时器。
+//
+// AutoRefreshMinutes <= 0 时不启用（并关闭已存在的定时器）。
+// 每次调用都会先关闭旧定时器，因此可直接用于「保存设置后即时调整间隔」。
+func (a *App) startAutoRefresh() {
+	// 关闭旧定时器
+	if a.autoRefreshStop != nil {
+		close(a.autoRefreshStop)
+		a.autoRefreshStop = nil
+	}
+	mins := a.cfg.TrendShift.AutoRefreshMinutes
+	if mins <= 0 {
+		return
+	}
+	stop := make(chan struct{})
+	a.autoRefreshStop = stop
+
+	go func() {
+		ticker := time.NewTicker(time.Duration(mins) * time.Minute)
+		defer ticker.Stop()
+		a.log.Info().Int("minutes", mins).Msg("已启动后台自动采集")
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				a.runAutoUpdate()
+			}
+		}
+	}()
+}
+
+// runAutoUpdate 执行一次后台更新并向前端广播事件。
+func (a *App) runAutoUpdate() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	res := a.ts.Update(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript)
+	if a.ctx != nil {
+		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）
+		wailsruntime.EventsEmit(a.ctx, "trend:updated", res.Meta)
+	}
+	if !res.Success {
+		a.log.Warn().Str("error", res.Error).Msg("后台自动采集失败")
+	}
+}
+
+// OpenExternalLink 用系统默认浏览器打开外部链接。
+//
+// 前端点击仓库地址时调用，替代 window.open（Wails 内嵌 WebView 中行为不可控）。
+func (a *App) OpenExternalLink(url string) error {
+	if a.ctx == nil {
+		return fmt.Errorf("应用尚未启动完成")
+	}
+	if err := validateExternalURL(url); err != nil {
+		return err
+	}
+	a.log.Info().Str("url", url).Msg("打开外部链接")
+	wailsruntime.BrowserOpenURL(a.ctx, url)
+	return nil
+}
+
+// validateExternalURL 只允许 http/https，避免非预期协议被交给系统处理。
+func validateExternalURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("链接为空")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("链接格式不正确: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("不支持的协议 %q，仅允许 http/https", u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("链接缺少主机名")
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------------------
+// 监听端口 API
+// ---------------------------------------------------------------------------
+
+// ListListeningPorts 采集本机当前所有监听端口。
+//
+// 每次调用都实时采集，不缓存：端口状态变化频繁，缓存只会带来过期数据。
+// 返回结果包含记录列表与本轮汇总统计。
+func (a *App) ListListeningPorts() (ports.Snapshot, error) {
+	snap, err := a.ports.List()
+	if err != nil {
+		a.log.Warn().Err(err).Msg("采集监听端口失败")
+		return snap, err
+	}
+	a.log.Debug().
+		Int("total", snap.Summary.Total).
+		Int("exposed", snap.Summary.Exposed).
+		Int64("elapsedMs", snap.Summary.ElapsedMS).
+		Msg("监听端口采集完成")
+	return snap, nil
+}
+
+// ---------------------------------------------------------------------------
+// GPU 监控 API
+// ---------------------------------------------------------------------------
+
+// GetGpuSnapshot 采集一次 GPU 指标与进程占用。
+//
+// 前端按 1 秒轮询调用。服务端带 800ms 节流：间隔内的重复调用直接返回缓存，
+// 不会重复读性能计数器。返回的 history 是最近若干采样点（含断档前数据），
+// 前端按每个点的 time 映射到 windowSec 秒的窗口上绘制，断档会自然留白。
+func (a *App) GetGpuSnapshot() (gpu.Snapshot, error) {
+	snap, err := a.gpu.Snapshot()
+	if err != nil {
+		// GPU 采集失败不影响应用可用性：把原因透给前端展示
+		a.log.Warn().Err(err).Msg("采集 GPU 指标失败")
+		return snap, err
+	}
+	return snap, nil
+}
+
+// ---------------------------------------------------------------------------
+// 扩展占位：后续业务接口按同样的方式在此追加即可
+// ---------------------------------------------------------------------------
+
+// NotImplemented 统一返回未实现提示，方便前端在骨架阶段占位。
+func (a *App) NotImplemented(feature string) (string, error) {
+	return "", fmt.Errorf("功能 %q 尚未实现", feature)
+}

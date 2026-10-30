@@ -1,0 +1,55 @@
+/**
+ * 与 Go 侧 internal/ 领域模型对应的类型定义。
+ * 结构调整时需同步更新此处与 Go 结构体的 json tag。
+ */
+
+/** 导航节点类型 */
+export type NodeKind = 'group' | 'page'
+
+/** 导航树节点（对应 internal/navigation.Node） */
+export interface MenuNode {
+  id: string
+  label: string
+  icon?: string
+  kind: NodeKind
+  viewKey?: string
+  badge?: string
+  disabled?: boolean
+  description?: string
+  children?: MenuNode[]
+}
+
+/** 页面描述（对应 internal/navigation.PageDescriptor） */
+export interface PageDescriptor {
+  id: string
+  label: string
+  icon?: string
+  viewKey: string
+  groupLabel?: string
+  description?: string
+}
+
+/** 应用运行信息（对应 internal/app.RuntimeInfo） */
+export interface RuntimeInfo {
+  appName: string
+  appTitle: string
+  version: string
+  commit: string
+  go: string
+  platform: string
+  debug: boolean
+}
+
+/** 界面偏好（对应 internal/app.UIPreferences） */
+export interface UIPreferences {
+  sidebarWidth: number
+  sidebarCollapsed: boolean
+  homeViewKey: string
+}
+
+/** 启动引导数据（对应 internal/app.Bootstrap） */
+export interface Bootstrap {
+  runtime: RuntimeInfo
+  preferences: UIPreferences
+  menu: MenuNode[]
+}

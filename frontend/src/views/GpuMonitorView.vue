@@ -1,0 +1,401 @@
+<script setup lang="ts">
+/**
+ * GPU 监控。
+ *
+ * 数据链路：Go 侧 internal/gpu 用 WDDM 性能计数器（GPU Engine / Adapter
+ * Memory / Process Memory）采集使用率与显存，用 nvidia-smi 补温度/功耗/风扇；
+ * 前端每秒轮询一次，服务端自带 800ms 节流。
+ *
+ * 只在打开本页面时轮询，离开即停 —— GPU 采样不该在后台常驻。
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import GpuChart from '@/components/workbench/GpuChart.vue'
+import { fetchGpuSnapshot, isWailsRuntime, logger } from '@/api/backend'
+import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
+
+const POLL_MS = 1000
+
+const snapshot = ref<GpuSnapshot | null>(null)
+const error = ref('')
+const paused = ref(false)
+const keyword = ref('')
+const onlyActive = ref(false)
+
+let disposed = false
+let timer: number | undefined
+
+const device = computed(() => snapshot.value?.device ?? null)
+const current = computed<GpuPoint | null>(() => snapshot.value?.current ?? null)
+const history = computed<GpuPoint[]>(() => snapshot.value?.history ?? [])
+const windowSec = computed(() => snapshot.value?.windowSec || 60)
+const processes = computed<GpuProcess[]>(() => snapshot.value?.processes ?? [])
+
+/** 字节数转可读文案 */
+function fmtBytes(v: number): string {
+  if (!v || v <= 0) return '0'
+  const gb = v / 1024 ** 3
+  if (gb >= 1) return `${gb.toFixed(2)} GB`
+  const mb = v / 1024 ** 2
+  if (mb >= 1) return `${mb.toFixed(0)} MB`
+  return `${Math.round(v / 1024)} KB`
+}
+
+/**
+ * 判断某个指标是否真的有数据。
+ *
+ * 读不到的指标（无传感器的风扇、非 NVIDIA 卡的温度）会一直是 0，
+ * 这时候把整张卡片隐藏，比留一条贴底的直线更诚实。
+ */
+function hasSignal(pick: (p: GpuPoint) => number): boolean {
+  const h = history.value
+  if (h.length === 0) {
+    const c = current.value
+    return c ? pick(c) > 0 : false
+  }
+  return h.some((p) => pick(p) > 0)
+}
+
+/** 按可用指标动态生成图表卡片 */
+const chartSpecs = computed<GpuChartSpec[]>(() => {
+  const dev = device.value
+  const cur = current.value
+  if (!dev || !cur) return []
+
+  const list: GpuChartSpec[] = [
+    {
+      key: 'gpu',
+      title: 'GPU 使用率',
+      color: '#f5a524',
+      max: 100,
+      maxLabel: '/ 100%',
+      valueText: `${cur.gpuPercent.toFixed(1)}%`,
+      pick: (p) => p.gpuPercent,
+      format: (v) => `${v.toFixed(1)}%`,
+    },
+    {
+      key: 'dedicated',
+      title: '专用显存',
+      color: '#7dd3fc',
+      max: dev.dedicatedTotalBytes,
+      maxLabel: dev.dedicatedTotalBytes > 0 ? `/ ${fmtBytes(dev.dedicatedTotalBytes)}` : '',
+      valueText:
+        dev.dedicatedTotalBytes > 0
+          ? `${fmtBytes(cur.dedicatedUsedBytes)} / ${fmtBytes(dev.dedicatedTotalBytes)}`
+          : fmtBytes(cur.dedicatedUsedBytes),
+      pick: (p) => p.dedicatedUsedBytes,
+      format: fmtBytes,
+    },
+    {
+      key: 'shared',
+      title: '共享显存',
+      color: '#67e8f9',
+      max: dev.sharedTotalBytes,
+      maxLabel: dev.sharedTotalBytes > 0 ? `/ ${fmtBytes(dev.sharedTotalBytes)}` : '',
+      valueText:
+        dev.sharedTotalBytes > 0
+          ? `${fmtBytes(cur.sharedUsedBytes)} / ${fmtBytes(dev.sharedTotalBytes)}`
+          : fmtBytes(cur.sharedUsedBytes),
+      pick: (p) => p.sharedUsedBytes,
+      format: fmtBytes,
+    },
+    {
+      key: 'power',
+      title: '功耗',
+      color: '#a78bfa',
+      max: cur.powerLimitW > 0 ? cur.powerLimitW : 0,
+      maxLabel: cur.powerLimitW > 0 ? `/ ${cur.powerLimitW.toFixed(0)} W` : '',
+      valueText: cur.powerW > 0 ? `${cur.powerW.toFixed(1)} W` : '—',
+      pick: (p) => p.powerW,
+      format: (v) => `${v.toFixed(1)} W`,
+    },
+    {
+      key: 'temp',
+      title: '温度',
+      color: '#fb7185',
+      max: 100,
+      maxLabel: '/ 100 °C',
+      valueText: cur.tempC > 0 ? `${cur.tempC.toFixed(0)} °C` : '—',
+      pick: (p) => p.tempC,
+      format: (v) => `${v.toFixed(0)} °C`,
+    },
+    {
+      key: 'fan',
+      title: '风扇转速',
+      color: '#34d399',
+      max: 100,
+      maxLabel: '/ 100 %',
+      valueText: `${cur.fanPercent.toFixed(0)} %`,
+      pick: (p) => p.fanPercent,
+      format: (v) => `${v.toFixed(0)} %`,
+    },
+  ]
+
+  // 温度 / 功耗 / 风扇读不到就整张隐藏
+  return list.filter((spec) => {
+    if (spec.key === 'temp') return hasSignal((p) => p.tempC)
+    if (spec.key === 'power') return hasSignal((p) => p.powerW)
+    if (spec.key === 'fan') return hasSignal((p) => p.fanPercent)
+    return true
+  })
+})
+
+/** 进程过滤：关键字 + 「只看有 GPU 活动」 */
+const filteredProcesses = computed<GpuProcess[]>(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return processes.value.filter((p) => {
+    if (onlyActive.value && p.gpuPercent < 0.1) return false
+    if (!kw) return true
+    return p.name.toLowerCase().includes(kw) || String(p.pid).includes(kw)
+  })
+})
+
+/** GPU 活动的峰值，用于把进度条按相对值着色 */
+const maxProcessGpu = computed(() =>
+  filteredProcesses.value.reduce((m, p) => Math.max(m, p.gpuPercent), 0),
+)
+
+const sampledAtText = computed(() => {
+  const raw = snapshot.value?.sampledAt
+  if (!raw) return '—'
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return raw
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
+})
+
+/** 进程 GPU% 的条宽：按当前最大值归一，这样低占用进程也能看出差异 */
+function barWidth(p: GpuProcess): string {
+  const peak = maxProcessGpu.value
+  if (peak <= 0) return '0%'
+  // 保留 4% 的可见下限，避免完全看不见
+  return `${Math.max(4, (p.gpuPercent / peak) * 100).toFixed(1)}%`
+}
+
+async function tick(): Promise<void> {
+  try {
+    const snap = await fetchGpuSnapshot()
+    snapshot.value = snap
+    error.value = ''
+    if (snap.message) logger.warn('GPU 采集提示', snap.message)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+    logger.error('采集 GPU 指标失败', error.value)
+  }
+}
+
+/**
+ * 轮询主循环。
+ *
+ * 用 setTimeout 链而不是 setInterval：上一次请求还没回来时不会叠加新的请求，
+ * 采样本身要 100-180 ms，抖动也不会堆积。
+ */
+async function loop(): Promise<void> {
+  if (disposed) return
+  if (!paused.value) await tick()
+  if (disposed) return
+  timer = window.setTimeout(loop, POLL_MS)
+}
+
+function togglePause(): void {
+  paused.value = !paused.value
+}
+
+// 进程表需要确定高度才能固定表头，跟随容器尺寸调整（与端口页同一套做法）
+const tableWrapRef = ref<HTMLElement | null>(null)
+const tableHeight = ref(240)
+let observer: ResizeObserver | null = null
+
+function syncHeight(): void {
+  if (!tableWrapRef.value) return
+  tableHeight.value = Math.max(140, tableWrapRef.value.clientHeight)
+}
+
+onMounted(() => {
+  if (!isWailsRuntime()) {
+    error.value = '当前处于浏览器预览模式，GPU 采集需要运行桌面应用。'
+    return
+  }
+  void loop()
+  syncHeight()
+  if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
+    observer = new ResizeObserver(syncHeight)
+    observer.observe(tableWrapRef.value)
+  }
+  window.addEventListener('resize', syncHeight)
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  if (timer) window.clearTimeout(timer)
+  observer?.disconnect()
+  observer = null
+  window.removeEventListener('resize', syncHeight)
+})
+</script>
+
+<template>
+  <div class="flex h-full min-h-0 flex-col">
+    <!-- 顶部：显卡信息 + 采样状态 -->
+    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="truncate text-base font-semibold text-slate-100">
+              {{ device?.name || 'GPU 监控' }}
+            </h1>
+            <el-tag v-if="device?.vendor" size="small" effect="plain" type="info">
+              {{ device.vendor }}
+            </el-tag>
+            <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
+          </div>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <span>
+              采样于 <span class="font-medium text-slate-300">{{ sampledAtText }}</span>
+              <template v-if="snapshot && snapshot.elapsedMs > 0">
+                （耗时 {{ snapshot.elapsedMs }} ms）
+              </template>
+            </span>
+            <span v-if="history.length">· 已累积 {{ history.length }} 个采样点</span>
+            <span>· 窗口 {{ windowSec }} 秒</span>
+          </p>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <el-button size="small" :type="paused ? 'primary' : 'default'" @click="togglePause">
+            <el-icon class="mr-1">
+              <VideoPause v-if="!paused" />
+              <VideoPlay v-else />
+            </el-icon>
+            {{ paused ? '继续' : '暂停' }}
+          </el-button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主体 -->
+    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
+      <el-alert v-if="error" type="error" :closable="false" :title="error" />
+
+      <!-- 图表区：按可用指标动态出卡片 -->
+      <div
+        v-if="chartSpecs.length"
+        class="grid shrink-0 grid-cols-2 gap-3"
+        :style="{
+          gridAutoRows: 'minmax(112px, 1fr)',
+          height: `${Math.ceil(chartSpecs.length / 2) * 118}px`,
+        }"
+      >
+        <section
+          v-for="spec in chartSpecs"
+          :key="spec.key"
+          class="wb-panel flex min-h-0 flex-col px-3 pb-1 pt-2.5"
+        >
+          <div class="flex shrink-0 items-baseline justify-between gap-2">
+            <span class="text-[11.5px] font-medium tracking-wide text-slate-400">
+              {{ spec.title }}
+            </span>
+            <span class="truncate font-mono text-[12.5px] font-semibold" :style="{ color: spec.color }">
+              {{ spec.valueText }}
+              <span v-if="spec.maxLabel" class="ml-0.5 text-[10.5px] font-normal text-slate-500">
+                {{ spec.maxLabel }}
+              </span>
+            </span>
+          </div>
+          <div class="min-h-0 flex-1">
+            <GpuChart
+              :points="history"
+              :window-sec="windowSec"
+              :color="spec.color"
+              :max="spec.max"
+              :pick="spec.pick"
+              :format="spec.format"
+            />
+          </div>
+        </section>
+      </div>
+
+      <div v-else class="wb-panel flex h-40 items-center justify-center text-sm text-slate-500">
+        正在等待第一帧 GPU 数据…
+      </div>
+
+      <!-- 进程占用 -->
+      <section class="wb-panel flex min-h-[240px] flex-1 flex-col">
+        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+          <h2 class="wb-section-title">占用 GPU 的程序</h2>
+          <span class="text-[11px] text-slate-500">
+            {{ filteredProcesses.length }} / {{ processes.length }} 个
+          </span>
+
+          <div class="ml-auto flex items-center gap-2">
+            <el-switch v-model="onlyActive" size="small" active-text="只看有 GPU 活动" />
+            <el-input
+              v-model="keyword"
+              size="small"
+              placeholder="搜索进程名 / PID"
+              clearable
+              class="!w-52"
+            >
+              <template #prefix>
+                <el-icon><Search /></el-icon>
+              </template>
+            </el-input>
+          </div>
+        </div>
+
+        <div ref="tableWrapRef" class="min-h-0 flex-1 px-1 pb-1">
+          <el-table
+            :data="filteredProcesses"
+            :height="tableHeight"
+            size="small"
+            stripe
+            empty-text="当前没有进程占用 GPU"
+          >
+            <el-table-column prop="name" label="进程" min-width="190" sortable>
+              <template #default="{ row }">
+                <span class="text-[12.5px] text-slate-200">{{ row.name }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="pid" label="PID" width="90" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-400">{{ row.pid }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="gpuPercent" label="GPU 使用率" width="180" sortable>
+              <template #default="{ row }">
+                <div class="flex items-center gap-2">
+                  <div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                    <div
+                      class="h-full rounded-full transition-[width] duration-500"
+                      :style="{ width: barWidth(row), background: '#f5a524' }"
+                    />
+                  </div>
+                  <span class="w-12 shrink-0 font-mono text-[12px] text-slate-300">
+                    {{ row.gpuPercent.toFixed(1) }}%
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="130" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-sky-300/90">
+                  {{ fmtBytes(row.dedicatedUsedBytes) }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="sharedUsedBytes" label="共享显存" width="130" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-400">
+                  {{ fmtBytes(row.sharedUsedBytes) }}
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>

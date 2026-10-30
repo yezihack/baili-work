@@ -1,0 +1,25 @@
+# 构建产物
+build/bin
+
+# 依赖
+node_modules
+
+# 前端构建输出（由 vite 生成，随 Go 二进制一起 embed）
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+
+# 本地配置文件（config.example.yaml 作为模板入库）
+config.yaml
+configs/config.yaml
+
+# 日志
+*.log
+logs/
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+
+# 工作台会话数据
+.workbuddy/

@@ -1,0 +1,128 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    @apply overflow-hidden bg-shell-950 font-sans text-slate-200 antialiased;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: rgba(245, 165, 36, 0.28);
+    color: #fff;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Element Plus 暗色主题对齐
+ * 启用官方 dark 变体（html.dark）后，把主色与表面/边框/文字变量收敛到本项目
+ * 的「冷调炭灰 + 琥珀信号」调色板，使 el-table / el-input / el-select /
+ * el-button / el-tag / el-alert 等组件与自定义界面浑然一体。
+ * ------------------------------------------------------------------------- */
+html.dark {
+  --el-color-primary: #f5a524;
+  --el-color-primary-light-3: #f7b13f;
+  --el-color-primary-light-5: #fab955;
+  --el-color-primary-light-7: #fccb80;
+  --el-color-primary-light-8: #fddca0;
+  --el-color-primary-light-9: #2a2113;
+  --el-color-primary-dark-2: #d98c12;
+
+  --el-bg-color: #111722;
+  --el-bg-color-page: #0a0d13;
+  --el-bg-color-overlay: #161e2b;
+  --el-fill-color-blank: #111722;
+  --el-fill-color: #1c2533;
+  --el-fill-color-light: #18202d;
+  --el-fill-color-lighter: #141b26;
+  --el-fill-color-extra-light: #121925;
+
+  --el-border-color: rgba(255, 255, 255, 0.1);
+  --el-border-color-light: rgba(255, 255, 255, 0.08);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-border-color-extra-light: rgba(255, 255, 255, 0.04);
+
+  --el-text-color-primary: #e8edf4;
+  --el-text-color-regular: #c2ccd9;
+  --el-text-color-secondary: #9aa6b8;
+  --el-text-color-placeholder: #5f6b7e;
+  --el-text-color-disabled: #4a5568;
+
+  --el-mask-color: rgba(0, 0, 0, 0.6);
+}
+
+/* ---------------------------------------------------------------------------
+ * 滚动条：暗色、细、悬浮加亮
+ * ------------------------------------------------------------------------- */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+ * 组件级工具类
+ * ------------------------------------------------------------------------- */
+@layer components {
+  .wb-card {
+    @apply rounded-xl border border-white/10 bg-shell-850 shadow-card;
+  }
+
+  .wb-panel {
+    @apply rounded-xl border border-white/[0.06] bg-shell-900;
+  }
+
+  .wb-section-title {
+    @apply font-display text-[13px] font-semibold tracking-wide text-slate-100;
+  }
+
+  .wb-label {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-slate-400;
+  }
+
+  .wb-eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-400/90;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 氛围背景：极淡栅格 + 暖/冷两束辉光，制造仪表台纵深感（用于内容区）
+ * ------------------------------------------------------------------------- */
+.wb-app-bg {
+  background-color: #0a0d13;
+  background-image:
+    radial-gradient(1100px 560px at 10% -10%, rgba(245, 165, 36, 0.06), transparent 60%),
+    radial-gradient(900px 520px at 102% -4%, rgba(86, 160, 232, 0.05), transparent 55%),
+    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 30px 30px, 30px 30px;
+}
+
+/* 工作台外壳区域禁止选中文本，避免拖拽时出现选区 */
+.no-select {
+  user-select: none;
+  -webkit-user-select: none;
+}

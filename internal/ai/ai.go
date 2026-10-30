@@ -1,0 +1,358 @@
+// Package ai 提供多协议的大模型接入能力。
+//
+// 设计目标：用标准库 net/http 实现，不引入任何第三方 HTTP/SDK 依赖，
+// 从而避免给 Wails 的跨平台编译带来负担（与 internal/trendshift 同样的考量）。
+//
+// 支持三种协议（protocol）：
+//   - openai    OpenAI /v1/chat/completions 兼容协议，覆盖 OpenAI 以及
+//               DeepSeek、通义千问、智谱 GLM、Kimi 等国内兼容厂商
+//   - anthropic Anthropic /v1/messages 协议（Claude）
+//   - gemini    Google Gemini generateContent 协议
+//
+// 统一接口：Chat(ctx, messages) -> (string, error)。
+// 各协议在请求构造与响应解析上差异较大，因此分别实现。
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"workbench/internal/config"
+)
+
+// Client 统一的对话式大模型客户端接口。
+type Client interface {
+	// Chat 传入多轮消息，返回模型生成的文本。
+	// messages 中可包含 system / user / assistant 三种角色；
+	// 各协议内部会按自身规范做角色映射与字段拆分。
+	Chat(ctx context.Context, messages []Message) (string, error)
+}
+
+// Message 单条对话消息。
+type Message struct {
+	Role    string // system | user | assistant
+	Content string
+}
+
+// New 根据配置构造对应协议的客户端。
+//
+// 不校验 Enabled（由调用方决定是否启用），但会校验协议合法并补全
+// baseURL / model 的默认值。apiKey 缺失会在请求时由具体实现报错。
+func New(cfg config.AI) (Client, error) {
+	protocol := strings.ToLower(strings.TrimSpace(cfg.Protocol))
+	if protocol == "" {
+		protocol = config.ProtocolOpenAI
+	}
+	switch protocol {
+	case config.ProtocolOpenAI:
+		return newOpenAIClient(cfg), nil
+	case config.ProtocolAnthropic:
+		return newAnthropicClient(cfg), nil
+	case config.ProtocolGemini:
+		return newGeminiClient(cfg), nil
+	default:
+		return nil, fmt.Errorf("不支持的 AI 协议 %q（可选：openai / anthropic / gemini）", cfg.Protocol)
+	}
+}
+
+// resolveDefaults 补全 baseURL 与 model 的协议默认值。
+func resolveDefaults(cfg config.AI) (baseURL, model string) {
+	protocol := strings.ToLower(strings.TrimSpace(cfg.Protocol))
+	baseURL = strings.TrimRight(cfg.BaseURL, "/")
+	model = strings.TrimSpace(cfg.Model)
+	switch protocol {
+	case config.ProtocolAnthropic:
+		if baseURL == "" {
+			baseURL = config.DefaultAnthropicBaseURL
+		}
+		if model == "" {
+			model = config.DefaultAnthropicModel
+		}
+	case config.ProtocolGemini:
+		if baseURL == "" {
+			baseURL = config.DefaultGeminiBaseURL
+		}
+		if model == "" {
+			model = config.DefaultGeminiModel
+		}
+	default: // openai
+		if baseURL == "" {
+			baseURL = config.DefaultOpenAIBaseURL
+		}
+		if model == "" {
+			model = config.DefaultOpenAIModel
+		}
+	}
+	return baseURL, model
+}
+
+func timeout(cfg config.AI) time.Duration {
+	if cfg.TimeoutSec <= 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(cfg.TimeoutSec) * time.Second
+}
+
+// splitRoles 把消息拆成 system 文案（拼接）与对话消息（去掉 system）。
+func splitRoles(messages []Message) (system string, conv []Message) {
+	var sysParts []string
+	for _, m := range messages {
+		switch strings.ToLower(m.Role) {
+		case "system":
+			sysParts = append(sysParts, m.Content)
+		default:
+			conv = append(conv, m)
+		}
+	}
+	return strings.Join(sysParts, "\n\n"), conv
+}
+
+// postJSON 发送 JSON POST 并读取响应体（或错误体片段）。
+func postJSON(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any) ([]byte, error) {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("构造请求体失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("构造请求失败: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求 AI 服务失败: %w", err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("读取响应失败: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		snippet := string(data)
+		if len(snippet) > 400 {
+			snippet = snippet[:400] + "…"
+		}
+		return nil, fmt.Errorf("AI 服务返回错误（HTTP %d）：%s", resp.StatusCode, snippet)
+	}
+	return data, nil
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI 兼容
+// ---------------------------------------------------------------------------
+
+type openAIClient struct {
+	baseURL string
+	apiKey  string
+	model   string
+	maxTok  int
+	client  *http.Client
+}
+
+func newOpenAIClient(cfg config.AI) *openAIClient {
+	baseURL, model := resolveDefaults(cfg)
+	return &openAIClient{
+		baseURL: baseURL,
+		apiKey:  cfg.APIKey,
+		model:   model,
+		maxTok:  cfg.MaxTokens,
+		client:  &http.Client{Timeout: timeout(cfg)},
+	}
+}
+
+func (c *openAIClient) Chat(ctx context.Context, messages []Message) (string, error) {
+	if c.apiKey == "" {
+		return "", fmt.Errorf("缺少 API Key（OpenAI 兼容协议需要 apiKey）")
+	}
+	payload := map[string]any{
+		"model":       c.model,
+		"messages":    messages,
+		"max_tokens":  c.maxTok,
+		"temperature": 0.3,
+	}
+	data, err := postJSON(ctx, c.client, c.baseURL+"/chat/completions", map[string]string{
+		"Authorization": "Bearer " + c.apiKey,
+	}, payload)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return "", fmt.Errorf("解析 OpenAI 响应失败: %w", err)
+	}
+	if len(out.Choices) == 0 {
+		return "", fmt.Errorf("OpenAI 响应中没有候选结果")
+	}
+	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+}
+
+// ---------------------------------------------------------------------------
+// Anthropic
+// ---------------------------------------------------------------------------
+
+type anthropicClient struct {
+	baseURL string
+	apiKey  string
+	model   string
+	maxTok  int
+	client  *http.Client
+}
+
+func newAnthropicClient(cfg config.AI) *anthropicClient {
+	baseURL, model := resolveDefaults(cfg)
+	return &anthropicClient{
+		baseURL: baseURL,
+		apiKey:  cfg.APIKey,
+		model:   model,
+		maxTok:  cfg.MaxTokens,
+		client:  &http.Client{Timeout: timeout(cfg)},
+	}
+}
+
+func (c *anthropicClient) Chat(ctx context.Context, messages []Message) (string, error) {
+	if c.apiKey == "" {
+		return "", fmt.Errorf("缺少 API Key（Anthropic 协议需要 apiKey）")
+	}
+	system, conv := splitRoles(messages)
+	msgs := make([]map[string]string, 0, len(conv))
+	for _, m := range conv {
+		role := m.Role
+		if strings.ToLower(role) == "assistant" {
+			role = "assistant"
+		} else {
+			role = "user"
+		}
+		msgs = append(msgs, map[string]string{"role": role, "content": m.Content})
+	}
+	payload := map[string]any{
+		"model":      c.model,
+		"max_tokens": c.maxTok,
+		"messages":   msgs,
+	}
+	if system != "" {
+		payload["system"] = system
+	}
+	data, err := postJSON(ctx, c.client, c.baseURL+"/v1/messages", map[string]string{
+		"x-api-key":         c.apiKey,
+		"anthropic-version": "2023-06-01",
+	}, payload)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return "", fmt.Errorf("解析 Anthropic 响应失败: %w", err)
+	}
+	var sb strings.Builder
+	for _, block := range out.Content {
+		if block.Type == "text" {
+			sb.WriteString(block.Text)
+		}
+	}
+	if sb.Len() == 0 {
+		return "", fmt.Errorf("Anthropic 响应中没有文本内容")
+	}
+	return strings.TrimSpace(sb.String()), nil
+}
+
+// ---------------------------------------------------------------------------
+// Gemini
+// ---------------------------------------------------------------------------
+
+type geminiClient struct {
+	baseURL string
+	apiKey  string
+	model   string
+	maxTok  int
+	client  *http.Client
+}
+
+func newGeminiClient(cfg config.AI) *geminiClient {
+	baseURL, model := resolveDefaults(cfg)
+	return &geminiClient{
+		baseURL: baseURL,
+		apiKey:  cfg.APIKey,
+		model:   model,
+		maxTok:  cfg.MaxTokens,
+		client:  &http.Client{Timeout: timeout(cfg)},
+	}
+}
+
+func (c *geminiClient) Chat(ctx context.Context, messages []Message) (string, error) {
+	if c.apiKey == "" {
+		return "", fmt.Errorf("缺少 API Key（Gemini 协议需要 apiKey）")
+	}
+	system, conv := splitRoles(messages)
+	contents := make([]map[string]any, 0, len(conv))
+	for _, m := range conv {
+		role := "user"
+		if strings.ToLower(m.Role) == "assistant" {
+			role = "model"
+		}
+		contents = append(contents, map[string]any{
+			"role":  role,
+			"parts": []map[string]string{{"text": m.Content}},
+		})
+	}
+	payload := map[string]any{
+		"contents": contents,
+		"generationConfig": map[string]any{
+			"maxOutputTokens": c.maxTok,
+		},
+	}
+	if system != "" {
+		payload["systemInstruction"] = map[string]any{
+			"parts": []map[string]string{{"text": system}},
+		}
+	}
+	url := fmt.Sprintf("%s/v1beta/models/%s:generateContent?key=%s", c.baseURL, c.model, c.apiKey)
+	data, err := postJSON(ctx, c.client, url, nil, payload)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return "", fmt.Errorf("解析 Gemini 响应失败: %w", err)
+	}
+	if len(out.Candidates) == 0 {
+		return "", fmt.Errorf("Gemini 响应中没有候选结果")
+	}
+	var sb strings.Builder
+	for _, p := range out.Candidates[0].Content.Parts {
+		sb.WriteString(p.Text)
+	}
+	if sb.Len() == 0 {
+		return "", fmt.Errorf("Gemini 响应中没有文本内容")
+	}
+	return strings.TrimSpace(sb.String()), nil
+}

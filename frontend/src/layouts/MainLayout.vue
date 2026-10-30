@@ -1,0 +1,53 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted } from 'vue'
+
+import AppHeader from '@/components/layout/AppHeader.vue'
+import AppSidebar from '@/components/layout/AppSidebar.vue'
+import AppStatusBar from '@/components/layout/AppStatusBar.vue'
+import TabBar from '@/components/tabs/TabBar.vue'
+import ViewContainer from '@/components/workbench/ViewContainer.vue'
+import { useTabsStore } from '@/stores/tabs'
+
+/**
+ * 工作台整体布局：
+ *
+ *   ┌──────────────────────────────────────────┐
+ *   │ AppHeader（顶部栏）                       │
+ *   ├──────────┬───────────────────────────────┤
+ *   │          │ TabBar（多选项卡）             │
+ *   │ Sidebar  ├───────────────────────────────┤
+ *   │ 树形导航  │ ViewContainer（内容区）        │
+ *   ├──────────┴───────────────────────────────┤
+ *   │ AppStatusBar（状态栏）                     │
+ *   └──────────────────────────────────────────┘
+ */
+const tabsStore = useTabsStore()
+
+/** 浏览器风格快捷键：Ctrl/Cmd + W 关闭当前选项卡 */
+function onKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'w') {
+    event.preventDefault()
+    tabsStore.closeActive()
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+</script>
+
+<template>
+  <div class="flex h-full w-full flex-col overflow-hidden bg-slate-100">
+    <AppHeader />
+
+    <div class="flex min-h-0 flex-1">
+      <AppSidebar />
+
+      <section class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TabBar />
+        <ViewContainer />
+      </section>
+    </div>
+
+    <AppStatusBar />
+  </div>
+</template>

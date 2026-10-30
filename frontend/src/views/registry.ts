@@ -1,0 +1,49 @@
+/**
+ * 视图注册表。
+ *
+ * 新增一个页面的完整步骤：
+ *   1. 在 src/views/ 下新建组件（例如 FeatureView.vue）；
+ *   2. 在下方 registry 中登记 viewKey；
+ *   3. 在 Go 侧 internal/navigation/defaults.go 增加同 viewKey 的页面节点。
+ *
+ * 未登记的 viewKey 会自动落到 PlaceholderView 占位页，不会白屏。
+ */
+import type { Component } from 'vue'
+
+import AboutView from './AboutView.vue'
+import GpuMonitorView from './GpuMonitorView.vue'
+import HomeView from './HomeView.vue'
+import PlaceholderView from './PlaceholderView.vue'
+import PortListView from './PortListView.vue'
+import SettingsView from './SettingsView.vue'
+import TrendListView from './TrendListView.vue'
+
+const registry: Record<string, Component> = {
+  home: HomeView,
+  about: AboutView,
+  // 系统管理 → 基础设置
+  settings: SettingsView,
+  // TrendShift 六个榜单共用同一个列表组件，靠 viewKey 区分数据源
+  'trend-daily': TrendListView,
+  'trend-weekly': TrendListView,
+  'trend-monthly': TrendListView,
+  'trend-yearly': TrendListView,
+  'trend-live-mentions': TrendListView,
+  'trend-github-trending': TrendListView,
+  // 系统工具：本机监听端口
+  'system-ports': PortListView,
+  // 系统工具：GPU 使用率、显存、功耗温度曲线与进程占用
+  'system-gpu': GpuMonitorView,
+}
+
+/** 运行时注册视图，可用于按需加载的业务模块 */
+export function registerView(viewKey: string, component: Component): void {
+  registry[viewKey] = component
+}
+
+/** 按 viewKey 解析视图组件，未注册时返回占位组件 */
+export function resolveView(viewKey: string): Component {
+  return registry[viewKey] ?? PlaceholderView
+}
+
+export { PlaceholderView }
