@@ -23,3 +23,6 @@ logs/
 
 # 工作台会话数据
 .workbuddy/
+
+# 本地验证截图（不随源码入库）
+screenshots/
