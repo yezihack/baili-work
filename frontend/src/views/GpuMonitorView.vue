@@ -68,7 +68,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
       title: 'GPU 使用率',
       color: '#f5a524',
       max: 100,
-      maxLabel: '/ 100%',
+      maxLabel: '',
       valueText: `${cur.gpuPercent.toFixed(1)}%`,
       pick: (p) => p.gpuPercent,
       format: (v) => `${v.toFixed(1)}%`,
@@ -79,10 +79,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
       color: '#7dd3fc',
       max: dev.dedicatedTotalBytes,
       maxLabel: dev.dedicatedTotalBytes > 0 ? `/ ${fmtBytes(dev.dedicatedTotalBytes)}` : '',
-      valueText:
-        dev.dedicatedTotalBytes > 0
-          ? `${fmtBytes(cur.dedicatedUsedBytes)} / ${fmtBytes(dev.dedicatedTotalBytes)}`
-          : fmtBytes(cur.dedicatedUsedBytes),
+      valueText: fmtBytes(cur.dedicatedUsedBytes),
       pick: (p) => p.dedicatedUsedBytes,
       format: fmtBytes,
     },
@@ -92,10 +89,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
       color: '#67e8f9',
       max: dev.sharedTotalBytes,
       maxLabel: dev.sharedTotalBytes > 0 ? `/ ${fmtBytes(dev.sharedTotalBytes)}` : '',
-      valueText:
-        dev.sharedTotalBytes > 0
-          ? `${fmtBytes(cur.sharedUsedBytes)} / ${fmtBytes(dev.sharedTotalBytes)}`
-          : fmtBytes(cur.sharedUsedBytes),
+      valueText: fmtBytes(cur.sharedUsedBytes),
       pick: (p) => p.sharedUsedBytes,
       format: fmtBytes,
     },
@@ -150,11 +144,6 @@ const filteredProcesses = computed<GpuProcess[]>(() => {
   })
 })
 
-/** GPU 活动的峰值，用于把进度条按相对值着色 */
-const maxProcessGpu = computed(() =>
-  filteredProcesses.value.reduce((m, p) => Math.max(m, p.gpuPercent), 0),
-)
-
 const sampledAtText = computed(() => {
   const raw = snapshot.value?.sampledAt
   if (!raw) return '—'
@@ -163,12 +152,10 @@ const sampledAtText = computed(() => {
   return d.toLocaleTimeString('zh-CN', { hour12: false })
 })
 
-/** 进程 GPU% 的条宽：按当前最大值归一，这样低占用进程也能看出差异 */
+/** 进程 GPU% 的条宽：按 100% 绝对比例，绝不让 7% 看起来像 90% */
 function barWidth(p: GpuProcess): string {
-  const peak = maxProcessGpu.value
-  if (peak <= 0) return '0%'
-  // 保留 4% 的可见下限，避免完全看不见
-  return `${Math.max(4, (p.gpuPercent / peak) * 100).toFixed(1)}%`
+  // 留 3% 的可见下限，避免低占用进程完全看不见
+  return `${Math.max(3, Math.min(100, p.gpuPercent)).toFixed(1)}%`
 }
 
 async function tick(): Promise<void> {
@@ -183,6 +170,20 @@ async function tick(): Promise<void> {
   }
 }
 
+const rootRef = ref<HTMLElement | null>(null)
+
+/**
+ * 页面当前是否真的可见。
+ *
+ * 内容区用 v-show 切换选项卡（组件不销毁），所以不能只依赖 onBeforeUnmount：
+ * 切到别的选项卡后必须停掉轮询，否则 GPU 采集会在后台一直跑。
+ * v-show 走 display:none，此时 offsetParent 为 null。
+ */
+function isVisible(): boolean {
+  if (document.visibilityState === 'hidden') return false
+  return rootRef.value !== null && rootRef.value.offsetParent !== null
+}
+
 /**
  * 轮询主循环。
  *
@@ -191,13 +192,24 @@ async function tick(): Promise<void> {
  */
 async function loop(): Promise<void> {
   if (disposed) return
-  if (!paused.value) await tick()
+  if (!paused.value && isVisible()) await tick()
   if (disposed) return
   timer = window.setTimeout(loop, POLL_MS)
 }
 
 function togglePause(): void {
   paused.value = !paused.value
+}
+
+/** 浏览器预览下的数据循环，只在 DEV 分支调用 */
+async function startPreviewLoop(): Promise<void> {
+  const { previewGpuSnapshot } = await import('@/api/preview-gpu')
+  const run = (): void => {
+    if (disposed) return
+    if (isVisible()) snapshot.value = previewGpuSnapshot()
+    timer = window.setTimeout(run, POLL_MS)
+  }
+  run()
 }
 
 // 进程表需要确定高度才能固定表头，跟随容器尺寸调整（与端口页同一套做法）
@@ -211,17 +223,24 @@ function syncHeight(): void {
 }
 
 onMounted(() => {
-  if (!isWailsRuntime()) {
-    error.value = '当前处于浏览器预览模式，GPU 采集需要运行桌面应用。'
-    return
-  }
-  void loop()
   syncHeight()
   if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
     observer = new ResizeObserver(syncHeight)
     observer.observe(tableWrapRef.value)
   }
   window.addEventListener('resize', syncHeight)
+
+  if (isWailsRuntime()) {
+    void loop()
+    return
+  }
+  // 浏览器预览（npm run dev）：用伪造数据渲染界面。
+  // 生产构建时 import.meta.env.DEV 为 false，这段连同 preview-gpu 一起被摇树移除。
+  if (import.meta.env.DEV) {
+    void startPreviewLoop()
+    return
+  }
+  error.value = '当前处于浏览器预览模式，GPU 采集需要运行桌面应用。'
 })
 
 onBeforeUnmount(() => {
@@ -234,7 +253,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div ref="rootRef" class="flex h-full min-h-0 flex-col">
     <!-- 顶部：显卡信息 + 采样状态 -->
     <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">

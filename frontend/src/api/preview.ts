@@ -57,6 +57,30 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.tools',
+    label: '系统工具',
+    icon: 'Tools',
+    kind: 'group',
+    children: [
+      {
+        id: 'page.tool.ports',
+        label: '端口查看',
+        icon: 'Connection',
+        kind: 'page',
+        viewKey: 'system-ports',
+        description: '列出本机所有处于监听状态的 TCP/UDP 端口。',
+      },
+      {
+        id: 'page.tool.gpu',
+        label: 'GPU 监控',
+        icon: 'Cpu',
+        kind: 'page',
+        viewKey: 'system-gpu',
+        description: '实时查看显卡使用率、显存、功耗温度曲线与进程占用。',
+      },
+    ],
+  },
+  {
     id: 'group.system',
     label: '系统管理',
     icon: 'Setting',
