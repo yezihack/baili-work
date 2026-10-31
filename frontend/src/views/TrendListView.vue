@@ -24,6 +24,7 @@ import {
   aiInterpretRepo,
   getSettings,
   onTrendUpdated,
+  onTrendUpdateLog,
 } from '@/api/backend'
 import { VIEW_TO_SOURCE, type TrendItem, type TrendListResult, type TrendMeta } from '@/types/trendshift'
 import type { TabItem } from '@/types/tab'
@@ -44,6 +45,19 @@ const result = ref<TrendListResult | null>(null)
 // AI 是否启用（决定「AI 解读」入口是否展示）
 const aiEnabled = ref(false)
 
+// 「更新数据」实时进度：后端逐行推送采集日志 + 前端计时
+const updateLogs = ref<string[]>([])
+const updateElapsed = ref(0)
+let updateTimer: ReturnType<typeof setInterval> | null = null
+
+// 「AI 补全解读」批量进度
+const batchRunning = ref(false)
+const batchDone = ref(0)
+const batchTotal = ref(0)
+const batchCurrent = ref('')
+const batchStopFlag = ref(false)
+const batchFailed = ref(0)
+
 // 「更新数据」结果弹窗
 const updateDialog = ref(false)
 const updateResult = ref<UpdateResult | null>(null)
@@ -52,7 +66,8 @@ const updateResult = ref<UpdateResult | null>(null)
 const aiDialog = ref(false)
 const aiLoading = ref(false)
 const aiTarget = ref<TrendItem | null>(null)
-const aiText = ref('')
+const aiDesc = ref('')
+const aiProblem = ref('')
 const aiError = ref('')
 
 // 筛选状态
@@ -106,10 +121,16 @@ async function loadList(): Promise<void> {
   }
 }
 
-/** 「更新数据」：后端运行采集脚本并重新加载快照 */
+/** 「更新数据」：后端运行采集脚本并重新加载快照（期间展示实时日志进度） */
 async function onUpdate(): Promise<void> {
   updating.value = true
   updateResult.value = null
+  updateLogs.value = []
+  updateElapsed.value = 0
+  // 计时器：脚本没有百分比进度，用「不确定进度条 + 已耗时 + 实时日志」表达
+  updateTimer = setInterval(() => {
+    updateElapsed.value += 1
+  }, 1000)
   try {
     const res = await updateTrendData()
     updateResult.value = res
@@ -125,6 +146,10 @@ async function onUpdate(): Promise<void> {
     error.value = err instanceof Error ? err.message : String(err)
     ElMessage.error('更新请求失败：' + error.value)
   } finally {
+    if (updateTimer) {
+      clearInterval(updateTimer)
+      updateTimer = null
+    }
     updating.value = false
   }
 }
@@ -156,15 +181,77 @@ async function onAIInterpret(item: TrendItem): Promise<void> {
   aiTarget.value = item
   aiDialog.value = true
   aiLoading.value = true
-  aiText.value = ''
+  aiDesc.value = ''
+  aiProblem.value = ''
   aiError.value = ''
   try {
-    const text = await aiInterpretRepo(item.repo, item.language, item.description, item.stars)
-    aiText.value = text
+    const r = await aiInterpretRepo(item.repo, item.language, item.description, item.stars)
+    aiDesc.value = r.description_zh
+    aiProblem.value = r.problem_solved_zh
+    applyInterpret(item.repo, r.description_zh, r.problem_solved_zh)
   } catch (err) {
     aiError.value = err instanceof Error ? err.message : String(err)
   } finally {
     aiLoading.value = false
+  }
+}
+
+/** 把生成的中文解读就地补到列表条目上（无需重新拉取） */
+function applyInterpret(repo: string, descZh: string, problemZh: string): void {
+  const list = result.value?.items
+  if (!list) return
+  for (const it of list) {
+    if (it.repo === repo) {
+      if (descZh) it.description_zh = descZh
+      if (problemZh) it.problem_solved_zh = problemZh
+      return
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// AI 批量补全中文解读
+// ---------------------------------------------------------------------------
+
+/** 当前榜单缺中文解读的条目数 */
+const missingCount = computed(() => items.value.filter((it) => !it.description_zh).length)
+
+const batchPct = computed(() =>
+  batchTotal.value === 0 ? 0 : Math.round((batchDone.value / batchTotal.value) * 100),
+)
+
+/** 批量补全：逐个调用 AI 生成缺失的中文解读，边生成边刷新卡片 */
+async function onBatchInterpret(): Promise<void> {
+  const missing = items.value.filter((it) => !it.description_zh)
+  if (missing.length === 0) {
+    ElMessage.info('当前榜单的中文解读已全部生成')
+    return
+  }
+  batchRunning.value = true
+  batchDone.value = 0
+  batchFailed.value = 0
+  batchTotal.value = missing.length
+  batchStopFlag.value = false
+  for (const it of missing) {
+    if (batchStopFlag.value) break
+    batchCurrent.value = it.repo
+    try {
+      const r = await aiInterpretRepo(it.repo, it.language, it.description, it.stars)
+      applyInterpret(it.repo, r.description_zh, r.problem_solved_zh)
+    } catch (err) {
+      batchFailed.value += 1
+      logger.warn('批量 AI 解读失败', it.repo, String(err))
+    }
+    batchDone.value += 1
+  }
+  batchRunning.value = false
+  batchCurrent.value = ''
+  if (batchStopFlag.value) {
+    ElMessage.info(`已停止，完成 ${batchDone.value - batchFailed.value}/${batchTotal.value}`)
+  } else if (batchFailed.value > 0) {
+    ElMessage.warning(`完成 ${batchDone.value - batchFailed.value}/${batchTotal.value}，${batchFailed.value} 条失败（可重试）`)
+  } else {
+    ElMessage.success(`全部完成，共 ${batchTotal.value} 条`)
   }
 }
 
@@ -176,6 +263,7 @@ function handleTrendUpdated(m: TrendMeta): void {
 }
 
 let offTrendUpdated: (() => void) | null = null
+let offTrendUpdateLog: (() => void) | null = null
 
 /** 名次变化 → 展示文案与颜色（沿用中国习惯：涨红跌绿） */
 function rankChangeText(item: TrendItem): string {
@@ -254,10 +342,22 @@ onMounted(() => {
     })
   // 订阅后台自动更新事件
   offTrendUpdated = onTrendUpdated(handleTrendUpdated)
+  // 订阅「更新数据」实时日志（仅 updating 期间展示）
+  offTrendUpdateLog = onTrendUpdateLog((line) => {
+    updateLogs.value.push(line)
+    if (updateLogs.value.length > 200) {
+      updateLogs.value.splice(0, updateLogs.value.length - 200)
+    }
+  })
 })
 
 onUnmounted(() => {
   offTrendUpdated?.()
+  offTrendUpdateLog?.()
+  if (updateTimer) {
+    clearInterval(updateTimer)
+    updateTimer = null
+  }
 })
 </script>
 
@@ -293,6 +393,22 @@ onUnmounted(() => {
             {{ updating ? '更新中…' : '更新数据' }}
           </el-button>
           <el-button size="small" :loading="refreshing" @click="onRefresh">重读本地</el-button>
+          <el-tooltip
+            v-if="aiEnabled"
+            content="用已接入的 AI 为缺中文解读的仓库批量生成「介绍 / 解决了什么」，并缓存到本地"
+          >
+            <el-button
+              size="small"
+              type="warning"
+              plain
+              :loading="batchRunning"
+              :disabled="updating"
+              @click="onBatchInterpret"
+            >
+              <el-icon class="mr-1"><MagicStick /></el-icon>
+              {{ batchRunning ? `补全中 ${batchDone}/${batchTotal}` : missingCount > 0 ? `AI 补全解读（缺 ${missingCount}）` : 'AI 补全解读' }}
+            </el-button>
+          </el-tooltip>
           <el-button v-if="activeBoard" size="small" type="primary" plain @click="onOpenBoard">
             打开源站
           </el-button>
@@ -336,6 +452,41 @@ onUnmounted(() => {
         :closable="false"
         :title="historyHint"
       />
+
+      <!-- 更新数据实时进度（脚本无百分比，用不确定进度条 + 耗时 + 实时日志表达） -->
+      <div v-if="updating" class="mt-3 rounded-md border border-brand-500/30 bg-brand-500/5 p-3">
+        <div class="flex items-center gap-3">
+          <el-progress
+            class="flex-1"
+            :percentage="100"
+            :indeterminate="true"
+            :duration="2"
+            :show-text="false"
+            status="warning"
+          />
+          <span class="shrink-0 text-xs font-medium text-brand-300">
+            正在采集更新… 已进行 {{ updateElapsed }}s
+          </span>
+        </div>
+        <pre
+          v-if="updateLogs.length"
+          class="mt-2 max-h-32 overflow-auto rounded-md border border-white/10 bg-shell-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap"
+        >{{ updateLogs.slice(-30).join('\n') }}</pre>
+      </div>
+
+      <!-- AI 批量补全进度 -->
+      <div v-if="batchRunning" class="mt-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
+        <div class="flex items-center gap-3">
+          <el-progress class="flex-1" :percentage="batchPct" :stroke-width="10" status="warning" />
+          <span class="shrink-0 text-xs font-medium text-amber-300">
+            {{ batchDone }}/{{ batchTotal }} · {{ batchCurrent }}
+          </span>
+          <el-button size="small" text type="danger" @click="batchStopFlag = true">停止</el-button>
+        </div>
+        <p class="mt-1.5 text-[11px] text-slate-500">
+          正在逐个调用 AI 生成中文解读（每条几秒到几十秒，取决于模型速度），生成结果会缓存到本地、刷新不丢。
+        </p>
+      </div>
     </header>
 
     <!-- 主体：仓库列表 -->
@@ -526,12 +677,20 @@ onUnmounted(() => {
         :closable="false"
         :title="aiError"
       />
-      <div
-        v-else
-        class="rounded-md border border-white/10 bg-shell-950 p-3.5 text-[13.5px] leading-relaxed text-slate-200 whitespace-pre-wrap"
-      >
-        {{ aiText }}
-      </div>
+      <template v-else>
+        <div class="rounded-md border border-white/10 bg-shell-950 p-3.5 text-[13.5px] leading-relaxed text-slate-200">
+          <span class="mr-2 text-[11px] font-medium uppercase tracking-wide text-brand-300">介绍</span>
+          {{ aiDesc || '（模型未返回介绍）' }}
+        </div>
+        <div
+          v-if="aiProblem"
+          class="mt-2 rounded-md border-l-2 border-brand-500/40 bg-brand-500/10 px-3 py-2.5 text-[13px] leading-relaxed text-slate-200"
+        >
+          <span class="mr-2 text-[11px] font-medium text-brand-300">解决了什么</span>
+          {{ aiProblem }}
+        </div>
+        <p class="mt-2 text-[11px] text-slate-500">已缓存到本地，榜单卡片与刷新后会直接显示。</p>
+      </template>
       <template #footer>
         <el-button size="small" @click="aiDialog = false">关闭</el-button>
       </template>

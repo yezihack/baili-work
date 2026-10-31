@@ -1,5 +1,21 @@
 export namespace app {
 	
+	export class AIInterpretResult {
+	    text: string;
+	    description_zh: string;
+	    problem_solved_zh: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AIInterpretResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.description_zh = source["description_zh"];
+	        this.problem_solved_zh = source["problem_solved_zh"];
+	    }
+	}
 	export class AISettings {
 	    enabled: boolean;
 	    protocol: string;

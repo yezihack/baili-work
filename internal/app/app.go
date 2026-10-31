@@ -236,7 +236,22 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 		Str("python", a.cfg.TrendShift.PythonBin).
 		Str("script", a.cfg.TrendShift.RunScript).
 		Msg("开始更新 TrendShift 榜单数据")
-	res := a.ts.Update(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript)
+
+	// 逐行向前端推送采集日志，供「更新数据」期间展示实时进度
+	onLine := func(line string) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "trend:update:log", line)
+		}
+	}
+	res := a.ts.UpdateWithProgress(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript, onLine)
+	if a.ctx != nil {
+		// 结束标记：前端据此收起进度条（空行视为结束信号，失败时附带原因）
+		final := "更新完成"
+		if !res.Success {
+			final = "更新失败：" + res.Error
+		}
+		wailsruntime.EventsEmit(a.ctx, "trend:update:log", final)
+	}
 	if res.Success {
 		a.log.Info().Msg("TrendShift 数据更新完成")
 	} else {
@@ -337,10 +352,9 @@ func buildInterpretPrompt(repo, language, description string, stars int64) strin
 	var sb strings.Builder
 	sb.WriteString("你是一个经验丰富的开发者，请用简体中文介绍下面这个 GitHub 开源仓库。\n\n")
 	sb.WriteString("要求：\n")
-	sb.WriteString("1. 用一两句话说明它是什么、主要用途；\n")
-	sb.WriteString("2. 说明它解决了什么实际问题（比官方描述更接地气）；\n")
-	sb.WriteString("3. 适合什么场景或人群使用。\n")
-	sb.WriteString("不要使用 Markdown 标题，直接分段给出要点即可，总长度控制在 200 字以内。\n\n")
+	sb.WriteString("严格按以下两行格式输出，不要 Markdown 标题、不要多余内容，总长度控制在 120 字以内：\n")
+	sb.WriteString("介绍：<一两句话说明它是什么、主要用途>\n")
+	sb.WriteString("解决了：<一句话说明它解决了什么实际问题，比官方描述更接地气>\n\n")
 	sb.WriteString("仓库信息：\n")
 	fmt.Fprintf(&sb, "- 仓库：%s\n", repo)
 	if language != "" {
@@ -355,11 +369,52 @@ func buildInterpretPrompt(repo, language, description string, stars int64) strin
 	return sb.String()
 }
 
+// AIInterpretResult 单仓库 AI 解读结果。
+type AIInterpretResult struct {
+	// Text 模型原始输出（弹窗全文展示）
+	Text string `json:"text"`
+	// DescriptionZh 解析出的中文简介（写入榜单卡片）
+	DescriptionZh string `json:"description_zh"`
+	// ProblemSolvedZh 解析出的「解决了什么」（写入榜单卡片）
+	ProblemSolvedZh string `json:"problem_solved_zh"`
+}
+
+// parseInterpretText 从模型输出里解析「介绍：…」「解决了：…」两行。
+// 解析失败时整体作为 DescriptionZh 返回，保证信息不丢。
+func parseInterpretText(text string) (descZh, problemZh string) {
+	normalize := func(v, prefix string) string {
+		v = strings.TrimSpace(strings.TrimPrefix(v, prefix))
+		v = strings.TrimLeft(v, "：:")
+		return strings.TrimSpace(v)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		line = strings.TrimLeft(line, "-*• ")
+		switch {
+		case strings.HasPrefix(line, "介绍"):
+			if v := normalize(line, "介绍"); v != "" {
+				descZh = v
+			}
+		case strings.HasPrefix(line, "解决了"):
+			if v := normalize(line, "解决了"); v != "" {
+				problemZh = v
+			}
+		}
+	}
+	if descZh == "" {
+		descZh = strings.TrimSpace(text)
+	}
+	return descZh, problemZh
+}
+
 // AIInterpretRepo 对榜单中的某个仓库生成中文解读。
-func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (string, error) {
+//
+// 生成成功后同时写入解读缓存（快照同目录 trendshift.interpretations.json），
+// 榜单/详情接口会把缓存补到缺失条目上，刷新后也不丢。
+func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (AIInterpretResult, error) {
 	client, err := a.aiClient()
 	if err != nil {
-		return "", err
+		return AIInterpretResult{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
 	defer cancel()
@@ -377,9 +432,13 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	})
 	if err != nil {
 		a.log.Warn().Str("repo", repo).Err(err).Msg("AI 解读失败")
-		return "", err
+		return AIInterpretResult{}, err
 	}
-	return text, nil
+
+	descZh, problemZh := parseInterpretText(text)
+	a.ts.SetInterpretation(repo, descZh, problemZh)
+	a.log.Info().Str("repo", repo).Msg("AI 解读已生成并缓存")
+	return AIInterpretResult{Text: text, DescriptionZh: descZh, ProblemSolvedZh: problemZh}, nil
 }
 
 // AIChat 通用对话入口（保留扩展：未来可做 AI 助手面板）。

@@ -138,6 +138,16 @@ export const VIEW_TO_SOURCE: Record<string, string> = {
   'trend-github-trending': 'github-trending',
 }
 
+/** 单仓库 AI 解读结果（与 Go 侧 app.AIInterpretResult 对应） */
+export interface AIInterpretResult {
+  /** 模型原始输出（弹窗全文） */
+  text: string
+  /** 解析出的中文简介（已写入后端缓存） */
+  description_zh: string
+  /** 解析出的「解决了什么」（已写入后端缓存） */
+  problem_solved_zh: string
+}
+
 /** 榜单标识 → 中文名（兜底，优先用后端下发） */
 export const SOURCE_LABELS: Record<string, string> = {
   daily: '今日榜',

@@ -50,6 +50,8 @@ import type { GpuSnapshot } from '@/types/gpu'
 
 import type { AppSettings, UpdateResult } from '@/types/settings'
 
+import type { AIInterpretResult } from '@/types/trendshift'
+
 /** Wails 运行时是否可用（浏览器里直接跑 npm run dev 时为 false） */
 export function isWailsRuntime(): boolean {
   if (typeof window === 'undefined') return false
@@ -161,8 +163,9 @@ export async function aiInterpretRepo(
   language: string,
   description: string,
   stars: number,
-): Promise<string> {
-  return await AIInterpretRepo(repo, language, description, stars)
+): Promise<AIInterpretResult> {
+  const raw = await AIInterpretRepo(repo, language, description, stars)
+  return raw as unknown as AIInterpretResult
 }
 
 /** 通用 AI 对话入口（保留扩展） */
@@ -198,6 +201,15 @@ export async function saveSettings(s: AppSettings): Promise<void> {
  */
 export function onTrendUpdated(cb: (meta: TrendMeta) => void): () => void {
   return EventsOn('trend:updated', (meta: TrendMeta) => cb(meta))
+}
+
+/**
+ * 订阅「更新数据」实时日志（后端采集脚本每输出一行触发一次）。
+ *
+ * 供「更新数据」期间展示进度；返回取消订阅函数。
+ */
+export function onTrendUpdateLog(cb: (line: string) => void): () => void {
+  return EventsOn('trend:update:log', (line: string) => cb(line))
 }
 
 // ---------------------------------------------------------------------------

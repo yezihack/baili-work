@@ -12,6 +12,7 @@
 package trendshift
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -116,11 +117,16 @@ type Snapshot struct {
 // 界面通过 Refresh 主动触发重载（对应文件被脚本重新生成后）。
 type Service struct {
 	jsonPath string
+	// interpPath 中文解读缓存文件路径（与快照同目录）。
+	// 由 app 内置 AI「补全解读」功能写入，独立于 Python 侧快照，
+	// 避免与 run_sync.py 的产物互相覆盖。
+	interpPath string
 
-	mu   sync.RWMutex
-	snap *Snapshot
-	byID map[string]*Board // source -> board
-	load error             // 最近一次加载错误，供前端提示
+	mu      sync.RWMutex
+	snap    *Snapshot
+	byID    map[string]*Board // source -> board
+	load    error             // 最近一次加载错误，供前端提示
+	interps map[string]ZhInterp
 }
 
 // 默认快照路径。可用环境变量 TRENDSHIFT_SNAPSHOT 覆盖。
@@ -138,9 +144,78 @@ func New(path string) *Service {
 	if path == "" {
 		path = defaultSnapshotPath
 	}
-	s := &Service{jsonPath: path, byID: map[string]*Board{}}
+	s := &Service{jsonPath: path, byID: map[string]*Board{}, interps: map[string]ZhInterp{}}
+	s.interpPath = filepath.Join(filepath.Dir(path), "trendshift.interpretations.json")
+	s.loadInterps()
 	_ = s.loadOnce()
 	return s
+}
+
+// ---------------------------------------------------------------------------
+// 中文解读缓存（app 内置 AI 补全，落盘到快照同目录）
+// ---------------------------------------------------------------------------
+
+// ZhInterp 单个仓库的中文解读缓存。
+type ZhInterp struct {
+	DescriptionZh   string `json:"description_zh"`
+	ProblemSolvedZh string `json:"problem_solved_zh"`
+}
+
+// loadInterps 尝试从磁盘加载解读缓存；文件缺失/损坏都不算错误（缓存是尽力而为）。
+func (s *Service) loadInterps() {
+	data, err := os.ReadFile(s.interpPath)
+	if err != nil {
+		return
+	}
+	m := map[string]ZhInterp{}
+	if err := sonic.Unmarshal(data, &m); err != nil {
+		return
+	}
+	s.interps = m
+}
+
+// persistInterps 把解读缓存写回磁盘（尽力而为，失败不影响内存态）。
+func (s *Service) persistInterps() {
+	data, err := sonic.Marshal(s.interps)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(s.interpPath, data, 0o644)
+}
+
+// SetInterpretation 写入一条中文解读缓存并落盘。
+// 供 app 层在 AI 生成成功后调用；下次快照重载后仍可通过 Overlay 生效。
+func (s *Service) SetInterpretation(repo, descZh, problemZh string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.interps[strings.TrimSpace(repo)] = ZhInterp{
+		DescriptionZh:   descZh,
+		ProblemSolvedZh: problemZh,
+	}
+	s.persistInterps()
+}
+
+// InterpPath 返回解读缓存文件路径（前端可展示）。
+func (s *Service) InterpPath() string { return s.interpPath }
+
+// overlayInterp 把缓存中的中文解读补到缺失条目上（值拷贝，安全）。
+func overlayInterp(items []Item, interps map[string]ZhInterp) {
+	for i := range items {
+		it := &items[i]
+		if it.DescriptionZh != "" && it.ProblemSolvedZh != "" {
+			continue
+		}
+		c, ok := interps[it.Repo]
+		if !ok {
+			continue
+		}
+		if it.DescriptionZh == "" {
+			it.DescriptionZh = c.DescriptionZh
+		}
+		if it.ProblemSolvedZh == "" {
+			it.ProblemSolvedZh = c.ProblemSolvedZh
+		}
+	}
 }
 
 // SnapshotPath 返回当前使用的快照文件路径。
@@ -225,7 +300,39 @@ func (s *Service) DerivedScriptPath() string {
 //
 // pythonBin / scriptPath 均可为空：为空时分别回退到 "python" 与 DerivedScriptPath()。
 // 该方法阻塞直到脚本结束（或 ctx 超时），调用方应传入带超时的 context。
+// 等价于 UpdateWithProgress(ctx, pythonBin, scriptPath, nil)。
 func (s *Service) Update(ctx context.Context, pythonBin, scriptPath string) UpdateResult {
+	return s.UpdateWithProgress(ctx, pythonBin, scriptPath, nil)
+}
+
+// lineWriter 把子进程输出按行拆开：一边回调给前端做实时进度，
+// 一边累积进 strings.Builder 供结束后展示完整日志。
+type lineWriter struct {
+	onLine func(string)
+	all    *strings.Builder
+	partial []byte
+}
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	w.all.Write(p)
+	w.partial = append(w.partial, p...)
+	for {
+		idx := bytes.IndexByte(w.partial, '\n')
+		if idx < 0 {
+			break
+		}
+		line := strings.TrimRight(string(w.partial[:idx]), "\r")
+		w.partial = w.partial[idx+1:]
+		if line != "" && w.onLine != nil {
+			w.onLine(line)
+		}
+	}
+	return len(p), nil
+}
+
+// UpdateWithProgress 同 Update，但脚本每输出一行就回调一次 onLine，
+// 供前端展示实时进度日志（onLine 为 nil 时行为与 Update 完全一致）。
+func (s *Service) UpdateWithProgress(ctx context.Context, pythonBin, scriptPath string, onLine func(string)) UpdateResult {
 	res := UpdateResult{}
 	if pythonBin == "" {
 		pythonBin = "python"
@@ -240,11 +347,17 @@ func (s *Service) Update(ctx context.Context, pythonBin, scriptPath string) Upda
 		return res
 	}
 
+	if onLine != nil {
+		onLine(fmt.Sprintf("$ %s %s", pythonBin, scriptPath))
+	}
 	cmd := exec.CommandContext(ctx, pythonBin, scriptPath)
 	// 强制子进程以 UTF-8 输出，避免 Windows 下中文乱码
 	cmd.Env = append(os.Environ(), "PYTHONUTF8=1")
-	out, err := cmd.CombinedOutput()
-	res.Output = strings.TrimSpace(string(out))
+	lw := &lineWriter{onLine: onLine, all: &strings.Builder{}}
+	cmd.Stdout = lw
+	cmd.Stderr = lw
+	err := cmd.Run()
+	res.Output = strings.TrimSpace(lw.all.String())
 	if err != nil {
 		res.Error = fmt.Sprintf("采集脚本执行失败：%v", err)
 		res.Meta = s.Meta()
@@ -416,6 +529,7 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 	}
 
 	sortItems(items, opt.SortBy, opt.Order)
+	overlayInterp(items, s.interps)
 
 	return &ListResult{
 		Source:       board.Source,
@@ -506,6 +620,15 @@ func (s *Service) Detail(repo string) (*RepoDetail, error) {
 	}
 	if detail == nil {
 		return nil, fmt.Errorf("未找到仓库 %q 的数据", repo)
+	}
+	// 缺中文解读时用缓存补上
+	if c, ok := s.interps[detail.Repo]; ok {
+		if detail.DescriptionZh == "" {
+			detail.DescriptionZh = c.DescriptionZh
+		}
+		if detail.ProblemSolvedZh == "" {
+			detail.ProblemSolvedZh = c.ProblemSolvedZh
+		}
 	}
 	sort.Slice(detail.Records, func(i, j int) bool {
 		return detail.Records[i].Rank < detail.Records[j].Rank
