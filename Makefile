@@ -2,21 +2,32 @@
 #
 # 依赖：Go 1.25+（wails v2.16 要求）、Node.js 18+、Wails CLI v2.16（需与 go.mod 版本一致）
 #   go install github.com/wailsapp/wails/v2/cmd/wails@latest
+#
+# 双库构建说明：
+#   - 默认构建不含 DuckDB（internal/duckdb 走 duckdb_stub.go，无 CGO），
+#     可在无 C 工具链的环境直接编译。
+#   - 需要 DuckDB 分析/榜单库（CGO）时，用 `make build-duckdb`，
+#     它开启 CGO_ENABLED=1 并带 -tags duckdb；各平台需对应 C 工具链：
+#       Windows: TDM-GCC / MSYS2 (gcc)   macOS: clang   Linux: gcc
 
 APP_NAME := workbench
 BUILD_DIR := build/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help dev build frontend build-only bindings tidy vet fmt typecheck clean run
+.PHONY: help dev build build-duckdb frontend build-only bindings tidy vet fmt typecheck clean run
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-dev: ## 开发模式（前端热重载）
+dev: ## 开发模式（前端热重载，不含 DuckDB）
 	wails dev
 
-build: ## 构建正式程序到 build/bin
+build: ## 构建正式程序到 build/bin（不含 DuckDB，无需 C 工具链）
 	wails build
+
+build-duckdb: ## 构建含 DuckDB（CGO）的正式程序，需 C 工具链（TDM-GCC/clang/gcc）
+	CGO_ENABLED=1 go get github.com/duckdb/duckdb-go/v2@v2.20000.0
+	CGO_ENABLED=1 wails build -tags duckdb
 
 frontend: ## 安装前端依赖
 	cd frontend && npm install
@@ -30,7 +41,10 @@ typecheck: ## 前端类型检查
 bindings: ## 重新生成 Wails TS 绑定（修改 Go 导出方法后执行）
 	wails generate module
 
-tidy: ## 整理 Go 依赖
+# 注意：本机 Go 的 `go mod tidy` 不支持 -tags，无法在整理时保留仅 -tags duckdb
+# 才用到的 CGO 绑定（github.com/duckdb/duckdb-go/v2）。默认 tidy 会把它从 go.mod 中
+# 裁剪掉；需要构建 DuckDB 变体时，make build-duckdb 会先 `go get` 重新固定该依赖。
+tidy: ## 整理 Go 依赖（默认构建图；不含 duckdb tag）
 	go mod tidy
 
 fmt: ## 格式化 Go 代码

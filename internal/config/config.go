@@ -64,6 +64,19 @@ type TrendShift struct {
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
 }
 
+// DB 本地数据库配置（重构后的双库层）。
+//
+//   - SQLitePath：配置/密钥/日记本库（纯 Go，modernc.org/sqlite，无 CGO）。
+//   - DuckDBPath：榜单/分析库（CGO 绑定，取代外部 Python 采集）。
+//
+// 两者路径都写在 config.yaml 的 db 段；为空时各自回退到默认路径。
+type DB struct {
+	// SQLitePath 配置库（含加密密钥、日记本）路径；为空用默认 ./workbench.db
+	SQLitePath string `mapstructure:"sqlitePath"`
+	// DuckDBPath 分析/榜单库路径；为空用默认 ./trendshift.duckdb
+	DuckDBPath string `mapstructure:"duckdbPath"`
+}
+
 // AI 大模型接入配置。
 //
 // 支持多协议（protocol）：
@@ -95,6 +108,7 @@ type Config struct {
 	Log        Log        `mapstructure:"log"`
 	UI         UI         `mapstructure:"ui"`
 	TrendShift TrendShift `mapstructure:"trendshift"`
+	DB         DB         `mapstructure:"db"`
 	AI         AI         `mapstructure:"ai"`
 	// ConfigFilePath 本次加载所用的配置文件路径（用于 Save 写回）；不来自配置文件本身
 	ConfigFilePath string `mapstructure:"-"`
@@ -128,6 +142,10 @@ func Default() *Config {
 			RunScript:          "",
 			AutoRefreshMinutes: 0,
 		},
+		DB: DB{
+			SQLitePath: "",
+			DuckDBPath: "",
+		},
 		AI: AI{
 			Enabled:    false,
 			Protocol:  "openai",
@@ -157,6 +175,40 @@ const (
 	ProtocolGemini   = "gemini"
 )
 
+// 双库默认路径（config.yaml 中 db.sqlitePath / db.duckdbPath 为空时回退）。
+//
+// 默认相对路径以「当前工作目录」为基准。桌面应用双击启动时 cwd 为 exe 所在目录
+// （build/bin），因此默认库文件会落在 exe 旁边；若需固定位置，请在 config.yaml 显式配置。
+const (
+	DefaultSQLiteDBPath = "./workbench.db"
+	DefaultDuckDBPath   = "./trendshift.duckdb"
+)
+
+// ResolveSQLitePath 返回配置库（SQLite）文件的实际路径。
+//
+// viper 在 Load 阶段已将配置文件与环境变量（WORKBENCH_DB_SQLITEPATH）按
+// 「环境变量 > 配置文件 > 默认值」合并进结构体字段，因此本方法只需在字段为空时
+// 回退到内置默认路径（./workbench.db）。
+func (c *Config) ResolveSQLitePath() string {
+	return resolveDBPath(c.DB.SQLitePath, DefaultSQLiteDBPath)
+}
+
+// ResolveDuckDBPath 返回分析/榜单库（DuckDB）文件的实际路径。
+//
+// 解析逻辑同 ResolveSQLitePath：viper 已合并环境变量（WORKBENCH_DB_DUCKDBPATH）
+// 与配置文件，本方法仅做空值回退到默认 ./trendshift.duckdb。
+func (c *Config) ResolveDuckDBPath() string {
+	return resolveDBPath(c.DB.DuckDBPath, DefaultDuckDBPath)
+}
+
+// resolveDBPath 在字段为空时回退到内置默认路径，否则原样返回。
+func resolveDBPath(v, def string) string {
+	if v != "" {
+		return v
+	}
+	return def
+}
+
 // Load 加载配置。path 为空时按默认查找顺序搜索配置文件；文件不存在不算错误。
 func Load(path string) (*Config, error) {
 	v := viper.New()
@@ -181,6 +233,8 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("trendshift.pythonBin", def.TrendShift.PythonBin)
 	v.SetDefault("trendshift.runScript", def.TrendShift.RunScript)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
+	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)
+	v.SetDefault("db.duckdbPath", def.DB.DuckDBPath)
 	v.SetDefault("ai.enabled", def.AI.Enabled)
 	v.SetDefault("ai.protocol", def.AI.Protocol)
 	v.SetDefault("ai.baseURL", def.AI.BaseURL)

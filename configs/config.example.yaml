@@ -65,6 +65,23 @@ trendshift:
   # <=0（默认）表示关闭自动更新，只能手动点「更新数据」。
   autoRefreshMinutes: 0
 
+# 本地数据库配置（重构后的双库层）。
+#
+# db 段同时声明两个库的「文件路径」，二者都可被环境变量覆盖：
+#   WORKBENCH_DB_SQLITEPATH   → db.sqlitePath
+#   WORKBENCH_DB_DUCKDBPATH   → db.duckdbPath
+#
+# 留空时各自回落到内置默认（见下方注释）。注意：桌面应用双击启动时
+# 当前工作目录是 exe 所在目录（build/bin），因此默认库文件会落在 exe 旁边；
+# 若要让库文件固定落在某处，请在此显式给出绝对路径。
+db:
+  # 配置 / 密钥 / 日记本库（SQLite，纯 Go 无 CGO）。
+  # 留空 ⇒ 默认 ./workbench.db（相对当前工作目录）。
+  sqlitePath: ""
+  # 分析 / 榜单库（DuckDB，CGO 绑定，取代外部 Python 采集）。
+  # 留空 ⇒ 默认 ./trendshift.duckdb（相对当前工作目录）。
+  duckdbPath: ""
+
 # AI 大模型接入配置（榜单「AI 解读」等功能使用）。
 #
 # 协议 protocol 支持三种，前端「设置」页可一键切换：
