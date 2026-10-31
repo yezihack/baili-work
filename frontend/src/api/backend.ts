@@ -23,6 +23,7 @@ import {
   AIChat,
   GetSettings,
   SaveSettings,
+  TestAISettings,
   GetGpuSnapshot,
 } from '../../wailsjs/go/app/App'
 
@@ -167,6 +168,16 @@ export async function aiInterpretRepo(
 /** 通用 AI 对话入口（保留扩展） */
 export async function aiChat(prompt: string): Promise<string> {
   return await AIChat(prompt)
+}
+
+/**
+ * 用设置表单的当前值测试 AI 连通性（不依赖是否已保存、也不写回文件）。
+ *
+ * 这样用户可以在「保存设置」之前先验证密钥与地址；传整个 AppSettings，
+ * 由后端 TestAISettings 读取其中的 ai 段。
+ */
+export async function testAISettings(s: AppSettings): Promise<string> {
+  return await TestAISettings(s as never)
 }
 
 /** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */

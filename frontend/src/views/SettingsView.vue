@@ -11,7 +11,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
-import { getSettings, saveSettings, aiChat } from '@/api/backend'
+import { getSettings, saveSettings, testAISettings } from '@/api/backend'
 import { AI_PROTOCOLS, type AppSettings } from '@/types/settings'
 
 const loading = ref(false)
@@ -79,7 +79,7 @@ async function onSave(): Promise<void> {
   }
 }
 
-/** 测试 AI 连通性：发送一个最小请求，验证密钥与地址 */
+/** 测试 AI 连通性：用当前表单值发一个最小请求，验证密钥与地址（无需先保存） */
 async function onTest(): Promise<void> {
   if (!form.ai.apiKey) {
     ElMessage.warning('请先填写 API Key')
@@ -87,7 +87,7 @@ async function onTest(): Promise<void> {
   }
   testing.value = true
   try {
-    const reply = await aiChat('请只回复「连接正常」四个字，不要多余内容。')
+    const reply = await testAISettings(form)
     ElMessage.success('连接正常，模型回复：' + reply.slice(0, 30))
   } catch (err) {
     ElMessage.error('连接失败：' + (err instanceof Error ? err.message : String(err)))

@@ -66,6 +66,10 @@ export function SaveSettings(arg1) {
   return window['go']['app']['App']['SaveSettings'](arg1);
 }
 
+export function TestAISettings(arg1) {
+  return window['go']['app']['App']['TestAISettings'](arg1);
+}
+
 export function UpdateTrendData() {
   return window['go']['app']['App']['UpdateTrendData']();
 }

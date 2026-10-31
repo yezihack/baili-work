@@ -395,6 +395,40 @@ func (a *App) AIChat(prompt string) (string, error) {
 	})
 }
 
+// TestAISettings 使用传入的表单配置做一次连通性测试。
+//
+// 与 AIChat / aiClient 不同，本方法不读取已保存配置、也不写回文件，
+// 因此用户可以在「保存设置」之前，直接用当前表单里的协议/地址/密钥/模型
+// 验证连通性，避免「开关已打开但没保存 → 测试报未启用」的困惑。
+// 注意：它不会改动 a.cfg，保存仍由 SaveSettings 负责。
+func (a *App) TestAISettings(s AppSettings) (string, error) {
+	if s.AI.APIKey == "" {
+		return "", fmt.Errorf("未填写 API Key，无法测试连接")
+	}
+	cfg := config.AI{
+		Enabled:    s.AI.Enabled,
+		Protocol:   s.AI.Protocol,
+		BaseURL:    s.AI.BaseURL,
+		APIKey:     s.AI.APIKey,
+		Model:      s.AI.Model,
+		MaxTokens:  s.AI.MaxTokens,
+		TimeoutSec: s.AI.TimeoutSec,
+	}
+	client, err := ai.New(cfg)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.TimeoutSec)*time.Second)
+	defer cancel()
+	reply, err := client.Chat(ctx, []ai.Message{
+		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},
+	})
+	if err != nil {
+		return "", err
+	}
+	return reply, nil
+}
+
 // ---------------------------------------------------------------------------
 // 后台自动采集
 // ---------------------------------------------------------------------------

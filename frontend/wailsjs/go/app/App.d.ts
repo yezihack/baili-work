@@ -38,4 +38,6 @@ export function RefreshTrendData():Promise<trendshift.Meta>;
 
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
+export function TestAISettings(arg1:app.AppSettings):Promise<string>;
+
 export function UpdateTrendData():Promise<trendshift.UpdateResult>;
