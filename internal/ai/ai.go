@@ -35,9 +35,13 @@ type Client interface {
 }
 
 // Message 单条对话消息。
+//
+// json tag 必须小写：Go 默认按字段名序列化（"Role"/"Content"），
+// OpenAI 兼容/Anthropic/Gemini 服务端只认 "role"/"content"，
+// 缺 tag 会导致服务端报「message must contain 'content'」之类的 400。
 type Message struct {
-	Role    string // system | user | assistant
-	Content string
+	Role    string `json:"role"` // system | user | assistant
+	Content string `json:"content"`
 }
 
 // New 根据配置构造对应协议的客户端。
