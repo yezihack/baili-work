@@ -364,12 +364,10 @@ func (c *Config) Normalize() {
 
 // Save 将当前配置中「用户可编辑」的部分写回 ConfigFilePath（YAML 格式）。
 //
-// 持久化 ai 全量字段与 trendshift 全量字段：
+// 仅持久化 trendshift 全量字段：AI 配置（含 API Key）自 P1 起改存本地 SQLite
+// （workbench.db），密钥以 AES-GCM 密文落库，明文不再写入本文件，因此此处不再写 ai 段。
 // 其余字段继续走默认值/环境变量，由 Load 的「文件覆盖默认值」机制自动合并，
 // 避免整结构体序列化带来的键名（camelCase）与 mapstructure 不一致问题。
-//
-// 注意：APIKey 等敏感字段会以明文形式落盘到本地配置文件，
-// 请勿将包含密钥的配置文件提交到版本库。
 func (c *Config) Save() error {
 	if c.ConfigFilePath == "" {
 		return fmt.Errorf("未确定配置文件路径，无法保存")
@@ -380,15 +378,6 @@ func (c *Config) Save() error {
 			"pythonBin":          c.TrendShift.PythonBin,
 			"runScript":          c.TrendShift.RunScript,
 			"autoRefreshMinutes": c.TrendShift.AutoRefreshMinutes,
-		},
-		"ai": map[string]any{
-			"enabled":     c.AI.Enabled,
-			"protocol":    c.AI.Protocol,
-			"baseURL":     c.AI.BaseURL,
-			"apiKey":      c.AI.APIKey,
-			"model":       c.AI.Model,
-			"maxTokens":   c.AI.MaxTokens,
-			"timeoutSec":  c.AI.TimeoutSec,
 		},
 	}
 	data, err := yamlMarshal(doc)

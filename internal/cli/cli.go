@@ -23,6 +23,7 @@ import (
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
+	"workbench/internal/store"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 	"workbench/internal/web"
@@ -146,7 +147,21 @@ func run(_ context.Context, f *flags) error {
 	// 这里在全部挂载完成后再把系统管理移到最末，保证它始终位于左侧导航最下方。
 	navSvc.MoveToEnd("group.system")
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc)
+	// 打开本地 SQLite 存储（配置/密钥库）。失败不阻断启动，降级为 nil，
+	// 届时 AI 配置回退到只读 config.yaml，由 app.Shutdown 负责关闭。
+	dbPath := cfg.ResolveSQLitePath()
+	st, err := store.Open(dbPath, store.DefaultKeyProvider)
+	if err != nil {
+		logger.Warn().
+			Str("path", dbPath).
+			Err(err).
+			Msg("SQLite 库打开失败，AI 配置将回退到 config.yaml（只读）")
+		st = nil
+	} else {
+		logger.Info().Str("path", dbPath).Msg("SQLite 库已就绪")
+	}
+
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

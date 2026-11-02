@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"workbench/internal/gpu"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
+	"workbench/internal/store"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 )
@@ -34,6 +36,8 @@ type App struct {
 	ts    *trendshift.Service
 	ports *ports.Service
 	gpu   *gpu.Service
+	// store 本地 SQLite 存储（配置/密钥库）。为 nil 时 AI 配置降级为只读配置文件。
+	store *store.Store
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
@@ -47,6 +51,7 @@ func New(
 	ts *trendshift.Service,
 	portSvc *ports.Service,
 	gpuSvc *gpu.Service,
+	st *store.Store,
 ) *App {
 	return &App{
 		cfg:   cfg,
@@ -55,6 +60,7 @@ func New(
 		ts:    ts,
 		ports: portSvc,
 		gpu:   gpuSvc,
+		store: st,
 	}
 }
 
@@ -65,6 +71,12 @@ func (a *App) Startup(ctx context.Context) {
 		Str("app", a.cfg.App.Name).
 		Str("version", version.String()).
 		Msg("工作台已启动")
+
+	// 从 SQLite 装载已保存的 AI 配置（含解密后的 API Key），使内存配置即时生效；
+	// 若 store 未就绪（打开失败）则沿用 config.yaml 回退值。
+	// 首次运行且 config.yaml 已有 AI 配置时，先做一次迁移将其加密写入 SQLite。
+	a.migrateAIFromConfig()
+	a.loadAIFromStoreIntoConfig()
 
 	// 若配置了自动采集间隔，启动后台定时更新榜单
 	a.startAutoRefresh()
@@ -79,6 +91,12 @@ func (a *App) Shutdown(ctx context.Context) {
 	// 释放 PDH 查询句柄
 	if err := a.gpu.Close(); err != nil {
 		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
+	}
+	// 关闭本地 SQLite 库
+	if a.store != nil {
+		if err := a.store.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭 SQLite 库失败")
+		}
 	}
 	a.log.Info().Msg("工作台正在退出")
 }
@@ -285,6 +303,9 @@ type AppSettings struct {
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
+//
+// AI 配置优先从 SQLite 读取（含解密后的 API Key）；若 store 未就绪则回退到
+// config.yaml。榜单相关字段始终来自 config.yaml。
 func (a *App) GetSettings() AppSettings {
 	script := a.cfg.TrendShift.RunScript
 	if script == "" {
@@ -292,15 +313,7 @@ func (a *App) GetSettings() AppSettings {
 		script = a.ts.DerivedScriptPath()
 	}
 	return AppSettings{
-		AI: AISettings{
-			Enabled:    a.cfg.AI.Enabled,
-			Protocol:   a.cfg.AI.Protocol,
-			BaseURL:    a.cfg.AI.BaseURL,
-			APIKey:     a.cfg.AI.APIKey,
-			Model:      a.cfg.AI.Model,
-			MaxTokens:  a.cfg.AI.MaxTokens,
-			TimeoutSec: a.cfg.AI.TimeoutSec,
-		},
+		AI:                 a.getAISettings(),
 		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
 		SnapshotPath:       a.ts.SnapshotPath(),
 		ScriptPath:         script,
@@ -308,10 +321,17 @@ func (a *App) GetSettings() AppSettings {
 	}
 }
 
-// SaveSettings 持久化设置（AI 配置 + 榜单自动更新间隔）到配置文件。
+// SaveSettings 持久化设置。
 //
-// 保存后即时生效：AI 配置下一次调用即使用新值；自动更新间隔变化会重启后台定时器。
+// AI 配置（含 API Key 加密）写入 SQLite；榜单自动更新间隔仍写入 config.yaml。
+// 保存后 AI 配置即时生效（内存 cfg.AI 同步更新），自动更新间隔变化会重启后台定时器。
 func (a *App) SaveSettings(s AppSettings) error {
+	// 1) AI 配置 → SQLite（apiKey 加密落库，明文不落盘）。store 不可用时降级：
+	//    仅记录告警，不阻断后面的「榜单自动更新间隔 → config.yaml」等设置。
+	if err := a.saveAIToStore(s.AI); err != nil {
+		a.log.Warn().Err(err).Msg("保存 AI 配置失败（已跳过，不影响其他设置）")
+	}
+	// 内存配置即时生效，供 aiClient / AIInterpretRepo 等使用
 	a.cfg.AI = config.AI{
 		Enabled:    s.AI.Enabled,
 		Protocol:   s.AI.Protocol,
@@ -321,9 +341,10 @@ func (a *App) SaveSettings(s AppSettings) error {
 		MaxTokens:  s.AI.MaxTokens,
 		TimeoutSec: s.AI.TimeoutSec,
 	}
+
+	// 2) 榜单自动更新间隔 → config.yaml
 	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
 	a.cfg.Normalize()
-
 	if err := a.cfg.Save(); err != nil {
 		a.log.Warn().Err(err).Msg("保存配置失败")
 		return err
@@ -334,6 +355,147 @@ func (a *App) SaveSettings(s AppSettings) error {
 
 	a.log.Info().Msg("设置已保存")
 	return nil
+}
+
+// aiSettingsStored 写入 SQLite settings 表的 AI 非密字段结构（不含 apiKey）。
+type aiSettingsStored struct {
+	Enabled    bool   `json:"enabled"`
+	Protocol   string `json:"protocol"`
+	BaseURL    string `json:"baseURL"`
+	Model      string `json:"model"`
+	MaxTokens  int    `json:"maxTokens"`
+	TimeoutSec int    `json:"timeoutSec"`
+}
+
+// aiToStored 把 AI 视图模型映射为可落库的「非密字段」结构（剔除 API Key）。
+func aiToStored(ai AISettings) aiSettingsStored {
+	return aiSettingsStored{
+		Enabled:    ai.Enabled,
+		Protocol:   ai.Protocol,
+		BaseURL:    ai.BaseURL,
+		Model:      ai.Model,
+		MaxTokens:  ai.MaxTokens,
+		TimeoutSec: ai.TimeoutSec,
+	}
+}
+
+// storedToAI 把落库的非密字段还原为 AI 视图模型（API Key 另行填充）。
+func storedToAI(s aiSettingsStored) AISettings {
+	return AISettings{
+		Enabled:    s.Enabled,
+		Protocol:   s.Protocol,
+		BaseURL:    s.BaseURL,
+		Model:      s.Model,
+		MaxTokens:  s.MaxTokens,
+		TimeoutSec: s.TimeoutSec,
+	}
+}
+
+// getAISettings 从 SQLite 读取 AI 配置；store 未就绪或尚无记录时回退到 config.yaml。
+//
+// 读取策略：若 settings 表存在 AI 记录则以其非密字段为准，并用 secrets 表中
+// 解密的 API Key 覆盖；否则整体回退到内存中由 config.yaml 载入的值。
+func (a *App) getAISettings() AISettings {
+	base := AISettings{
+		Enabled:    a.cfg.AI.Enabled,
+		Protocol:   a.cfg.AI.Protocol,
+		BaseURL:    a.cfg.AI.BaseURL,
+		APIKey:     a.cfg.AI.APIKey,
+		Model:      a.cfg.AI.Model,
+		MaxTokens:  a.cfg.AI.MaxTokens,
+		TimeoutSec: a.cfg.AI.TimeoutSec,
+	}
+	if a.store == nil {
+		return base
+	}
+	if blob, ok, err := a.store.GetSetting(store.SettingAI); err != nil {
+		a.log.Warn().Err(err).Msg("读取 AI 设置失败，回退 config.yaml")
+	} else if ok {
+		var saved aiSettingsStored
+		if jsonErr := json.Unmarshal([]byte(blob), &saved); jsonErr == nil {
+			base = storedToAI(saved)
+		} else {
+			a.log.Warn().Err(jsonErr).Msg("解析 AI 设置失败，回退 config.yaml")
+		}
+	}
+	if key, ok, err := a.store.GetSecret(store.SecretAIKey); err != nil {
+		a.log.Warn().Err(err).Msg("读取 AI 密钥失败，回退 config.yaml")
+	} else if ok {
+		base.APIKey = key
+	}
+	return base
+}
+
+// saveAIToStore 把 AI 配置写入 SQLite：非密字段存 settings 表，apiKey 加密存 secrets 表。
+//
+// apiKey 为空时删除已有密钥（用户清空），避免遗留旧密文。
+func (a *App) saveAIToStore(ai AISettings) error {
+	if a.store == nil {
+		return fmt.Errorf("本地数据库未就绪，无法保存 AI 配置（请检查 SQLite 库路径权限）")
+	}
+	blob, err := json.Marshal(aiToStored(ai))
+	if err != nil {
+		return fmt.Errorf("序列化 AI 配置失败: %w", err)
+	}
+	if err := a.store.PutSetting(store.SettingAI, string(blob)); err != nil {
+		return err
+	}
+	if ai.APIKey != "" {
+		if err := a.store.PutSecret(store.SecretAIKey, ai.APIKey); err != nil {
+			return err
+		}
+	} else if err := a.store.DeleteSecret(store.SecretAIKey); err != nil {
+		return err
+	}
+	return nil
+}
+
+// migrateAIFromConfig 在 store 可用且 SQLite 尚无 AI 记录时，把 config.yaml 中的
+// AI 配置（含 apiKey）一次性迁入 SQLite 并加密落库；之后以 SQLite 为准。
+// 这样用户升级后无需手动点一次「保存」，旧明文 config.yaml 密钥即被加密接管。
+func (a *App) migrateAIFromConfig() {
+	if a.store == nil {
+		return
+	}
+	if _, ok, err := a.store.GetSetting(store.SettingAI); err == nil && ok {
+		return // 已迁移过，跳过
+	}
+	c := a.cfg.AI
+	// 仅当 config.yaml 里确有用户配置（开关已开或填了密钥）才迁移，避免写入全空记录
+	if !c.Enabled && c.APIKey == "" {
+		return
+	}
+	if err := a.saveAIToStore(AISettings{
+		Enabled:    c.Enabled,
+		Protocol:   c.Protocol,
+		BaseURL:    c.BaseURL,
+		APIKey:     c.APIKey,
+		Model:      c.Model,
+		MaxTokens:  c.MaxTokens,
+		TimeoutSec: c.TimeoutSec,
+	}); err != nil {
+		a.log.Warn().Err(err).Msg("首次迁移 AI 配置到 SQLite 失败，回退为读取 config.yaml")
+	} else {
+		a.log.Info().Msg("已将 config.yaml 中的 AI 配置迁移至本机 SQLite（加密）")
+	}
+}
+
+// loadAIFromStoreIntoConfig 在启动时把 SQLite 中的 AI 配置载入内存（a.cfg.AI），
+// 使 aiClient 等直接使用已保存值；store 未就绪时保持 config.yaml 回退值。
+func (a *App) loadAIFromStoreIntoConfig() {
+	if a.store == nil {
+		return
+	}
+	s := a.getAISettings()
+	a.cfg.AI = config.AI{
+		Enabled:    s.Enabled,
+		Protocol:   s.Protocol,
+		BaseURL:    s.BaseURL,
+		APIKey:     s.APIKey,
+		Model:      s.Model,
+		MaxTokens:  s.MaxTokens,
+		TimeoutSec: s.TimeoutSec,
+	}
 }
 
 // aiClient 按当前配置构造 AI 客户端（懒校验密钥）。

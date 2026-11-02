@@ -92,13 +92,17 @@ db:
 #
 # baseURL / model 留空时按协议使用官方默认地址与默认模型；
 # 国内兼容厂商通常只需把 baseURL 改成各自网关（如 https://api.deepseek.com/v1）。
+# AI 配置（ai）
+# 仅作为首次运行的迁移来源：应用启动时会把本段读入内存并写入本机 SQLite（apiKey 加密落库），
+# 之后以 SQLite 为准，本文件不再承担密钥存储、也不再被写回。
+# 若 SQLite 不可用（如权限问题），则回退为只读本段。
 ai:
   # 总开关：关闭后前端不会暴露「AI 解读」等入口
   enabled: false
   protocol: openai
   # 接口基址；留空=协议官方默认。国内厂商示例：https://api.deepseek.com/v1
   baseURL: ""
-  # 鉴权密钥；仅保存在本地配置文件，请勿提交到版本库
+  # 鉴权密钥：首次迁移后实际存于本机 SQLite（加密），请勿提交携带真实密钥的变体到版本库
   apiKey: ""
   # 模型标识；留空=协议默认（如 openai 默认 gpt-4o-mini）
   model: ""

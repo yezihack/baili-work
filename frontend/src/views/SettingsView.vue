@@ -6,7 +6,8 @@
  *   1. AI 大模型接入（多协议：OpenAI 兼容 / Anthropic / Gemini）
  *   2. GitHub 榜单自动更新间隔
  *
- * 所有改动通过后端 SaveSettings 写回本地配置文件（configs/config.yaml）。
+ * 所有改动通过后端 SaveSettings 持久化：AI 配置（含密钥加密）写入本地 SQLite 库，
+ * 榜单自动更新间隔写入本地配置文件（configs/config.yaml）。
  */
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -104,7 +105,7 @@ onMounted(load)
     <div class="mx-auto max-w-3xl px-6 py-6">
       <h1 class="text-lg font-semibold text-slate-100">基础设置</h1>
       <p class="mt-1 text-xs text-slate-400">
-        配置 AI 大模型接入与 GitHub 榜单自动更新。改动会写入本地配置文件。
+        配置 AI 大模型接入与 GitHub 榜单自动更新。AI 配置（含密钥）加密后存入本机 SQLite，其他设置写入本地配置文件。
       </p>
 
       <el-skeleton v-if="loading" :rows="10" animated />
@@ -146,7 +147,7 @@ onMounted(load)
                 v-model="form.ai.apiKey"
                 type="password"
                 show-password
-                placeholder="仅保存在本地配置文件，请勿提交到版本库"
+                placeholder="加密保存于本机 SQLite，无需担心明文泄露"
                 class="!w-full"
               />
             </el-form-item>
@@ -207,7 +208,7 @@ onMounted(load)
           <el-button type="primary" :loading="saving" @click="onSave">保存设置</el-button>
           <el-button @click="load">重置</el-button>
           <span class="text-xs text-slate-500">
-            API Key 以明文写入本地配置文件，请勿提交到版本库。
+            API Key 已加密存入本机 SQLite，不会以明文写入配置文件。
           </span>
         </div>
       </div>

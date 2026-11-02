@@ -10,7 +10,9 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -48,13 +50,26 @@ CREATE TABLE IF NOT EXISTS journal (
 type Store struct {
 	db   *sql.DB
 	path string
+	kp   KeyProvider
 }
+
+// 配置/密钥在 settings / secrets 表中的主键。
+const (
+	// SettingAI 存放 AI 设置（非密字段）的 KV 键。
+	SettingAI = "ai"
+	// SecretAIKey 存放 AI API Key（加密）的 secrets 主键。
+	SecretAIKey = "ai.apiKey"
+)
 
 // Open 打开（必要时创建）位于 path 的 SQLite 库，并初始化表结构。
 //
 // path 为驱动名 "sqlite"（modernc.org/sqlite 注册）对应的数据源名；
 // 传相对或绝对文件路径均可，库文件不存在时自动创建。
-func Open(path string) (*Store, error) {
+// kp 为密钥提供方（nil 时使用内置静态密钥 DefaultKeyProvider）。
+func Open(path string, kp KeyProvider) (*Store, error) {
+	if kp == nil {
+		kp = DefaultKeyProvider
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("打开 SQLite 库 %s 失败: %w", path, err)
@@ -67,7 +82,82 @@ func Open(path string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("初始化 SQLite 表结构失败: %w", err)
 	}
-	return &Store{db: db, path: path}, nil
+	return &Store{db: db, path: path, kp: kp}, nil
+}
+
+// GetSetting 读取 KV 设置；不存在时 ok=false、返回空串。
+func (s *Store) GetSetting(k string) (string, bool, error) {
+	var v string
+	err := s.db.QueryRow("SELECT v FROM settings WHERE k = ?", k).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("读取设置 %s 失败: %w", k, err)
+	}
+	return v, true, nil
+}
+
+// PutSetting 写入/覆盖 KV 设置（自动刷新 updated_at）。
+func (s *Store) PutSetting(k, v string) error {
+	if _, err := s.db.Exec(
+		"INSERT INTO settings(k, v, updated_at) VALUES(?, ?, ?) "+
+			"ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at",
+		k, v, time.Now().UTC()); err != nil {
+		return fmt.Errorf("写入设置 %s 失败: %w", k, err)
+	}
+	return nil
+}
+
+// GetSecret 读取并解密命名密钥；不存在时 ok=false、返回空串。
+func (s *Store) GetSecret(name string) (string, bool, error) {
+	var ct, nonce []byte
+	err := s.db.QueryRow(
+		"SELECT ciphertext, nonce FROM secrets WHERE name = ?", name,
+	).Scan(&ct, &nonce)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("读取密钥 %s 失败: %w", name, err)
+	}
+	key, err := s.kp.DeriveKey()
+	if err != nil {
+		return "", false, fmt.Errorf("派生密钥失败: %w", err)
+	}
+	pt, err := decrypt(key, ct, nonce)
+	if err != nil {
+		return "", false, fmt.Errorf("解密密钥 %s 失败: %w", name, err)
+	}
+	return string(pt), true, nil
+}
+
+// PutSecret 加密并写入命名密钥（明文不落盘）。
+func (s *Store) PutSecret(name, plaintext string) error {
+	key, err := s.kp.DeriveKey()
+	if err != nil {
+		return fmt.Errorf("派生密钥失败: %w", err)
+	}
+	ct, nonce, err := Seal(key, []byte(plaintext))
+	if err != nil {
+		return fmt.Errorf("加密密钥 %s 失败: %w", name, err)
+	}
+	if _, err := s.db.Exec(
+		"INSERT INTO secrets(name, ciphertext, nonce, updated_at) VALUES(?, ?, ?, ?) "+
+			"ON CONFLICT(name) DO UPDATE SET ciphertext = excluded.ciphertext, "+
+			"nonce = excluded.nonce, updated_at = excluded.updated_at",
+		name, ct, nonce, time.Now().UTC()); err != nil {
+		return fmt.Errorf("写入密钥 %s 失败: %w", name, err)
+	}
+	return nil
+}
+
+// DeleteSecret 删除命名密钥（如用户清空 API Key）。
+func (s *Store) DeleteSecret(name string) error {
+	if _, err := s.db.Exec("DELETE FROM secrets WHERE name = ?", name); err != nil {
+		return fmt.Errorf("删除密钥 %s 失败: %w", name, err)
+	}
+	return nil
 }
 
 // Close 关闭数据库连接。
@@ -76,14 +166,4 @@ func (s *Store) Close() error {
 		return nil
 	}
 	return s.db.Close()
-}
-
-// DB 暴露底层 *sql.DB，供 P1 业务方法（settings/secrets/journal CRUD）直接使用。
-func (s *Store) DB() *sql.DB {
-	return s.db
-}
-
-// Path 返回当前库文件路径。
-func (s *Store) Path() string {
-	return s.path
 }
