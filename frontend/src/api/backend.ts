@@ -21,6 +21,7 @@ import {
   UpdateTrendData,
   AIInterpretRepo,
   AIChat,
+  FillPendingInterpretations,
   GetSettings,
   SaveSettings,
   TestAISettings,
@@ -48,7 +49,7 @@ import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuSnapshot } from '@/types/gpu'
 
-import type { AppSettings, UpdateResult } from '@/types/settings'
+import type { AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
 import type { AIInterpretResult } from '@/types/trendshift'
 
@@ -138,14 +139,24 @@ export async function refreshTrendData(): Promise<TrendMeta> {
 }
 
 /**
- * 更新 GitHub 榜单数据：后端运行采集脚本并重新加载快照。
+ * 更新 GitHub 榜单数据：后端 Go 采集器抓取 trendshift.io 并写入本地数据库。
  *
- * 这是「点击更新 / 自动更新」的核心调用；返回脚本输出与最新元信息，
+ * 这是「点击更新 / 自动更新」的核心调用；返回采集摘要与最新元信息，
  * 失败时通过 result.error / result.success 表达，不抛异常（便于前端展示日志）。
  */
 export async function updateTrendData(): Promise<UpdateResult> {
   const raw = await UpdateTrendData()
   return raw as unknown as UpdateResult
+}
+
+/**
+ * 批量为待补写的仓库生成中文解读（AI 能力需在设置中启用并配置）。
+ *
+ * limit 为本次最多处理的仓库数；单个仓库失败不影响其余仓库。
+ */
+export async function fillPendingInterpretations(limit: number): Promise<FillInterpretResult> {
+  const raw = await FillPendingInterpretations(limit)
+  return raw as unknown as FillInterpretResult
 }
 
 /** 用系统默认浏览器打开链接 */

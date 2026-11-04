@@ -19,6 +19,7 @@ import (
 
 	"workbench/internal/app"
 	"workbench/internal/config"
+	"workbench/internal/duckdb"
 	"workbench/internal/gpu"
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
@@ -109,7 +110,22 @@ func run(_ context.Context, f *flags) error {
 	// ---------------------------------------------------------------------
 	// 业务模块挂载点
 	// ---------------------------------------------------------------------
-	trendSvc := trendshift.New(cfg.TrendShift.SnapshotPath)
+
+	// DuckDB 分析/榜单库（P2 新增，P3 起为采集写入目标）：
+	// 打开（必要时创建）配置指向的库文件，采集器把抓到的数据写进去。
+	// 打开失败（未启用 CGO 构建 / 路径不可写 / 文件损坏）仅告警，
+	// 传 nil 让 Service 回退 JSON 快照读取（只读场景仍可用）。
+	duckDBPath := cfg.ResolveDuckDBPath()
+	var duckDB *duckdb.DB
+	if db, openErr := duckdb.Open(duckDBPath); openErr != nil {
+		logger.Warn().Str("path", duckDBPath).Err(openErr).
+			Msg("DuckDB 打开失败，榜单读取回退 JSON 快照（采集更新将不可用）")
+	} else {
+		duckDB = db
+		logger.Info().Str("path", duckDBPath).Msg("DuckDB 库已就绪")
+	}
+
+	trendSvc := trendshift.New(cfg.TrendShift.SnapshotPath, duckDB)
 	// 本模块自带分组节点，挂到根（parentID 为空）；若只想挂到已有分组，
 	// 把 parentID 换成目标分组 ID、并改为传 trendshift.PageNodes() 即可。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {

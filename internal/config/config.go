@@ -50,18 +50,25 @@ type UI struct {
 
 // TrendShift 榜单数据源配置。
 //
-// 数据由 Agent 侧采集脚本（trendshift-data/scripts/run_sync.py）生成，
-// 桌面应用既可以直接读取导出的 JSON 快照（RefreshTrendData），
-// 也可以通过 UpdateTrendData 反向驱动该脚本重新采集。
+// 数据由应用内置的 Go 采集器（internal/collector）抓取，写入 DuckDB；
+// 桌面应用优先直读 DuckDB，JSON 快照仅作兼容兜底。
+//
+// 原有的 pythonBin / runScript（外部 Python 采集脚本）已随 P3 的 Go 采集器
+// 落地而移除——采集不再依赖外部进程。旧配置文件里的这两个键会被静默忽略
+// （viper 未启用 ErrorUnused），不影响加载；P5 统一清理 config.yaml 时
+// 会从示例文件中移除相关说明。
 type TrendShift struct {
-	// SnapshotPath 快照 JSON 的绝对路径；为空则用内置默认路径
+	// SnapshotPath 快照 JSON 的绝对路径；为空则用内置默认路径。
+	// 仅作 DuckDB 不可用时的兜底读取路径。
 	SnapshotPath string `mapstructure:"snapshotPath"`
-	// PythonBin 运行采集脚本的 Python 解释器；为空用 "python"
-	PythonBin string `mapstructure:"pythonBin"`
-	// RunScript 采集脚本（run_sync.py）的绝对路径；为空则按快照路径推导
-	RunScript string `mapstructure:"runScript"`
 	// AutoRefreshMinutes 自动采集间隔（分钟）；<=0 表示关闭自动更新
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
+	// DuckDBPath 分析/榜单库（DuckDB）路径 —— spec D4 约定的配置键。
+	//
+	// 与 DB.DuckDBPath 是同一个东西的两种写法，此处为兼容 spec D4 / ticket 03
+	// 而保留的别名：ResolveDuckDBPath 按「db.duckdbPath > trendshift.duckdbPath > 默认」
+	// 取值，两者只配其一即可（db 段优先）。
+	DuckDBPath string `mapstructure:"duckdbPath"`
 }
 
 // DB 本地数据库配置（重构后的双库层）。
@@ -138,9 +145,8 @@ func Default() *Config {
 			HomeViewKey:      "home",
 		},
 		TrendShift: TrendShift{
-			PythonBin:          "python",
-			RunScript:          "",
 			AutoRefreshMinutes: 0,
+			DuckDBPath:         "",
 		},
 		DB: DB{
 			SQLitePath: "",
@@ -148,11 +154,11 @@ func Default() *Config {
 		},
 		AI: AI{
 			Enabled:    false,
-			Protocol:  "openai",
-			BaseURL:   "",
-			APIKey:    "",
-			Model:     "",
-			MaxTokens: 1024,
+			Protocol:   "openai",
+			BaseURL:    "",
+			APIKey:     "",
+			Model:      "",
+			MaxTokens:  1024,
 			TimeoutSec: 60,
 		},
 	}
@@ -160,8 +166,8 @@ func Default() *Config {
 
 // 各协议的默认接口地址与默认模型（BaseURL / Model 为空时回退到此）。
 const (
-	DefaultOpenAIBaseURL   = "https://api.openai.com/v1"
-	DefaultOpenAIModel     = "gpt-4o-mini"
+	DefaultOpenAIBaseURL    = "https://api.openai.com/v1"
+	DefaultOpenAIModel      = "gpt-4o-mini"
 	DefaultAnthropicBaseURL = "https://api.anthropic.com"
 	DefaultAnthropicModel   = "claude-3-5-haiku-latest"
 	DefaultGeminiBaseURL    = "https://generativelanguage.googleapis.com"
@@ -170,9 +176,9 @@ const (
 
 // Protocol 常量。
 const (
-	ProtocolOpenAI   = "openai"
+	ProtocolOpenAI    = "openai"
 	ProtocolAnthropic = "anthropic"
-	ProtocolGemini   = "gemini"
+	ProtocolGemini    = "gemini"
 )
 
 // 双库默认路径（config.yaml 中 db.sqlitePath / db.duckdbPath 为空时回退）。
@@ -195,10 +201,24 @@ func (c *Config) ResolveSQLitePath() string {
 
 // ResolveDuckDBPath 返回分析/榜单库（DuckDB）文件的实际路径。
 //
-// 解析逻辑同 ResolveSQLitePath：viper 已合并环境变量（WORKBENCH_DB_DUCKDBPATH）
-// 与配置文件，本方法仅做空值回退到默认 ./trendshift.duckdb。
+// 优先级：db.duckdbPath > trendshift.duckdbPath（spec D4 的原始写法）> 默认。
+//
+// 两个配置键都可用，且各自都能被环境变量覆盖：
+//
+//	db.duckdbPath           ← WORKBENCH_DB_DUCKDBPATH
+//	trendshift.duckdbPath   ← WORKBENCH_TRENDSHIFT_DUCKDB
+//
+// viper 的 AutomaticEnv 只认「键路径 → 下划线」这一种映射，对 trendshift.duckdbPath
+// 会去找 WORKBENCH_TRENDSHIFT_DUCKDBPATH 而非 spec 写的 WORKBENCH_TRENDSHIFT_DUCKDB，
+// 故在此显式 BindEnv 两个名字，两个环境变量都能生效。
 func (c *Config) ResolveDuckDBPath() string {
-	return resolveDBPath(c.DB.DuckDBPath, DefaultDuckDBPath)
+	if c.DB.DuckDBPath != "" {
+		return c.DB.DuckDBPath
+	}
+	if c.TrendShift.DuckDBPath != "" {
+		return c.TrendShift.DuckDBPath
+	}
+	return DefaultDuckDBPath
 }
 
 // resolveDBPath 在字段为空时回退到内置默认路径，否则原样返回。
@@ -230,9 +250,8 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ui.sidebarCollapsed", def.UI.SidebarCollapsed)
 	v.SetDefault("ui.homeViewKey", def.UI.HomeViewKey)
 	v.SetDefault("trendshift.snapshotPath", def.TrendShift.SnapshotPath)
-	v.SetDefault("trendshift.pythonBin", def.TrendShift.PythonBin)
-	v.SetDefault("trendshift.runScript", def.TrendShift.RunScript)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
+	v.SetDefault("trendshift.duckdbPath", def.TrendShift.DuckDBPath)
 	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)
 	v.SetDefault("db.duckdbPath", def.DB.DuckDBPath)
 	v.SetDefault("ai.enabled", def.AI.Enabled)
@@ -268,6 +287,11 @@ func Load(path string) (*Config, error) {
 	v.SetEnvPrefix(envPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
+	// spec D4 约定 trendshift.duckdbPath 的环境变量名是 WORKBENCH_TRENDSHIFT_DUCKDB，
+	// 而 AutomaticEnv 的键路径映射会去找 WORKBENCH_TRENDSHIFT_DUCKDBPATH。
+	// 这里把两个名字都绑上，两个写法都能生效。
+	_ = v.BindEnv("trendshift.duckdbPath", "WORKBENCH_TRENDSHIFT_DUCKDB")
+	_ = v.BindEnv("db.duckdbPath", "WORKBENCH_DB_DUCKDBPATH")
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
@@ -331,9 +355,6 @@ func (c *Config) normalize() {
 	if c.UI.HomeViewKey == "" {
 		c.UI.HomeViewKey = "home"
 	}
-	if c.TrendShift.PythonBin == "" {
-		c.TrendShift.PythonBin = "python"
-	}
 	if c.TrendShift.AutoRefreshMinutes < 0 {
 		c.TrendShift.AutoRefreshMinutes = 0
 	}
@@ -364,8 +385,10 @@ func (c *Config) Normalize() {
 
 // Save 将当前配置中「用户可编辑」的部分写回 ConfigFilePath（YAML 格式）。
 //
-// 仅持久化 trendshift 全量字段：AI 配置（含 API Key）自 P1 起改存本地 SQLite
+// 仅持久化 trendshift 全量字段 + db 段：AI 配置（含 API Key）自 P1 起改存本地 SQLite
 // （workbench.db），密钥以 AES-GCM 密文落库，明文不再写入本文件，因此此处不再写 ai 段。
+// db 段必须一起写回：桌面应用双击启动时库文件默认落在 exe 旁边，用户通常会显式
+// 配置绝对路径，若这里漏写，用户在设置页保存一次就会把路径配置抹掉。
 // 其余字段继续走默认值/环境变量，由 Load 的「文件覆盖默认值」机制自动合并，
 // 避免整结构体序列化带来的键名（camelCase）与 mapstructure 不一致问题。
 func (c *Config) Save() error {
@@ -375,9 +398,12 @@ func (c *Config) Save() error {
 	doc := map[string]any{
 		"trendshift": map[string]any{
 			"snapshotPath":       c.TrendShift.SnapshotPath,
-			"pythonBin":          c.TrendShift.PythonBin,
-			"runScript":          c.TrendShift.RunScript,
 			"autoRefreshMinutes": c.TrendShift.AutoRefreshMinutes,
+			"duckdbPath":         c.TrendShift.DuckDBPath,
+		},
+		"db": map[string]any{
+			"sqlitePath": c.DB.SQLitePath,
+			"duckdbPath": c.DB.DuckDBPath,
 		},
 	}
 	data, err := yamlMarshal(doc)

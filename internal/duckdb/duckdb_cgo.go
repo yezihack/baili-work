@@ -5,9 +5,10 @@
 // 本文件仅在带 -tags duckdb 构建时参与编译，引入 CGO 绑定
 // github.com/duckdb/duckdb-go/v2，取代外部 Python 采集（见 spec D3）。
 // 构建前需在各目标平台准备 C 工具链：
-//   Windows: TDM-GCC / MSYS2 (gcc)
-//   macOS:   clang (Xcode Command Line Tools)
-//   Linux:   gcc
+//
+//	Windows: TDM-GCC / MSYS2 (gcc)
+//	macOS:   clang (Xcode Command Line Tools)
+//	Linux:   gcc
 //
 // 默认（不带 tag）构建走 duckdb_stub.go，不引入 CGO。
 package duckdb
@@ -35,6 +36,11 @@ func Open(path string) (*DB, error) {
 	if err := conn.Ping(); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("连接 DuckDB 库 %s 失败: %w", path, err)
+	}
+	// 幂等建表：读取既有库时无副作用；P3 Go 采集器写入新库时确保表存在。
+	if err := InitSchema(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
 	}
 	return &DB{conn: conn, path: path}, nil
 }

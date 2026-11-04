@@ -98,6 +98,10 @@ func (a *App) Shutdown(ctx context.Context) {
 			a.log.Warn().Err(err).Msg("关闭 SQLite 库失败")
 		}
 	}
+	// 关闭 DuckDB 连接（若启用）；内部对未启用构建/未打开连接安全空操作
+	if err := a.ts.Close(); err != nil {
+		a.log.Warn().Err(err).Msg("关闭 DuckDB 连接失败")
+	}
 	a.log.Info().Msg("工作台正在退出")
 }
 
@@ -228,10 +232,9 @@ func (a *App) GetTrendRepoDetail(repo string) (*trendshift.RepoDetail, error) {
 	return detail, nil
 }
 
-// RefreshTrendData 重新加载本地快照文件。
+// RefreshTrendData 重新加载本地数据（DuckDB 优先，回退 JSON 快照）。
 //
-// 注意：这里只重读本地 JSON，不触发网络抓取。
-// 真正的采集由 Agent 侧的定时任务完成，见 trendshift-data/scripts/run_sync.py。
+// 注意：这里只重读本地数据，不触发网络抓取——抓取由 UpdateTrendData 负责。
 func (a *App) RefreshTrendData() (trendshift.Meta, error) {
 	if err := a.ts.Refresh(); err != nil {
 		a.log.Warn().Err(err).Msg("重新加载 TrendShift 快照失败")
@@ -241,19 +244,16 @@ func (a *App) RefreshTrendData() (trendshift.Meta, error) {
 	return a.ts.Meta(), nil
 }
 
-// UpdateTrendData 反向驱动采集脚本重新生成数据并重新加载快照。
+// UpdateTrendData 重新采集榜单数据并写入 DuckDB，然后重新加载。
 //
-// 这是「点击更新 / 自动更新」的核心：运行 trendshift-data/scripts/run_sync.py
-// （由配置项 pythonBin / runScript 指定，均可留空走默认推导），
-// 脚本执行成功后重载本地 JSON 快照。返回脚本输出与最新元信息供前端展示。
+// 这是「点击更新 / 自动更新」的核心：Go 直接抓取 trendshift.io 的六个榜、
+// 写入 DuckDB、刷新内存模型，并导出 JSON 快照供未启用 DuckDB 的构建读取。
+// 全程不依赖外部 Python 进程。返回采集摘要与最新元信息供前端展示。
 func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	a.log.Info().
-		Str("python", a.cfg.TrendShift.PythonBin).
-		Str("script", a.cfg.TrendShift.RunScript).
-		Msg("开始更新 TrendShift 榜单数据")
+	a.log.Info().Msg("开始更新 TrendShift 榜单数据")
 
 	// 逐行向前端推送采集日志，供「更新数据」期间展示实时进度
 	onLine := func(line string) {
@@ -261,7 +261,7 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 			wailsruntime.EventsEmit(a.ctx, "trend:update:log", line)
 		}
 	}
-	res := a.ts.UpdateWithProgress(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript, onLine)
+	res := a.ts.UpdateWithProgress(ctx, onLine)
 	if a.ctx != nil {
 		// 结束标记：前端据此收起进度条（空行视为结束信号，失败时附带原因）
 		final := "更新完成"
@@ -294,12 +294,15 @@ type AISettings struct {
 }
 
 // AppSettings 设置页所需的全部配置。
+//
+// 原有的 scriptPath / pythonBin（Python 采集脚本相关）已随 P3 的 Go 采集器落地而移除——
+// 采集不再依赖外部 Python 进程。config.yaml 中对应的 trendshift.runScript /
+// trendshift.pythonBin 字段仍保留（不再被读取），以便旧配置文件继续可用；
+// P5 统一清理 config.yaml 时再一并移除。
 type AppSettings struct {
 	AI                 AISettings `json:"ai"`
 	AutoRefreshMinutes int        `json:"autoRefreshMinutes"`
 	SnapshotPath       string     `json:"snapshotPath"`
-	ScriptPath         string     `json:"scriptPath"`
-	PythonBin          string     `json:"pythonBin"`
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
@@ -307,17 +310,10 @@ type AppSettings struct {
 // AI 配置优先从 SQLite 读取（含解密后的 API Key）；若 store 未就绪则回退到
 // config.yaml。榜单相关字段始终来自 config.yaml。
 func (a *App) GetSettings() AppSettings {
-	script := a.cfg.TrendShift.RunScript
-	if script == "" {
-		// 仅用于前端展示推导结果，不强制文件存在
-		script = a.ts.DerivedScriptPath()
-	}
 	return AppSettings{
 		AI:                 a.getAISettings(),
 		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
 		SnapshotPath:       a.ts.SnapshotPath(),
-		ScriptPath:         script,
-		PythonBin:          a.cfg.TrendShift.PythonBin,
 	}
 }
 
@@ -509,28 +505,6 @@ func (a *App) aiClient() (ai.Client, error) {
 	return ai.New(a.cfg.AI)
 }
 
-// buildInterpretPrompt 构造「AI 解读」仓库的提示词。
-func buildInterpretPrompt(repo, language, description string, stars int64) string {
-	var sb strings.Builder
-	sb.WriteString("你是一个经验丰富的开发者，请用简体中文介绍下面这个 GitHub 开源仓库。\n\n")
-	sb.WriteString("要求：\n")
-	sb.WriteString("严格按以下两行格式输出，不要 Markdown 标题、不要多余内容，总长度控制在 120 字以内：\n")
-	sb.WriteString("介绍：<一两句话说明它是什么、主要用途>\n")
-	sb.WriteString("解决了：<一句话说明它解决了什么实际问题，比官方描述更接地气>\n\n")
-	sb.WriteString("仓库信息：\n")
-	fmt.Fprintf(&sb, "- 仓库：%s\n", repo)
-	if language != "" {
-		fmt.Fprintf(&sb, "- 主要语言：%s\n", language)
-	}
-	if stars > 0 {
-		fmt.Fprintf(&sb, "- Star 数：%d\n", stars)
-	}
-	if description != "" {
-		fmt.Fprintf(&sb, "- 官方描述：%s\n", description)
-	}
-	return sb.String()
-}
-
 // AIInterpretResult 单仓库 AI 解读结果。
 type AIInterpretResult struct {
 	// Text 模型原始输出（弹窗全文展示）
@@ -541,38 +515,11 @@ type AIInterpretResult struct {
 	ProblemSolvedZh string `json:"problem_solved_zh"`
 }
 
-// parseInterpretText 从模型输出里解析「介绍：…」「解决了：…」两行。
-// 解析失败时整体作为 DescriptionZh 返回，保证信息不丢。
-func parseInterpretText(text string) (descZh, problemZh string) {
-	normalize := func(v, prefix string) string {
-		v = strings.TrimSpace(strings.TrimPrefix(v, prefix))
-		v = strings.TrimLeft(v, "：:")
-		return strings.TrimSpace(v)
-	}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		line = strings.TrimLeft(line, "-*• ")
-		switch {
-		case strings.HasPrefix(line, "介绍"):
-			if v := normalize(line, "介绍"); v != "" {
-				descZh = v
-			}
-		case strings.HasPrefix(line, "解决了"):
-			if v := normalize(line, "解决了"); v != "" {
-				problemZh = v
-			}
-		}
-	}
-	if descZh == "" {
-		descZh = strings.TrimSpace(text)
-	}
-	return descZh, problemZh
-}
-
 // AIInterpretRepo 对榜单中的某个仓库生成中文解读。
 //
-// 生成成功后同时写入解读缓存（快照同目录 trendshift.interpretations.json），
-// 榜单/详情接口会把缓存补到缺失条目上，刷新后也不丢。
+// 生成成功后写入两处：
+//   - 解读缓存（快照同目录 trendshift.interpretations.json），榜单/详情接口会补到缺失条目上；
+//   - DuckDB 的 repo_profiles 表（best-effort，失败不影响解读本身）。
 func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (AIInterpretResult, error) {
 	client, err := a.aiClient()
 	if err != nil {
@@ -581,26 +528,24 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
 	defer cancel()
 
-	prompt := buildInterpretPrompt(repo, language, description, stars)
-	text, err := client.Chat(ctx, []ai.Message{
-		{
-			Role:    "system",
-			Content: "你是一个简洁专业的开源项目解说员，擅长用通俗中文解释技术项目。",
-		},
-		{
-			Role:    "user",
-			Content: prompt,
-		},
-	})
+	interp, err := ai.InterpretRepo(ctx, client, repo, language, description, stars)
 	if err != nil {
 		a.log.Warn().Str("repo", repo).Err(err).Msg("AI 解读失败")
 		return AIInterpretResult{}, err
 	}
 
-	descZh, problemZh := parseInterpretText(text)
-	a.ts.SetInterpretation(repo, descZh, problemZh)
+	a.ts.SetInterpretation(repo, interp.DescriptionZh, interp.ProblemSolvedZh)
+	// 同步写入 DuckDB 的 repo_profiles（best-effort）：
+	// 未启用 DuckDB 的构建或写入失败时不影响解读本身（解读已进缓存文件）。
+	if err := a.ts.SetProfileZH(repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("写入 DuckDB 画像失败（解读已缓存到本地文件）")
+	}
 	a.log.Info().Str("repo", repo).Msg("AI 解读已生成并缓存")
-	return AIInterpretResult{Text: text, DescriptionZh: descZh, ProblemSolvedZh: problemZh}, nil
+	return AIInterpretResult{
+		Text:            interp.Text,
+		DescriptionZh:   interp.DescriptionZh,
+		ProblemSolvedZh: interp.ProblemSolvedZh,
+	}, nil
 }
 
 // AIChat 通用对话入口（保留扩展：未来可做 AI 助手面板）。
@@ -614,6 +559,84 @@ func (a *App) AIChat(prompt string) (string, error) {
 	return client.Chat(ctx, []ai.Message{
 		{Role: "user", Content: prompt},
 	})
+}
+
+// FillInterpretResult 批量补全中文解读的结果。
+type FillInterpretResult struct {
+	// Total 本次处理的仓库数。
+	Total int `json:"total"`
+	// Succeeded 成功写入解读的仓库数。
+	Succeeded int `json:"succeeded"`
+	// Failed 失败的仓库数。
+	Failed int `json:"failed"`
+	// Skipped 因 AI 未启用或缺少原文而跳过的仓库数。
+	Skipped int `json:"skipped"`
+	// Errors 各仓库的失败原因（repo -> 错误）。
+	Errors map[string]string `json:"errors"`
+}
+
+// FillPendingInterpretations 为待补写解读的仓库批量生成中文解读。
+//
+// limit 为本次最多处理的仓库数（<=0 时按默认 20 条）。
+// 单个仓库失败不影响其余仓库，失败原因记入 Errors。
+//
+// 解读会同时写入两处：
+//   - DuckDB 的 repo_profiles 表（持久化，跨进程保留）
+//   - 解读缓存文件（trendshift.interpretations.json，JSON 回退路径用）
+func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error) {
+	res := FillInterpretResult{Errors: map[string]string{}}
+	if limit <= 0 {
+		limit = 20
+	}
+
+	client, err := a.aiClient()
+	if err != nil {
+		return res, err
+	}
+
+	pending, err := a.ts.PendingProfiles(limit)
+	if err != nil {
+		return res, err
+	}
+	res.Total = len(pending)
+	if len(pending) == 0 {
+		return res, nil
+	}
+
+	for _, p := range pending {
+		// 没有英文原文时模型无从判断，跳过而不是硬编。
+		if strings.TrimSpace(p.RawDescription) == "" {
+			res.Skipped++
+			continue
+		}
+		ctx, cancel := context.WithTimeout(
+			context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+		interp, err := ai.InterpretRepo(ctx, client, p.Repo, "", p.RawDescription, 0)
+		cancel()
+		if err != nil {
+			res.Failed++
+			res.Errors[p.Repo] = err.Error()
+			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("批量 AI 解读失败")
+			continue
+		}
+		if err := a.ts.SetProfileZH(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
+			res.Failed++
+			res.Errors[p.Repo] = err.Error()
+			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("写入中文解读到 DuckDB 失败")
+			continue
+		}
+		// 同步写入解读缓存，使 JSON 回退路径也能显示中文解读。
+		a.ts.SetInterpretation(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh)
+		res.Succeeded++
+	}
+
+	a.log.Info().
+		Int("total", res.Total).
+		Int("succeeded", res.Succeeded).
+		Int("failed", res.Failed).
+		Int("skipped", res.Skipped).
+		Msg("批量补全中文解读完成")
+	return res, nil
 }
 
 // TestAISettings 使用传入的表单配置做一次连通性测试。
@@ -690,7 +713,7 @@ func (a *App) startAutoRefresh() {
 func (a *App) runAutoUpdate() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	res := a.ts.Update(ctx, a.cfg.TrendShift.PythonBin, a.cfg.TrendShift.RunScript)
+	res := a.ts.Update(ctx)
 	if a.ctx != nil {
 		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）
 		wailsruntime.EventsEmit(a.ctx, "trend:updated", res.Meta)

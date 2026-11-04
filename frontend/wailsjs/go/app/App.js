@@ -14,6 +14,10 @@ export function DescribePage(arg1) {
   return window['go']['app']['App']['DescribePage'](arg1);
 }
 
+export function FillPendingInterpretations(arg1) {
+  return window['go']['app']['App']['FillPendingInterpretations'](arg1);
+}
+
 export function GetBootstrap() {
   return window['go']['app']['App']['GetBootstrap']();
 }

@@ -24,5 +24,10 @@ logs/
 # 工作台会话数据
 .workbuddy/
 
+# 本地数据库文件（运行时生成，含用户数据，绝不入库）
+*.db
+*.duckdb
+*.duckdb.wal
+
 # 本地验证截图（不随源码入库）
 screenshots/

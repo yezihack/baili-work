@@ -2,22 +2,25 @@
 //
 // 数据链路分工（重要）：
 //
-//	采集 + 中文解读  → 由 Agent 侧脚本完成，写入 DuckDB（真相源）
-//	导出快照         → 脚本同时导出 trendshift.snapshot.json（本包消费）
-//	读取 + 展示      → 本包用 bytedance/sonic 解析 JSON，经 app 层暴露给前端
+//	采集           → internal/collector 抓 trendshift.io，写入 DuckDB（真相源）
+//	中文解读       → internal/ai 生成，写入 DuckDB 的 repo_profiles
+//	导出快照       → 本包把内存模型导出为 trendshift.snapshot.json（兼容路径）
+//	读取 + 展示    → 本包经 app 层暴露给前端
 //
-// 本包刻意不引入数据库驱动、不做网络请求：
-//   - 读 DuckDB 需要 CGO，会给 Wails 的跨平台编译带来麻烦；
-//   - JSON 契约让两侧解耦，历史比对结果由 Python 侧预计算好，Go 只做搬运。
+// 读取侧有两条等价路径，产出同构的内存模型供 List/Meta/Detail 复用：
+//
+//	DuckDB（优先）→ internal/trendshift/duckdb_source.go，SQL 直查分析库；
+//	JSON（兜底）  → 用 bytedance/sonic 解析导出的快照文件。
+//
+// DuckDB 绑定是 CGO 依赖，被隔离在 internal/duckdb 的 `//go:build duckdb` 之后，
+// 默认构建不引入 CGO，走 JSON 兜底路径（见 internal/duckdb/duckdb_stub.go）。
 package trendshift
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -25,10 +28,14 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+
+	"workbench/internal/collector"
+	"workbench/internal/duckdb"
 )
 
 // ---------------------------------------------------------------------------
-// JSON 契约：与 Python 侧 run_sync.py 的 build_payload 一一对应
+// JSON 契约：与 Python 侧 run_sync.py 的 build_payload 一一对应。
+// 该契约同时是 DuckDB 读层重建内存模型时的输出格式（见 duckdb_source.go）。
 // ---------------------------------------------------------------------------
 
 // Item 单个仓库在榜单上的快照条目。
@@ -118,9 +125,17 @@ type Snapshot struct {
 type Service struct {
 	jsonPath string
 	// interpPath 中文解读缓存文件路径（与快照同目录）。
-	// 由 app 内置 AI「补全解读」功能写入，独立于 Python 侧快照，
-	// 避免与 run_sync.py 的产物互相覆盖。
+	// 由 app 内置 AI「补全解读」功能写入，独立于导出的 JSON 快照，
+	// 避免与采集流程产出的快照互相覆盖。
 	interpPath string
+
+	// duckdbDB DuckDB 分析/榜单库连接（P2 新增）。为 nil 时整体回退到 JSON 快照。
+	// 读取顺序：DuckDB 优先（库存在且有数据），失败/未配置时回退 JSON。
+	duckdbDB *duckdb.DB
+
+	// fetcher 采集函数，默认为真实网络采集。
+	// 抽出成字段是为了让单测能注入假采集器（不依赖网络）。
+	fetcher func(ctx context.Context, onProgress func(src string, count int, err error)) []collector.SourceResult
 
 	mu      sync.RWMutex
 	snap    *Snapshot
@@ -135,17 +150,29 @@ const (
 	envSnapshotPath     = "TRENDSHIFT_SNAPSHOT"
 )
 
-// New 创建服务并尝试加载快照。文件缺失不视为致命错误——
+// New 创建服务并尝试加载数据。文件缺失不视为致命错误——
 // 界面仍能启动，只是数据为空并给出提示。
-func New(path string) *Service {
-	if path == "" {
-		path = os.Getenv(envSnapshotPath)
+//
+// duckDB 为可选的 DuckDB 连接（由 cli 按 db.duckdbPath 打开后注入）：
+//   - 非 nil 且能查到数据 → 优先从 DuckDB 重建内存模型；
+//   - 为 nil 或查询失败/为空 → 回退到 JSON 快照（jsonPath）。
+//
+// 注意：DuckDB 文件不存在时调用方应传 nil（而非打开一个空库），
+// 否则空库会被误判为「已加载但无数据」，进而吞掉 JSON 回退。
+func New(jsonPath string, duckDB *duckdb.DB) *Service {
+	if jsonPath == "" {
+		jsonPath = os.Getenv(envSnapshotPath)
 	}
-	if path == "" {
-		path = defaultSnapshotPath
+	if jsonPath == "" {
+		jsonPath = defaultSnapshotPath
 	}
-	s := &Service{jsonPath: path, byID: map[string]*Board{}, interps: map[string]ZhInterp{}}
-	s.interpPath = filepath.Join(filepath.Dir(path), "trendshift.interpretations.json")
+	s := &Service{
+		jsonPath: jsonPath,
+		duckdbDB: duckDB,
+		byID:     map[string]*Board{},
+		interps:  map[string]ZhInterp{},
+	}
+	s.interpPath = filepath.Join(filepath.Dir(jsonPath), "trendshift.interpretations.json")
 	s.loadInterps()
 	_ = s.loadOnce()
 	return s
@@ -227,7 +254,20 @@ func (s *Service) loadOnce() error {
 	return s.loadLocked()
 }
 
+// loadLocked 选择数据源并加载：DuckDB 优先，失败/未配置回退 JSON 快照。
 func (s *Service) loadLocked() error {
+	if s.duckdbDB != nil {
+		if snap, err := s.loadFromDuckDB(); err == nil && snap != nil && len(snap.Boards) > 0 {
+			s.applySnapshot(snap)
+			return nil
+		}
+		// DuckDB 不可用/为空 → 回退 JSON；此处不覆盖 s.load（由 JSON 路径负责）。
+	}
+	return s.loadJSONLocked()
+}
+
+// loadJSONLocked 从 JSON 快照文件加载（历史默认路径，作为 DuckDB 的兜底）。
+func (s *Service) loadJSONLocked() error {
 	data, err := os.ReadFile(s.jsonPath)
 	if err != nil {
 		s.load = fmt.Errorf("读取快照文件失败: %w", err)
@@ -245,6 +285,12 @@ func (s *Service) loadLocked() error {
 		return s.load
 	}
 
+	s.applySnapshot(&snap)
+	return nil
+}
+
+// applySnapshot 把已解析/重建的 Snapshot 落到内存索引，并做字段规整。
+func (s *Service) applySnapshot(snap *Snapshot) {
 	s.byID = make(map[string]*Board, len(snap.Boards))
 	for i := range snap.Boards {
 		b := &snap.Boards[i]
@@ -263,9 +309,8 @@ func (s *Service) loadLocked() error {
 		}
 		s.byID[b.Source] = b
 	}
-	s.snap = &snap
+	s.snap = snap
 	s.load = nil
-	return nil
 }
 
 // Refresh 重新加载快照文件。
@@ -277,9 +322,9 @@ func (s *Service) Refresh() error {
 
 // UpdateResult 一次「更新数据」的结果。
 type UpdateResult struct {
-	// Success 采集脚本是否成功执行
+	// Success 采集是否成功执行
 	Success bool `json:"success"`
-	// Output 采集脚本的标准输出（合并 stderr）
+	// Output 采集过程的可读摘要（各榜条数、入库统计）
 	Output string `json:"output"`
 	// Error 若失败，记录错误信息
 	Error string `json:"error"`
@@ -287,92 +332,120 @@ type UpdateResult struct {
 	Meta Meta `json:"meta"`
 }
 
-// DerivedScriptPath 按快照路径推导采集脚本（run_sync.py）的默认位置。
+// Update 重新采集榜单数据并写入 DuckDB，然后重新加载。
 //
-// 约定：脚本位于 快照目录的 ../scripts/run_sync.py。
-// 例如快照为 data/out/trendshift.snapshot.json，则脚本为 data/scripts/run_sync.py。
-func (s *Service) DerivedScriptPath() string {
-	dir := filepath.Dir(s.jsonPath)
-	return filepath.Join(dir, "..", "scripts", "run_sync.py")
+// 该方法阻塞直到采集结束（或 ctx 超时），调用方应传入带超时的 context。
+// 等价于 UpdateWithProgress(ctx, nil)。
+func (s *Service) Update(ctx context.Context) UpdateResult {
+	return s.UpdateWithProgress(ctx, nil)
 }
 
-// Update 运行采集脚本重新生成数据，并重新加载快照。
-//
-// pythonBin / scriptPath 均可为空：为空时分别回退到 "python" 与 DerivedScriptPath()。
-// 该方法阻塞直到脚本结束（或 ctx 超时），调用方应传入带超时的 context。
-// 等价于 UpdateWithProgress(ctx, pythonBin, scriptPath, nil)。
-func (s *Service) Update(ctx context.Context, pythonBin, scriptPath string) UpdateResult {
-	return s.UpdateWithProgress(ctx, pythonBin, scriptPath, nil)
-}
-
-// lineWriter 把子进程输出按行拆开：一边回调给前端做实时进度，
-// 一边累积进 strings.Builder 供结束后展示完整日志。
-type lineWriter struct {
-	onLine func(string)
-	all    *strings.Builder
-	partial []byte
-}
-
-func (w *lineWriter) Write(p []byte) (int, error) {
-	w.all.Write(p)
-	w.partial = append(w.partial, p...)
-	for {
-		idx := bytes.IndexByte(w.partial, '\n')
-		if idx < 0 {
-			break
-		}
-		line := strings.TrimRight(string(w.partial[:idx]), "\r")
-		w.partial = w.partial[idx+1:]
-		if line != "" && w.onLine != nil {
-			w.onLine(line)
-		}
-	}
-	return len(p), nil
-}
-
-// UpdateWithProgress 同 Update，但脚本每输出一行就回调一次 onLine，
+// UpdateWithProgress 同 Update，但每完成一榜回调一次 onLine，
 // 供前端展示实时进度日志（onLine 为 nil 时行为与 Update 完全一致）。
-func (s *Service) UpdateWithProgress(ctx context.Context, pythonBin, scriptPath string, onLine func(string)) UpdateResult {
+//
+// 流程：Go 抓取六个榜 → 写入 DuckDB → 重新加载内存模型 → 导出 JSON 快照。
+// 最后一步是为了让「未启用 DuckDB 的构建」也能读到新数据——默认构建读的是 JSON 快照。
+//
+// 没有 DuckDB 连接时（默认构建无 CGO）自动降级为 JSON 模式：
+// 重建内存模型并导出 JSON 快照，不写数据库。
+//
+// 成功与失败是互斥的：任何一榜采集失败或写入失败，Success 均为 false 且 Error 非空，
+// 前端据此显示告警而非「采集成功」。已成功入库的榜不回滚（数据本身是有效的）。
+func (s *Service) UpdateWithProgress(ctx context.Context, onLine func(string)) UpdateResult {
 	res := UpdateResult{}
-	if pythonBin == "" {
-		pythonBin = "python"
-	}
-	if scriptPath == "" {
-		scriptPath = s.DerivedScriptPath()
-	}
-
-	if _, err := os.Stat(scriptPath); err != nil {
-		res.Error = fmt.Sprintf("采集脚本不存在：%s（请在设置中指定正确路径，或确认 trendshift-data 目录存在）", scriptPath)
-		res.Meta = s.Meta()
-		return res
-	}
 
 	if onLine != nil {
-		onLine(fmt.Sprintf("$ %s %s", pythonBin, scriptPath))
+		onLine("开始采集 trendshift.io 榜单…")
 	}
-	cmd := exec.CommandContext(ctx, pythonBin, scriptPath)
-	// 强制子进程以 UTF-8 输出，避免 Windows 下中文乱码
-	cmd.Env = append(os.Environ(), "PYTHONUTF8=1")
-	lw := &lineWriter{onLine: onLine, all: &strings.Builder{}}
-	cmd.Stdout = lw
-	cmd.Stderr = lw
-	err := cmd.Run()
-	res.Output = strings.TrimSpace(lw.all.String())
+
+	// 有 DuckDB 走正常路径，否则降级为 JSON 模式。
+	var (
+		sync SyncResult
+		err  error
+	)
+	if s.duckDBConn() != nil {
+		sync, err = s.Sync(ctx, s.progressReporter(onLine))
+	} else {
+		if onLine != nil {
+			onLine("未启用 DuckDB，改用 JSON 快照模式")
+		}
+		sync, err = s.SyncJSON(ctx, s.progressReporter(onLine))
+	}
+	res.Output = formatSyncSummary(sync)
+
+	// 收集失败原因：单榜失败 + 整体性错误（入库失败等）。
+	var failures []string
+	if len(sync.Failed) > 0 {
+		var parts []string
+		for _, src := range collector.SourceOrder {
+			if msg, ok := sync.Failed[src]; ok {
+				parts = append(parts, fmt.Sprintf("%s: %v", src, msg))
+			}
+		}
+		failures = append(failures, "部分榜单采集失败："+strings.Join(parts, "；"))
+	}
 	if err != nil {
-		res.Error = fmt.Sprintf("采集脚本执行失败：%v", err)
+		failures = append(failures, err.Error())
+	}
+
+	// DuckDB 模式需要重新加载（数据在库里）；JSON 模式的内存模型已由 SyncJSON 更新，
+	// 此时再 Refresh 会从尚未更新的 JSON 文件读回旧数据，故跳过。
+	if !sync.JSONFallback {
+		if reloadErr := s.Refresh(); reloadErr != nil {
+			failures = append(failures, fmt.Sprintf("重新加载失败：%v", reloadErr))
+		}
+	}
+
+	// 导出 JSON 快照：默认构建（无 DuckDB）读的就是这个文件。
+	// 导出失败不影响主流程（DuckDB 里已有数据），仅记入摘要。
+	if exportErr := s.ExportJSONSnapshot(); exportErr != nil {
+		res.Output += "\n注意：JSON 快照导出失败：" + exportErr.Error()
+	}
+
+	if len(failures) > 0 {
+		res.Error = strings.Join(failures, "；")
 		res.Meta = s.Meta()
 		return res
 	}
 
-	// 脚本成功 → 重新加载快照
-	if reloadErr := s.Refresh(); reloadErr != nil {
-		res.Error = fmt.Sprintf("采集成功但重新加载快照失败：%v", reloadErr)
-		res.Meta = s.Meta()
-		return res
-	}
 	res.Success = true
 	res.Meta = s.Meta()
 	return res
+}
+
+// progressReporter 把采集进度转成前端日志行。
+func (s *Service) progressReporter(onLine func(string)) func(src string, count int, err error) {
+	if onLine == nil {
+		return nil
+	}
+	return func(src string, count int, err error) {
+		if err != nil {
+			onLine(fmt.Sprintf("  [FAIL] %-18s %v", src, err))
+			return
+		}
+		onLine(fmt.Sprintf("  [OK]   %-18s %3d 条", src, count))
+	}
+}
+
+// formatSyncSummary 把采集结果格式化为可读摘要。
+func formatSyncSummary(r SyncResult) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "共采集 %d 条", r.Total)
+	if r.JSONFallback {
+		sb.WriteString("（JSON 快照模式，未写数据库）")
+	} else {
+		fmt.Fprintf(&sb, "，写入 %d 行", r.Written)
+	}
+	if r.ProfilesNew > 0 {
+		fmt.Fprintf(&sb, "，新增仓库画像 %d 个", r.ProfilesNew)
+	}
+	if !r.JSONFallback {
+		fmt.Fprintf(&sb, "（画像库累计 %d 个）", r.ProfilesTotal)
+	}
+	if len(r.Failed) > 0 {
+		fmt.Fprintf(&sb, "，%d 个榜单失败", len(r.Failed))
+	}
+	return sb.String()
 }
 
 // Err 返回最近一次加载的错误（无错误则为 nil）。

@@ -12,6 +12,8 @@ export function AIInterpretRepo(arg1:string,arg2:string,arg3:string,arg4:number)
 
 export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
 
+export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
+
 export function GetBootstrap():Promise<app.Bootstrap>;
 
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;

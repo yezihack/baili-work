@@ -44,8 +44,6 @@ export namespace app {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
 	    snapshotPath: string;
-	    scriptPath: string;
-	    pythonBin: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -56,8 +54,6 @@ export namespace app {
 	        this.ai = this.convertValues(source["ai"], AISettings);
 	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
 	        this.snapshotPath = source["snapshotPath"];
-	        this.scriptPath = source["scriptPath"];
-	        this.pythonBin = source["pythonBin"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -151,6 +147,26 @@ export namespace app {
 		    }
 		    return a;
 		}
+	}
+	export class FillInterpretResult {
+	    total: number;
+	    succeeded: number;
+	    failed: number;
+	    skipped: number;
+	    errors: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new FillInterpretResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.succeeded = source["succeeded"];
+	        this.failed = source["failed"];
+	        this.skipped = source["skipped"];
+	        this.errors = source["errors"];
+	    }
 	}
 	
 

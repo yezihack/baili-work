@@ -12,7 +12,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
-import { getSettings, saveSettings, testAISettings } from '@/api/backend'
+import { getSettings, saveSettings, testAISettings, fillPendingInterpretations } from '@/api/backend'
 import { AI_PROTOCOLS, type AppSettings } from '@/types/settings'
 
 const loading = ref(false)
@@ -31,8 +31,6 @@ const form = reactive<AppSettings>({
   },
   autoRefreshMinutes: 0,
   snapshotPath: '',
-  scriptPath: '',
-  pythonBin: 'python',
 })
 
 // 自动更新预设（分钟）
@@ -58,8 +56,6 @@ async function load(): Promise<void> {
     form.ai = { ...s.ai }
     form.autoRefreshMinutes = s.autoRefreshMinutes
     form.snapshotPath = s.snapshotPath
-    form.scriptPath = s.scriptPath
-    form.pythonBin = s.pythonBin
     onProtocolChange()
   } catch (err) {
     ElMessage.error('读取设置失败：' + (err instanceof Error ? err.message : String(err)))
@@ -94,6 +90,45 @@ async function onTest(): Promise<void> {
     ElMessage.error('连接失败：' + (err instanceof Error ? err.message : String(err)))
   } finally {
     testing.value = false
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 批量补全中文解读
+// ---------------------------------------------------------------------------
+
+/** 批量补全的仓库数（可在 UI 上调整） */
+const fillLimit = ref(20)
+/** 批量补全进行中 */
+const filling = ref(false)
+
+/**
+ * 批量为「待写解读」的仓库生成中文解读。
+ *
+ * 与榜单页的逐条补全不同，这里走后端批量接口：
+ * 解读同时写入 DuckDB 的 repo_profiles 与本地解读缓存，跨进程保留。
+ */
+async function onFillInterpretations(): Promise<void> {
+  if (!form.ai.enabled) {
+    ElMessage.warning('请先开启 AI 大模型接入')
+    return
+  }
+  filling.value = true
+  try {
+    const r = await fillPendingInterpretations(fillLimit.value)
+    const parts = [`共处理 ${r.total} 个仓库`]
+    if (r.succeeded > 0) parts.push(`成功 ${r.succeeded} 个`)
+    if (r.failed > 0) parts.push(`失败 ${r.failed} 个`)
+    if (r.skipped > 0) parts.push(`跳过（无英文原文）${r.skipped} 个`)
+    if (r.failed > 0) {
+      ElMessage.warning(parts.join('，'))
+    } else {
+      ElMessage.success(parts.join('，'))
+    }
+  } catch (err) {
+    ElMessage.error('批量补全失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    filling.value = false
   }
 }
 
@@ -169,13 +204,31 @@ onMounted(load)
               <span class="text-xs text-slate-500">发送一个最小请求验证密钥与地址是否可用。</span>
             </div>
           </el-form>
+
+          <!-- 批量补全中文解读 -->
+          <div class="mt-4 rounded-md border border-white/10 bg-shell-950 p-3">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-xs font-medium text-slate-300">批量补全中文解读</div>
+                <div class="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
+                  为库中尚无中文解读的仓库批量生成「介绍 / 解决了什么」，写入本地数据库与解读缓存。
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
+                <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
+                  {{ filling ? '补全中…' : '开始补全' }}
+                </el-button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- 榜单自动更新 -->
         <section class="wb-card p-5">
           <h2 class="text-sm font-semibold text-slate-200">GitHub 榜单自动更新</h2>
           <p class="mt-1 text-xs text-slate-500">
-            开启后，应用会按间隔在后台运行采集脚本更新榜单（「自身更新」）；也可在榜单页手动点「更新数据」。
+            开启后，应用会按间隔在后台自动抓取榜单并写入本地数据库（「自身更新」）；也可在榜单页手动点「更新数据」。
           </p>
 
           <el-form label-position="top" class="mt-4">
@@ -194,11 +247,9 @@ onMounted(load)
           <div class="mt-2 rounded-md border border-white/10 bg-shell-950 p-3 text-[11.5px] leading-relaxed text-slate-400">
             <div class="mb-1 font-medium text-slate-300">运行环境</div>
             <div>快照路径：<span class="font-mono text-slate-300">{{ form.snapshotPath || '—' }}</span></div>
-            <div>采集脚本：<span class="font-mono text-slate-300">{{ form.scriptPath || '（按快照路径自动推导）' }}</span></div>
-            <div>Python：<span class="font-mono text-slate-300">{{ form.pythonBin }}</span></div>
             <div class="mt-1 text-slate-500">
-              采集脚本需本机安装 Python 及 duckdb（<span class="font-mono">pip install duckdb</span>），
-              且能访问网络；离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
+              采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
+              离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
             </div>
           </div>
         </section>

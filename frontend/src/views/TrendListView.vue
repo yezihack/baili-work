@@ -3,11 +3,11 @@
  * TrendShift 榜单视图。
  *
  * 六个榜单共用本组件，靠 viewKey 解析出 source 区分。
- * 数据来自 Go 侧 internal/trendshift（读 JSON 快照），
- * 历史上下文（是否首次上榜 / 名次变化）由 Python 侧预计算。
+ * 数据来自 Go 侧 internal/trendshift（优先读 DuckDB，回退 JSON 快照），
+ * 历史上下文（是否首次上榜 / 名次变化）由读层计算。
  *
  * 本视图新增能力：
- *   - 「更新数据」：后端运行采集脚本 run_sync.py 重新采集并刷新（点击更新）；
+ *   - 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（点击更新）；
  *   - 后台自动采集完成时会收到 trend:updated 事件并自动刷新（自身更新）；
  *   - 每条仓库的「AI 解读」：调用已配置的 AI 生成中文解说。
  */
@@ -121,7 +121,7 @@ async function loadList(): Promise<void> {
   }
 }
 
-/** 「更新数据」：后端运行采集脚本并重新加载快照（期间展示实时日志进度） */
+/** 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（期间展示实时日志进度） */
 async function onUpdate(): Promise<void> {
   updating.value = true
   updateResult.value = null

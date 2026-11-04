@@ -19,9 +19,9 @@ import (
 
 // schemaSQL 建表语句（settings / secrets / journal）。
 //
-//  - settings：通用 KV，存放 AI 设置（非密部分）等 JSON 串。
-//  - secrets ：加密密钥存储；ciphertext/nonce 为 AES-GCM 产物，明文不落盘。
-//  - journal ：后续日记本（P4 落地），此处先建表预留 schema。
+//   - settings：通用 KV，存放 AI 设置（非密部分）等 JSON 串。
+//   - secrets ：加密密钥存储；ciphertext/nonce 为 AES-GCM 产物，明文不落盘。
+//   - journal ：后续日记本（P4 落地），此处先建表预留 schema。
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS settings (
     k           TEXT PRIMARY KEY,

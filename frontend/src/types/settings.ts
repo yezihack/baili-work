@@ -28,21 +28,31 @@ export interface AppSettings {
   autoRefreshMinutes: number
   /** 快照文件路径 */
   snapshotPath: string
-  /** 采集脚本路径（展示用，可留空走默认推导） */
-  scriptPath: string
-  /** Python 解释器 */
-  pythonBin: string
 }
 
 /** 一次「更新数据」的结果（与 trendshift.UpdateResult 对应） */
 export interface UpdateResult {
   success: boolean
-  /** 采集脚本输出 */
+  /** 采集过程摘要 */
   output: string
   /** 失败信息 */
   error: string
   /** 更新后元信息 */
   meta: import('./trendshift').TrendMeta
+}
+
+/** 批量补全中文解读的结果（与 app.FillInterpretResult 对应） */
+export interface FillInterpretResult {
+  /** 本次处理的仓库数 */
+  total: number
+  /** 成功写入解读的仓库数 */
+  succeeded: number
+  /** 失败的仓库数 */
+  failed: number
+  /** 因缺少原文而跳过的仓库数 */
+  skipped: number
+  /** 各仓库的失败原因 */
+  errors: Record<string, string>
 }
 
 /** AI 协议可选项 */

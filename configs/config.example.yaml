@@ -48,22 +48,21 @@ ui:
   homeViewKey: home
 
 trendshift:
-  # TrendShift 榜单快照 JSON 路径。
+  # TrendShift 榜单快照 JSON 路径（兜底读取路径）。
   #
-  # 该文件由 Agent 侧采集脚本生成，桌面应用只读不写、不做网络抓取：
-  #   cd G:\AIDevlop\agent-vibercoding\trendshift-data\scripts
-  #   python run_sync.py
+  # 采集由应用内置的 Go 采集器完成（无需外部 Python 环境）：
+  # 抓取 trendshift.io 六个榜 → 写入 DuckDB → 应用直读 DuckDB。
+  # 本文件仅在 DuckDB 不可用时作为兜底数据源。
   #
   # 留空则使用内置默认路径，也可用环境变量 TRENDSHIFT_SNAPSHOT 覆盖。
   snapshotPath: ""
-  # 运行采集脚本的 Python 解释器；留空用 "python"。
-  pythonBin: python
-  # 采集脚本 run_sync.py 的绝对路径；留空则按 snapshotPath 自动推导
-  # （默认 = snapshot 所在目录的 ../scripts/run_sync.py）。
-  runScript: ""
-  # 自动采集间隔（分钟）。>0 时应用启动后按此间隔后台运行采集脚本并更新榜单；
+  # 自动采集间隔（分钟）。>0 时应用启动后按此间隔后台抓取榜单并更新；
   # <=0（默认）表示关闭自动更新，只能手动点「更新数据」。
   autoRefreshMinutes: 0
+  # 分析 / 榜单库（DuckDB）路径 —— 与下方 db.duckdbPath 是同一个东西的两种写法，
+  # 保留此处是为兼容 spec D4 的原始约定。两者只配其一即可，db 段优先。
+  # 留空 ⇒ 默认 ./trendshift.duckdb（相对当前工作目录）。
+  duckdbPath: ""
 
 # 本地数据库配置（重构后的双库层）。
 #
@@ -80,6 +79,7 @@ db:
   sqlitePath: ""
   # 分析 / 榜单库（DuckDB，CGO 绑定，取代外部 Python 采集）。
   # 留空 ⇒ 默认 ./trendshift.duckdb（相对当前工作目录）。
+  # 也可用 trendshift.duckdbPath 或环境变量 WORKBENCH_TRENDSHIFT_DUCKDB 配置。
   duckdbPath: ""
 
 # AI 大模型接入配置（榜单「AI 解读」等功能使用）。

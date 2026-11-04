@@ -5,7 +5,7 @@
 //
 // 支持三种协议（protocol）：
 //   - openai    OpenAI /v1/chat/completions 兼容协议，覆盖 OpenAI 以及
-//               DeepSeek、通义千问、智谱 GLM、Kimi 等国内兼容厂商
+//     DeepSeek、通义千问、智谱 GLM、Kimi 等国内兼容厂商
 //   - anthropic Anthropic /v1/messages 协议（Claude）
 //   - gemini    Google Gemini generateContent 协议
 //
