@@ -243,6 +243,95 @@ func TestUpdateWithoutDuckDB(t *testing.T) {
 	}
 }
 
+// TestSyncJSONMetaFields 验证 JSON 降级模式的元数据完整。
+//
+// 回归测试：早期版本没有填 Overall，导致前端「数据截至」显示为空、
+// 「已积累 N 天快照」永远显示 1 天。
+func TestSyncJSONMetaFields(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "snap.json")
+
+	s := New(p, nil)
+	s.fetcher = fakeFetcher()
+
+	res, err := s.SyncJSON(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("SyncJSON 失败: %v", err)
+	}
+	if res.Total != 2 {
+		t.Errorf("期望采集 2 条，实际 %d", res.Total)
+	}
+
+	ov := s.Meta()
+	if ov.LatestDate == "" {
+		t.Error("Overall.LatestDate 不应为空（前端「数据截至」依赖它）")
+	}
+	if ov.OldestDate == "" {
+		t.Error("Overall.OldestDate 不应为空")
+	}
+	if ov.SnapshotDays != 1 {
+		t.Errorf("首次采集 SnapshotDays 期望 1，实际 %d", ov.SnapshotDays)
+	}
+	if ov.TotalRows != 2 {
+		t.Errorf("TotalRows 期望 2，实际 %d", ov.TotalRows)
+	}
+	if ov.TotalRepos != 2 {
+		t.Errorf("TotalRepos 期望 2，实际 %d", ov.TotalRepos)
+	}
+	if ov.HasHistory {
+		t.Error("首次采集不应有历史")
+	}
+	// 各榜的元数据也要完整
+	s.mu.RLock()
+	for _, b := range s.snap.Boards {
+		if b.LatestDate == "" || b.OldestDate == "" {
+			t.Errorf("%s 榜的日期元数据不应为空: %+v", b.Source, b)
+		}
+	}
+	s.mu.RUnlock()
+}
+
+// TestSyncJSONSnapshotDaysAccumulate 验证 JSON 降级模式的快照天数会随采集次数累积。
+//
+// JSON 模式没有 DuckDB 历史表，但至少不该把「已积累天数」永远钉在 1。
+func TestSyncJSONSnapshotDaysAccumulate(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "snap.json")
+
+	s := New(p, nil)
+	s.fetcher = fakeFetcher()
+
+	if _, err := s.SyncJSON(context.Background(), nil); err != nil {
+		t.Fatalf("首次 SyncJSON 失败: %v", err)
+	}
+	if got := s.Meta().SnapshotDays; got != 1 {
+		t.Fatalf("首次采集 SnapshotDays 期望 1，实际 %d", got)
+	}
+
+	// 模拟「第二天再采一次」：把上一版的 latest_date 改成昨天
+	s.mu.Lock()
+	for i := range s.snap.Boards {
+		s.snap.Boards[i].LatestDate = "2026-11-03"
+		s.snap.Boards[i].OldestDate = "2026-11-03"
+	}
+	s.mu.Unlock()
+
+	if _, err := s.SyncJSON(context.Background(), nil); err != nil {
+		t.Fatalf("二次 SyncJSON 失败: %v", err)
+	}
+	ov := s.Meta()
+	if ov.SnapshotDays != 2 {
+		t.Errorf("二次采集 SnapshotDays 期望 2，实际 %d", ov.SnapshotDays)
+	}
+	if !ov.HasHistory {
+		t.Error("二次采集后应有历史")
+	}
+	// OldestDate 应沿用上一版（历史最早日期），不被本次采集日覆盖
+	if ov.OldestDate != "2026-11-03" {
+		t.Errorf("OldestDate 应保持上一版的 2026-11-03，实际 %q", ov.OldestDate)
+	}
+}
+
 // fakeFetcher 返回一个假采集器：产出两个仓库，其中 a/b 是旧快照里出现过的。
 func fakeFetcher() func(context.Context, func(string, int, error)) []collector.SourceResult {
 	return func(_ context.Context, onProgress func(string, int, error)) []collector.SourceResult {

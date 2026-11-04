@@ -1,0 +1,22 @@
+fix(trendshift): dev 模式启用 DuckDB + 修复 JSON 降级模式的历史元数据
+
+dev.cmd 启动的程序点「更新数据」提示「未启用 DuckDB，改用 JSON 快照模式」。
+根因是 dev.ps1 走 wails dev（不带 -tags duckdb）→ stub 构建 → DuckDB 不可用。
+这是 P0 定的构建隔离预期行为，但由此暴露了 JSON 降级模式的两个真缺陷。
+
+修复 JSON 降级模式：
+- Overall 整体没填，导致 overall.latest_date / oldest_date 为空，
+  前端「数据截至」显示「—」、「已积累 N 天快照」永远显示 1 天。
+  补 buildOverallFallback：按各榜汇总，并从上一版内存模型继承历史元数据。
+- SnapshotDays 硬编码 1、OldestDate 恒等于当天，每次更新把历史抹平。
+  改为从上一版继承并递增（同一天重复更新不增天数）。
+
+让 dev 能用上真正的 DuckDB：
+- dev.ps1 新增 C 工具链检测（PATH → D:\tools\mingw64\bin），
+  检测到 gcc 则 CGO_ENABLED=1 + wails dev -tags duckdb；
+  检测不到则明确告知退化行为与安装指引，不再只丢一句「未启用」。
+- Makefile: make dev 自动检测 gcc，新增 make dev-noduckdb 强制 stub。
+- docs/c-toolchain.md: MinGW-w64 安装说明与排查表。
+
+验证：dev.ps1 的检测分支用假 gcc 验证两个场景均正确；
+PowerShell 语法检查通过、UTF-8 BOM 完好；全量 go build/test/vet 通过。

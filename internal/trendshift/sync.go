@@ -187,8 +187,8 @@ func (s *Service) SyncJSON(ctx context.Context, onProgress func(src string, coun
 		Failed:       map[string]string{},
 		JSONFallback: true,
 	}
-	// 上一版内存模型提供历史上下文（名次对比）。
-	prev := s.previousItems()
+	// 上一版内存模型提供历史上下文（名次对比）与历史元数据（快照天数等）。
+	prev, prevMeta := s.previousSnapshot()
 
 	boards := make([]Board, 0, len(collector.SourceOrder))
 	for _, r := range results {
@@ -202,16 +202,32 @@ func (s *Service) SyncJSON(ctx context.Context, onProgress func(src string, coun
 
 		page := collector.SourcePages[r.Source]
 		items := buildItemsWithHistory(r.Records, prev[r.Source], date)
-		boards = append(boards, Board{
-			Source:       r.Source,
-			Label:        page.Label,
-			URL:          page.URL,
-			LatestDate:   date,
-			OldestDate:   date,
-			SnapshotDays: 1,
-			Count:        len(items),
-			Items:        items,
-		})
+
+		// 历史元数据从上一版继承：快照天数累加，最早日期保持。
+		// 没有 DuckDB 时无法回查完整历史表，这里只能延续「上一版记录的跨度」，
+		// 至少保证「数据截至 X」「已积累 N 天」这类展示不退化成空白/1。
+		board := Board{
+			Source:     r.Source,
+			Label:      page.Label,
+			URL:        page.URL,
+			LatestDate: date,
+			Count:      len(items),
+			Items:      items,
+		}
+		if old, ok := prevMeta[r.Source]; ok {
+			board.OldestDate = old.OldestDate
+			board.SnapshotDays = old.SnapshotDays
+			board.HasHistory = old.HasHistory
+			// 同一天重复更新不应增加天数。
+			if old.LatestDate != date {
+				board.SnapshotDays++
+			}
+			board.HasHistory = board.SnapshotDays >= 2
+		} else {
+			board.OldestDate = date
+			board.SnapshotDays = 1
+		}
+		boards = append(boards, board)
 	}
 
 	snap := &Snapshot{
@@ -219,30 +235,74 @@ func (s *Service) SyncJSON(ctx context.Context, onProgress func(src string, coun
 		GeneratedAt:   captured,
 		SourceOrder:   boardSources(boards),
 		Boards:        boards,
+		Overall:       buildOverallFallback(boards),
 	}
 	s.applySnapshot(snap)
 	return res, nil
 }
 
-// previousItems 返回上一版内存模型中各榜的条目（source -> repo -> 条目）。
+// previousSnapshot 返回上一版内存模型的条目与各榜元信息。
 //
-// 用于 JSON 降级模式下推导历史上下文。
-func (s *Service) previousItems() map[string]map[string]Item {
+// 用于 JSON 降级模式推导历史上下文并延续历史元数据。
+func (s *Service) previousSnapshot() (map[string]map[string]Item, map[string]Board) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	out := map[string]map[string]Item{}
+	items := map[string]map[string]Item{}
+	meta := map[string]Board{}
 	if s.snap == nil {
-		return out
+		return items, meta
 	}
 	for _, b := range s.snap.Boards {
 		m := make(map[string]Item, len(b.Items))
 		for _, it := range b.Items {
 			m[it.Repo] = it
 		}
-		out[b.Source] = m
+		items[b.Source] = m
+		meta[b.Source] = b
 	}
-	return out
+	return items, meta
+}
+
+// buildOverallFallback 构造 JSON 降级模式下的全局概况。
+//
+// 没有 DuckDB 时无法统计真实的历史总量，故按「各榜当前条目」汇总，
+// 快照天数取各榜最大值（与 DuckDB 读层的 snapshot_days 语义一致：按天存）。
+func buildOverallFallback(boards []Board) Overall {
+	ov := Overall{
+		BySource: map[string]any{},
+	}
+	for _, b := range boards {
+		repos := map[string]bool{}
+		for _, it := range b.Items {
+			repos[it.Repo] = true
+		}
+		ov.TotalSnapshots += len(b.Items)
+		ov.DistinctRepos += len(repos)
+		ov.BySource[b.Source] = map[string]any{
+			"rows":       len(b.Items),
+			"repos":      len(repos),
+			"first_date": b.OldestDate,
+			"last_date":  b.LatestDate,
+		}
+		if b.SnapshotDays > ov.SnapshotDays {
+			ov.SnapshotDays = b.SnapshotDays
+		}
+		if b.LatestDate > ov.LatestDate {
+			ov.LatestDate = b.LatestDate
+		}
+		if ov.OldestDate == "" || (b.OldestDate != "" && b.OldestDate < ov.OldestDate) {
+			ov.OldestDate = b.OldestDate
+		}
+	}
+	ov.HasHistory = ov.SnapshotDays >= 2
+	if ov.LatestDate != "" {
+		if t, err := time.Parse("2006-01-02", ov.LatestDate); err == nil {
+			ov.StaleDays = int(time.Since(t).Hours() / 24)
+			ov.IsStale = ov.StaleDays > 1
+		}
+	}
+	return ov
 }
 
 // buildItemsWithHistory 用上一期条目补齐历史上下文。

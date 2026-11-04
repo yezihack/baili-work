@@ -14,12 +14,21 @@ APP_NAME := workbench
 BUILD_DIR := build/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help dev build build-duckdb frontend build-only bindings tidy vet fmt typecheck clean run
+.PHONY: help dev dev-noduckdb build build-duckdb frontend build-only bindings tidy vet fmt typecheck clean run
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-dev: ## 开发模式（前端热重载，不含 DuckDB）
+dev: ## 开发模式（前端热重载；检测到 gcc 时自动含 DuckDB）
+	@if command -v gcc >/dev/null 2>&1; then \
+		echo "检测到 C 工具链，以 -tags duckdb 启动"; \
+		CGO_ENABLED=1 wails dev -tags duckdb; \
+	else \
+		echo "未检测到 gcc，stub 构建（榜单更新走 JSON 快照模式）"; \
+		wails dev; \
+	fi
+
+dev-noduckdb: ## 开发模式（强制不含 DuckDB，无需 C 工具链）
 	wails dev
 
 build: ## 构建正式程序到 build/bin（不含 DuckDB，无需 C 工具链）

@@ -367,7 +367,8 @@ func (s *Service) UpdateWithProgress(ctx context.Context, onLine func(string)) U
 		sync, err = s.Sync(ctx, s.progressReporter(onLine))
 	} else {
 		if onLine != nil {
-			onLine("未启用 DuckDB，改用 JSON 快照模式")
+			onLine("未启用 DuckDB（CGO 未开启），本次以 JSON 快照模式更新：历史天数与名次对比仅与上一版比较，不完整。")
+			onLine("提示：安装 C 工具链（gcc）后用 `wails dev -tags duckdb` 启动即可启用完整 DuckDB 能力。")
 		}
 		sync, err = s.SyncJSON(ctx, s.progressReporter(onLine))
 	}
