@@ -1,4 +1,4 @@
-# C 工具链安装说明（DuckDB / CGO）
+# C 工具链与 DuckDB 链接方式（CGO）
 
 ## 为什么需要
 
@@ -8,83 +8,125 @@
 - 榜单更新只能走 **JSON 快照模式**，历史天数与名次对比不完整；
 - 界面会提示「未启用 DuckDB（CGO 未开启）」。
 
-> DuckDB 官方 Go 绑定已自带 Windows 预编译静态库（`libduckdb_static.a`），
-> **不需要本地编译 DuckDB 源码**，只要有一个能链接 C 静态库的 gcc 即可。
+## 两种链接方式
 
-## 推荐安装方式（MinGW-w64）
+| 方式 | 构建 tag | 产物 | 工具链要求 |
+|---|---|---|---|
+| **动态库**（推荐） | `-tags "duckdb duckdb_use_lib"` | exe + `duckdb.dll` | 任何 gcc（≥ 12 即可） |
+| 静态库 | `-tags duckdb` | 单独的 exe | **gcc ≤ 15**（见下方原因） |
+
+> **为什么静态库要求 gcc ≤ 15？**
+> DuckDB 官方预编译的 Windows 静态库（`go.duckdb.org/libduckdb/windows-amd64`）
+> 是用 GCC 编译的，用到了 `__emutls_v.*` 这组线程局部存储符号。
+> **GCC 16 移除了这些符号**（改用了新的实现），而 MSYS2 当前只提供 GCC 16，
+> 因此静态库路径在本机会链接失败（`undefined reference to __emutls_v._ZSt11__once_call`）。
+> 动态库路径不受影响——官方 DLL 是 MSVC 编译的，任何 gcc 都能链接。
+
+---
+
+## 方案 A：动态库（推荐，任何 gcc 均可）
 
 ### 1. 下载
 
-推荐 **winlibs** 的 posix 版（zip 免安装）：
-
-- 页面：<https://winlibs.com/>
-- 直接下载（示例版本，文件名随版本变化）：
-  `winlibs-x86_64-posix-seh-gcc-<版本>-mingw-w64ucrt-<版本>-r<修订>.zip`
-
-> 也可以用 TDM-GCC 或 MSYS2，二者都提供 gcc。
-> **务必选 x86_64 / 64 位版本**，且需要 `binutils`（ar、ld 等，zip 包里都有）。
-
-### 2. 解压到约定目录
-
-解压后目录里应直接有 `bin/`、`lib/`、`include/`：
+DuckDB 官方 CDN（**比 GitHub Release 快很多**，实测 1MB/s vs 12KB/s）：
 
 ```
-D:\tools\mingw64\
-├── bin\        ← gcc.exe、ar.exe、ld.exe 在这里
-├── include\
-└── lib\
+https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz
 ```
 
-> 目录名必须是 `mingw64`（脚本按这个路径自动识别），
-> 或把 `D:\tools\mingw64\bin` 加入系统 PATH。
-
-### 3. 验证
-
-在 PowerShell / CMD 里：
+### 2. 解压
 
 ```cmd
-gcc --version
+mkdir D:\tools\duckdb-dll
+tar xzf duckdb-shared-libs-windows-amd64.tar.gz -C D:\tools\duckdb-dll duckdb.dll duckdb.lib
 ```
 
-能打印版本号即成功。
+得到：
 
-### 4. 启动开发模式
+```
+D:\tools\duckdb-dll\
+├── duckdb.dll   ← 运行时需要（61MB）
+└── duckdb.lib   ← 链接期需要（import lib，MSVC 格式，GNU ld 可直接读）
+```
 
-双击 `dev.cmd` 即可——脚本会自动检测 gcc 并以 `-tags duckdb` 启动，
-控制台会显示「检测到 C 工具链：…」与「构建模式：含 DuckDB（-tags duckdb）」。
+> `dev.ps1` 会自动在 `D:\tools\duckdb-dll`、`D:\duckdb`、`%LOCALAPPDATA%\duckdb` 查找，
+> 找到就用动态库模式，并把该目录加入 PATH（运行时加载 DLL 用）。
 
-也可以手动：
+### 3. 准备 C 编译器
+
+CGO 仍需要一个 C 编译器（只用来编译 cgo 胶水代码，不编译 DuckDB 本身）：
 
 ```cmd
-set CGO_ENABLED=1
-wails dev -tags duckdb
+pacman -S mingw-w64-ucrt-x86_64-gcc     :: MSYS2 UCRT64 环境
 ```
 
-或用 Makefile：
+或用便携版 MinGW-w64（解压后目录名改为 `mingw64`，放到 `D:\tools\mingw64`）。
+
+### 4. 启动
 
 ```cmd
-make dev            :: 自动检测 gcc
-make dev-noduckdb   :: 强制 stub 构建
+dev.cmd
 ```
 
-## 构建正式版
+控制台会显示：
+
+```
+检测到 DuckDB 动态库：D:\tools\duckdb-dll
+构建模式：含 DuckDB（-tags duckdb duckdb_use_lib）
+```
+
+---
+
+## 方案 B：静态库（产物是单独的 exe）
+
+需要 **gcc ≤ 15**。MSYS2 当前只有 16，得另找旧版：
+
+```cmd
+:: MSYS2（需自行找 gcc 14/15 的包，官方仓库已不保留历史版本）
+:: 或便携版 MinGW-w64 14.x：
+::   https://winlibs.com/  →  放到 D:\tools\mingw64
+```
+
+然后：
 
 ```cmd
 make build-duckdb
 ```
 
-会先 `go get` 重新固定 duckdb 绑定，再以 `-tags duckdb` 构建，
-产物在 `build/bin/workbench.exe`。
+### 附带说明
 
-> 注意：本机 Go 的 `go mod tidy` 不支持 `-tags`，会把仅 `-tags duckdb` 用到的依赖裁掉，
-> 所以 `build-duckdb` 自带 `go get` 自愈；**不要依赖普通 `go mod tidy` 保留 duckdb 依赖**。
+- DuckDB 官方 Go 绑定**自带预编译静态库**，**不需要本地编译 DuckDB 源码**。
+- `go mod tidy` 在本机不支持 `-tags`，会把仅 `-tags duckdb` 用到的依赖裁掉，
+  故 `build-duckdb` 自带 `go get` 自愈；**不要依赖普通 `go mod tidy` 保留 duckdb 依赖**。
+
+---
+
+## 命令速查
+
+```cmd
+make dev                :: 自动检测（动态库 → 静态库 → stub）
+make dev-noduckdb       :: 强制 stub 构建
+make build              :: 正式版，不含 DuckDB（无需 C 工具链）
+make build-duckdb       :: 正式版，静态库（需 gcc ≤ 15）
+make build-duckdb-dll   :: 正式版，动态库（并把 duckdb.dll 拷到 build/bin/）
+```
+
+---
 
 ## 排查
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `exec: "gcc": executable file not found` | gcc 不在 PATH，且不在 `D:\tools\mingw64\bin` |
-| `cgo: C compiler "gcc" not found` | 同上；确认 `gcc --version` 可用 |
-| 链接期报 `undefined reference to ...` | 装的 gcc 与 duckdb 静态库的 ABI 不匹配（试 posix 版而非 win32 版） |
-| `duckdb_use_lib` 相关错误 | 不要加这个 tag——本项目用默认的静态库路径 |
-| 启动后仍提示「未启用 DuckDB」 | 脚本没检测到 gcc；看控制台「检测到 C 工具链」那行是否出现 |
+| `exec: "gcc": executable file not found` | gcc 不在 PATH，也不在常见本地目录（`D:\msys64\ucrt64\bin` 等） |
+| `undefined reference to __emutls_v._ZSt11__once_call` | 用了静态库 + gcc 16。改用动态库（方案 A） |
+| 链接报 `cannot find -lduckdb` | 动态库模式缺 `CGO_LDFLAGS`；确认 `D:\tools\duckdb-dll\duckdb.lib` 存在 |
+| 运行时 `0xc0000135`（DLL 找不到） | `duckdb.dll` 不在 exe 同目录也不在 PATH；`make build-duckdb-dll` 会自动拷贝 |
+| `unsupported Scan ... []interface {} into type *[]string` | DuckDB 的 `VARCHAR[]` 列不能直接扫进 `*[]string`，需扫进 `**[]any` 后转换（见 `internal/trendshift/duckdb_source.go` 的 `anySliceToStrings`） |
+| 启动后仍提示「未启用 DuckDB」 | 控制台没有「检测到 DuckDB 动态库」那行；看脚本的检测输出 |
+
+## 已验证的环境（本机）
+
+- MSYS2 在 `D:\msys64`，UCRT64 gcc 16.2.0 已装
+- DuckDB 动态库在 `D:\tools\duckdb-dll`（v2.0.0）
+- 动态库路径下 `go test -tags "duckdb duckdb_use_lib" ./internal/...` 全绿，
+  端到端采集验证：六榜 150 条入库、快照天数 2→3、仓库画像 247→299

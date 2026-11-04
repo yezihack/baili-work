@@ -107,26 +107,86 @@ else {
 # 没有 C 编译器时 `wails dev` 会退化为 stub 构建——榜单更新只能走 JSON 快照模式，
 # 历史天数与名次对比不完整。故此处检测工具链：有则带 -tags duckdb 启动。
 #
-# 查找顺序：PATH → 项目约定的本地工具目录（D:\tools\mingw64\bin）。
-# 后者是为了不污染系统 PATH：把 MinGW 装到 D:\tools\mingw64 即可被自动识别。
-$localMingw = 'D:\tools\mingw64\bin'
+# 查找顺序：PATH → 常见的本地 MinGW 安装位置。
+# 逐个探测是为了不污染系统 PATH：把工具链装到下列任一目录即可被自动识别。
+$gccCandidates = @(
+    'D:\tools\mingw64\bin',                    # 便携版（解压后改名 mingw64）
+    'D:\msys64\ucrt64\bin',                   # MSYS2 UCRT64 环境（推荐，ucrt 运行时与系统一致）
+    'D:\msys64\mingw64\bin',                  # MSYS2 MINGW64 环境
+    'C:\msys64\ucrt64\bin',
+    'C:\msys64\mingw64\bin',
+    'C:\ProgramData\mingw64\mingw64\bin',     # WinLibs 官方安装器默认位置
+    'C:\mingw64\bin'
+)
 $gcc = Get-Command gcc -ErrorAction SilentlyContinue
-if (-not $gcc -and (Test-Path (Join-Path $localMingw 'gcc.exe'))) {
-    $env:PATH = "$localMingw;$env:PATH"
-    $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+if (-not $gcc) {
+    foreach ($cand in $gccCandidates) {
+        if (Test-Path (Join-Path $cand 'gcc.exe')) {
+            $env:PATH = "$cand;$env:PATH"
+            $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+            if ($gcc) { break }
+        }
+    }
 }
 $useDuckDB = $false
-if ($gcc) {
-    $useDuckDB = $true
-    Write-Host "检测到 C 工具链：$($gcc.Source)" -ForegroundColor Green
+$duckdbTags = ''
+$duckdbDllDir = ''
+
+# DuckDB 的两种链接方式：
+#
+#   静态库（默认）  -tags duckdb
+#       产物是单个 exe，无运行时依赖。但官方预编译的 Windows 静态库
+#       （go.duckdb.org/libduckdb/windows-amd64）需要旧版 gcc 的 libstdc++
+#       （用到 __emutls_v 符号，GCC 16 已移除），故要求 gcc ≤ 15。
+#
+#   动态库          -tags "duckdb duckdb_use_lib"
+#       链接 DuckDB 官方 DLL（MSVC 编译），任何 gcc 都能链接；
+#       代价是运行时需要 duckdb.dll 在 exe 同目录或 PATH 里。
+#
+# 检测顺序：先找 DLL（有则用动态库，兼容性最好）→ 再看 gcc 版本（≤15 用静态库）。
+foreach ($cand in @('D:\tools\duckdb-dll', 'D:\duckdb', "$env:LOCALAPPDATA\duckdb")) {
+    if (Test-Path (Join-Path $cand 'duckdb.dll')) {
+        $duckdbDllDir = $cand
+        break
+    }
 }
-else {
-    Write-Host "未检测到 C 编译器（gcc）。" -ForegroundColor Yellow
+
+if ($duckdbDllDir) {
+    # 动态库模式：任何 gcc 都能链接 MSVC 编译的 DLL。
+    $useDuckDB = $true
+    $duckdbTags = 'duckdb duckdb_use_lib'
+    $env:CGO_LDFLAGS = "-L$($duckdbDllDir -replace '\\','/') -lduckdb"
+    # 运行时能找到 DLL（go test 的 exe 在临时目录，必须靠 PATH）
+    $env:PATH = "$duckdbDllDir;$env:PATH"
+    Write-Host "检测到 DuckDB 动态库：$duckdbDllDir" -ForegroundColor Green
+}
+elseif ($gcc) {
+    $gccVer = (& gcc -dumpversion 2>$null)
+    $gccMajor = 0
+    try { $gccMajor = [int](($gccVer -split '\.')[0]) } catch { $gccMajor = 0 }
+    if ($gccMajor -ge 1 -and $gccMajor -le 15) {
+        $useDuckDB = $true
+        $duckdbTags = 'duckdb'
+        Write-Host "检测到 C 工具链：$($gcc.Source)（gcc $gccVer）" -ForegroundColor Green
+    }
+    else {
+        Write-Host "检测到 C 工具链：$($gcc.Source)（gcc $gccVer）" -ForegroundColor Yellow
+        Write-Host "  → gcc 16 移除了 DuckDB 官方静态库所需的 __emutls_v 符号，无法链接静态库。" -ForegroundColor Yellow
+        Write-Host "  → 改用动态库模式即可（见 docs/c-toolchain.md）。" -ForegroundColor Yellow
+    }
+}
+
+if (-not $useDuckDB) {
+    Write-Host "未检测到可用的 DuckDB 链接方式。" -ForegroundColor Yellow
     Write-Host "  → 本次以 stub 构建启动，榜单更新会退化为 JSON 快照模式（历史天数/名次对比不完整）。" -ForegroundColor Yellow
-    Write-Host "  → 如需完整 DuckDB 能力，装一个 MinGW-w64 工具链后重试：" -ForegroundColor Yellow
-    Write-Host "       1) 下载 MinGW-w64（推荐 winlibs 的 posix 版，解压后目录名改为 mingw64）" -ForegroundColor Yellow
-    Write-Host "       2) 放到 D:\tools\mingw64  （脚本会自动识别，无需改 PATH）" -ForegroundColor Yellow
-    Write-Host "       3) 或安装 TDM-GCC / MSYS2 并把其 bin 目录加入 PATH" -ForegroundColor Yellow
+    Write-Host "  → 两种解法（任选其一）：" -ForegroundColor Yellow
+    Write-Host "       A) 动态库（推荐，任何 gcc 均可）：" -ForegroundColor Yellow
+    Write-Host "          下载 https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz" -ForegroundColor Yellow
+    Write-Host "          解压后把 duckdb.dll 放到 D:\tools\duckdb-dll" -ForegroundColor Yellow
+    Write-Host "       B) 静态库（需 gcc ≤ 15）：" -ForegroundColor Yellow
+    Write-Host "          MSYS2：pacman -S mingw-w64-ucrt-x86_64-gcc（注意版本需 ≤ 15）" -ForegroundColor Yellow
+    Write-Host "          或便携版 MinGW-w64：放到 D:\tools\mingw64" -ForegroundColor Yellow
+    Write-Host "  → 详细说明见 docs/c-toolchain.md" -ForegroundColor Yellow
 }
 
 # ---------------------------------------------------------------------------
@@ -136,8 +196,8 @@ Write-Step "启动 wails dev（前端热重载）..."
 Write-Host "提示：修改 Go 导出方法后运行 'wails generate module' 刷新 TS 绑定。" -ForegroundColor DarkGray
 if ($useDuckDB) {
     $env:CGO_ENABLED = '1'
-    Write-Host "构建模式：含 DuckDB（-tags duckdb）" -ForegroundColor DarkGray
-    & wails dev -tags duckdb
+    Write-Host "构建模式：含 DuckDB（-tags $duckdbTags）" -ForegroundColor DarkGray
+    & wails dev -tags $duckdbTags
 }
 else {
     & wails dev

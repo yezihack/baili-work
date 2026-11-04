@@ -14,17 +14,21 @@ APP_NAME := workbench
 BUILD_DIR := build/bin
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-noduckdb build build-duckdb frontend build-only bindings tidy vet fmt typecheck clean run
+.PHONY: help dev dev-noduckdb build build-duckdb build-duckdb-dll frontend build-only bindings tidy vet fmt typecheck clean run
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-dev: ## 开发模式（前端热重载；检测到 gcc 时自动含 DuckDB）
-	@if command -v gcc >/dev/null 2>&1; then \
-		echo "检测到 C 工具链，以 -tags duckdb 启动"; \
+dev: ## 开发模式（前端热重载；自动检测 DuckDB 链接方式）
+	@if [ -f /d/tools/duckdb-dll/duckdb.dll ] || [ -f "D:/tools/duckdb-dll/duckdb.dll" ]; then \
+		echo "检测到 DuckDB 动态库，使用 -tags 'duckdb duckdb_use_lib'"; \
+		CGO_ENABLED=1 CGO_LDFLAGS="-LD:/tools/duckdb-dll -lduckdb" wails dev -tags "duckdb duckdb_use_lib"; \
+	elif command -v gcc >/dev/null 2>&1 && [ "$$(gcc -dumpversion | cut -d. -f1)" -le 15 ]; then \
+		echo "检测到 gcc（$$(gcc -dumpversion)），使用静态库"; \
 		CGO_ENABLED=1 wails dev -tags duckdb; \
 	else \
-		echo "未检测到 gcc，stub 构建（榜单更新走 JSON 快照模式）"; \
+		echo "未检测到可用的 DuckDB 链接方式，stub 构建（榜单更新走 JSON 快照模式）"; \
+		echo "详见 docs/c-toolchain.md"; \
 		wails dev; \
 	fi
 
@@ -37,6 +41,10 @@ build: ## 构建正式程序到 build/bin（不含 DuckDB，无需 C 工具链�
 build-duckdb: ## 构建含 DuckDB（CGO）的正式程序，需 C 工具链（TDM-GCC/clang/gcc）
 	CGO_ENABLED=1 go get github.com/duckdb/duckdb-go/v2@v2.20000.0
 	CGO_ENABLED=1 wails build -tags duckdb
+
+build-duckdb-dll: ## 构建含 DuckDB 的正式程序（动态库版，任何 gcc 均可）
+	CGO_ENABLED=1 CGO_LDFLAGS="-LD:/tools/duckdb-dll -lduckdb" wails build -tags "duckdb duckdb_use_lib"
+	cp D:/tools/duckdb-dll/duckdb.dll build/bin/duckdb.dll 2>/dev/null || true
 
 frontend: ## 安装前端依赖
 	cd frontend && npm install

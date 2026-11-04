@@ -245,7 +245,7 @@ func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Ite
 			timesListed                                     int64
 			repo, repoURL                                   string
 			language, description, periodLabel, licenseName sql.NullString
-			tags, mentionPlatforms                          []string
+			tags, mentionPlatforms                          **[]any
 			repoCreatedAt, firstSeenAt, lastSeenAt          sql.NullTime
 			prevRank, rankChange                            sql.NullInt64
 			isNew                                           bool
@@ -274,22 +274,21 @@ func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Ite
 			Description:      description.String,
 			DescriptionZh:    descZh,
 			ProblemSolvedZh:  probZh,
-			Tags:             nullToSlice(tags),
+			Tags:             anySliceToStrings(tags),
 			PeriodLabel:      periodLabel.String,
 			RepoCreatedAt:    timeStr(repoCreatedAt),
-			MentionPlatforms: nullToSlice(mentionPlatforms),
-			LikeCount:        int(likeCount.Int64),
-			BookmarkCount:    int(bookmarkCount.Int64),
-			BestRanking:      int(bestRanking.Int64),
-			FeaturedCount:    int(featuredCount.Int64),
-			Contributors:     int(contributors.Int64),
-			LicenseName:      licenseName.String,
-			IsNew:            isNew,
-			TimesListed:      int(timesListed),
-			FirstSeenAt:      dateStr(firstSeenAt.Time),
-			LastSeenAt:       dateStr(lastSeenAt.Time),
-			PrevRank:         int(prevRank.Int64),
-			RankChange:       int(rankChange.Int64),
+			MentionPlatforms: anySliceToStrings(mentionPlatforms), LikeCount: int(likeCount.Int64),
+			BookmarkCount: int(bookmarkCount.Int64),
+			BestRanking:   int(bestRanking.Int64),
+			FeaturedCount: int(featuredCount.Int64),
+			Contributors:  int(contributors.Int64),
+			LicenseName:   licenseName.String,
+			IsNew:         isNew,
+			TimesListed:   int(timesListed),
+			FirstSeenAt:   dateStr(firstSeenAt.Time),
+			LastSeenAt:    dateStr(lastSeenAt.Time),
+			PrevRank:      int(prevRank.Int64),
+			RankChange:    int(rankChange.Int64),
 		}
 		// 与 JSON 路径保持一致：PrevRank>0 才认为有上一期名次
 		it.HasPrevRank = prevRank.Valid && prevRank.Int64 > 0
@@ -348,11 +347,24 @@ func (s *Service) Close() error {
 
 // --- 小工具 ---
 
-func nullToSlice(v []string) []string {
-	if v == nil {
+// anySliceToStrings 把扫出的数组列转成字符串切片。
+//
+// DuckDB 的 VARCHAR[] 列被 duckdb-go v2 作为 driver.Value（[]interface{}）返回，
+// 而 database/sql 不支持直接扫进 *[]string（报 "unsupported Scan"）；
+// NULL 列扫进 *[]any 也会失败，故用 **[]any（指针的指针）——
+// 外层指针为 nil 表示 SQL NULL，内层为 nil 表示空数组。
+// 三种情况统一归一为「空切片」，与 JSON 路径保持一致。
+func anySliceToStrings(v **[]any) []string {
+	if v == nil || *v == nil {
 		return []string{}
 	}
-	return v
+	out := make([]string, 0, len(**v))
+	for _, e := range **v {
+		if s, ok := e.(string); ok && s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func dateStr(t time.Time) string {

@@ -103,7 +103,7 @@ func TestUpsertSnapshotsNullableFields(t *testing.T) {
 	}
 	var score sql.NullInt64
 	var lang sql.NullString
-	var tags []string
+	var tags **[]any
 	if err := conn.QueryRow(`SELECT score, language, tags FROM snapshots WHERE repo='a/b'`).
 		Scan(&score, &lang, &tags); err != nil {
 		t.Fatalf("查询失败: %v", err)
@@ -114,7 +114,7 @@ func TestUpsertSnapshotsNullableFields(t *testing.T) {
 	if lang.Valid {
 		t.Errorf("未提供的 language 应为 NULL，实际 %q", lang.String)
 	}
-	if len(tags) != 0 {
+	if tags == nil || *tags == nil || len(**tags) != 0 {
 		t.Errorf("tags 应为空数组，实际 %v", tags)
 	}
 }
