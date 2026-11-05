@@ -17,7 +17,6 @@ export interface AISettings {
   apiKey: string
   /** 模型标识 */
   model: string
-  maxTokens: number
   timeoutSec: number
 }
 

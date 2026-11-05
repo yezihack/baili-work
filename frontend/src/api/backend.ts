@@ -11,6 +11,7 @@ import {
   DescribePage,
   GetBootstrap,
   GetMenuTree,
+  GetTrendCalendar,
   GetTrendRepoDetail,
   GetTrendShiftMeta,
   ListListeningPorts,
@@ -39,6 +40,7 @@ import type {
 } from '@/types/workbench'
 
 import type {
+  TrendCalendarDay,
   TrendListOptions,
   TrendListResult,
   TrendMeta,
@@ -114,16 +116,32 @@ export async function fetchTrendMeta(): Promise<TrendMeta> {
   return raw as unknown as TrendMeta
 }
 
-/** 按条件查询某个榜单的仓库列表 */
+/**
+ * 按条件查询某个榜单的仓库列表。
+ *
+ * opt.date 传 YYYY-MM-DD 时查看该日历史快照；留空则看最新一天。
+ * 历史查询依赖 DuckDB，纯 JSON 快照模式下后端会返回明确错误。
+ */
 export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListResult> {
   const raw = await ListTrendRepos(
     opt.source ?? '',
+    opt.date ?? '',
     opt.keyword ?? '',
     opt.sortBy ?? 'rank',
     opt.order ?? 'asc',
     opt.onlyNew ?? false,
   )
   return raw as unknown as TrendListResult
+}
+
+/**
+ * 读取某榜每天的快照情况（升序），用于日历区分「有榜单 / 无数据」的日期。
+ *
+ * DuckDB 模式返回完整历史；纯 JSON 快照模式下只有最新一天。
+ */
+export async function fetchTrendCalendar(source: string): Promise<TrendCalendarDay[]> {
+  const raw = await GetTrendCalendar(source)
+  return (raw ?? []) as unknown as TrendCalendarDay[]
 }
 
 /** 读取某仓库的跨榜单详情 */

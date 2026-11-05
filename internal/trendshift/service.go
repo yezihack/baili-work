@@ -297,20 +297,29 @@ func (s *Service) applySnapshot(snap *Snapshot) {
 		if b.Items == nil {
 			b.Items = []Item{}
 		}
-		for j := range b.Items {
-			it := &b.Items[j]
-			if it.RepoURL == "" && it.Repo != "" {
-				it.RepoURL = "https://github.com/" + it.Repo
-			}
-			if it.TimesListed == 0 {
-				it.TimesListed = 1
-			}
-			it.HasPrevRank = it.PrevRank > 0
-		}
+		normalizeItems(b.Items)
 		s.byID[b.Source] = b
 	}
 	s.snap = snap
 	s.load = nil
+}
+
+// normalizeItems 规整条目的派生字段。
+//
+// 内存快照（JSON / DuckDB 重建）和历史日期直查（queryBoard）两条路径都会产出 Item，
+// 必须走同一套规整，否则查历史日会出现 repo_url 为空、times_listed=0、
+// has_prev_rank 缺失等与「最新一天」表现不一致的问题。
+func normalizeItems(items []Item) {
+	for j := range items {
+		it := &items[j]
+		if it.RepoURL == "" && it.Repo != "" {
+			it.RepoURL = "https://github.com/" + it.Repo
+		}
+		if it.TimesListed == 0 {
+			it.TimesListed = 1
+		}
+		it.HasPrevRank = it.PrevRank > 0
+	}
 }
 
 // Refresh 重新加载快照文件。
@@ -536,6 +545,9 @@ func (s *Service) Meta() Meta {
 type ListOptions struct {
 	// Source 榜单标识，为空时取快照中的第一个
 	Source string
+	// Date 查看哪一天的快照（YYYY-MM-DD）。为空或等于该榜最新日期时看最新一天；
+	// 其他日期走 DuckDB 的历史直查（sqlListView 已按日期修正 is_new 语义）。
+	Date string
 	// Keyword 关键字，匹配仓库名、英文描述、中文解读
 	Keyword string
 	// SortBy 排序字段：rank/repo/stars/stars_gained/score/language/times_listed
@@ -553,6 +565,10 @@ type ListResult struct {
 	Source       string `json:"source"`
 	Label        string `json:"label"`
 	LatestDate   string `json:"latest_date"`
+	// Date 本次实际展示的快照日期（最新一天或用户选中的历史日期）
+	Date string `json:"date"`
+	// IsHistorical 是否正在查看历史快照（影响前端提示与「返回最新」入口）
+	IsHistorical bool   `json:"is_historical"`
 	SnapshotDays int    `json:"snapshot_days"`
 	HasHistory   bool   `json:"has_history"`
 	NewCount     int    `json:"new_count"`
@@ -584,9 +600,46 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 		return nil, fmt.Errorf("未知榜单 %q", source)
 	}
 
-	items := make([]Item, 0, len(board.Items))
+	// 解析查看日期。空串 = 最新一天；历史日期直接查 DuckDB 的 snapshots 表，
+	// 因为内存模型（无论来自 DuckDB 还是 JSON）只装载了每个榜的最新一天。
+	viewDate := strings.TrimSpace(opt.Date)
+	var (
+		day          time.Time
+		isHistorical bool
+		sourceItems  []Item
+	)
+	if viewDate != "" {
+		var err error
+		day, err = time.Parse("2006-01-02", viewDate)
+		if err != nil {
+			return nil, fmt.Errorf("日期格式无效 %q（应为 YYYY-MM-DD）", viewDate)
+		}
+		viewDate = day.Format("2006-01-02")
+		isHistorical = viewDate != board.LatestDate
+	}
+	if viewDate == "" {
+		viewDate = board.LatestDate
+	}
+
+	if isHistorical {
+		conn := s.duckDBConn()
+		if conn == nil {
+			return nil, errors.New("查看历史榜单需要 DuckDB（当前为 JSON 快照模式，仅保留最新一天数据）")
+		}
+		var err error
+		sourceItems, err = s.queryBoard(conn, source, day)
+		if err != nil {
+			return nil, err
+		}
+		// 历史直查不经过 applySnapshot，这里补上同样的字段规整
+		normalizeItems(sourceItems)
+	} else {
+		sourceItems = board.Items
+	}
+
+	items := make([]Item, 0, len(sourceItems))
 	newCount := 0
-	for _, it := range board.Items {
+	for _, it := range sourceItems {
 		if it.IsNew {
 			newCount++
 		}
@@ -609,6 +662,8 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 		Source:       board.Source,
 		Label:        board.Label,
 		LatestDate:   board.LatestDate,
+		Date:         viewDate,
+		IsHistorical: isHistorical,
 		SnapshotDays: board.SnapshotDays,
 		HasHistory:   board.HasHistory,
 		NewCount:     newCount,

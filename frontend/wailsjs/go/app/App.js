@@ -34,6 +34,10 @@ export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }
 
+export function GetTrendCalendar(arg1) {
+  return window['go']['app']['App']['GetTrendCalendar'](arg1);
+}
+
 export function GetTrendRepoDetail(arg1) {
   return window['go']['app']['App']['GetTrendRepoDetail'](arg1);
 }
@@ -46,8 +50,8 @@ export function ListListeningPorts() {
   return window['go']['app']['App']['ListListeningPorts']();
 }
 
-export function ListTrendRepos(arg1, arg2, arg3, arg4, arg5) {
-  return window['go']['app']['App']['ListTrendRepos'](arg1, arg2, arg3, arg4, arg5);
+export function ListTrendRepos(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['app']['App']['ListTrendRepos'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
 
 export function LogMessage(arg1, arg2) {

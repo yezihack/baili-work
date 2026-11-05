@@ -6,15 +6,17 @@
  * 数据来自 Go 侧 internal/trendshift（优先读 DuckDB，回退 JSON 快照），
  * 历史上下文（是否首次上榜 / 名次变化）由读层计算。
  *
- * 本视图新增能力：
+ * 本视图能力：
  *   - 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（点击更新）；
  *   - 后台自动采集完成时会收到 trend:updated 事件并自动刷新（自身更新）；
- *   - 每条仓库的「AI 解读」：调用已配置的 AI 生成中文解说。
+ *   - 每条仓库的「AI 解读」：调用已配置的 AI 生成中文解说；
+ *   - 「历史日历」：按日期查看任意一天有快照的榜单，日历对有数据的日期着色区分。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
 import {
+  fetchTrendCalendar,
   fetchTrendList,
   fetchTrendMeta,
   logger,
@@ -26,7 +28,14 @@ import {
   onTrendUpdated,
   onTrendUpdateLog,
 } from '@/api/backend'
-import { VIEW_TO_SOURCE, type TrendItem, type TrendListResult, type TrendMeta } from '@/types/trendshift'
+import {
+  VIEW_TO_SOURCE,
+  type TrendCalendarDay,
+  type TrendItem,
+  type TrendListResult,
+  type TrendMeta,
+} from '@/types/trendshift'
+import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
 
@@ -41,6 +50,13 @@ const updating = ref(false)
 const error = ref('')
 const meta = ref<TrendMeta | null>(null)
 const result = ref<TrendListResult | null>(null)
+
+// 历史日历：有快照的日期 + 当前选中的历史日期（空串 = 看最新一天）
+const calendarDays = ref<TrendCalendarDay[]>([])
+const calendarLoading = ref(false)
+const calendarError = ref('')
+const calendarOpen = ref(false)
+const selectedDate = ref('')
 
 // AI 是否启用（决定「AI 解读」入口是否展示）
 const aiEnabled = ref(false)
@@ -57,6 +73,10 @@ const batchTotal = ref(0)
 const batchCurrent = ref('')
 const batchStopFlag = ref(false)
 const batchFailed = ref(0)
+// 批量失败时的首个后端错误（直接展示给用户，避免只报「N 条失败」无从排障）
+const batchError = ref('')
+// 连续失败达到该数量即自动停止，避免服务不可用时把整榜空跑一遍
+const BATCH_FAIL_ABORT = 3
 
 // 「更新数据」结果弹窗
 const updateDialog = ref(false)
@@ -80,6 +100,17 @@ const activeBoard = computed(() =>
   meta.value?.boards.find((b) => b.source === source.value) ?? null,
 )
 
+/** 当前正在查看的快照日期（选中历史日期时优先用选中值） */
+const viewingDate = computed(
+  () => selectedDate.value || activeBoard.value?.latest_date || meta.value?.latest_date || '',
+)
+
+/** 是否处于历史快照视图（决定提示文案与「返回最新」入口） */
+const isHistoricalView = computed(() => {
+  const latest = activeBoard.value?.latest_date || meta.value?.latest_date || ''
+  return !!selectedDate.value && selectedDate.value !== latest
+})
+
 const items = computed<TrendItem[]>(() => result.value?.items ?? [])
 const newCount = computed(() => result.value?.new_count ?? 0)
 
@@ -100,6 +131,22 @@ async function loadMeta(): Promise<void> {
   }
 }
 
+/** 读取该榜每天的快照日期与条数，供日历着色 */
+async function loadCalendar(): Promise<void> {
+  if (!source.value) return
+  calendarLoading.value = true
+  calendarError.value = ''
+  try {
+    calendarDays.value = await fetchTrendCalendar(source.value)
+  } catch (err) {
+    calendarError.value = err instanceof Error ? err.message : String(err)
+    calendarDays.value = []
+    logger.warn('读取榜单日历失败', source.value, calendarError.value)
+  } finally {
+    calendarLoading.value = false
+  }
+}
+
 async function loadList(): Promise<void> {
   if (!source.value) return
   loading.value = true
@@ -107,6 +154,7 @@ async function loadList(): Promise<void> {
   try {
     result.value = await fetchTrendList({
       source: source.value,
+      date: selectedDate.value || undefined,
       keyword: keyword.value,
       sortBy: sortBy.value,
       order: order.value,
@@ -115,10 +163,24 @@ async function loadList(): Promise<void> {
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
     result.value = null
-    logger.error('查询榜单失败', source.value, error.value)
+    logger.error('查询榜单失败', source.value, selectedDate.value, error.value)
   } finally {
     loading.value = false
   }
+}
+
+/** 日历选中有快照的日期 → 切换到该日历史榜单 */
+function onPickDate(date: string): void {
+  const latest = activeBoard.value?.latest_date || meta.value?.latest_date || ''
+  selectedDate.value = date === latest ? '' : date
+  calendarOpen.value = false
+  void loadList()
+}
+
+/** 回到最新一天的榜单 */
+function backToLatest(): void {
+  selectedDate.value = ''
+  void loadList()
 }
 
 /** 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（期间展示实时日志进度） */
@@ -137,6 +199,7 @@ async function onUpdate(): Promise<void> {
     updateDialog.value = true
     if (res.success) {
       meta.value = res.meta
+      await loadCalendar()
       await loadList()
       ElMessage.success('榜单数据已更新')
     } else {
@@ -159,6 +222,7 @@ async function onRefresh(): Promise<void> {
   refreshing.value = true
   try {
     meta.value = await refreshTrendData()
+    await loadCalendar()
     await loadList()
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -232,32 +296,47 @@ async function onBatchInterpret(): Promise<void> {
   batchFailed.value = 0
   batchTotal.value = missing.length
   batchStopFlag.value = false
+  batchError.value = ''
+  let consecutiveFailures = 0
+  let autoAborted = false
   for (const it of missing) {
     if (batchStopFlag.value) break
     batchCurrent.value = it.repo
     try {
       const r = await aiInterpretRepo(it.repo, it.language, it.description, it.stars)
       applyInterpret(it.repo, r.description_zh, r.problem_solved_zh)
+      consecutiveFailures = 0
     } catch (err) {
       batchFailed.value += 1
-      logger.warn('批量 AI 解读失败', it.repo, String(err))
+      consecutiveFailures += 1
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!batchError.value) batchError.value = msg
+      logger.warn('批量 AI 解读失败', it.repo, msg)
+      // 地址写错 / 服务没启动 / 密钥无效时，后续条目必然同样失败，及时止损
+      if (consecutiveFailures >= BATCH_FAIL_ABORT) {
+        autoAborted = true
+        break
+      }
     }
     batchDone.value += 1
   }
   batchRunning.value = false
   batchCurrent.value = ''
+  const succeeded = batchDone.value - batchFailed.value
   if (batchStopFlag.value) {
-    ElMessage.info(`已停止，完成 ${batchDone.value - batchFailed.value}/${batchTotal.value}`)
+    ElMessage.info(`已停止，完成 ${succeeded}/${batchTotal.value}`)
   } else if (batchFailed.value > 0) {
-    ElMessage.warning(`完成 ${batchDone.value - batchFailed.value}/${batchTotal.value}，${batchFailed.value} 条失败（可重试）`)
+    const prefix = autoAborted ? `连续 ${BATCH_FAIL_ABORT} 条失败，已自动停止；` : ''
+    ElMessage.warning(`${prefix}完成 ${succeeded}/${batchTotal.value}，${batchFailed.value} 条失败，详见上方错误提示`)
   } else {
     ElMessage.success(`全部完成，共 ${batchTotal.value} 条`)
   }
 }
 
-/** 后台自动采集完成时触发：刷新元信息与列表 */
+/** 后台自动采集完成时触发：刷新元信息、日历与列表（新的一天会多出可选日期） */
 function handleTrendUpdated(m: TrendMeta): void {
   meta.value = m
+  void loadCalendar()
   void loadList()
   ElMessage.info('榜单已自动更新')
 }
@@ -310,18 +389,21 @@ const staleType = computed<'success' | 'warning' | 'info' | 'danger'>(() => {
   return 'success'
 })
 
-/** 历史是否可用：只有积累两天以上才能算「昨天是否出现」 */
+/** 历史提示：历史视图下说明口径，否则提示累计天数与日历入口 */
 const historyHint = computed(() => {
   const m = meta.value
   if (!m) return ''
   if (m.load_error) return m.load_error
-  if (!m.has_history) {
-    return '历史数据仅 1 天，全部条目暂时都会显示为「新上榜」——明天起才具备昨日对比能力。'
+  if (isHistoricalView.value) {
+    return `正在查看 ${viewingDate.value} 的历史榜单：名次变化与「新上榜」均以该日之前的快照计算。`
   }
-  return `已积累 ${m.snapshot_days} 天快照，可对比昨日名次变化。`
+  if (!m.has_history) {
+    return '历史数据仅 1 天，全部条目暂时都会显示为「新上榜」——连续采集多天后即可在日历上回看。'
+  }
+  return `已积累 ${m.snapshot_days} 天快照，可对比昨日名次变化；点「历史日历」可查看任意一天的榜单。`
 })
 
-watch([source, sortBy, order, onlyNew], () => {
+watch([sortBy, order, onlyNew], () => {
   void loadList()
 })
 
@@ -329,8 +411,16 @@ watch(keyword, () => {
   void loadList()
 })
 
+// 切换榜单：各榜可用的快照日期不同，清空历史选择后重拉日历与列表
+watch(source, () => {
+  selectedDate.value = ''
+  void loadCalendar()
+  void loadList()
+})
+
 onMounted(() => {
   void loadMeta()
+  void loadCalendar()
   void loadList()
   // 读取 AI 启用状态（决定入口展示），失败不影响榜单本身
   void getSettings()
@@ -376,7 +466,14 @@ onUnmounted(() => {
             </el-tag>
           </div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-            <span>数据截至 <span class="font-medium text-slate-300">{{ meta?.latest_date || '—' }}</span></span>
+            <span>
+              查看
+              <span class="font-medium" :class="isHistoricalView ? 'text-amber-300' : 'text-slate-300'">
+                {{ viewingDate || meta?.latest_date || '—' }}
+              </span>
+            </span>
+            <el-tag v-if="isHistoricalView" size="small" type="warning" effect="dark">历史快照</el-tag>
+            <span v-if="meta">最新 {{ meta.latest_date }}</span>
             <span v-if="meta">
               共 {{ meta.total_repos }} 个仓库 · {{ meta.total_rows }} 条记录 · 快照 {{ meta.snapshot_days }} 天
             </span>
@@ -386,8 +483,20 @@ onUnmounted(() => {
           </p>
         </div>
 
-        <div class="flex shrink-0 items-center gap-2">
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
           <el-tag :type="staleType" size="small" effect="light">{{ staleText }}</el-tag>
+          <el-button
+            size="small"
+            plain
+            :type="isHistoricalView ? 'warning' : undefined"
+            @click="calendarOpen = true"
+          >
+            <el-icon class="mr-1"><Calendar /></el-icon>
+            {{ isHistoricalView ? `历史 ${viewingDate}` : '历史日历' }}
+          </el-button>
+          <el-button v-if="isHistoricalView" size="small" text type="primary" @click="backToLatest">
+            返回最新
+          </el-button>
           <el-button size="small" :loading="updating" @click="onUpdate">
             <el-icon class="mr-1"><Refresh /></el-icon>
             {{ updating ? '更新中…' : '更新数据' }}
@@ -448,7 +557,7 @@ onUnmounted(() => {
       <el-alert
         v-if="historyHint"
         class="mt-3"
-        :type="meta?.has_history ? 'success' : 'warning'"
+        :type="isHistoricalView ? 'info' : meta?.has_history ? 'success' : 'warning'"
         :closable="false"
         :title="historyHint"
       />
@@ -486,6 +595,21 @@ onUnmounted(() => {
         <p class="mt-1.5 text-[11px] text-slate-500">
           正在逐个调用 AI 生成中文解读（每条几秒到几十秒，取决于模型速度），生成结果会缓存到本地、刷新不丢。
         </p>
+      </div>
+
+      <!-- AI 补全失败原因：常驻展示到下次运行，便于自助排障 -->
+      <div v-if="batchError" class="mt-3 rounded-md border border-rose-500/30 bg-rose-500/5 p-3">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-rose-300">AI 补全解读失败</div>
+            <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-slate-400">{{ batchError }}</pre>
+            <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+              常见原因：AI 服务地址未启动或端口写错、API Key 无效、模型只输出思考过程没有正文、请求超时。
+              请到「系统管理 → 设置」用「测试连接」验证后重试。
+            </p>
+          </div>
+          <el-button size="small" text @click="batchError = ''">关闭</el-button>
+        </div>
       </div>
     </header>
 
@@ -619,7 +743,7 @@ onUnmounted(() => {
                   <template v-if="item.times_listed > 1">
                     累计上榜 {{ item.times_listed }} 次 · 上次 {{ item.last_seen_date }}
                   </template>
-                  <template v-else> 首次出现在 {{ item.first_seen_date || meta?.latest_date }} </template>
+                  <template v-else> 首次出现在 {{ item.first_seen_date || viewingDate }} </template>
                 </span>
               </div>
             </div>
@@ -627,6 +751,46 @@ onUnmounted(() => {
         </article>
       </div>
     </div>
+
+    <!-- 历史榜单日历弹窗 -->
+    <el-dialog
+      v-model="calendarOpen"
+      title="历史榜单日历"
+      width="540px"
+      align-center
+      class="wb-dialog"
+    >
+      <p class="mb-3 text-xs leading-relaxed text-slate-400">
+        点选日历上有榜单的日期，即可查看当天「{{ result?.label || activeBoard?.label || '榜单' }}」的完整排名；
+        灰色日期没有快照，不能选择。可翻月查看更早的记录。
+      </p>
+      <el-alert
+        v-if="calendarError"
+        class="mb-3"
+        type="error"
+        :closable="false"
+        :title="`读取日历失败：${calendarError}`"
+      />
+      <el-skeleton v-else-if="calendarLoading" :rows="4" animated />
+      <TrendCalendar
+        v-else
+        :days="calendarDays"
+        :viewing-date="viewingDate"
+        :latest-date="activeBoard?.latest_date || meta?.latest_date"
+        @select="onPickDate"
+      />
+      <template #footer>
+        <el-button size="small" @click="calendarOpen = false">关闭</el-button>
+        <el-button
+          v-if="isHistoricalView"
+          size="small"
+          type="primary"
+          @click="backToLatest(); calendarOpen = false"
+        >
+          返回最新
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- 更新结果弹窗 -->
     <el-dialog

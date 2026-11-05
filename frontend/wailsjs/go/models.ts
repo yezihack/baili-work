@@ -22,7 +22,6 @@ export namespace app {
 	    baseURL: string;
 	    apiKey: string;
 	    model: string;
-	    maxTokens: number;
 	    timeoutSec: number;
 	
 	    static createFrom(source: any = {}) {
@@ -36,7 +35,6 @@ export namespace app {
 	        this.baseURL = source["baseURL"];
 	        this.apiKey = source["apiKey"];
 	        this.model = source["model"];
-	        this.maxTokens = source["maxTokens"];
 	        this.timeoutSec = source["timeoutSec"];
 	    }
 	}
@@ -501,6 +499,20 @@ export namespace trendshift {
 	        this.has_history = source["has_history"];
 	    }
 	}
+	export class CalendarDay {
+	    date: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalendarDay(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	    }
+	}
 	export class Item {
 	    rank: number;
 	    repo: string;
@@ -569,6 +581,8 @@ export namespace trendshift {
 	    source: string;
 	    label: string;
 	    latest_date: string;
+	    date: string;
+	    is_historical: boolean;
 	    snapshot_days: number;
 	    has_history: boolean;
 	    new_count: number;
@@ -584,6 +598,8 @@ export namespace trendshift {
 	        this.source = source["source"];
 	        this.label = source["label"];
 	        this.latest_date = source["latest_date"];
+	        this.date = source["date"];
+	        this.is_historical = source["is_historical"];
 	        this.snapshot_days = source["snapshot_days"];
 	        this.has_history = source["has_history"];
 	        this.new_count = source["new_count"];

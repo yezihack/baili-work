@@ -201,11 +201,13 @@ func (a *App) GetTrendShiftMeta() trendshift.Meta {
 // ListTrendRepos 按条件查询某个榜单的仓库列表。
 //
 // source 取值：daily / weekly / monthly / yearly / live-mentions / github-trending
+// date   取值：YYYY-MM-DD，空串表示最新一天；历史日期需 DuckDB 支持
 // sortBy 取值：rank / repo / stars / stars_gained / score / language / times_listed
 // order  取值：asc / desc
-func (a *App) ListTrendRepos(source string, keyword string, sortBy string, order string, onlyNew bool) (*trendshift.ListResult, error) {
+func (a *App) ListTrendRepos(source string, date string, keyword string, sortBy string, order string, onlyNew bool) (*trendshift.ListResult, error) {
 	res, err := a.ts.List(trendshift.ListOptions{
 		Source:  source,
+		Date:    date,
 		Keyword: keyword,
 		SortBy:  sortBy,
 		Order:   order,
@@ -214,12 +216,25 @@ func (a *App) ListTrendRepos(source string, keyword string, sortBy string, order
 	if err != nil {
 		a.log.Warn().
 			Str("source", source).
+			Str("date", date).
 			Str("keyword", keyword).
 			Err(err).
 			Msg("查询榜单数据失败")
 		return nil, err
 	}
 	return res, nil
+}
+
+// GetTrendCalendar 返回某榜每天是否有快照及当天条数（升序），供前端日历高亮。
+//
+// DuckDB 模式下是完整的真实历史；纯 JSON 快照模式下只有最新一天。
+func (a *App) GetTrendCalendar(source string) ([]trendshift.CalendarDay, error) {
+	days, err := a.ts.CalendarDays(source)
+	if err != nil {
+		a.log.Warn().Str("source", source).Err(err).Msg("查询榜单日历失败")
+		return nil, err
+	}
+	return days, nil
 }
 
 // GetTrendRepoDetail 返回某个仓库的跨榜单详情。
@@ -289,7 +304,6 @@ type AISettings struct {
 	BaseURL    string `json:"baseURL"`
 	APIKey     string `json:"apiKey"`
 	Model      string `json:"model"`
-	MaxTokens  int    `json:"maxTokens"`
 	TimeoutSec int    `json:"timeoutSec"`
 }
 
@@ -334,7 +348,6 @@ func (a *App) SaveSettings(s AppSettings) error {
 		BaseURL:    s.AI.BaseURL,
 		APIKey:     s.AI.APIKey,
 		Model:      s.AI.Model,
-		MaxTokens:  s.AI.MaxTokens,
 		TimeoutSec: s.AI.TimeoutSec,
 	}
 
@@ -359,7 +372,6 @@ type aiSettingsStored struct {
 	Protocol   string `json:"protocol"`
 	BaseURL    string `json:"baseURL"`
 	Model      string `json:"model"`
-	MaxTokens  int    `json:"maxTokens"`
 	TimeoutSec int    `json:"timeoutSec"`
 }
 
@@ -370,7 +382,6 @@ func aiToStored(ai AISettings) aiSettingsStored {
 		Protocol:   ai.Protocol,
 		BaseURL:    ai.BaseURL,
 		Model:      ai.Model,
-		MaxTokens:  ai.MaxTokens,
 		TimeoutSec: ai.TimeoutSec,
 	}
 }
@@ -382,7 +393,6 @@ func storedToAI(s aiSettingsStored) AISettings {
 		Protocol:   s.Protocol,
 		BaseURL:    s.BaseURL,
 		Model:      s.Model,
-		MaxTokens:  s.MaxTokens,
 		TimeoutSec: s.TimeoutSec,
 	}
 }
@@ -398,7 +408,6 @@ func (a *App) getAISettings() AISettings {
 		BaseURL:    a.cfg.AI.BaseURL,
 		APIKey:     a.cfg.AI.APIKey,
 		Model:      a.cfg.AI.Model,
-		MaxTokens:  a.cfg.AI.MaxTokens,
 		TimeoutSec: a.cfg.AI.TimeoutSec,
 	}
 	if a.store == nil {
@@ -467,7 +476,6 @@ func (a *App) migrateAIFromConfig() {
 		BaseURL:    c.BaseURL,
 		APIKey:     c.APIKey,
 		Model:      c.Model,
-		MaxTokens:  c.MaxTokens,
 		TimeoutSec: c.TimeoutSec,
 	}); err != nil {
 		a.log.Warn().Err(err).Msg("首次迁移 AI 配置到 SQLite 失败，回退为读取 config.yaml")
@@ -489,20 +497,54 @@ func (a *App) loadAIFromStoreIntoConfig() {
 		BaseURL:    s.BaseURL,
 		APIKey:     s.APIKey,
 		Model:      s.Model,
-		MaxTokens:  s.MaxTokens,
 		TimeoutSec: s.TimeoutSec,
 	}
 }
 
+// currentAIConfig 返回当前生效的 AI 配置。
+//
+// AI 配置的真相源是本地 SQLite（GetSettings / SaveSettings 都走这里）。
+// 早期实现只在 Startup 时把配置载入 a.cfg.AI，此后再保存设置只有「保存动作
+// 所在进程」的内存会更新：多开窗口/多开 dev 实例时，其它窗口仍按旧地址请求，
+// 表现为「设置里明明改好了，点补全却全部连接被拒」。因此每次发起 AI 请求前
+// 重新读一次库（本地 SQLite 单表查询，开销可忽略），保证配置即时生效且跨窗口一致。
+func (a *App) currentAIConfig() config.AI {
+	if a.store == nil {
+		return a.cfg.AI // store 不可用时沿用 config.yaml 回退值
+	}
+	s := a.getAISettings()
+	return config.AI{
+		Enabled:    s.Enabled,
+		Protocol:   s.Protocol,
+		BaseURL:    s.BaseURL,
+		APIKey:     s.APIKey,
+		Model:      s.Model,
+		TimeoutSec: s.TimeoutSec,
+	}
+}
+
+// aiTimeout 返回单次 AI 请求的超时。
+//
+// TimeoutSec <= 0 时回退 60s，与 ai.timeout() 的默认值保持一致；
+// 否则 context.WithTimeout(0) 会让请求在发出前就 deadline exceeded。
+func (a *App) aiTimeout() time.Duration {
+	sec := a.currentAIConfig().TimeoutSec
+	if sec <= 0 {
+		sec = 60
+	}
+	return time.Duration(sec) * time.Second
+}
+
 // aiClient 按当前配置构造 AI 客户端（懒校验密钥）。
 func (a *App) aiClient() (ai.Client, error) {
-	if !a.cfg.AI.Enabled {
+	c := a.currentAIConfig()
+	if !c.Enabled {
 		return nil, fmt.Errorf("AI 功能未启用，请在「系统管理 → 设置」中开启")
 	}
-	if a.cfg.AI.APIKey == "" {
+	if c.APIKey == "" {
 		return nil, fmt.Errorf("未配置 AI API Key，请在「系统管理 → 设置」中填写")
 	}
-	return ai.New(a.cfg.AI)
+	return ai.New(c)
 }
 
 // AIInterpretResult 单仓库 AI 解读结果。
@@ -525,7 +567,7 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	if err != nil {
 		return AIInterpretResult{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), a.aiTimeout())
 	defer cancel()
 
 	interp, err := ai.InterpretRepo(ctx, client, repo, language, description, stars)
@@ -554,7 +596,7 @@ func (a *App) AIChat(prompt string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), a.aiTimeout())
 	defer cancel()
 	return client.Chat(ctx, []ai.Message{
 		{Role: "user", Content: prompt},
@@ -593,6 +635,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 	if err != nil {
 		return res, err
 	}
+	aiTimeout := a.aiTimeout()
 
 	pending, err := a.ts.PendingProfiles(limit)
 	if err != nil {
@@ -609,8 +652,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 			res.Skipped++
 			continue
 		}
-		ctx, cancel := context.WithTimeout(
-			context.Background(), time.Duration(a.cfg.AI.TimeoutSec)*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
 		interp, err := ai.InterpretRepo(ctx, client, p.Repo, "", p.RawDescription, 0)
 		cancel()
 		if err != nil {
@@ -619,11 +661,11 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("批量 AI 解读失败")
 			continue
 		}
+		// DuckDB 写入是 best-effort：DuckDB 被其它实例占用而回退 JSON 快照时，
+		// 解读仍应写入缓存文件并计为成功（与 AIInterpretRepo 行为一致），
+		// 否则整批都会被误判为失败。
 		if err := a.ts.SetProfileZH(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
-			res.Failed++
-			res.Errors[p.Repo] = err.Error()
-			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("写入中文解读到 DuckDB 失败")
-			continue
+			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("写入 DuckDB 画像失败（解读已写入缓存文件）")
 		}
 		// 同步写入解读缓存，使 JSON 回退路径也能显示中文解读。
 		a.ts.SetInterpretation(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh)
@@ -655,14 +697,17 @@ func (a *App) TestAISettings(s AppSettings) (string, error) {
 		BaseURL:    s.AI.BaseURL,
 		APIKey:     s.AI.APIKey,
 		Model:      s.AI.Model,
-		MaxTokens:  s.AI.MaxTokens,
 		TimeoutSec: s.AI.TimeoutSec,
 	}
 	client, err := ai.New(cfg)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.TimeoutSec)*time.Second)
+	sec := cfg.TimeoutSec
+	if sec <= 0 {
+		sec = 60 // 与 ai.timeout() 默认值一致，避免 0 秒超时
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sec)*time.Second)
 	defer cancel()
 	reply, err := client.Chat(ctx, []ai.Message{
 		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},

@@ -1,8 +1,8 @@
 /**
  * TrendShift 榜单数据类型定义。
  *
- * 与 Go 侧 internal/trendshift/service.go 的结构体一一对应，
- * 数据源头是 Python 采集脚本导出的 trendshift.snapshot.json。
+ * 与 Go 侧 internal/trendshift/service.go 的结构体一一对应。
+ * 数据源头是 Go 采集器写入 DuckDB 的 snapshots 表；未启用 DuckDB 时回退 JSON 快照。
  */
 
 /** 单个仓库在榜单上的快照条目 */
@@ -84,6 +84,8 @@ export interface TrendMeta {
 /** 榜单查询参数 */
 export interface TrendListOptions {
   source?: string
+  /** 查看哪一天的快照（YYYY-MM-DD）；留空 = 最新一天 */
+  date?: string
   keyword?: string
   sortBy?: string
   order?: 'asc' | 'desc'
@@ -94,12 +96,25 @@ export interface TrendListOptions {
 export interface TrendListResult {
   source: string
   label: string
+  /** 该榜最新快照日期 */
   latest_date: string
+  /** 本次实际展示的快照日期 */
+  date: string
+  /** 是否正在查看历史快照 */
+  is_historical: boolean
   snapshot_days: number
   has_history: boolean
   new_count: number
   total: number
   items: TrendItem[]
+}
+
+/** 日历上某一天的榜单情况 */
+export interface TrendCalendarDay {
+  /** YYYY-MM-DD */
+  date: string
+  /** 当天该榜的条目数（>0 表示有榜单） */
+  count: number
 }
 
 /** 某仓库在某榜单上的记录 */

@@ -22,13 +22,15 @@ export function GetMenuTree():Promise<Array<navigation.Node>>;
 
 export function GetSettings():Promise<app.AppSettings>;
 
+export function GetTrendCalendar(arg1:string):Promise<Array<trendshift.CalendarDay>>;
+
 export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
 export function ListListeningPorts():Promise<ports.Snapshot>;
 
-export function ListTrendRepos(arg1:string,arg2:string,arg3:string,arg4:string,arg5:boolean):Promise<trendshift.ListResult>;
+export function ListTrendRepos(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<trendshift.ListResult>;
 
 export function LogMessage(arg1:string,arg2:string):Promise<void>;
 

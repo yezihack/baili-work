@@ -316,7 +316,8 @@ trendshift:
 | 方法 | 说明 |
 | --- | --- |
 | `GetTrendShiftMeta()` | 数据元信息（日期、时效、榜单清单） |
-| `ListTrendRepos(source, keyword, sortBy, order, onlyNew)` | 榜单查询 |
+| `ListTrendRepos(source, date, keyword, sortBy, order, onlyNew)` | 榜单查询；`date` 为 `YYYY-MM-DD`，空串看最新一天，历史日期需 DuckDB |
+| `GetTrendCalendar(source)` | 某榜每天的快照日期与条数，供日历区分有榜单的日期 |
 | `GetTrendRepoDetail(repo)` | 单仓库跨榜详情 |
 | `RefreshTrendData()` | 重新加载本地快照 |
 | `OpenExternalLink(url)` | 用系统浏览器打开链接（仅允许 http/https） |

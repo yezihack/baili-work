@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -134,6 +135,11 @@ func postJSON(ctx context.Context, client *http.Client, url string, headers map[
 
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			// context deadline exceeded 对普通用户几乎不可读；本地 9B 推理模型
+			// 在 60s 内跑不完时最常见，直接给出可操作的下一步。
+			return nil, fmt.Errorf("AI 请求超时：模型在设置的「超时（秒）」内没有生成完结果；请到「系统管理 → 设置」调大超时，或换用响应更快 / 关闭思考模式的模型")
+		}
 		return nil, fmt.Errorf("请求 AI 服务失败: %w", err)
 	}
 	defer resp.Body.Close()
@@ -160,7 +166,6 @@ type openAIClient struct {
 	baseURL string
 	apiKey  string
 	model   string
-	maxTok  int
 	client  *http.Client
 }
 
@@ -170,7 +175,6 @@ func newOpenAIClient(cfg config.AI) *openAIClient {
 		baseURL: baseURL,
 		apiKey:  cfg.APIKey,
 		model:   model,
-		maxTok:  cfg.MaxTokens,
 		client:  &http.Client{Timeout: timeout(cfg)},
 	}
 }
@@ -180,10 +184,8 @@ func (c *openAIClient) Chat(ctx context.Context, messages []Message) (string, er
 		return "", fmt.Errorf("缺少 API Key（OpenAI 兼容协议需要 apiKey）")
 	}
 	payload := map[string]any{
-		"model":       c.model,
-		"messages":    messages,
-		"max_tokens":  c.maxTok,
-		"temperature": 0.3,
+		"model":    c.model,
+		"messages": messages,
 	}
 	data, err := postJSON(ctx, c.client, c.baseURL+"/chat/completions", map[string]string{
 		"Authorization": "Bearer " + c.apiKey,
@@ -194,8 +196,10 @@ func (c *openAIClient) Chat(ctx context.Context, messages []Message) (string, er
 	var out struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -204,18 +208,34 @@ func (c *openAIClient) Chat(ctx context.Context, messages []Message) (string, er
 	if len(out.Choices) == 0 {
 		return "", fmt.Errorf("OpenAI 响应中没有候选结果")
 	}
-	return strings.TrimSpace(out.Choices[0].Message.Content), nil
+	choice := out.Choices[0]
+	text := strings.TrimSpace(choice.Message.Content)
+	if text == "" {
+		// 推理模型（llama.cpp 加载的 Qwen / DeepSeek-R1 等）会把思考过程放在
+		// reasoning_content、正文留空；生成被长度截断时（finish_reason=length）
+		// 更是完全拿不到答案。这里必须明确报错，否则调用方会把空字符串当成
+		// 「解读成功」写进榜单缓存，表现为点了补全但卡片始终没有中文解读。
+		if strings.TrimSpace(choice.Message.ReasoningContent) != "" {
+			return "", fmt.Errorf("AI 服务只返回了推理过程（reasoning_content），正文为空（finish_reason=%s）；请关闭模型的思考模式或延长超时后重试", choice.FinishReason)
+		}
+		return "", fmt.Errorf("AI 服务返回的正文为空（finish_reason=%s）；请检查模型配置与超时设置", choice.FinishReason)
+	}
+	return text, nil
 }
 
 // ---------------------------------------------------------------------------
 // Anthropic
 // ---------------------------------------------------------------------------
 
+// anthropicMaxTokens 是 Anthropic /v1/messages 的必填字段。
+// 配置中的「最大 Token」已移除，此处用固定值保证协议可用；它不是生成下限，
+// 服务端仍会在模型自然结束时停止（finish_reason=stop）。
+const anthropicMaxTokens = 1024
+
 type anthropicClient struct {
 	baseURL string
 	apiKey  string
 	model   string
-	maxTok  int
 	client  *http.Client
 }
 
@@ -225,7 +245,6 @@ func newAnthropicClient(cfg config.AI) *anthropicClient {
 		baseURL: baseURL,
 		apiKey:  cfg.APIKey,
 		model:   model,
-		maxTok:  cfg.MaxTokens,
 		client:  &http.Client{Timeout: timeout(cfg)},
 	}
 }
@@ -247,7 +266,7 @@ func (c *anthropicClient) Chat(ctx context.Context, messages []Message) (string,
 	}
 	payload := map[string]any{
 		"model":      c.model,
-		"max_tokens": c.maxTok,
+		"max_tokens": anthropicMaxTokens,
 		"messages":   msgs,
 	}
 	if system != "" {
@@ -289,7 +308,6 @@ type geminiClient struct {
 	baseURL string
 	apiKey  string
 	model   string
-	maxTok  int
 	client  *http.Client
 }
 
@@ -299,7 +317,6 @@ func newGeminiClient(cfg config.AI) *geminiClient {
 		baseURL: baseURL,
 		apiKey:  cfg.APIKey,
 		model:   model,
-		maxTok:  cfg.MaxTokens,
 		client:  &http.Client{Timeout: timeout(cfg)},
 	}
 }
@@ -322,9 +339,6 @@ func (c *geminiClient) Chat(ctx context.Context, messages []Message) (string, er
 	}
 	payload := map[string]any{
 		"contents": contents,
-		"generationConfig": map[string]any{
-			"maxOutputTokens": c.maxTok,
-		},
 	}
 	if system != "" {
 		payload["systemInstruction"] = map[string]any{

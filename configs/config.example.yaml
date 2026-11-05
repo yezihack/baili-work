@@ -106,7 +106,5 @@ ai:
   apiKey: ""
   # 模型标识；留空=协议默认（如 openai 默认 gpt-4o-mini）
   model: ""
-  # 单次生成最大 token 数
-  maxTokens: 1024
   # 单次请求超时（秒）
   timeoutSec: 60

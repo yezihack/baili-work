@@ -300,41 +300,77 @@ func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Ite
 	return items, nil
 }
 
-// Calendar 返回某榜出现的全部日期（升序），用于「日历看哪天有今日榜」。
+// CalendarDay 日历上某一天的快照情况。
+//
+// Count 是当天该榜的条目数，前端据此区分「有榜单」与「无数据」，
+// 并按条数给有数据的日期做颜色深浅分级。
+type CalendarDay struct {
+	Date  string `json:"date"`
+	Count int    `json:"count"`
+}
+
+// CalendarDays 返回某榜每天是否有榜单（日期升序，含当天条数），供日历渲染。
 // 优先走 DuckDB 的真实历史；JSON 回退时仅能给出最新一天（JSON 快照不含历史）。
-func (s *Service) Calendar(source string) ([]string, error) {
+func (s *Service) CalendarDays(source string) ([]CalendarDay, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.calendarDaysLocked(source)
+}
 
+// calendarDaysLocked 是 CalendarDays / Calendar 的共用实现，调用方需已持有读锁。
+func (s *Service) calendarDaysLocked(source string) ([]CalendarDay, error) {
 	if conn := s.duckDBConn(); conn != nil {
-		rows, err := conn.Query(
-			`SELECT DISTINCT snapshot_date FROM snapshots WHERE source = ? ORDER BY snapshot_date`,
-			source,
-		)
+		rows, err := conn.Query(`
+			SELECT snapshot_date, COUNT(*)
+			FROM snapshots WHERE source = ?
+			GROUP BY snapshot_date ORDER BY snapshot_date`, source)
 		if err != nil {
 			return nil, fmt.Errorf("查询日历日期失败: %w", err)
 		}
 		defer rows.Close()
-		out := make([]string, 0, 32)
+		out := make([]CalendarDay, 0, 32)
 		for rows.Next() {
-			var d time.Time
-			if err := rows.Scan(&d); err != nil {
+			var (
+				d time.Time
+				n int64
+			)
+			if err := rows.Scan(&d, &n); err != nil {
 				return nil, fmt.Errorf("扫描日历日期失败: %w", err)
 			}
-			out = append(out, d.Format("2006-01-02"))
+			out = append(out, CalendarDay{Date: d.Format("2006-01-02"), Count: int(n)})
 		}
-		return out, rows.Err()
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("遍历日历日期失败: %w", err)
+		}
+		return out, nil
 	}
 
 	// JSON 回退：仅最新一天
 	if s.snap != nil {
 		for _, b := range s.snap.Boards {
 			if b.Source == source && b.LatestDate != "" {
-				return []string{b.LatestDate}, nil
+				return []CalendarDay{{Date: b.LatestDate, Count: len(b.Items)}}, nil
 			}
 		}
 	}
-	return []string{}, nil
+	return []CalendarDay{}, nil
+}
+
+// Calendar 返回某榜出现的全部日期（升序）。
+// 保留给只关心日期本身、不需要条数的调用方；日历 UI 请用 CalendarDays。
+func (s *Service) Calendar(source string) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	days, err := s.calendarDaysLocked(source)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(days))
+	for _, d := range days {
+		out = append(out, d.Date)
+	}
+	return out, nil
 }
 
 // Close 释放 DuckDB 连接（如有）。JSON 路径无需关闭。

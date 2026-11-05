@@ -103,8 +103,6 @@ type AI struct {
 	APIKey string `mapstructure:"apiKey"`
 	// Model 模型标识；为空时使用协议默认模型
 	Model string `mapstructure:"model"`
-	// MaxTokens 单次生成的最大 token 数
-	MaxTokens int `mapstructure:"maxTokens"`
 	// TimeoutSec 单次请求超时（秒）
 	TimeoutSec int `mapstructure:"timeoutSec"`
 }
@@ -158,7 +156,6 @@ func Default() *Config {
 			BaseURL:    "",
 			APIKey:     "",
 			Model:      "",
-			MaxTokens:  1024,
 			TimeoutSec: 60,
 		},
 	}
@@ -259,7 +256,6 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ai.baseURL", def.AI.BaseURL)
 	v.SetDefault("ai.apiKey", def.AI.APIKey)
 	v.SetDefault("ai.model", def.AI.Model)
-	v.SetDefault("ai.maxTokens", def.AI.MaxTokens)
 	v.SetDefault("ai.timeoutSec", def.AI.TimeoutSec)
 
 	// 2. 配置文件
@@ -363,9 +359,6 @@ func (c *Config) normalize() {
 		// 合法协议，保持
 	default:
 		c.AI.Protocol = ProtocolOpenAI
-	}
-	if c.AI.MaxTokens <= 0 {
-		c.AI.MaxTokens = 1024
 	}
 	if c.AI.TimeoutSec <= 0 {
 		c.AI.TimeoutSec = 60

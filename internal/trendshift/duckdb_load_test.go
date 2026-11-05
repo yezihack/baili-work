@@ -3,6 +3,7 @@
 package trendshift
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -143,6 +144,102 @@ func TestLoadFromDuckDBHistoricalDateIsNew(t *testing.T) {
 	}
 	if it.FirstSeenAt != "2026-09-23" {
 		t.Errorf("e/f first_seen_date 期望 2026-09-23，实际 %q", it.FirstSeenAt)
+	}
+}
+
+// newCalendarFixtureDB 建一个跨两个日期、两个榜单的库，供日历/历史查询测试复用。
+// 历史日的 a/b 故意把 repo_url 留空，用来验证历史直查也走 normalizeItems 的兜底。
+func newCalendarFixtureDB(t *testing.T) *duckdb.DB {
+	t.Helper()
+	db, err := duckdb.Open(":memory:")
+	if err != nil {
+		t.Fatalf("打开内存 DuckDB 失败: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	conn := db.Conn()
+	if conn == nil {
+		t.Fatal("conn 为空")
+	}
+	if err := duckdb.InitSchema(conn); err != nil {
+		t.Fatalf("InitSchema 失败: %v", err)
+	}
+	if _, err := conn.Exec(`
+		INSERT INTO snapshots (source, snapshot_date, rank, repo, repo_url, stars, score, language, description) VALUES
+		('daily',  '2026-09-23', 1, 'a/b', '',                          100, 50, 'Go',   'old'),
+		('daily',  '2026-10-31', 1, 'a/b', 'https://github.com/a/b',   200, 90, 'Go',   'new'),
+		('daily',  '2026-10-31', 2, 'c/d', 'https://github.com/c/d',    50, 30, 'Rust', 'fresh'),
+		('weekly', '2026-10-31', 1, 'w/x', 'https://github.com/w/x',    10,  5, 'Go',   'weekly');`); err != nil {
+		t.Fatalf("插入 fixture 失败: %v", err)
+	}
+	return db
+}
+
+// TestCalendarDaysFromDuckDB 日历应按榜单分组返回日期与当天条数（升序）。
+func TestCalendarDaysFromDuckDB(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "nope.json"), newCalendarFixtureDB(t))
+
+	days, err := s.CalendarDays("daily")
+	if err != nil {
+		t.Fatalf("CalendarDays 失败: %v", err)
+	}
+	want := []CalendarDay{{Date: "2026-09-23", Count: 1}, {Date: "2026-10-31", Count: 2}}
+	if len(days) != len(want) {
+		t.Fatalf("期望 %v，实际 %v", want, days)
+	}
+	for i := range want {
+		if days[i] != want[i] {
+			t.Fatalf("期望 %v，实际 %v", want, days)
+		}
+	}
+
+	weekly, err := s.CalendarDays("weekly")
+	if err != nil {
+		t.Fatalf("CalendarDays(weekly) 失败: %v", err)
+	}
+	if len(weekly) != 1 || weekly[0].Date != "2026-10-31" || weekly[0].Count != 1 {
+		t.Fatalf("日历必须按榜单过滤，实际 %v", weekly)
+	}
+}
+
+// TestListHistoricalDateFromDuckDB 前端点选历史日期时，List 应直查该日快照，
+// 且产出与「最新一天」同构的 Item（含 URL 兜底 / times_listed / is_new）。
+func TestListHistoricalDateFromDuckDB(t *testing.T) {
+	s := New(filepath.Join(t.TempDir(), "nope.json"), newCalendarFixtureDB(t))
+
+	res, err := s.List(ListOptions{Source: "daily", Date: "2026-09-23"})
+	if err != nil {
+		t.Fatalf("查历史日期失败: %v", err)
+	}
+	if res.Date != "2026-09-23" || !res.IsHistorical {
+		t.Fatalf("日期/历史标记错误: date=%q historical=%v", res.Date, res.IsHistorical)
+	}
+	if res.LatestDate != "2026-10-31" {
+		t.Fatalf("latest_date 应始终是最新一天，实际 %q", res.LatestDate)
+	}
+	if res.Total != 1 {
+		t.Fatalf("历史日应有 1 条，实际 %d", res.Total)
+	}
+	it := res.Items[0]
+	if it.Repo != "a/b" {
+		t.Fatalf("仓库不对: %s", it.Repo)
+	}
+	if it.RepoURL != "https://github.com/a/b" {
+		t.Errorf("历史直查也应补 repo_url，实际 %q", it.RepoURL)
+	}
+	if it.TimesListed != 1 || !it.IsNew {
+		t.Errorf("历史日上下文错误: times_listed=%d is_new=%v", it.TimesListed, it.IsNew)
+	}
+	if it.Stars != 100 {
+		t.Errorf("应取历史日的数据（stars=100），实际 %d", it.Stars)
+	}
+
+	// 显式传最新日期仍走内存模型，不应被标记为历史
+	latest, err := s.List(ListOptions{Source: "daily", Date: "2026-10-31"})
+	if err != nil {
+		t.Fatalf("查最新一天失败: %v", err)
+	}
+	if latest.IsHistorical || latest.Total != 2 {
+		t.Fatalf("最新一天结果错误: historical=%v total=%d", latest.IsHistorical, latest.Total)
 	}
 }
 

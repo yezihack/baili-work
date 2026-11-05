@@ -38,6 +38,10 @@ func InterpretRepo(ctx context.Context, client Client, repo, language, descripti
 	if err != nil {
 		return Interpretation{}, fmt.Errorf("生成 %s 的解读失败: %w", repo, err)
 	}
+	// 双保险：即使换了自定义 Client 实现，也不能把空解读当成成功写入缓存。
+	if strings.TrimSpace(text) == "" {
+		return Interpretation{}, fmt.Errorf("生成 %s 的解读失败: 模型返回内容为空", repo)
+	}
 	descZh, problemZh := ParseInterpretText(text)
 	return Interpretation{
 		Text:            text,

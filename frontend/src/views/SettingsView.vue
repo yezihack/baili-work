@@ -26,7 +26,6 @@ const form = reactive<AppSettings>({
     baseURL: '',
     apiKey: '',
     model: '',
-    maxTokens: 1024,
     timeoutSec: 60,
   },
   autoRefreshMinutes: 0,
@@ -121,7 +120,12 @@ async function onFillInterpretations(): Promise<void> {
     if (r.failed > 0) parts.push(`失败 ${r.failed} 个`)
     if (r.skipped > 0) parts.push(`跳过（无英文原文）${r.skipped} 个`)
     if (r.failed > 0) {
-      ElMessage.warning(parts.join('，'))
+      const firstError = Object.values(r.errors ?? {})[0]
+      ElMessage.warning({
+        message: firstError ? `${parts.join('，')}；首个错误：${firstError}` : parts.join('，'),
+        duration: 8000,
+        showClose: true,
+      })
     } else {
       ElMessage.success(parts.join('，'))
     }
@@ -187,12 +191,9 @@ onMounted(load)
               />
             </el-form-item>
 
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <el-form-item label="模型">
                 <el-input v-model="form.ai.model" placeholder="留空=协议默认模型" />
-              </el-form-item>
-              <el-form-item label="最大 Token">
-                <el-input-number v-model="form.ai.maxTokens" :min="128" :max="8192" :step="256" />
               </el-form-item>
               <el-form-item label="超时（秒）">
                 <el-input-number v-model="form.ai.timeoutSec" :min="10" :max="600" :step="10" />
@@ -203,6 +204,10 @@ onMounted(load)
               <el-button size="small" :loading="testing" @click="onTest">测试连接</el-button>
               <span class="text-xs text-slate-500">发送一个最小请求验证密钥与地址是否可用。</span>
             </div>
+            <p class="mt-2 text-[11px] leading-relaxed text-slate-500">
+              使用本地模型（llama.cpp / LM Studio 等）时，请确认服务已启动且端口与「接口基址」一致；
+              推理类模型建议关闭思考模式并把超时调到 180 秒以上，否则容易超时或只返回思考过程、没有正文。
+            </p>
           </el-form>
 
           <!-- 批量补全中文解读 -->
