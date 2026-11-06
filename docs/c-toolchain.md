@@ -34,23 +34,36 @@ DuckDB 官方 CDN（**比 GitHub Release 快很多**，实测 1MB/s vs 12KB/s）
 https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz
 ```
 
-### 2. 解压
+### 2. 解压到项目根目录（推荐）
+
+把 `duckdb.dll` 与 `duckdb.lib` 放在**项目根目录**，构建脚本会优先使用，
+项目自带依赖、不绑定某台机器的 D 盘路径：
 
 ```cmd
-mkdir D:\tools\duckdb-dll
-tar xzf duckdb-shared-libs-windows-amd64.tar.gz -C D:\tools\duckdb-dll duckdb.dll duckdb.lib
+tar xzf duckdb-shared-libs-windows-amd64.tar.gz -C . duckdb.dll duckdb.lib
 ```
 
 得到：
 
 ```
-D:\tools\duckdb-dll\
+<项目根目录>\
 ├── duckdb.dll   ← 运行时需要（61MB）
 └── duckdb.lib   ← 链接期需要（import lib，MSVC 格式，GNU ld 可直接读）
 ```
 
-> `dev.ps1` 会自动在 `D:\tools\duckdb-dll`、`D:\duckdb`、`%LOCALAPPDATA%\duckdb` 查找，
-> 找到就用动态库模式，并把该目录加入 PATH（运行时加载 DLL 用）。
+> 这两个二进制**不入库**（`.gitignore` 已排除）；新机器克隆后按本节重新放一次即可。
+> 也可以放在 `D:\tools\duckdb-dll` 作为兜底：先 `mkdir D:\tools\duckdb-dll`，
+> 再把上面命令的 `-C .` 换成 `-C D:\tools\duckdb-dll`。
+
+**`dev.ps1` 的检测顺序**（`Makefile` 取前两项，即根目录 → `D:\tools\duckdb-dll`）：
+
+1. 项目根目录（推荐）
+2. `D:\tools\duckdb-dll`
+3. `D:\duckdb`
+4. `%LOCALAPPDATA%\duckdb`
+
+> 找到后走动态库模式：`dev.ps1` 把该目录加入 PATH，`make dev` 把 `duckdb.dll`
+> 拷到 `build/bin/`，两者都是为了让运行时能加载到 DLL。
 
 ### 3. 准备 C 编译器
 
@@ -71,9 +84,11 @@ dev.cmd
 控制台会显示：
 
 ```
-检测到 DuckDB 动态库：D:\tools\duckdb-dll
+检测到 DuckDB 动态库：<项目根目录>
 构建模式：含 DuckDB（-tags duckdb duckdb_use_lib）
 ```
+
+> 若根目录没有库而命中兜底目录，第一行会显示 `D:\tools\duckdb-dll`。
 
 ---
 
@@ -111,6 +126,9 @@ make build-duckdb       :: 正式版，静态库（需 gcc ≤ 15）
 make build-duckdb-dll   :: 正式版，动态库（并把 duckdb.dll 拷到 build/bin/）
 ```
 
+> `make dev` 与 `make build-duckdb-dll` 都会从「根目录优先、D 盘兜底」的目录取 DLL，
+> 并在构建时拷一份到 `build/bin/`，避免运行时报 `0xc0000135`。
+
 ---
 
 ## 排查
@@ -119,14 +137,15 @@ make build-duckdb-dll   :: 正式版，动态库（并把 duckdb.dll 拷到 buil
 |---|---|
 | `exec: "gcc": executable file not found` | gcc 不在 PATH，也不在常见本地目录（`D:\msys64\ucrt64\bin` 等） |
 | `undefined reference to __emutls_v._ZSt11__once_call` | 用了静态库 + gcc 16。改用动态库（方案 A） |
-| 链接报 `cannot find -lduckdb` | 动态库模式缺 `CGO_LDFLAGS`；确认 `D:\tools\duckdb-dll\duckdb.lib` 存在 |
-| 运行时 `0xc0000135`（DLL 找不到） | `duckdb.dll` 不在 exe 同目录也不在 PATH；`make build-duckdb-dll` 会自动拷贝 |
+| 链接报 `cannot find -lduckdb` | 动态库模式缺 `CGO_LDFLAGS`；确认项目根目录（或兜底目录）的 `duckdb.lib` 与 `duckdb.dll` 同目录存在 |
+| 运行时 `0xc0000135`（DLL 找不到） | `duckdb.dll` 不在 exe 同目录也不在 PATH；用 `dev.cmd`（会加 PATH），或 `make dev` / `make build-duckdb-dll`（会拷到 `build/bin/`） |
 | `unsupported Scan ... []interface {} into type *[]string` | DuckDB 的 `VARCHAR[]` 列不能直接扫进 `*[]string`，需扫进 `**[]any` 后转换（见 `internal/trendshift/duckdb_source.go` 的 `anySliceToStrings`） |
 | 启动后仍提示「未启用 DuckDB」 | 控制台没有「检测到 DuckDB 动态库」那行；看脚本的检测输出 |
 
 ## 已验证的环境（本机）
 
 - MSYS2 在 `D:\msys64`，UCRT64 gcc 16.2.0 已装
-- DuckDB 动态库在 `D:\tools\duckdb-dll`（v2.0.0）
+- DuckDB 动态库 v2.0.0：项目根目录的 `duckdb.dll` + `duckdb.lib`
+  （从 `D:\tools\duckdb-dll` 复制，源目录保留作兜底；两者均被 `.gitignore` 排除）
 - 动态库路径下 `go test -tags "duckdb duckdb_use_lib" ./internal/...` 全绿，
   端到端采集验证：六榜 150 条入库、快照天数 2→3、仓库画像 247→299

@@ -30,5 +30,10 @@ logs/
 *.duckdb
 *.duckdb.wal
 
+# DuckDB 动态库（本机放置，共约 64MB，不入库）
+# 优先放项目根目录，构建脚本会优先使用；获取方式见 docs/c-toolchain.md
+/duckdb.dll
+/duckdb.lib
+
 # 本地验证截图（不随源码入库）
 screenshots/

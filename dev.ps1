@@ -6,8 +6,8 @@
     针对本项目已知的几个坑做了处理：
       1. Wails v2.13+ 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
       2. Windows 上用 npm.cmd（而非 npm）调用，规避 PowerShell 执行策略 / 沙箱拦截；
-      3. DuckDB 绑定是 CGO 依赖——检测到 gcc 时自动带 `-tags duckdb` 启动，
-         否则退化为 stub 构建（榜单更新只能走 JSON 快照模式）。
+      3. DuckDB 绑定是 CGO 依赖——优先用项目根目录的 duckdb.dll/.lib 走动态库，
+         其次检测 gcc（≤15 走静态库），再不行退化为 stub 构建（榜单只能走 JSON 快照模式）。
     用法：
       .\dev.cmd            （双击，自动绕过执行策略）
       或 PowerShell 中：.\dev.ps1
@@ -143,9 +143,16 @@ $duckdbDllDir = ''
 #       链接 DuckDB 官方 DLL（MSVC 编译），任何 gcc 都能链接；
 #       代价是运行时需要 duckdb.dll 在 exe 同目录或 PATH 里。
 #
-# 检测顺序：先找 DLL（有则用动态库，兼容性最好）→ 再看 gcc 版本（≤15 用静态库）。
-foreach ($cand in @('D:\tools\duckdb-dll', 'D:\duckdb', "$env:LOCALAPPDATA\duckdb")) {
-    if (Test-Path (Join-Path $cand 'duckdb.dll')) {
+# 检测顺序：项目根目录（随项目自带，优先）→ 本机外部目录 → 再看 gcc 版本（≤15 用静态库）。
+# 根目录需同时放 duckdb.dll（运行时）与 duckdb.lib（链接期），两者不入库，见 .gitignore。
+$duckdbCandidates = @(
+    $ProjectRoot,
+    'D:\tools\duckdb-dll',
+    'D:\duckdb',
+    "$env:LOCALAPPDATA\duckdb"
+)
+foreach ($cand in $duckdbCandidates) {
+    if ($cand -and (Test-Path (Join-Path $cand 'duckdb.dll'))) {
         $duckdbDllDir = $cand
         break
     }
@@ -182,7 +189,7 @@ if (-not $useDuckDB) {
     Write-Host "  → 两种解法（任选其一）：" -ForegroundColor Yellow
     Write-Host "       A) 动态库（推荐，任何 gcc 均可）：" -ForegroundColor Yellow
     Write-Host "          下载 https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz" -ForegroundColor Yellow
-    Write-Host "          解压后把 duckdb.dll 放到 D:\tools\duckdb-dll" -ForegroundColor Yellow
+    Write-Host "          解压后把 duckdb.dll + duckdb.lib 放到项目根目录（或 D:\tools\duckdb-dll）" -ForegroundColor Yellow
     Write-Host "       B) 静态库（需 gcc ≤ 15）：" -ForegroundColor Yellow
     Write-Host "          MSYS2：pacman -S mingw-w64-ucrt-x86_64-gcc（注意版本需 ≤ 15）" -ForegroundColor Yellow
     Write-Host "          或便携版 MinGW-w64：放到 D:\tools\mingw64" -ForegroundColor Yellow
