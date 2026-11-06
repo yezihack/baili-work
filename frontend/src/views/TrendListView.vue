@@ -9,7 +9,8 @@
  * 本视图能力：
  *   - 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（点击更新）；
  *   - 后台自动采集完成时会收到 trend:updated 事件并自动刷新（自身更新）；
- *   - 每条仓库的「AI 解读」：调用已配置的 AI 生成中文解说；
+ *   - 每条仓库的「AI 解读」：用系统浏览器打开 zread.ai 上该仓库的解读页（外链，不依赖本地模型）；
+ *   - 「收藏」：新增成功时从星标按钮处爆开一簇花瓣；
  *   - 「历史日历」：按日期查看任意一天有快照的榜单，日历对有数据的日期着色区分。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -39,6 +40,7 @@ import {
   type TrendMeta,
 } from '@/types/trendshift'
 import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
+import { burstPetals, petalOrigin } from '@/utils/petals'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
 
@@ -61,7 +63,7 @@ const calendarError = ref('')
 const calendarOpen = ref(false)
 const selectedDate = ref('')
 
-// AI 是否启用（决定「AI 解读」入口是否展示）
+// AI 是否启用（仅决定「批量补全解读」入口；单仓库「AI 解读」是外链，始终展示）
 const aiEnabled = ref(false)
 
 // 收藏集合：进入页面时拉取全部已收藏 repo，用于列表星标状态与乐观切换
@@ -84,9 +86,11 @@ function isFav(repo: string): boolean {
   return favSet.value.has(repo)
 }
 
-/** 切换收藏状态（乐观更新 + 失败回滚） */
-async function toggleFav(item: TrendItem): Promise<void> {
+/** 切换收藏状态（乐观更新 + 失败回滚；新增成功时散花） */
+async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
   if (favBusy.value) return
+  // 事件坐标必须在 await 之前取：浏览器在事件派发结束后会清空 currentTarget
+  const origin = petalOrigin(ev)
   const repo = item.repo
   favBusy.value = repo
   const wasFav = isFav(repo)
@@ -112,6 +116,8 @@ async function toggleFav(item: TrendItem): Promise<void> {
         forks: item.forks,
         score: item.score,
       })
+      // 只在「新增收藏成功」时散花；失败回滚与取消收藏都不放
+      burstPetals(origin.x, origin.y)
       ElMessage.success(`已收藏 ${repo}`)
     }
   } catch (err) {
@@ -146,14 +152,6 @@ const BATCH_FAIL_ABORT = 3
 // 「更新数据」结果弹窗
 const updateDialog = ref(false)
 const updateResult = ref<UpdateResult | null>(null)
-
-// 「AI 解读」对话框
-const aiDialog = ref(false)
-const aiLoading = ref(false)
-const aiTarget = ref<TrendItem | null>(null)
-const aiDesc = ref('')
-const aiProblem = ref('')
-const aiError = ref('')
 
 // 筛选状态
 const keyword = ref('')
@@ -305,24 +303,29 @@ function onOpenBoard(): void {
   if (url) void openExternal(url)
 }
 
-/** 打开「AI 解读」对话框并请求解读 */
-async function onAIInterpret(item: TrendItem): Promise<void> {
-  aiTarget.value = item
-  aiDialog.value = true
-  aiLoading.value = true
-  aiDesc.value = ''
-  aiProblem.value = ''
-  aiError.value = ''
-  try {
-    const r = await aiInterpretRepo(item.repo, item.language, item.description, item.stars)
-    aiDesc.value = r.description_zh
-    aiProblem.value = r.problem_solved_zh
-    applyInterpret(item.repo, r.description_zh, r.problem_solved_zh)
-  } catch (err) {
-    aiError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    aiLoading.value = false
+/** 由 owner/name 拼 zread.ai 仓库解读页地址；异常仓库名返回空串 */
+function zreadUrl(repo: string): string {
+  const slug = repo.trim().replace(/^\/+|\/+$/g, '')
+  if (!slug || slug.includes('://')) return ''
+  const parts = slug.split('/').filter(Boolean).map(encodeURIComponent)
+  if (parts.length === 0) return ''
+  return `https://zread.ai/${parts.join('/')}`
+}
+
+/**
+ * 「AI 解读」用系统浏览器打开 zread.ai 上的仓库解读页，
+ * 例：pingdotgg/t3code → https://zread.ai/pingdotgg/t3code。
+ * 属于外链能力，不依赖本地 AI 配置，因此每个仓库常驻显示。
+ */
+function onAIInterpret(item: TrendItem): void {
+  const url = zreadUrl(item.repo)
+  if (!url) {
+    ElMessage.warning(`仓库名无效，无法打开 zread.ai：${item.repo}`)
+    return
   }
+  void openExternal(url).catch((err: unknown) => {
+    ElMessage.error(err instanceof Error ? err.message : '打开 zread.ai 失败')
+  })
 }
 
 /** 把生成的中文解读就地补到列表条目上（无需重新拉取） */
@@ -489,7 +492,7 @@ onMounted(() => {
   void loadList()
   // 拉取已收藏集合（决定列表星标状态），失败不影响榜单本身
   void loadFavSet()
-  // 读取 AI 启用状态（决定入口展示），失败不影响榜单本身
+  // 读取 AI 启用状态（仅决定「批量补全解读」入口是否展示），失败不影响榜单本身
   void getSettings()
     .then((s) => {
       aiEnabled.value = s.ai.enabled
@@ -741,16 +744,16 @@ onUnmounted(() => {
                   text
                   :class="isFav(item.repo) ? '!text-amber-400' : '!text-slate-500 hover:!text-amber-300'"
                   :title="isFav(item.repo) ? '取消收藏' : '收藏'"
-                  @click="toggleFav(item)"
+                  @click="toggleFav(item, $event)"
                 >
                   <el-icon><Star /></el-icon>
                 </el-button>
 
                 <el-button
-                  v-if="aiEnabled"
                   size="small"
                   text
                   class="!ml-1 !px-1.5 !text-brand-300"
+                  title="在 zread.ai 查看该仓库的 AI 解读（系统浏览器打开）"
                   @click="onAIInterpret(item)"
                 >
                   <el-icon class="mr-0.5"><MagicStick /></el-icon>
@@ -895,45 +898,6 @@ onUnmounted(() => {
       </div>
       <template #footer>
         <el-button size="small" @click="updateDialog = false">关闭</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- AI 解读弹窗 -->
-    <el-dialog
-      v-model="aiDialog"
-      title="AI 解读"
-      width="600px"
-      align-center
-      class="wb-dialog"
-    >
-      <div v-if="aiTarget" class="mb-2 text-sm text-slate-400">
-        仓库：<span class="font-medium text-brand-300">{{ aiTarget.repo }}</span>
-        <span v-if="aiTarget.language" class="ml-2 text-slate-500">{{ aiTarget.language }}</span>
-      </div>
-
-      <el-skeleton v-if="aiLoading" :rows="5" animated />
-      <el-alert
-        v-else-if="aiError"
-        type="error"
-        :closable="false"
-        :title="aiError"
-      />
-      <template v-else>
-        <div class="rounded-md border border-white/10 bg-shell-950 p-3.5 text-[13.5px] leading-relaxed text-slate-200">
-          <span class="mr-2 text-[11px] font-medium uppercase tracking-wide text-brand-300">介绍</span>
-          {{ aiDesc || '（模型未返回介绍）' }}
-        </div>
-        <div
-          v-if="aiProblem"
-          class="mt-2 rounded-md border-l-2 border-brand-500/40 bg-brand-500/10 px-3 py-2.5 text-[13px] leading-relaxed text-slate-200"
-        >
-          <span class="mr-2 text-[11px] font-medium text-brand-300">解决了什么</span>
-          {{ aiProblem }}
-        </div>
-        <p class="mt-2 text-[11px] text-slate-500">已缓存到本地，榜单卡片与刷新后会直接显示。</p>
-      </template>
-      <template #footer>
-        <el-button size="small" @click="aiDialog = false">关闭</el-button>
       </template>
     </el-dialog>
   </div>

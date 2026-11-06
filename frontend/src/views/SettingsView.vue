@@ -157,7 +157,8 @@ onMounted(load)
             <el-switch v-model="form.ai.enabled" />
           </div>
           <p class="mt-1 text-xs text-slate-500">
-            开启后，榜单中每个仓库将显示「AI 解读」入口，调用你配置的服务生成中文解说。
+            开启后可使用榜单的「批量补全解读」，调用你配置的服务生成中文解说并缓存到本地。
+            单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
           </p>
 
           <el-form label-position="top" class="mt-4">
