@@ -8,9 +8,9 @@
  *
  * 数据全部走 api/todo（Wails 运行时走 Go 后端，浏览器预览走本地 mock）。
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, List } from '@element-plus/icons-vue'
+import { Plus, Refresh, List, ArrowRight } from '@element-plus/icons-vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
 import { addTask, buildTree, deleteTask, loadTasks, toggleTask } from '@/api/todo'
 import type { TodoTaskNode } from '@/types/todo'
@@ -19,6 +19,20 @@ const tasks = ref<TodoTaskNode[]>([])
 const newTitle = ref('')
 const loading = ref(false)
 const error = ref('')
+
+// 已完成区块默认折叠
+const showDone = ref(false)
+
+/** 递归剔除已完成的子孙节点（未完成区不展示任何已完成项） */
+function pruneDone(node: TodoTaskNode): TodoTaskNode {
+  return { ...node, children: node.children.filter((c) => !c.done).map(pruneDone) }
+}
+
+/** 未完成任务（已完成根任务移入下方折叠区） */
+const activeTasks = computed(() => tasks.value.filter((n) => !n.done).map(pruneDone))
+
+/** 已完成的根任务（整棵子树一并折叠展示） */
+const doneTasks = computed(() => tasks.value.filter((n) => n.done))
 
 async function refresh(): Promise<void> {
   loading.value = true
@@ -163,8 +177,11 @@ onBeforeUnmount(() => {
               <p class="text-sm text-slate-400">还没有任务，先在上方添加一条吧</p>
             </div>
             <div v-else class="space-y-0.5">
+              <div v-if="activeTasks.length === 0" class="py-10 text-center text-sm text-slate-500">
+                🎉 全部任务已完成
+              </div>
               <TodoNode
-                v-for="node in tasks"
+                v-for="node in activeTasks"
                 :key="node.id"
                 :node="node"
                 :depth="0"
@@ -172,6 +189,35 @@ onBeforeUnmount(() => {
                 @add="onAddSub"
                 @remove="onRemove"
               />
+            </div>
+
+            <!-- 已完成（默认折叠） -->
+            <div v-if="doneTasks.length" class="mt-1.5 border-t border-white/[0.06] pt-1.5">
+              <button
+                type="button"
+                class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-500 transition-colors hover:text-slate-300"
+                @click="showDone = !showDone"
+              >
+                <el-icon
+                  :size="12"
+                  class="transition-transform duration-200"
+                  :class="showDone ? 'rotate-90' : ''"
+                >
+                  <ArrowRight />
+                </el-icon>
+                已完成（{{ doneTasks.length }}）
+              </button>
+              <div v-if="showDone" class="space-y-0.5 opacity-70">
+                <TodoNode
+                  v-for="node in doneTasks"
+                  :key="node.id"
+                  :node="node"
+                  :depth="0"
+                  @toggle="onToggle"
+                  @add="onAddSub"
+                  @remove="onRemove"
+                />
+              </div>
             </div>
           </div>
         </div>

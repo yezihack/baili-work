@@ -57,7 +57,7 @@ export async function loadStats(): Promise<TodoStats> {
   return previewTodoService.stats()
 }
 
-/** 把扁平任务列表组装成树，并按 orderNo / createdAt 排序 */
+/** 把扁平任务列表组装成树，并按创建时间倒序（最新在前） */
 export function buildTree(tasks: TodoTask[]): TodoTaskNode[] {
   const map = new Map<number, TodoTaskNode>()
   tasks.forEach((t) => map.set(t.id, { ...t, children: [] }))
@@ -72,7 +72,8 @@ export function buildTree(tasks: TodoTask[]): TodoTaskNode[] {
   })
 
   const sortRec = (arr: TodoTaskNode[]): void => {
-    arr.sort((a, b) => a.orderNo - b.orderNo || a.createdAt - b.createdAt)
+    // 按时间倒序：最新创建的任务排在最前
+    arr.sort((a, b) => b.createdAt - a.createdAt || b.orderNo - a.orderNo)
     arr.forEach((n) => sortRec(n.children))
   }
   sortRec(roots)
