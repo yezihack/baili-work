@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160" role="img">
+<title>BL-Work wordmark</title>
+<desc>Horizontal lockup: icon plus BL-Work wordmark.</desc>
+  <g>
+  <rect x="0" y="0" width="160" height="160" rx="34" fill="#FFFFFF"/>
+  <path d="M30 40 H62 C80 40 88 49 88 62 C88 72 83 78 73 80 C85 82 92 89 92 100 C92 113 81 120 62 120 H30 Z M46 54 V72 H61 C69 72 72 69 72 63 C72 57 69 54 61 54 Z M46 88 V106 H62 C71 106 74 103 74 97 C74 91 71 88 62 88 Z" fill="#232323" fill-rule="evenodd"/>
+  <path d="M102 40 H118 V104 H142 V120 H102 Z" fill="#232323"/>
+  </g>
+  <text x="186" y="92" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700" letter-spacing="-1" fill="#232323">BL-Work</text>
+  <rect x="188" y="104" width="216" height="1.5" fill="#CFCFCF"/>
+  <text x="188" y="124" font-family="Arial, Helvetica, sans-serif" font-size="12" letter-spacing="3.2" fill="#535353">DEVELOPER WORKBENCH</text>
+</svg>

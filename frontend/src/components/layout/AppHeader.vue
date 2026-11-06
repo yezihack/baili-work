@@ -2,6 +2,7 @@
 import { Expand, Fold, Monitor } from '@element-plus/icons-vue'
 import { computed } from 'vue'
 
+import logoUrl from '@/assets/images/bl-work-mark.svg'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 
@@ -31,10 +32,12 @@ const collapseIcon = computed(() => (appStore.sidebarCollapsed ? Expand : Fold))
       </el-tooltip>
 
       <div class="flex items-center gap-2.5 pl-1">
-        <div
-          class="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-shell-700 to-shell-850 font-display text-[15px] font-bold text-brand-400 shadow-inner ring-1 ring-white/10"
-        >
-          W
+        <div class="relative h-8 w-8 shrink-0">
+          <img
+            :src="logoUrl"
+            alt="BL-Work"
+            class="h-8 w-8 rounded-lg ring-1 ring-white/10"
+          />
           <span
             class="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-brand-400 ring-2 ring-shell-900"
           />
