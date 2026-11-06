@@ -20,7 +20,7 @@ function mk(
 ): TodoTask {
   const createdAt = nowSec() - Math.floor(ageDays * DAY)
   const doneAt = done ? nowSec() - Math.floor(doneDaysAgo * DAY) : 0
-  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt }
+  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '' }
 }
 
 // 样例树：覆盖「刚建 / 数小时 / 数天 / 超一月」与「已完成 / 未完成」各种状态，
@@ -157,6 +157,10 @@ export const previewTodoService = {
     const remove = new Set<number>([id])
     collectDescendants(tasks, id, remove)
     tasks = tasks.filter((t) => !remove.has(t.id))
+  },
+  setNote(id: number, note: string): void {
+    const t = tasks.find((x) => x.id === id)
+    if (t) t.note = note
   },
   stats(): TodoStats {
     return computeStats(tasks)

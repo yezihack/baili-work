@@ -19,6 +19,8 @@ export interface TodoTask {
   doneAt: number
   /** 同层排序权重（越大越靠后） */
   orderNo: number
+  /** 备注（最多 32K 字） */
+  note: string
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */

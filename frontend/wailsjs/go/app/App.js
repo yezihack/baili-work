@@ -114,6 +114,10 @@ export function TodoList() {
   return window['go']['app']['App']['TodoList']();
 }
 
+export function TodoSetNote(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetNote'](arg1, arg2);
+}
+
 export function TodoStats() {
   return window['go']['app']['App']['TodoStats']();
 }

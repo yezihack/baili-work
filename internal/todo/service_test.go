@@ -122,3 +122,49 @@ func TestAddListToggleCascadeAndStats(t *testing.T) {
 		t.Fatalf("删除级联错误，剩余任务 = %+v", list[0])
 	}
 }
+
+func TestSetNoteAndLimit(t *testing.T) {
+	svc := newTestService(t)
+
+	task, err := svc.Add("带备注任务", 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+
+	// 正常保存备注并回读
+	const note = "这是一条备注，记录任务的背景与上下文。"
+	if err := svc.SetNote(task.ID, note); err != nil {
+		t.Fatalf("set note: %v", err)
+	}
+	list, _ := svc.List()
+	if len(list) != 1 || list[0].Note != note {
+		t.Fatalf("备注未正确保存/回读: %+v", list)
+	}
+
+	// 清空备注
+	if err := svc.SetNote(task.ID, ""); err != nil {
+		t.Fatalf("clear note: %v", err)
+	}
+	list, _ = svc.List()
+	if list[0].Note != "" {
+		t.Fatalf("备注未清空: %q", list[0].Note)
+	}
+
+	// 超出 32K 字应被拒绝
+	tooLong := make([]rune, maxNoteRunes+1)
+	for i := range tooLong {
+		tooLong[i] = '中'
+	}
+	if err := svc.SetNote(task.ID, string(tooLong)); err == nil {
+		t.Fatalf("超长备注应被拒绝")
+	}
+
+	// 恰好 32K 字应被接受
+	exact := make([]rune, maxNoteRunes)
+	for i := range exact {
+		exact[i] = '中'
+	}
+	if err := svc.SetNote(task.ID, string(exact)); err != nil {
+		t.Fatalf("恰好 32K 备注应被接受: %v", err)
+	}
+}

@@ -62,3 +62,15 @@ func (a *App) TodoStats() (todo.Stats, error) {
 	}
 	return a.todo.Stats()
 }
+
+// TodoSetNote 更新某任务的备注（最多 32K 字）。
+func (a *App) TodoSetNote(id int64, note string) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.SetNote(id, note); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("更新 TODO 备注失败")
+		return err
+	}
+	return nil
+}

@@ -64,6 +64,8 @@ export function TodoDelete(arg1:number):Promise<void>;
 
 export function TodoList():Promise<Array<todo.Task>>;
 
+export function TodoSetNote(arg1:number,arg2:string):Promise<void>;
+
 export function TodoStats():Promise<todo.Stats>;
 
 export function TodoToggleDone(arg1:number):Promise<void>;

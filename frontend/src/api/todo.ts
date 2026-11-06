@@ -8,6 +8,7 @@ import {
   TodoAdd,
   TodoDelete,
   TodoList,
+  TodoSetNote as GoTodoSetNote,
   TodoStats as GoTodoStats,
   TodoToggleDone,
 } from '../../wailsjs/go/app/App'
@@ -47,6 +48,15 @@ export async function deleteTask(id: number): Promise<void> {
     return
   }
   previewTodoService.remove(id)
+}
+
+/** 更新任务备注（最多 32K 字） */
+export async function setTaskNote(id: number, note: string): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoSetNote(id, note)
+    return
+  }
+  previewTodoService.setNote(id, note)
 }
 
 /** 拉取统计 */

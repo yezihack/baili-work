@@ -10,6 +10,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// maxNoteRunes 备注字数上限（32K 字）。
+const maxNoteRunes = 32 * 1024
+
 // schema 建表语句。done 用 INTEGER（0/1）便于级联与统计；时间戳均为 unix 秒。
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS todos (
@@ -19,7 +22,8 @@ CREATE TABLE IF NOT EXISTS todos (
     done       INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     done_at    INTEGER NOT NULL DEFAULT 0,
-    order_no   INTEGER NOT NULL DEFAULT 0
+    order_no   INTEGER NOT NULL DEFAULT 0,
+    note       TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
@@ -64,6 +68,12 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
 	}
+	// 兼容旧库：note 列可能尚不存在，尝试追加；列已存在则忽略该错误。
+	if _, err := db.Exec("ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''"); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			return nil, fmt.Errorf("迁移 TODO 表（追加 note 列）失败: %w", err)
+		}
+	}
 	return &Service{db: db, ownsDB: owns}, nil
 }
 
@@ -89,8 +99,8 @@ func (s *Service) Add(title string, parentID int64) (Task, error) {
 	}
 	now := time.Now().Unix()
 	res, err := s.db.Exec(
-		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no) VALUES(?, ?, 0, ?, 0, ?)",
-		parentID, title, now, now,
+		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note) VALUES(?, ?, 0, ?, 0, ?, '')",
+		parentID, title, now, now, now,
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("写入任务失败: %w", err)
@@ -107,13 +117,14 @@ func (s *Service) Add(title string, parentID int64) (Task, error) {
 		CreatedAt: now,
 		DoneAt:    0,
 		OrderNo:   now,
+		Note:      "",
 	}, nil
 }
 
 // List 返回扁平化的全部任务（按 父节点 / 排序 / 创建时间 升序），由前端组装成树。
 func (s *Service) List() ([]Task, error) {
 	rows, err := s.db.Query(
-		"SELECT id, parent_id, title, done, created_at, done_at, order_no " +
+		"SELECT id, parent_id, title, done, created_at, done_at, order_no, note " +
 			"FROM todos ORDER BY parent_id, order_no, created_at",
 	)
 	if err != nil {
@@ -125,7 +136,7 @@ func (s *Service) List() ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
 		t.Done = done != 0
@@ -135,6 +146,22 @@ func (s *Service) List() ([]Task, error) {
 		return nil, fmt.Errorf("遍历任务失败: %w", err)
 	}
 	return out, nil
+}
+
+// SetNote 更新某任务的备注（不影响其它字段）。备注最多 32K 字，超出将被拒绝。
+// id 不存在时返回错误。
+func (s *Service) SetNote(id int64, note string) error {
+	if len([]rune(note)) > maxNoteRunes {
+		return fmt.Errorf("备注字数超限（最多 %d 字，当前 %d 字）", maxNoteRunes, len([]rune(note)))
+	}
+	res, err := s.db.Exec("UPDATE todos SET note = ? WHERE id = ?", note, id)
+	if err != nil {
+		return fmt.Errorf("更新备注失败: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("任务 %d 不存在", id)
+	}
+	return nil
 }
 
 // ToggleDone 切换某任务的完成状态，并级联到其全部子孙任务。

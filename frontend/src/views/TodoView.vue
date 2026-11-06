@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, List, ArrowRight } from '@element-plus/icons-vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
-import { addTask, buildTree, deleteTask, loadTasks, toggleTask } from '@/api/todo'
+import { addTask, buildTree, deleteTask, loadTasks, setTaskNote, toggleTask } from '@/api/todo'
 import type { TodoTaskNode } from '@/types/todo'
 
 const tasks = ref<TodoTaskNode[]>([])
@@ -92,6 +92,15 @@ async function onRemove(id: number): Promise<void> {
     await refresh()
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '删除失败')
+  }
+}
+
+async function onNote(payload: { id: number; note: string }): Promise<void> {
+  try {
+    await setTaskNote(payload.id, payload.note)
+    await refresh()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '保存备注失败')
   }
 }
 
@@ -188,6 +197,7 @@ onBeforeUnmount(() => {
                 @toggle="onToggle"
                 @add="onAddSub"
                 @remove="onRemove"
+                @note="onNote"
               />
             </div>
 
@@ -216,6 +226,7 @@ onBeforeUnmount(() => {
                   @toggle="onToggle"
                   @add="onAddSub"
                   @remove="onRemove"
+                  @note="onNote"
                 />
               </div>
             </div>

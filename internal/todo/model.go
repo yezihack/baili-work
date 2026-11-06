@@ -14,6 +14,7 @@ type Task struct {
 	CreatedAt int64  `json:"createdAt"` // unix 秒
 	DoneAt    int64  `json:"doneAt"`    // unix 秒；0 表示未完成
 	OrderNo   int64  `json:"orderNo"`   // 同层排序（默认取创建时刻，越大越靠后）
+	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
 }
 
 // TaskNode 树形节点，前端递归渲染。
