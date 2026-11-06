@@ -38,11 +38,12 @@ type App struct {
 	ts    *trendshift.Service
 	ports *ports.Service
 	gpu   *gpu.Service
-	// store 本地 SQLite 存储（配置/密钥库）。为 nil 时 AI 配置降级为只读配置文件。
+	// store 统一 SQLite 库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
+	// 为 nil 时 AI 配置降级为只读配置文件，TODO / 收藏同样不可用。
 	store *store.Store
-	// todo 个人 TODO 服务（独立 SQLite 库）。为 nil 时 TODO 功能不可用。
+	// todo 个人 TODO 服务，复用 store 的共享连接。为 nil 时 TODO 功能不可用。
 	todo *todo.Service
-	// fav 仓库收藏服务（独立 SQLite 库）。为 nil 时收藏功能不可用。
+	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
@@ -107,22 +108,22 @@ func (a *App) Shutdown(ctx context.Context) {
 	if err := a.gpu.Close(); err != nil {
 		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
 	}
-	// 关闭本地 SQLite 库
-	if a.store != nil {
-		if err := a.store.Close(); err != nil {
-			a.log.Warn().Err(err).Msg("关闭 SQLite 库失败")
-		}
-	}
-	// 关闭 TODO 库
+	// TODO / 收藏复用 store 的共享连接，其 Close 为空操作；先走一遍保持接口一致，
+	// 真正的底层连接由 store.Close 最后统一关闭。
 	if a.todo != nil {
 		if err := a.todo.Close(); err != nil {
-			a.log.Warn().Err(err).Msg("关闭 TODO 库失败")
+			a.log.Warn().Err(err).Msg("关闭 TODO 服务失败")
 		}
 	}
-	// 关闭收藏库
 	if a.fav != nil {
 		if err := a.fav.Close(); err != nil {
-			a.log.Warn().Err(err).Msg("关闭收藏库失败")
+			a.log.Warn().Err(err).Msg("关闭收藏服务失败")
+		}
+	}
+	// 关闭统一 SQLite 库（共享连接的唯一拥有者，必须最后关）
+	if a.store != nil {
+		if err := a.store.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭统一 SQLite 库失败")
 		}
 	}
 	// 关闭 DuckDB 连接（若启用）；内部对未启用构建/未打开连接安全空操作

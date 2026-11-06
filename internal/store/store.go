@@ -1,11 +1,14 @@
-// Package store 提供纯 Go（无 CGO）的本地 SQLite 存储，
-// 承载配置（非密）/ 加密密钥 / 日记本 三类数据。
+// Package store 提供纯 Go（无 CGO）的统一本地 SQLite 存储。
+//
+// 自「统一库」改造起，配置 / 密钥 / 日记本 / TODO / 收藏全部业务表共用同一个
+// data/workbench.db 文件与同一个 *sql.DB 连接：本包负责打开连接并建
+// settings / secrets / journal 表，todo 与 favorites 包通过 DB() 复用该连接
+// 各自建表，由本包在应用退出时统一关闭连接。
 //
 // 驱动：modernc.org/sqlite（纯 Go 实现，不需 C 工具链，保住 Wails 跨平台构建）。
 //
 // 加密：敏感字段（如 apiKey）经应用层 AES-GCM 加密后落库，明文不落盘。
-// 加密实现位于 crypto.go，由 P1 落地；本文件先把表结构建好（secrets 表已按
-// 密文/nonce 两列设计），后续业务方法直接复用。
+// 加密实现位于 crypto.go；secrets 表按密文/nonce 两列设计。
 package store
 
 import (
@@ -160,10 +163,20 @@ func (s *Store) DeleteSecret(name string) error {
 	return nil
 }
 
-// Close 关闭数据库连接。
+// Close 关闭数据库连接。共享连接的生命周期由 Store 拥有，todo / favorites
+// 通过 DB() 复用连接时不负责关闭。
 func (s *Store) Close() error {
 	if s.db == nil {
 		return nil
 	}
 	return s.db.Close()
+}
+
+// DB 返回底层共享连接，供装配层把同一个 *sql.DB 交给 todo / favorites 复用，
+// 实现「所有 SQLite 数据落在同一个库文件、同一个连接」。
+//
+// 注意：连接的生命周期由 Store 拥有，调用方不得 Close；应用退出时由
+// app.Shutdown 调用 Store.Close 统一关闭。
+func (s *Store) DB() *sql.DB {
+	return s.db
 }

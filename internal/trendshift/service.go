@@ -144,9 +144,10 @@ type Service struct {
 	interps map[string]ZhInterp
 }
 
-// 默认快照路径。可用环境变量 TRENDSHIFT_SNAPSHOT 覆盖。
+// 默认快照路径，与数据库文件一样统一放在 ./data 目录下。
+// 可用环境变量 TRENDSHIFT_SNAPSHOT 或配置项 trendshift.snapshotPath 覆盖。
 const (
-	defaultSnapshotPath = `G:\AIDevlop\agent-vibercoding\trendshift-data\out\trendshift.snapshot.json`
+	defaultSnapshotPath = "./data/trendshift.snapshot.json"
 	envSnapshotPath     = "TRENDSHIFT_SNAPSHOT"
 )
 

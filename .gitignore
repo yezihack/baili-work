@@ -25,6 +25,7 @@ logs/
 .workbuddy/
 
 # 本地数据库文件（运行时生成，含用户数据，绝不入库）
+# 统一目录 ./data：workbench.db（SQLite 统一库）、trendshift.duckdb（DuckDB 榜单库）
 *.db
 *.duckdb
 *.duckdb.wal

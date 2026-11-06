@@ -1,13 +1,13 @@
 // Package favorites 提供「收藏」仓库的本地持久化能力。
 //
-// 设计要点（与 internal/todo 同构，独立 SQLite 文件）：
+// 设计要点（与 internal/todo 同构，共用统一 SQLite 库）：
 //   - 身份 = repo 名（owner/name），与来自哪个榜单无关（同仓只存一条）；
 //   - 纯快照语义：收藏时抓拍一份展示字段（repo_url / 语言 / 描述 / 解决了什么 / 标签 / 星标），
 //     即使该仓库日后跌出所有榜单，收藏卡片仍可完整渲染，不回查榜单实时数据；
 //   - 可附加用户自由备注 note，单独提供 SetNote 编辑，避免改备注时覆盖展示快照。
 //
-// 落库在独立的 SQLite 文件（cli.go 按主库路径派生 workbench-favorites.db），
-// 与 AI 密钥库（store）彻底隔离。
+// 统一库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（data/workbench.db），
+// 本包只建 favorites 表，不再单独打开 workbench-favorites.db。
 package favorites
 
 import (
@@ -74,31 +74,51 @@ type Input struct {
 }
 
 // Service 封装收藏的 SQLite 存储与全部读写逻辑。
+//
+// 统一库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
+// New(path) 仅供单测 / 独立使用，此时 Service 拥有并关闭自己的连接。
 type Service struct {
-	db *sql.DB
+	db     *sql.DB
+	ownsDB bool
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
+// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用统一库连接。
 func New(path string) (*Service, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("打开收藏库 %s 失败: %w", path, err)
 	}
-	if err := db.Ping(); err != nil {
+	s, err := newWithDB(db, true)
+	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("连接收藏库 %s 失败: %w", path, err)
-	}
-	s := &Service{db: db}
-	if _, err := db.Exec(schemaSQL); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("初始化收藏表失败: %w", err)
+		return nil, err
 	}
 	return s, nil
 }
 
-// Close 关闭数据库连接。
+// NewWithDB 复用已有的共享连接（统一库 data/workbench.db），只初始化收藏表结构，
+// 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
+func NewWithDB(db *sql.DB) (*Service, error) {
+	if db == nil {
+		return nil, errors.New("共享数据库连接不能为空")
+	}
+	return newWithDB(db, false)
+}
+
+func newWithDB(db *sql.DB, owns bool) (*Service, error) {
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("连接收藏库失败: %w", err)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		return nil, fmt.Errorf("初始化收藏表失败: %w", err)
+	}
+	return &Service{db: db, ownsDB: owns}, nil
+}
+
+// Close 关闭数据库连接。共享连接（NewWithDB）由 store 统一关闭，这里是空操作。
 func (s *Service) Close() error {
-	if s.db == nil {
+	if s.db == nil || !s.ownsDB {
 		return nil
 	}
 	return s.db.Close()

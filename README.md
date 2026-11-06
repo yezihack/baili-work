@@ -272,10 +272,10 @@ Go 侧 internal/trendshift
   六个榜单共用同一组件，靠 viewKey 区分数据源
 ```
 
-**为什么 Go 侧不直接读 DuckDB**：DuckDB 只有 CGO 绑定，会给 Wails 的跨平台编译带来麻烦。
-历史比对结果由 Python 侧预计算好写进 JSON，Go 只做搬运，因此前端零额外依赖。
-
-采集脚本与 DuckDB 库位于同级的 `../trendshift-data` 目录，详见该目录的 README。
+采集由应用内置的 Go 采集器（`internal/collector`）完成，抓取 trendshift.io 六个榜写入
+DuckDB，应用通过 `internal/duckdb` 直读；无 CGO 构建时自动回退到 JSON 快照。
+榜单库默认落在 `./data/trendshift.duckdb`，JSON 兜底快照默认 `./data/trendshift.snapshot.json`，
+均可通过 `config.yaml` 或环境变量覆盖（详见 `configs/config.example.yaml`）。
 
 ### 列表字段
 
@@ -305,11 +305,17 @@ Go 侧 internal/trendshift
 
 ```yaml
 trendshift:
-  # 快照 JSON 路径，留空用内置默认值
+  # 快照 JSON 路径，留空用内置默认值 ./data/trendshift.snapshot.json
   snapshotPath: ""
+db:
+  # 统一 SQLite 库，留空用 ./data/workbench.db
+  sqlitePath: ""
+  # 榜单 DuckDB 库，留空用 ./data/trendshift.duckdb
+  duckdbPath: ""
 ```
 
-也可用环境变量 `TRENDSHIFT_SNAPSHOT` 覆盖。
+也可用环境变量 `TRENDSHIFT_SNAPSHOT` / `WORKBENCH_DB_SQLITEPATH` /
+`WORKBENCH_DB_DUCKDBPATH` 覆盖。
 
 ### 新增 API
 
@@ -326,6 +332,8 @@ trendshift:
 
 ## 九、已知约束（续）
 
-- TrendShift 模块依赖外部快照文件。文件缺失不阻断启动，界面会显示空状态并给出提示。
-- 快照文件路径硬编码默认值指向本机的 `G:\AIDevlop\agent-vibercoding\trendshift-data\out\`，
-  迁移到其他机器需通过 `trendshift.snapshotPath` 或环境变量指定。
+- 所有数据库文件统一放在 `./data` 目录：SQLite 单库 `data/workbench.db` 承载
+  AI 设置/密钥、日记本、TODO、收藏；DuckDB `data/trendshift.duckdb` 引擎不同，单独文件。
+  首次启动会自动合并旧版散落在根目录的 `workbench*.db`，旧文件原地保留作为备份。
+- TrendShift 模块的榜单库（DuckDB）与 JSON 兜底快照默认都落在 `./data/` 下；
+  DuckDB 不可用时自动回退 JSON，文件缺失不阻断启动，界面显示空状态并给出提示。

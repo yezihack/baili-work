@@ -25,31 +25,51 @@ CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
 
 // Service 封装 TODO 的 SQLite 存储与全部读写逻辑。
+//
+// 统一库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
+// New(path) 仅供单测 / 独立使用，此时 Service 拥有并关闭自己的连接。
 type Service struct {
-	db *sql.DB
+	db     *sql.DB
+	ownsDB bool
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
+// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用统一库连接。
 func New(path string) (*Service, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("打开 TODO 库 %s 失败: %w", path, err)
 	}
-	if err := db.Ping(); err != nil {
+	s, err := newWithDB(db, true)
+	if err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("连接 TODO 库 %s 失败: %w", path, err)
-	}
-	s := &Service{db: db}
-	if _, err := db.Exec(schemaSQL); err != nil {
-		_ = db.Close()
-		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
+		return nil, err
 	}
 	return s, nil
 }
 
-// Close 关闭数据库连接。
+// NewWithDB 复用已有的共享连接（统一库 data/workbench.db），只初始化 TODO 表结构，
+// 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
+func NewWithDB(db *sql.DB) (*Service, error) {
+	if db == nil {
+		return nil, errors.New("共享数据库连接不能为空")
+	}
+	return newWithDB(db, false)
+}
+
+func newWithDB(db *sql.DB, owns bool) (*Service, error) {
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("连接 TODO 库失败: %w", err)
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
+	}
+	return &Service{db: db, ownsDB: owns}, nil
+}
+
+// Close 关闭数据库连接。共享连接（NewWithDB）由 store 统一关闭，这里是空操作。
 func (s *Service) Close() error {
-	if s.db == nil {
+	if s.db == nil || !s.ownsDB {
 		return nil
 	}
 	return s.db.Close()

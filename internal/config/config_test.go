@@ -139,3 +139,20 @@ func TestLoadIgnoresRemovedPythonKeys(t *testing.T) {
 		t.Errorf("autoRefreshMinutes 期望 30，实际 %d", c.TrendShift.AutoRefreshMinutes)
 	}
 }
+
+// TestDefaultDBPathsUnderDataDir 锁定「所有数据库文件统一放在 ./data」的约定，
+// 防止以后改默认路径时又把库文件散回项目根目录。
+func TestDefaultDBPathsUnderDataDir(t *testing.T) {
+	for _, p := range []string{DefaultSQLiteDBPath, DefaultDuckDBPath} {
+		if !strings.HasPrefix(filepath.ToSlash(p), "./data/") {
+			t.Errorf("默认库路径应落在 ./data/ 下，实际 %q", p)
+		}
+	}
+	c := Default()
+	if got := c.ResolveSQLitePath(); got != DefaultSQLiteDBPath {
+		t.Errorf("留空时 SQLite 路径应回退到 %q，实际 %q", DefaultSQLiteDBPath, got)
+	}
+	if got := c.ResolveDuckDBPath(); got != DefaultDuckDBPath {
+		t.Errorf("留空时 DuckDB 路径应回退到 %q，实际 %q", DefaultDuckDBPath, got)
+	}
+}

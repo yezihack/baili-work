@@ -71,16 +71,17 @@ type TrendShift struct {
 	DuckDBPath string `mapstructure:"duckdbPath"`
 }
 
-// DB 本地数据库配置（重构后的双库层）。
+// DB 本地数据库配置（统一库层）。
 //
-//   - SQLitePath：配置/密钥/日记本库（纯 Go，modernc.org/sqlite，无 CGO）。
-//   - DuckDBPath：榜单/分析库（CGO 绑定，取代外部 Python 采集）。
+//   - SQLitePath：统一 SQLite 库（纯 Go，modernc.org/sqlite，无 CGO），
+//     承载配置 / 密钥 / 日记本 / TODO / 收藏全部业务表。
+//   - DuckDBPath：榜单 / 分析库（CGO 绑定），引擎不同，单独文件。
 //
-// 两者路径都写在 config.yaml 的 db 段；为空时各自回退到默认路径。
+// 两者路径都写在 config.yaml 的 db 段；为空时各自回退到 ./data 下的默认路径。
 type DB struct {
-	// SQLitePath 配置库（含加密密钥、日记本）路径；为空用默认 ./workbench.db
+	// SQLitePath 统一 SQLite 库路径；为空用默认 ./data/workbench.db
 	SQLitePath string `mapstructure:"sqlitePath"`
-	// DuckDBPath 分析/榜单库路径；为空用默认 ./trendshift.duckdb
+	// DuckDBPath 分析/榜单库路径；为空用默认 ./data/trendshift.duckdb
 	DuckDBPath string `mapstructure:"duckdbPath"`
 }
 
@@ -178,20 +179,23 @@ const (
 	ProtocolGemini    = "gemini"
 )
 
-// 双库默认路径（config.yaml 中 db.sqlitePath / db.duckdbPath 为空时回退）。
+// 统一数据库默认路径（config.yaml 中 db.sqlitePath / db.duckdbPath 为空时回退）。
 //
-// 默认相对路径以「当前工作目录」为基准。桌面应用双击启动时 cwd 为 exe 所在目录
-// （build/bin），因此默认库文件会落在 exe 旁边；若需固定位置，请在 config.yaml 显式配置。
+// 所有数据库文件统一放在 ./data 目录下：SQLite 单库承载 settings / secrets /
+// journal / todos / favorites 全部业务表；DuckDB 引擎不同，单独一个文件。
+// 默认相对路径以「当前工作目录」为基准，应用启动时会自动创建 data/ 目录。
+// 桌面应用双击启动时 cwd 为 exe 所在目录（build/bin），因此默认库文件会落在
+// exe 旁边的 data/ 下；若需固定位置，请在 config.yaml 显式配置。
 const (
-	DefaultSQLiteDBPath = "./workbench.db"
-	DefaultDuckDBPath   = "./trendshift.duckdb"
+	DefaultSQLiteDBPath = "./data/workbench.db"
+	DefaultDuckDBPath   = "./data/trendshift.duckdb"
 )
 
 // ResolveSQLitePath 返回配置库（SQLite）文件的实际路径。
 //
 // viper 在 Load 阶段已将配置文件与环境变量（WORKBENCH_DB_SQLITEPATH）按
 // 「环境变量 > 配置文件 > 默认值」合并进结构体字段，因此本方法只需在字段为空时
-// 回退到内置默认路径（./workbench.db）。
+// 回退到内置默认路径（./data/workbench.db）。
 func (c *Config) ResolveSQLitePath() string {
 	return resolveDBPath(c.DB.SQLitePath, DefaultSQLiteDBPath)
 }
@@ -379,7 +383,7 @@ func (c *Config) Normalize() {
 // Save 将当前配置中「用户可编辑」的部分写回 ConfigFilePath（YAML 格式）。
 //
 // 仅持久化 trendshift 全量字段 + db 段：AI 配置（含 API Key）自 P1 起改存本地 SQLite
-// （workbench.db），密钥以 AES-GCM 密文落库，明文不再写入本文件，因此此处不再写 ai 段。
+// （data/workbench.db），密钥以 AES-GCM 密文落库，明文不再写入本文件，因此此处不再写 ai 段。
 // db 段必须一起写回：桌面应用双击启动时库文件默认落在 exe 旁边，用户通常会显式
 // 配置绝对路径，若这里漏写，用户在设置页保存一次就会把路径配置抹掉。
 // 其余字段继续走默认值/环境变量，由 Load 的「文件覆盖默认值」机制自动合并，

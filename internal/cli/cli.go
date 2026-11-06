@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v2"
@@ -115,6 +114,16 @@ func run(_ context.Context, f *flags) error {
 	// 业务模块挂载点
 	// ---------------------------------------------------------------------
 
+	// 统一数据目录：SQLite 与 DuckDB 默认都落在 ./data，先确保存在
+	// （两者都不会自动创建父目录；显式配置的绝对路径目录也一并兜底）。
+	for _, p := range []string{cfg.ResolveSQLitePath(), cfg.ResolveDuckDBPath()} {
+		if dir := filepath.Dir(p); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				logger.Warn().Str("dir", dir).Err(err).Msg("创建数据目录失败")
+			}
+		}
+	}
+
 	// DuckDB 分析/榜单库（P2 新增，P3 起为采集写入目标）：
 	// 打开（必要时创建）配置指向的库文件，采集器把抓到的数据写进去。
 	// 打开失败（未启用 CGO 构建 / 路径不可写 / 文件损坏）仅告警，
@@ -167,45 +176,54 @@ func run(_ context.Context, f *flags) error {
 	// 这里在全部挂载完成后再把系统管理移到最末，保证它始终位于左侧导航最下方。
 	navSvc.MoveToEnd("group.system")
 
-	// 打开本地 SQLite 存储（配置/密钥库）。失败不阻断启动，降级为 nil，
-	// 届时 AI 配置回退到只读 config.yaml，由 app.Shutdown 负责关闭。
+	// 统一 SQLite 库：settings / secrets / journal / todos / favorites 全部落在
+	// 同一个 data/workbench.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
+	// 打开失败不阻断启动，降级为 nil：AI 配置回退只读 config.yaml。
+	// 连接生命周期由 store 拥有，app.Shutdown 统一关闭。
 	dbPath := cfg.ResolveSQLitePath()
 	st, err := store.Open(dbPath, store.DefaultKeyProvider)
 	if err != nil {
 		logger.Warn().
 			Str("path", dbPath).
 			Err(err).
-			Msg("SQLite 库打开失败，AI 配置将回退到 config.yaml（只读）")
+			Msg("统一 SQLite 库打开失败，AI 配置回退 config.yaml（TODO / 收藏功能不可用）")
 		st = nil
 	} else {
-		logger.Info().Str("path", dbPath).Msg("SQLite 库已就绪")
+		logger.Info().Str("path", dbPath).Msg("统一 SQLite 库已就绪")
 	}
 
-	// TODO 库：与配置库同目录，文件名加 -todo 后缀，独立 SQLite 文件，互不干扰。
-	todoPath := strings.TrimSuffix(dbPath, filepath.Ext(dbPath)) + "-todo" + filepath.Ext(dbPath)
-	todoSvc, todoErr := todo.New(todoPath)
-	if todoErr != nil {
-		logger.Warn().
-			Str("path", todoPath).
-			Err(todoErr).
-			Msg("TODO 库打开失败，TODO 功能将不可用")
-		todoSvc = nil
-	} else {
-		logger.Info().Str("path", todoPath).Msg("TODO 库已就绪")
-	}
+	// TODO 与收藏复用同一个共享连接，只各自建表，不再打开 -todo / -favorites 独立文件。
+	var todoSvc *todo.Service
+	var favSvc *favorites.Service
+	if st != nil {
+		shared := st.DB()
+		var todoErr error
+		todoSvc, todoErr = todo.NewWithDB(shared)
+		if todoErr != nil {
+			logger.Warn().Err(todoErr).Msg("初始化 TODO 表失败，TODO 功能将不可用")
+			todoSvc = nil
+		}
+		var favErr error
+		favSvc, favErr = favorites.NewWithDB(shared)
+		if favErr != nil {
+			logger.Warn().Err(favErr).Msg("初始化收藏表失败，收藏功能将不可用")
+			favSvc = nil
+		}
 
-	// 收藏库：与配置库同目录，文件名加 -favorites 后缀，独立 SQLite 文件。
-	// 与 AI 密钥库（store）隔离，用户收藏数据不混进加密密钥库。
-	favPath := strings.TrimSuffix(dbPath, filepath.Ext(dbPath)) + "-favorites" + filepath.Ext(dbPath)
-	favSvc, favErr := favorites.New(favPath)
-	if favErr != nil {
-		logger.Warn().
-			Str("path", favPath).
-			Err(favErr).
-			Msg("收藏库打开失败，收藏功能将不可用")
-		favSvc = nil
-	} else {
-		logger.Info().Str("path", favPath).Msg("收藏库已就绪")
+		// 首次启动把旧版三个分散库的数据合并进统一库（旧文件原地保留备份）。
+		// 放在三套表都建好之后执行，确保 todos / favorites 目标表存在。
+		rep, migErr := st.MigrateLegacy(store.LegacyPaths(dbPath))
+		if migErr != nil {
+			logger.Warn().Err(migErr).Msg("旧版分散库迁移失败")
+		} else if len(rep.Migrated) > 0 {
+			logger.Info().
+				Strs("from", rep.Migrated).
+				Int64("rows", rep.Copied).
+				Msg("旧版分散库数据已合并进统一库")
+		}
+		if len(rep.Warnings) > 0 {
+			logger.Warn().Strs("warnings", rep.Warnings).Msg("迁移存在跳过项")
+		}
 	}
 
 	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st, todoSvc, favSvc)

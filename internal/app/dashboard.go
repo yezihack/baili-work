@@ -247,7 +247,7 @@ func (a *App) dashboardSystem() DashboardSystem {
 
 func (a *App) dashboardFiles() []DashboardFile {
 	paths := []struct{ name, path string }{
-		{"SQLite 配置库", a.cfg.ResolveSQLitePath()},
+		{"统一 SQLite 库", a.cfg.ResolveSQLitePath()},
 		{"DuckDB 榜单库", a.cfg.ResolveDuckDBPath()},
 		{"榜单 JSON 快照", a.ts.SnapshotPath()},
 		{"中文解读缓存", a.ts.InterpPath()},
