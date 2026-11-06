@@ -888,6 +888,113 @@ export namespace ports {
 
 }
 
+export namespace todo {
+	
+	export class AgeBucket {
+	    label: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgeBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.count = source["count"];
+	    }
+	}
+	export class DailyCount {
+	    date: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DailyCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	    }
+	}
+	export class Stats {
+	    total: number;
+	    done: number;
+	    unfinished: number;
+	    completedYesterday: number;
+	    completedLast7Days: number;
+	    createdLast7Days: number;
+	    unfinishedByAge: AgeBucket[];
+	    unfinishedWithin3d: number;
+	    unfinishedWithin7d: number;
+	    unfinishedWithin30d: number;
+	    dailyCompleted: DailyCount[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Stats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.done = source["done"];
+	        this.unfinished = source["unfinished"];
+	        this.completedYesterday = source["completedYesterday"];
+	        this.completedLast7Days = source["completedLast7Days"];
+	        this.createdLast7Days = source["createdLast7Days"];
+	        this.unfinishedByAge = this.convertValues(source["unfinishedByAge"], AgeBucket);
+	        this.unfinishedWithin3d = source["unfinishedWithin3d"];
+	        this.unfinishedWithin7d = source["unfinishedWithin7d"];
+	        this.unfinishedWithin30d = source["unfinishedWithin30d"];
+	        this.dailyCompleted = this.convertValues(source["dailyCompleted"], DailyCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Task {
+	    id: number;
+	    parentId: number;
+	    title: string;
+	    done: boolean;
+	    createdAt: number;
+	    doneAt: number;
+	    orderNo: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Task(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.parentId = source["parentId"];
+	        this.title = source["title"];
+	        this.done = source["done"];
+	        this.createdAt = source["createdAt"];
+	        this.doneAt = source["doneAt"];
+	        this.orderNo = source["orderNo"];
+	    }
+	}
+
+}
+
 export namespace trendshift {
 	
 	export class BoardBrief {

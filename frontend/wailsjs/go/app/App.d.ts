@@ -5,6 +5,7 @@ import {navigation} from '../models';
 import {gpu} from '../models';
 import {trendshift} from '../models';
 import {ports} from '../models';
+import {todo} from '../models';
 
 export function AIChat(arg1:string):Promise<string>;
 
@@ -47,5 +48,15 @@ export function RefreshTrendData():Promise<trendshift.Meta>;
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
 export function TestAISettings(arg1:app.AppSettings):Promise<string>;
+
+export function TodoAdd(arg1:string,arg2:number):Promise<todo.Task>;
+
+export function TodoDelete(arg1:number):Promise<void>;
+
+export function TodoList():Promise<Array<todo.Task>>;
+
+export function TodoStats():Promise<todo.Stats>;
+
+export function TodoToggleDone(arg1:number):Promise<void>;
 
 export function UpdateTrendData():Promise<trendshift.UpdateResult>;

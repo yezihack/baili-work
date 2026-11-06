@@ -86,6 +86,26 @@ export function TestAISettings(arg1) {
   return window['go']['app']['App']['TestAISettings'](arg1);
 }
 
+export function TodoAdd(arg1, arg2) {
+  return window['go']['app']['App']['TodoAdd'](arg1, arg2);
+}
+
+export function TodoDelete(arg1) {
+  return window['go']['app']['App']['TodoDelete'](arg1);
+}
+
+export function TodoList() {
+  return window['go']['app']['App']['TodoList']();
+}
+
+export function TodoStats() {
+  return window['go']['app']['App']['TodoStats']();
+}
+
+export function TodoToggleDone(arg1) {
+  return window['go']['app']['App']['TodoToggleDone'](arg1);
+}
+
 export function UpdateTrendData() {
   return window['go']['app']['App']['UpdateTrendData']();
 }

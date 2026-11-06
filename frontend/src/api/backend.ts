@@ -29,6 +29,11 @@ import {
   GetDashboard,
   GetGpuSnapshot,
   KillGpuProcess,
+  TodoAdd,
+  TodoDelete,
+  TodoList,
+  TodoStats as GoTodoStats,
+  TodoToggleDone,
 } from '../../wailsjs/go/app/App'
 
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -56,6 +61,8 @@ import type { GpuSnapshot, KillResult } from '@/types/gpu'
 import type { AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
 import type { Dashboard } from '@/types/dashboard'
+
+import type { TodoTask, TodoStats } from '@/types/todo'
 
 import type { AIInterpretResult } from '@/types/trendshift'
 
@@ -299,5 +306,34 @@ export async function killGpuProcess(pid: number): Promise<KillResult> {
 export async function fetchDashboard(): Promise<Dashboard> {
   const raw = await GetDashboard()
   return raw as unknown as Dashboard
+}
+
+// ---------------------------------------------------------------------------
+// TODO 清单
+// ---------------------------------------------------------------------------
+
+/** 新增任务（parentId<=0 为根任务），返回新建的任务 */
+export async function todoAdd(title: string, parentId: number): Promise<TodoTask> {
+  return (await TodoAdd(title, parentId)) as unknown as TodoTask
+}
+
+/** 拉取全部任务（扁平列表） */
+export async function todoList(): Promise<TodoTask[]> {
+  return (await TodoList()) as unknown as TodoTask[]
+}
+
+/** 切换任务完成状态（后端级联子孙） */
+export async function todoToggleDone(id: number): Promise<void> {
+  await TodoToggleDone(id)
+}
+
+/** 删除任务及其子孙 */
+export async function todoDelete(id: number): Promise<void> {
+  await TodoDelete(id)
+}
+
+/** 拉取 TODO 统计 */
+export async function todoStats(): Promise<TodoStats> {
+  return (await GoTodoStats()) as unknown as TodoStats
 }
 

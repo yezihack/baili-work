@@ -1,0 +1,65 @@
+/**
+ * 与 Go 侧 internal/todo 模型对应的前端类型。
+ * 字段名与后端 json tag 保持一致（camelCase），便于直接类型断言。
+ */
+
+/** 单条任务（含子任务，通过 parentId 形成树） */
+export interface TodoTask {
+  /** 任务 ID */
+  id: number
+  /** 父任务 ID，0 表示根任务 */
+  parentId: number
+  /** 标题 */
+  title: string
+  /** 是否已完成 */
+  done: boolean
+  /** 创建时刻（unix 秒） */
+  createdAt: number
+  /** 完成时刻（unix 秒）；0 表示未完成 */
+  doneAt: number
+  /** 同层排序权重（越大越靠后） */
+  orderNo: number
+}
+
+/** 树形节点（在 TodoTask 基础上带 children） */
+export interface TodoTaskNode extends TodoTask {
+  children: TodoTaskNode[]
+}
+
+/** 未完成任务按「已挂起天数」分桶 */
+export interface TodoAgeBucket {
+  label: string
+  count: number
+}
+
+/** 某一天的完成数（趋势用） */
+export interface TodoDailyCount {
+  date: string
+  count: number
+}
+
+/** TODO 统计聚合结果 */
+export interface TodoStats {
+  /** 任务总数（含子任务） */
+  total: number
+  /** 已完成数 */
+  done: number
+  /** 未完成数 */
+  unfinished: number
+  /** 昨日完成 */
+  completedYesterday: number
+  /** 近 7 天完成 */
+  completedLast7Days: number
+  /** 近 7 天新建 */
+  createdLast7Days: number
+  /** 未完成按挂起天数分桶 */
+  unfinishedByAge: TodoAgeBucket[]
+  /** 未完成且挂起 ≤3 天 */
+  unfinishedWithin3d: number
+  /** 未完成且挂起 ≤7 天 */
+  unfinishedWithin7d: number
+  /** 未完成且挂起 ≤30 天 */
+  unfinishedWithin30d: number
+  /** 近 14 天每日完成数 */
+  dailyCompleted: TodoDailyCount[]
+}

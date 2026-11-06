@@ -10,6 +10,8 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v2"
@@ -25,6 +27,7 @@ import (
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/store"
+	"workbench/internal/todo"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 	"workbench/internal/web"
@@ -177,7 +180,20 @@ func run(_ context.Context, f *flags) error {
 		logger.Info().Str("path", dbPath).Msg("SQLite 库已就绪")
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st)
+	// TODO 库：与配置库同目录，文件名加 -todo 后缀，独立 SQLite 文件，互不干扰。
+	todoPath := strings.TrimSuffix(dbPath, filepath.Ext(dbPath)) + "-todo" + filepath.Ext(dbPath)
+	todoSvc, todoErr := todo.New(todoPath)
+	if todoErr != nil {
+		logger.Warn().
+			Str("path", todoPath).
+			Err(todoErr).
+			Msg("TODO 库打开失败，TODO 功能将不可用")
+		todoSvc = nil
+	} else {
+		logger.Info().Str("path", todoPath).Msg("TODO 库已就绪")
+	}
+
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st, todoSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

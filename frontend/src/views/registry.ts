@@ -16,6 +16,7 @@ import HomeView from './HomeView.vue'
 import PlaceholderView from './PlaceholderView.vue'
 import PortListView from './PortListView.vue'
 import SettingsView from './SettingsView.vue'
+import TodoView from './TodoView.vue'
 import TrendListView from './TrendListView.vue'
 
 const registry: Record<string, Component> = {
@@ -34,6 +35,8 @@ const registry: Record<string, Component> = {
   'system-ports': PortListView,
   // 系统工具：GPU 使用率、显存、功耗温度曲线与进程占用
   'system-gpu': GpuMonitorView,
+  // 扩展示例：个人 TODO 清单（树形任务 + 完成度统计）
+  todo: TodoView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

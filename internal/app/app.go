@@ -23,6 +23,7 @@ import (
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/store"
+	"workbench/internal/todo"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 )
@@ -38,6 +39,8 @@ type App struct {
 	gpu   *gpu.Service
 	// store 本地 SQLite 存储（配置/密钥库）。为 nil 时 AI 配置降级为只读配置文件。
 	store *store.Store
+	// todo 个人 TODO 服务（独立 SQLite 库）。为 nil 时 TODO 功能不可用。
+	todo *todo.Service
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
@@ -56,6 +59,7 @@ func New(
 	portSvc *ports.Service,
 	gpuSvc *gpu.Service,
 	st *store.Store,
+	todoSvc *todo.Service,
 ) *App {
 	return &App{
 		cfg:   cfg,
@@ -65,6 +69,7 @@ func New(
 		ports: portSvc,
 		gpu:   gpuSvc,
 		store: st,
+		todo:  todoSvc,
 	}
 }
 
@@ -101,6 +106,12 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {
 			a.log.Warn().Err(err).Msg("关闭 SQLite 库失败")
+		}
+	}
+	// 关闭 TODO 库
+	if a.todo != nil {
+		if err := a.todo.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭 TODO 库失败")
 		}
 	}
 	// 关闭 DuckDB 连接（若启用）；内部对未启用构建/未打开连接安全空操作
