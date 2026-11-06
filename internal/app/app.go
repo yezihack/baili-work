@@ -19,6 +19,7 @@ import (
 
 	"workbench/internal/ai"
 	"workbench/internal/config"
+	"workbench/internal/favorites"
 	"workbench/internal/gpu"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -41,6 +42,8 @@ type App struct {
 	store *store.Store
 	// todo 个人 TODO 服务（独立 SQLite 库）。为 nil 时 TODO 功能不可用。
 	todo *todo.Service
+	// fav 仓库收藏服务（独立 SQLite 库）。为 nil 时收藏功能不可用。
+	fav *favorites.Service
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
@@ -60,6 +63,7 @@ func New(
 	gpuSvc *gpu.Service,
 	st *store.Store,
 	todoSvc *todo.Service,
+	favSvc *favorites.Service,
 ) *App {
 	return &App{
 		cfg:   cfg,
@@ -70,6 +74,7 @@ func New(
 		gpu:   gpuSvc,
 		store: st,
 		todo:  todoSvc,
+		fav:   favSvc,
 	}
 }
 
@@ -112,6 +117,12 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.todo != nil {
 		if err := a.todo.Close(); err != nil {
 			a.log.Warn().Err(err).Msg("关闭 TODO 库失败")
+		}
+	}
+	// 关闭收藏库
+	if a.fav != nil {
+		if err := a.fav.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭收藏库失败")
 		}
 	}
 	// 关闭 DuckDB 连接（若启用）；内部对未启用构建/未打开连接安全空操作
@@ -307,6 +318,61 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 		a.log.Warn().Str("error", res.Error).Msg("TrendShift 数据更新失败")
 	}
 	return res, nil
+}
+
+// ---------------------------------------------------------------------------
+// 仓库收藏 API
+// ---------------------------------------------------------------------------
+
+// ListFavorites 返回全部收藏（按收藏时间倒序）。
+func (a *App) ListFavorites() ([]favorites.Favorite, error) {
+	if a.fav == nil {
+		return nil, fmt.Errorf("收藏库未就绪，收藏功能不可用（请检查 SQLite 库路径权限）")
+	}
+	list, err := a.fav.List()
+	if err != nil {
+		a.log.Warn().Err(err).Msg("读取收藏列表失败")
+		return nil, err
+	}
+	return list, nil
+}
+
+// AddFavorite 新增或更新一条收藏（幂等）。入参为榜单条目的抓拍快照。
+func (a *App) AddFavorite(in favorites.Input) error {
+	if a.fav == nil {
+		return fmt.Errorf("收藏库未就绪，收藏功能不可用（请检查 SQLite 库路径权限）")
+	}
+	if err := a.fav.Add(in); err != nil {
+		a.log.Warn().Str("repo", in.Repo).Err(err).Msg("添加收藏失败")
+		return err
+	}
+	a.log.Info().Str("repo", in.Repo).Str("source", in.Source).Msg("已收藏仓库")
+	return nil
+}
+
+// RemoveFavorite 移除一条收藏（幂等）。
+func (a *App) RemoveFavorite(repo string) error {
+	if a.fav == nil {
+		return fmt.Errorf("收藏库未就绪，收藏功能不可用（请检查 SQLite 库路径权限）")
+	}
+	if err := a.fav.Remove(repo); err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("移除收藏失败")
+		return err
+	}
+	a.log.Info().Str("repo", repo).Msg("已移除收藏")
+	return nil
+}
+
+// SetFavoriteNote 更新某收藏的用户备注（不影响展示快照）。
+func (a *App) SetFavoriteNote(repo, note string) error {
+	if a.fav == nil {
+		return fmt.Errorf("收藏库未就绪，收藏功能不可用（请检查 SQLite 库路径权限）")
+	}
+	if err := a.fav.SetNote(repo, note); err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("更新收藏备注失败")
+		return err
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

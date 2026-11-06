@@ -10,6 +10,10 @@ export function AIInterpretRepo(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['AIInterpretRepo'](arg1, arg2, arg3, arg4);
 }
 
+export function AddFavorite(arg1) {
+  return window['go']['app']['App']['AddFavorite'](arg1);
+}
+
 export function DescribePage(arg1) {
   return window['go']['app']['App']['DescribePage'](arg1);
 }
@@ -54,6 +58,10 @@ export function KillGpuProcess(arg1) {
   return window['go']['app']['App']['KillGpuProcess'](arg1);
 }
 
+export function ListFavorites() {
+  return window['go']['app']['App']['ListFavorites']();
+}
+
 export function ListListeningPorts() {
   return window['go']['app']['App']['ListListeningPorts']();
 }
@@ -78,8 +86,16 @@ export function RefreshTrendData() {
   return window['go']['app']['App']['RefreshTrendData']();
 }
 
+export function RemoveFavorite(arg1) {
+  return window['go']['app']['App']['RemoveFavorite'](arg1);
+}
+
 export function SaveSettings(arg1) {
   return window['go']['app']['App']['SaveSettings'](arg1);
+}
+
+export function SetFavoriteNote(arg1, arg2) {
+  return window['go']['app']['App']['SetFavoriteNote'](arg1, arg2);
 }
 
 export function TestAISettings(arg1) {

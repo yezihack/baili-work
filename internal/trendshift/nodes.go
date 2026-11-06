@@ -11,6 +11,7 @@ const (
 	ViewYearly       = "trend-yearly"
 	ViewLiveMentions = "trend-live-mentions"
 	ViewTrending     = "trend-github-trending"
+	ViewFavorites    = "trend-favorites"
 )
 
 // SourceByViewKey 视图键 → 榜单标识。
@@ -77,6 +78,14 @@ var pages = []pageSpec{
 		icon:    "Star",
 		description: "GitHub Trending 历史榜：按历史上榜热度排序的常青仓库，" +
 			"附最佳名次与推荐次数，适合发掘长期值得收藏的项目。",
+	},
+	{
+		id:      "page.trend.favorites",
+		viewKey: ViewFavorites,
+		label:   "收藏",
+		icon:    "Collection",
+		description: "我收藏的仓库：从任意榜单一键收藏，集中查看地址、简介、" +
+			"「解决了什么」与可编辑备注；数据保存在本机，不随榜单更新而丢失。",
 	},
 }
 

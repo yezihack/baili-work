@@ -34,6 +34,10 @@ import {
   TodoList,
   TodoStats as GoTodoStats,
   TodoToggleDone,
+  ListFavorites,
+  AddFavorite,
+  RemoveFavorite,
+  SetFavoriteNote,
 } from '../../wailsjs/go/app/App'
 
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -65,6 +69,8 @@ import type { Dashboard } from '@/types/dashboard'
 import type { TodoTask, TodoStats } from '@/types/todo'
 
 import type { AIInterpretResult } from '@/types/trendshift'
+
+import type { Favorite, FavoriteInput } from '@/types/favorites'
 
 /** Wails 运行时是否可用（浏览器里直接跑 npm run dev 时为 false） */
 export function isWailsRuntime(): boolean {
@@ -335,5 +341,30 @@ export async function todoDelete(id: number): Promise<void> {
 /** 拉取 TODO 统计 */
 export async function todoStats(): Promise<TodoStats> {
   return (await GoTodoStats()) as unknown as TodoStats
+}
+
+// ---------------------------------------------------------------------------
+// 仓库收藏
+// ---------------------------------------------------------------------------
+
+/** 拉取全部收藏（按收藏时间倒序） */
+export async function listFavorites(): Promise<Favorite[]> {
+  const raw = await ListFavorites()
+  return (raw ?? []) as unknown as Favorite[]
+}
+
+/** 新增/更新一条收藏（幂等） */
+export async function addFavorite(input: FavoriteInput): Promise<void> {
+  await AddFavorite(input as never)
+}
+
+/** 移除一条收藏（幂等） */
+export async function removeFavorite(repo: string): Promise<void> {
+  await RemoveFavorite(repo)
+}
+
+/** 更新某收藏的用户备注 */
+export async function setFavoriteNote(repo: string, note: string): Promise<void> {
+  await SetFavoriteNote(repo, note)
 }
 

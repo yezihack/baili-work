@@ -19,6 +19,7 @@ import SettingsView from './SettingsView.vue'
 import TodoStatsView from './TodoStatsView.vue'
 import TodoView from './TodoView.vue'
 import TrendListView from './TrendListView.vue'
+import TrendFavoritesView from './TrendFavoritesView.vue'
 
 const registry: Record<string, Component> = {
   home: HomeView,
@@ -39,6 +40,8 @@ const registry: Record<string, Component> = {
   // TODO：新增（树形任务管理）与统计（ECharts 完成度看板）拆成两个独立页面
   todo: TodoView,
   'todo-stats': TodoStatsView,
+  // 仓库收藏：从任意榜单一键收藏，集中查看地址 / 简介 / 解决了什么 / 备注
+  'trend-favorites': TrendFavoritesView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

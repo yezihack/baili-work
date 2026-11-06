@@ -27,6 +27,9 @@ import {
   getSettings,
   onTrendUpdated,
   onTrendUpdateLog,
+  listFavorites,
+  addFavorite,
+  removeFavorite,
 } from '@/api/backend'
 import {
   VIEW_TO_SOURCE,
@@ -60,6 +63,68 @@ const selectedDate = ref('')
 
 // AI 是否启用（决定「AI 解读」入口是否展示）
 const aiEnabled = ref(false)
+
+// 收藏集合：进入页面时拉取全部已收藏 repo，用于列表星标状态与乐观切换
+const favSet = ref<Set<string>>(new Set())
+// 正在切换收藏的仓库（防止连点重复请求）
+const favBusy = ref('')
+
+/** 拉取已收藏集合 */
+async function loadFavSet(): Promise<void> {
+  try {
+    const list = await listFavorites()
+    favSet.value = new Set(list.map((f) => f.repo))
+  } catch (err) {
+    logger.warn('读取收藏集合失败', String(err))
+  }
+}
+
+/** 某仓库是否已收藏 */
+function isFav(repo: string): boolean {
+  return favSet.value.has(repo)
+}
+
+/** 切换收藏状态（乐观更新 + 失败回滚） */
+async function toggleFav(item: TrendItem): Promise<void> {
+  if (favBusy.value) return
+  const repo = item.repo
+  favBusy.value = repo
+  const wasFav = isFav(repo)
+  // 乐观更新集合
+  const next = new Set(favSet.value)
+  if (wasFav) next.delete(repo)
+  else next.add(repo)
+  favSet.value = next
+  try {
+    if (wasFav) {
+      await removeFavorite(repo)
+    } else {
+      await addFavorite({
+        repo,
+        source: source.value,
+        repo_url: item.repo_url || `https://github.com/${repo}`,
+        language: item.language,
+        description: item.description,
+        description_zh: item.description_zh,
+        problem_solved_zh: item.problem_solved_zh,
+        tags: item.tags ?? [],
+        stars: item.stars,
+        forks: item.forks,
+        score: item.score,
+      })
+      ElMessage.success(`已收藏 ${repo}`)
+    }
+  } catch (err) {
+    // 回滚
+    const rollback = new Set(favSet.value)
+    if (wasFav) rollback.add(repo)
+    else rollback.delete(repo)
+    favSet.value = rollback
+    ElMessage.error(err instanceof Error ? err.message : '收藏操作失败')
+  } finally {
+    favBusy.value = ''
+  }
+}
 
 // 「更新数据」实时进度：后端逐行推送采集日志 + 前端计时
 const updateLogs = ref<string[]>([])
@@ -422,6 +487,8 @@ onMounted(() => {
   void loadMeta()
   void loadCalendar()
   void loadList()
+  // 拉取已收藏集合（决定列表星标状态），失败不影响榜单本身
+  void loadFavSet()
   // 读取 AI 启用状态（决定入口展示），失败不影响榜单本身
   void getSettings()
     .then((s) => {
@@ -668,6 +735,16 @@ onUnmounted(() => {
                 <span v-if="item.period_label" class="text-[11px] text-slate-500">
                   {{ item.period_label }}
                 </span>
+
+                <el-button
+                  size="small"
+                  text
+                  :class="isFav(item.repo) ? '!text-amber-400' : '!text-slate-500 hover:!text-amber-300'"
+                  :title="isFav(item.repo) ? '取消收藏' : '收藏'"
+                  @click="toggleFav(item)"
+                >
+                  <el-icon><Star /></el-icon>
+                </el-button>
 
                 <el-button
                   v-if="aiEnabled"

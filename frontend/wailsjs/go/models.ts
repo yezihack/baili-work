@@ -569,6 +569,79 @@ export namespace app {
 
 }
 
+export namespace favorites {
+	
+	export class Favorite {
+	    repo: string;
+	    source: string;
+	    repo_url: string;
+	    language: string;
+	    description: string;
+	    description_zh: string;
+	    problem_solved_zh: string;
+	    tags: string[];
+	    stars: number;
+	    forks: number;
+	    score: number;
+	    note: string;
+	    created_at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Favorite(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repo = source["repo"];
+	        this.source = source["source"];
+	        this.repo_url = source["repo_url"];
+	        this.language = source["language"];
+	        this.description = source["description"];
+	        this.description_zh = source["description_zh"];
+	        this.problem_solved_zh = source["problem_solved_zh"];
+	        this.tags = source["tags"];
+	        this.stars = source["stars"];
+	        this.forks = source["forks"];
+	        this.score = source["score"];
+	        this.note = source["note"];
+	        this.created_at = source["created_at"];
+	    }
+	}
+	export class Input {
+	    Repo: string;
+	    Source: string;
+	    RepoURL: string;
+	    Language: string;
+	    Description: string;
+	    DescriptionZh: string;
+	    ProblemSolvedZh: string;
+	    Tags: string[];
+	    Stars: number;
+	    Forks: number;
+	    Score: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Input(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.Repo = source["Repo"];
+	        this.Source = source["Source"];
+	        this.RepoURL = source["RepoURL"];
+	        this.Language = source["Language"];
+	        this.Description = source["Description"];
+	        this.DescriptionZh = source["DescriptionZh"];
+	        this.ProblemSolvedZh = source["ProblemSolvedZh"];
+	        this.Tags = source["Tags"];
+	        this.Stars = source["Stars"];
+	        this.Forks = source["Forks"];
+	        this.Score = source["Score"];
+	    }
+	}
+
+}
+
 export namespace gpu {
 	
 	export class Capabilities {

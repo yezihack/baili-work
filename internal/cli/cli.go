@@ -22,6 +22,7 @@ import (
 	"workbench/internal/app"
 	"workbench/internal/config"
 	"workbench/internal/duckdb"
+	"workbench/internal/favorites"
 	"workbench/internal/gpu"
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
@@ -193,7 +194,21 @@ func run(_ context.Context, f *flags) error {
 		logger.Info().Str("path", todoPath).Msg("TODO 库已就绪")
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st, todoSvc)
+	// 收藏库：与配置库同目录，文件名加 -favorites 后缀，独立 SQLite 文件。
+	// 与 AI 密钥库（store）隔离，用户收藏数据不混进加密密钥库。
+	favPath := strings.TrimSuffix(dbPath, filepath.Ext(dbPath)) + "-favorites" + filepath.Ext(dbPath)
+	favSvc, favErr := favorites.New(favPath)
+	if favErr != nil {
+		logger.Warn().
+			Str("path", favPath).
+			Err(favErr).
+			Msg("收藏库打开失败，收藏功能将不可用")
+		favSvc = nil
+	} else {
+		logger.Info().Str("path", favPath).Msg("收藏库已就绪")
+	}
+
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st, todoSvc, favSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).
