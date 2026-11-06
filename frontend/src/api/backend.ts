@@ -27,6 +27,7 @@ import {
   SaveSettings,
   TestAISettings,
   GetGpuSnapshot,
+  KillGpuProcess,
 } from '../../wailsjs/go/app/App'
 
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -49,7 +50,7 @@ import type {
 
 import type { PortSnapshot } from '@/types/ports'
 
-import type { GpuSnapshot } from '@/types/gpu'
+import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
 import type { AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
@@ -269,5 +270,16 @@ export async function fetchListeningPorts(): Promise<PortSnapshot> {
 export async function fetchGpuSnapshot(): Promise<GpuSnapshot> {
   const raw = await GetGpuSnapshot()
   return raw as unknown as GpuSnapshot
+}
+
+/**
+ * 结束占用 GPU 的指定进程（按 PID）。
+ *
+ * 后端已对系统关键进程与工作台自身做防护，返回结构化结果（成功/失败/被拒绝），
+ * 不抛异常，便于前端直接按 KillResult.message 展示。
+ */
+export async function killGpuProcess(pid: number): Promise<KillResult> {
+  const raw = await KillGpuProcess(pid)
+  return raw as unknown as KillResult
 }
 

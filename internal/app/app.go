@@ -842,6 +842,18 @@ func (a *App) GetGpuSnapshot() (gpu.Snapshot, error) {
 	return snap, nil
 }
 
+// KillGpuProcess 结束占用 GPU 的指定进程。
+//
+// 用户在 GPU 监控页点击「关闭进程」时调用。返回结构化结果（成功/失败/被拒绝），
+// 不抛异常，便于前端直接展示文案；后端已对系统关键进程与工作台自身做防护。
+func (a *App) KillGpuProcess(pid int) (gpu.KillResult, error) {
+	res, err := a.gpu.KillProcess(pid)
+	if err != nil {
+		a.log.Warn().Int("pid", pid).Err(err).Msg("结束 GPU 进程失败")
+	}
+	return res, err
+}
+
 // ---------------------------------------------------------------------------
 // 扩展占位：后续业务接口按同样的方式在此追加即可
 // ---------------------------------------------------------------------------

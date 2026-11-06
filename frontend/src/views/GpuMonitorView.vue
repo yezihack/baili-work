@@ -11,7 +11,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import GpuChart from '@/components/workbench/GpuChart.vue'
-import { fetchGpuSnapshot, isWailsRuntime, logger } from '@/api/backend'
+import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
 
 const POLL_MS = 1000
@@ -199,6 +200,50 @@ async function loop(): Promise<void> {
 
 function togglePause(): void {
   paused.value = !paused.value
+}
+
+/**
+ * 正在结束中的进程 PID；用于按钮 loading 与禁用其它行的关闭操作，避免并发误杀。
+ */
+const killingPid = ref<number | null>(null)
+
+/** 点击「关闭进程」：先二次确认，避免误杀占用 GPU 的程序。 */
+async function confirmKill(p: GpuProcess): Promise<void> {
+  if (killingPid.value !== null) return
+  try {
+    await ElMessageBox.confirm(
+      `确定要结束进程「${p.name}」（PID ${p.pid}）吗？\n该操作不可撤销，进程未保存的数据可能丢失。`,
+      '关闭进程',
+      {
+        type: 'warning',
+        confirmButtonText: '结束进程',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+      },
+    )
+  } catch {
+    return // 用户取消
+  }
+  await doKill(p.pid)
+}
+
+/** 实际调用后端结束进程，并就地刷新一次快照。 */
+async function doKill(pid: number): Promise<void> {
+  killingPid.value = pid
+  try {
+    const res = await killGpuProcess(pid)
+    if (res.killed) {
+      ElMessage.success(`已结束进程 PID ${pid}：${res.message}`)
+    } else {
+      ElMessage.warning(res.message || `进程 PID ${pid} 未结束`)
+    }
+    // 立即拉一次，让进程表尽快反映变化（下一轮轮询也会再更新）
+    await tick()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : String(err))
+  } finally {
+    killingPid.value = null
+  }
 }
 
 /** 浏览器预览下的数据循环，只在 DEV 分支调用 */
@@ -410,6 +455,21 @@ onBeforeUnmount(() => {
                 <span class="font-mono text-[12px] text-slate-400">
                   {{ fmtBytes(row.sharedUsedBytes) }}
                 </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="104" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  size="small"
+                  type="danger"
+                  plain
+                  :loading="killingPid === row.pid"
+                  :disabled="killingPid !== null"
+                  @click="confirmKill(row)"
+                >
+                  关闭进程
+                </el-button>
               </template>
             </el-table-column>
           </el-table>

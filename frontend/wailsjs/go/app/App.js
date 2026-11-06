@@ -46,6 +46,10 @@ export function GetTrendShiftMeta() {
   return window['go']['app']['App']['GetTrendShiftMeta']();
 }
 
+export function KillGpuProcess(arg1) {
+  return window['go']['app']['App']['KillGpuProcess'](arg1);
+}
+
 export function ListListeningPorts() {
   return window['go']['app']['App']['ListListeningPorts']();
 }

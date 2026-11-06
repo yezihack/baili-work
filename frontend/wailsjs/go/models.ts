@@ -208,6 +208,22 @@ export namespace gpu {
 	        this.source = source["source"];
 	    }
 	}
+	export class KillResult {
+	    pid: number;
+	    killed: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KillResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pid = source["pid"];
+	        this.killed = source["killed"];
+	        this.message = source["message"];
+	    }
+	}
 	export class Point {
 	    time: number;
 	    gpuPercent: number;

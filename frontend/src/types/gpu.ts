@@ -47,6 +47,16 @@ export interface GpuCapabilities {
   fan: boolean
 }
 
+/** 结束进程的结果，后端 KillGpuProcess 返回 */
+export interface KillResult {
+  /** 被操作的进程 ID */
+  pid: number
+  /** 是否成功结束（进程不存在时也是 false，但语义上等同于已关闭） */
+  killed: boolean
+  /** 可读结果文案：成功、被拒绝或失败原因 */
+  message: string
+}
+
 /** 一次查询的完整结果 */
 export interface GpuSnapshot {
   device: GpuDevice

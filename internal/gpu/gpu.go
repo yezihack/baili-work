@@ -238,6 +238,14 @@ func (s *Service) appendHistory(p Point) {
 	}
 }
 
+// KillProcess 结束指定 PID 的进程（平台相关）。
+//
+// 仅用于 GPU 监控页「关闭占用进程」场景：平台不支持、目标为系统关键进程
+// 或工作台自身时返回结果而非报错，由前端按 KillResult.Message 展示。
+func (s *Service) KillProcess(pid int) (KillResult, error) {
+	return killProcess(pid)
+}
+
 // assemble 组装返回快照。
 //
 // History 与 Processes 都是新切片，调用方无法触及服务内部状态。

@@ -28,6 +28,8 @@ export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
+export function KillGpuProcess(arg1:number):Promise<gpu.KillResult>;
+
 export function ListListeningPorts():Promise<ports.Snapshot>;
 
 export function ListTrendRepos(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:boolean):Promise<trendshift.ListResult>;
