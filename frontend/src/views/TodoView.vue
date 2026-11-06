@@ -1,24 +1,21 @@
 <script setup lang="ts">
 /**
- * TODO 清单页（扩展示例模块）。
+ * TODO · 新增页。
  *
- * 左侧：新增任务（页面中部醒目输入区）+ 下方树形任务列表（支持子任务、级联勾选、
- *       人性化相对时间）。右侧：统计区，用 ECharts 呈现昨日完成、未完成按挂起天数
- *       分桶、未完成时间窗占比、近 14 天完成趋势等丰富图表。
+ * 页面中部是醒目的任务新增输入区，下方是可无限层级的树形任务列表
+ * （支持子任务、级联勾选、人性化相对时间）。统计已拆到独立的「统计」页
+ * （TodoStatsView.vue），本页只负责任务的增删改查。
  *
  * 数据全部走 api/todo（Wails 运行时走 Go 后端，浏览器预览走本地 mock）。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, List, Checked, Loading, DataLine } from '@element-plus/icons-vue'
-import EChart from '@/components/workbench/EChart.vue'
-import type { EChartsCoreOption } from 'echarts/core'
+import { Plus, Refresh, List } from '@element-plus/icons-vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
-import { addTask, buildTree, deleteTask, loadStats, loadTasks, toggleTask } from '@/api/todo'
-import type { TodoStats, TodoTaskNode } from '@/types/todo'
+import { addTask, buildTree, deleteTask, loadTasks, toggleTask } from '@/api/todo'
+import type { TodoTaskNode } from '@/types/todo'
 
 const tasks = ref<TodoTaskNode[]>([])
-const stats = ref<TodoStats | null>(null)
 const newTitle = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -27,9 +24,7 @@ async function refresh(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [list, st] = await Promise.all([loadTasks(), loadStats()])
-    tasks.value = buildTree(list)
-    stats.value = st
+    tasks.value = buildTree(await loadTasks())
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -86,170 +81,6 @@ async function onRemove(id: number): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 图表
-// ---------------------------------------------------------------------------
-
-const gaugeOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const s = stats.value
-  const max = Math.max(10, s.completedLast7Days, ...s.dailyCompleted.map((d) => d.count))
-  return {
-    backgroundColor: 'transparent',
-    series: [
-      {
-        type: 'gauge',
-        radius: '94%',
-        center: ['50%', '60%'],
-        startAngle: 210,
-        endAngle: -30,
-        min: 0,
-        max,
-        progress: { show: true, width: 12, itemStyle: { color: '#f5a524' } },
-        axisLine: { lineStyle: { width: 12, color: [[1, 'rgba(255,255,255,0.08)']] } },
-        axisTick: { show: false },
-        splitLine: { show: false },
-        axisLabel: { show: false },
-        pointer: { show: false },
-        anchor: { show: false },
-        title: { show: true, offsetCenter: [0, '34%'], color: '#9aa6b8', fontSize: 11 },
-        detail: {
-          valueAnimation: true,
-          offsetCenter: [0, '-4%'],
-          fontSize: 30,
-          fontWeight: 700,
-          color: '#f5a524',
-          formatter: '{value}',
-        },
-        data: [{ value: s.completedYesterday, name: '昨日完成' }],
-      },
-    ],
-  }
-})
-
-const barOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const buckets = stats.value.unfinishedByAge
-  const colors = ['#34d399', '#56a0e8', '#f5a524', '#fb923c', '#fb7185']
-  return {
-    backgroundColor: 'transparent',
-    grid: { left: 4, right: 16, top: 30, bottom: 4, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    title: { text: '未完成 · 按挂起天数', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
-    xAxis: {
-      type: 'category',
-      data: buckets.map((b) => b.label),
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
-      axisTick: { show: false },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
-    },
-    yAxis: {
-      type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
-    },
-    series: [
-      {
-        type: 'bar',
-        barWidth: '54%',
-        data: buckets.map((b, i) => ({
-          value: b.count,
-          itemStyle: { borderRadius: [5, 5, 0, 0], color: colors[i % colors.length] },
-        })),
-        label: { show: true, position: 'top', color: '#c2ccd9', fontSize: 11 },
-      },
-    ],
-  }
-})
-
-const roseOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const s = stats.value
-  const earlier = Math.max(0, s.unfinished - s.unfinishedWithin30d)
-  return {
-    backgroundColor: 'transparent',
-    tooltip: { trigger: 'item', formatter: '{b}: {c} 个 ({d}%)' },
-    legend: { bottom: 0, textStyle: { color: '#9aa6b8', fontSize: 11 }, icon: 'circle' },
-    title: { text: '未完成 · 时间窗', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
-    series: [
-      {
-        type: 'pie',
-        roseType: 'area',
-        radius: ['26%', '72%'],
-        center: ['50%', '47%'],
-        itemStyle: { borderRadius: 6, borderColor: '#0c1018', borderWidth: 2 },
-        label: { color: '#c2ccd9', fontSize: 11, formatter: '{b}\n{c}' },
-        labelLine: { lineStyle: { color: 'rgba(255,255,255,0.2)' } },
-        data: [
-          { name: '3天内', value: s.unfinishedWithin3d, itemStyle: { color: '#34d399' } },
-          { name: '一周内', value: s.unfinishedWithin7d, itemStyle: { color: '#56a0e8' } },
-          { name: '一月内', value: s.unfinishedWithin30d, itemStyle: { color: '#f5a524' } },
-          { name: '更早', value: earlier, itemStyle: { color: '#fb7185' } },
-        ],
-      },
-    ],
-  }
-})
-
-const lineOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const d = stats.value.dailyCompleted
-  return {
-    backgroundColor: 'transparent',
-    grid: { left: 4, right: 12, top: 30, bottom: 4, containLabel: true },
-    tooltip: { trigger: 'axis' },
-    title: { text: '近 14 天 · 每日完成', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
-    xAxis: {
-      type: 'category',
-      data: d.map((x) => x.date),
-      boundaryGap: false,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
-      axisTick: { show: false },
-      axisLabel: { color: '#9aa6b8', fontSize: 10, interval: 1 },
-    },
-    yAxis: {
-      type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
-    },
-    series: [
-      {
-        type: 'line',
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 6,
-        data: d.map((x) => x.count),
-        lineStyle: { width: 2.5, color: '#f5a524' },
-        itemStyle: { color: '#f5a524' },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: 'rgba(245,165,36,0.35)' },
-              { offset: 1, color: 'rgba(245,165,36,0.02)' },
-            ],
-          },
-        },
-      },
-    ],
-  }
-})
-
-const summary = computed(() => {
-  const s = stats.value
-  if (!s) return []
-  return [
-    { label: '总任务', value: s.total, color: '#c2ccd9', icon: List },
-    { label: '已完成', value: s.done, color: '#34d399', icon: Checked },
-    { label: '未完成', value: s.unfinished, color: '#fb7185', icon: Loading },
-    { label: '昨日完成', value: s.completedYesterday, color: '#f5a524', icon: DataLine },
-  ]
-})
-
 // 切回可见时刷新一次（内容区用 v-show 切换，组件不销毁）
 let timer: number | undefined
 function isVisible(): boolean {
@@ -275,8 +106,9 @@ onBeforeUnmount(() => {
     <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
       <div class="flex items-center justify-between gap-3">
         <div>
-          <p class="wb-eyebrow">扩展示例</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-slate-100">TODO 清单</h1>
+          <p class="wb-eyebrow">TODO</p>
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-slate-100">新增</h1>
+          <p class="mt-0.5 text-[11px] text-slate-500">记录任务与子任务，勾选会级联完成其全部子任务。</p>
         </div>
         <el-button size="small" :loading="loading" @click="refresh">
           <el-icon class="mr-1"><Refresh /></el-icon>
@@ -287,11 +119,10 @@ onBeforeUnmount(() => {
 
     <el-alert v-if="error" type="error" :closable="false" :title="error" class="m-4 mb-0" />
 
-    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden px-6 py-4 2xl:flex-row">
-      <!-- 左：新增 + 任务树 -->
-      <section class="flex min-h-0 flex-1 flex-col gap-4 2xl:max-w-[680px]">
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
+      <div class="mx-auto flex min-h-0 w-full max-w-[880px] flex-1 flex-col gap-4">
         <!-- 新增区（页面中部） -->
-        <div class="wb-panel relative overflow-hidden px-5 py-5">
+        <div class="wb-panel relative shrink-0 overflow-hidden px-5 py-5">
           <div
             class="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-brand-500/20 blur-3xl"
           />
@@ -313,7 +144,7 @@ onBeforeUnmount(() => {
             </el-button>
           </div>
           <p class="mt-2 text-[11px] text-slate-500">
-            回车快速添加 · 在任务上悬停可加子任务 · 勾选会级联完成其全部子任务
+            回车快速添加 · 在任务上悬停可加子任务 · 完成情况请到「统计」页查看
           </p>
         </div>
 
@@ -344,60 +175,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </section>
-
-      <!-- 右：统计 -->
-      <section class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto 2xl:overflow-visible">
-        <!-- 概览卡片 -->
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div
-            v-for="card in summary"
-            :key="card.label"
-            class="wb-panel flex items-center gap-3 px-3.5 py-3"
-          >
-            <div
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
-              :style="{ background: card.color + '1f', color: card.color }"
-            >
-              <el-icon :size="18"><component :is="card.icon" /></el-icon>
-            </div>
-            <div class="min-w-0">
-              <div class="font-mono text-xl font-semibold leading-none" :style="{ color: card.color }">
-                {{ card.value }}
-              </div>
-              <div class="mt-1 text-[11px] text-slate-400">{{ card.label }}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 图表网格 -->
-        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div class="wb-panel flex min-h-[220px] flex-col p-3">
-            <EChart v-if="gaugeOption" :option="gaugeOption" class="h-[200px] w-full" />
-            <div v-else class="flex h-[200px] items-center justify-center text-sm text-slate-500">
-              暂无数据
-            </div>
-          </div>
-          <div class="wb-panel flex min-h-[220px] flex-col p-3">
-            <EChart v-if="roseOption" :option="roseOption" class="h-[220px] w-full" />
-            <div v-else class="flex h-[220px] items-center justify-center text-sm text-slate-500">
-              暂无数据
-            </div>
-          </div>
-          <div class="wb-panel flex min-h-[240px] flex-col p-3 lg:col-span-2">
-            <EChart v-if="barOption" :option="barOption" class="h-[240px] w-full" />
-            <div v-else class="flex h-[240px] items-center justify-center text-sm text-slate-500">
-              暂无数据
-            </div>
-          </div>
-          <div class="wb-panel flex min-h-[240px] flex-col p-3 lg:col-span-2">
-            <EChart v-if="lineOption" :option="lineOption" class="h-[240px] w-full" />
-            <div v-else class="flex h-[240px] items-center justify-center text-sm text-slate-500">
-              暂无数据
-            </div>
-          </div>
-        </div>
-      </section>
+      </div>
     </div>
   </div>
 </template>
