@@ -3,17 +3,20 @@
  * 递归任务节点：自身引用自身渲染子任务，形成树。
  *
  * 每个节点展示：自定义勾选框、标题（完成则删除线 + 降透明度）、人性化创建时间、
- * 完成时间；操作区有「加子任务」（内联输入框）与「删除」。勾选会级联子孙（后端实现）。
+ * 完成时间、可折叠的备注预览；操作区有「编辑备注」「加子任务」（内联输入框）
+ * 与「删除」。勾选会级联子孙（后端实现）。备注按 Unicode 字符计数，上限 32K 字。
  *
  * 数据操作统一上抛给父组件（TodoView），由它调用 api/todo 并刷新，节点只管 UI 与事件。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElIcon } from 'element-plus'
 import { Check, Plus, Delete, ArrowRight, EditPen, Memo } from '@element-plus/icons-vue'
 import type { TodoTaskNode } from '@/types/todo'
 import { relativeTime } from '@/utils/time'
 
 const MAX_NOTE = 32 * 1024
+// 备注预览超过该字数时先折叠，避免 32K 长文把任务列表撑爆
+const NOTE_PREVIEW_LIMIT = 240
 
 const props = defineProps<{
   node: TodoTaskNode
@@ -31,6 +34,19 @@ const adding = ref(false)
 const subTitle = ref('')
 const editingNote = ref(false)
 const noteDraft = ref('')
+const noteExpanded = ref(false)
+
+// 按 Unicode 字符（rune）计数，与 Go 侧 len([]rune(note)) 的 32K 上限一致；
+// 浏览器 maxlength 按 UTF-16 码元计数，遇到 emoji 等字符会比后端更早截断。
+const noteCount = computed(() => Array.from(noteDraft.value).length)
+const noteTooLong = computed(() => noteCount.value > MAX_NOTE)
+const noteChars = computed(() => Array.from(props.node.note ?? ''))
+const noteTruncated = computed(() => noteChars.value.length > NOTE_PREVIEW_LIMIT)
+const notePreview = computed(() =>
+  noteTruncated.value && !noteExpanded.value
+    ? `${noteChars.value.slice(0, NOTE_PREVIEW_LIMIT).join('')}…`
+    : (props.node.note ?? ''),
+)
 
 function onToggle(): void {
   emit('toggle', props.node.id)
@@ -58,11 +74,14 @@ function cancelSub(): void {
 }
 
 function startEditNote(): void {
-  noteDraft.value = props.node.note
+  noteDraft.value = props.node.note ?? ''
   editingNote.value = true
+  noteExpanded.value = false
 }
 
 function submitNote(): void {
+  // 前端按 rune 校验，超限直接拒绝，避免用户白等一次后端报错
+  if (noteTooLong.value) return
   emit('note', { id: props.node.id, note: noteDraft.value })
   editingNote.value = false
 }
@@ -136,13 +155,23 @@ function onRemove(): void {
           <el-button size="small" type="primary" @click="submitSub">添加</el-button>
         </div>
 
-        <!-- 备注预览 -->
+        <!-- 备注预览（长文默认折叠） -->
         <div
           v-if="!editingNote && node.note"
           class="mt-1.5 flex items-start gap-1.5 rounded-md bg-white/[0.03] px-2 py-1.5 text-[12px] text-slate-400"
         >
           <el-icon class="mt-px shrink-0 text-brand-300/80" :size="13"><Memo /></el-icon>
-          <span class="whitespace-pre-wrap break-words leading-snug">{{ node.note }}</span>
+          <div class="min-w-0 flex-1">
+            <span class="whitespace-pre-wrap break-words leading-snug">{{ notePreview }}</span>
+            <button
+              v-if="noteTruncated"
+              type="button"
+              class="ml-1 shrink-0 text-[11px] text-brand-300 hover:text-brand-200"
+              @click="noteExpanded = !noteExpanded"
+            >
+              {{ noteExpanded ? '收起' : '展开' }}
+            </button>
+          </div>
         </div>
 
         <!-- 内联编辑备注 -->
@@ -152,13 +181,18 @@ function onRemove(): void {
             type="textarea"
             :rows="3"
             resize="vertical"
-            maxlength="32768"
-            show-word-limit
             placeholder="写点备注…（最多 32K 字）"
           />
-          <div class="flex items-center justify-end gap-2">
-            <el-button size="small" @click="cancelNote">取消</el-button>
-            <el-button size="small" type="primary" @click="submitNote">保存</el-button>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px]" :class="noteTooLong ? 'text-rose-400' : 'text-slate-500'">
+              {{ noteCount }} / {{ MAX_NOTE }} 字<span v-if="noteTooLong"> · 已超限</span>
+            </span>
+            <div class="flex items-center gap-2">
+              <el-button size="small" @click="cancelNote">取消</el-button>
+              <el-button size="small" type="primary" :disabled="noteTooLong" @click="submitNote">
+                保存
+              </el-button>
+            </div>
           </div>
         </div>
       </div>
@@ -202,6 +236,7 @@ function onRemove(): void {
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
         @remove="(id) => emit('remove', id)"
+        @note="(p) => emit('note', p)"
       />
     </div>
   </div>
