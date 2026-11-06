@@ -243,3 +243,26 @@ func SetProfileZH(conn *sql.DB, repo, descriptionZH, problemSolvedZH string, upd
 	}
 	return nil
 }
+
+// GetProfileZH 读取单个仓库已持久化的中文解读。
+//
+// 供「收藏」等榜单之外的视图复用解读结果：repo_profiles 是解读的真相源，
+// 收藏记录只是抓拍快照，早期快照缺解读时可以从这里补。
+// ok=false 表示库里没有该仓库或两列都为空；查询失败才返回 error。
+// 同样不依赖 CGO（只调用 database/sql），默认构建也能编译。
+func GetProfileZH(conn *sql.DB, repo string) (descriptionZH, problemSolvedZH string, ok bool, err error) {
+	if conn == nil {
+		return "", "", false, nil
+	}
+	var desc, problem sql.NullString
+	err = conn.QueryRow(`
+		SELECT COALESCE(description_zh, ''), COALESCE(problem_solved_zh, '')
+		FROM repo_profiles WHERE repo = ?`, repo).Scan(&desc, &problem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, fmt.Errorf("读取仓库 %s 的中文解读失败: %w", repo, err)
+	}
+	return desc.String, problem.String, desc.String != "" || problem.String != "", nil
+}

@@ -4,6 +4,7 @@
 //   - 身份 = repo 名（owner/name），与来自哪个榜单无关（同仓只存一条）；
 //   - 纯快照语义：收藏时抓拍一份展示字段（repo_url / 语言 / 描述 / 解决了什么 / 标签 / 星标），
 //     即使该仓库日后跌出所有榜单，收藏卡片仍可完整渲染，不回查榜单实时数据；
+//     唯一例外是中文解读两列，允许在解读生成后由 FillInterpretation 补空（不覆盖、不回查榜单）；
 //   - 可附加用户自由备注 note，单独提供 SetNote 编辑，避免改备注时覆盖展示快照。
 //
 // 统一库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（data/workbench.db），
@@ -59,18 +60,23 @@ type Favorite struct {
 }
 
 // Input 收藏新增/更新的入参（来自榜单条目的抓拍，不含 note 与 created_at）。
+//
+// json tag 必须显式写成 snake_case：Wails 的绑定生成器按 tag 生成 TS 模型，
+// 没有 tag 时会退化成 Go 字段名（RepoURL / DescriptionZh / ProblemSolvedZh），
+// 前端按下划线命名传参时 Go 侧 json.Unmarshal 无法匹配这三个多词字段，
+// 结果就是收藏记录里 repo_url、description_zh、problem_solved_zh 恒为空。
 type Input struct {
-	Repo            string
-	Source          string
-	RepoURL         string
-	Language        string
-	Description     string
-	DescriptionZh   string
-	ProblemSolvedZh string
-	Tags            []string
-	Stars           int64
-	Forks           int64
-	Score           int64
+	Repo            string   `json:"repo"`
+	Source          string   `json:"source"`
+	RepoURL         string   `json:"repo_url"`
+	Language        string   `json:"language"`
+	Description     string   `json:"description"`
+	DescriptionZh   string   `json:"description_zh"`
+	ProblemSolvedZh string   `json:"problem_solved_zh"`
+	Tags            []string `json:"tags"`
+	Stars           int64    `json:"stars"`
+	Forks           int64    `json:"forks"`
+	Score           int64    `json:"score"`
 }
 
 // Service 封装收藏的 SQLite 存储与全部读写逻辑。
@@ -128,6 +134,10 @@ func (s *Service) Close() error {
 //
 // 同一 repo 重复收藏时只更新展示快照与来源榜单，保留首次收藏时间 created_at，
 // 因此「重加」不会改变它在列表里的默认排序位置。
+//
+// 例外是中文解读两列：它们与榜单快照无关，是「生成一次就长期有效」的资产。
+// 若新快照没带解读（查历史日期、缓存尚未加载、旧版本抓拍丢字段等），
+// 用旧值兜底，避免一次重加把已生成的解读抹成空串。
 func (s *Service) Add(in Input) error {
 	in.Repo = strings.TrimSpace(in.Repo)
 	if in.Repo == "" {
@@ -152,8 +162,10 @@ func (s *Service) Add(in Input) error {
 			repo_url=excluded.repo_url,
 			language=excluded.language,
 			description=excluded.description,
-			description_zh=excluded.description_zh,
-			problem_solved_zh=excluded.problem_solved_zh,
+			description_zh=CASE WHEN excluded.description_zh <> ''
+				THEN excluded.description_zh ELSE favorites.description_zh END,
+			problem_solved_zh=CASE WHEN excluded.problem_solved_zh <> ''
+				THEN excluded.problem_solved_zh ELSE favorites.problem_solved_zh END,
 			tags=excluded.tags,
 			stars=excluded.stars,
 			forks=excluded.forks,
@@ -235,6 +247,35 @@ func (s *Service) SetNote(repo, note string) error {
 	}
 	if n, err := res.RowsAffected(); err == nil && n == 0 {
 		return fmt.Errorf("收藏 %q 不存在", repo)
+	}
+	return nil
+}
+
+// FillInterpretation 把已生成的中文解读补进收藏记录。
+//
+// 只填「当前为空且新值非空」的列，不覆盖用户已有的解读，也不碰 note / created_at
+// 与其它快照字段。用于两个场景：AI 解读生成后同步给已收藏的仓库；读取收藏列表时
+// 修复早期版本因字段映射丢失而存成空串的历史记录。
+// repo 不存在时不是错误（该仓库可能压根没被收藏），静默返回即可。
+func (s *Service) FillInterpretation(repo, descriptionZh, problemSolvedZh string) error {
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return errors.New("仓库名不能为空")
+	}
+	if strings.TrimSpace(descriptionZh) == "" && strings.TrimSpace(problemSolvedZh) == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`
+		UPDATE favorites SET
+			description_zh = CASE
+				WHEN description_zh = '' AND ? <> '' THEN ? ELSE description_zh END,
+			problem_solved_zh = CASE
+				WHEN problem_solved_zh = '' AND ? <> '' THEN ? ELSE problem_solved_zh END
+		WHERE repo = ?`,
+		descriptionZh, descriptionZh, problemSolvedZh, problemSolvedZh, repo,
+	)
+	if err != nil {
+		return fmt.Errorf("回填收藏 %q 的中文解读失败: %w", repo, err)
 	}
 	return nil
 }

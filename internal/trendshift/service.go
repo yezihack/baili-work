@@ -226,6 +226,36 @@ func (s *Service) SetInterpretation(repo, descZh, problemZh string) {
 // InterpPath 返回解读缓存文件路径（前端可展示）。
 func (s *Service) InterpPath() string { return s.interpPath }
 
+// Interpretation 返回某仓库已生成的中文解读，供「收藏」等榜单之外的视图复用。
+//
+// 查找顺序：进程内解读缓存（落盘于 trendshift.interpretations.json，JSON 回退路径也有效）
+// → DuckDB 的 repo_profiles（跨进程持久化的真相源）。两处都没有时 ok=false，
+// 由调用方保留自己的原有值。DuckDB 不可用或查询失败一律静默降级，绝不打断主流程。
+func (s *Service) Interpretation(repo string) (ZhInterp, bool) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return ZhInterp{}, false
+	}
+	s.mu.RLock()
+	c := s.interps[repo]
+	s.mu.RUnlock()
+	if c.DescriptionZh != "" && c.ProblemSolvedZh != "" {
+		return c, true
+	}
+	if conn := s.duckDBConn(); conn != nil {
+		desc, problem, ok, err := duckdb.GetProfileZH(conn, repo)
+		if err == nil && ok {
+			if c.DescriptionZh == "" {
+				c.DescriptionZh = desc
+			}
+			if c.ProblemSolvedZh == "" {
+				c.ProblemSolvedZh = problem
+			}
+		}
+	}
+	return c, c.DescriptionZh != "" || c.ProblemSolvedZh != ""
+}
+
 // overlayInterp 把缓存中的中文解读补到缺失条目上（值拷贝，安全）。
 func overlayInterp(items []Item, interps map[string]ZhInterp) {
 	for i := range items {
@@ -563,9 +593,9 @@ type ListOptions struct {
 
 // ListResult 榜单查询结果。
 type ListResult struct {
-	Source       string `json:"source"`
-	Label        string `json:"label"`
-	LatestDate   string `json:"latest_date"`
+	Source     string `json:"source"`
+	Label      string `json:"label"`
+	LatestDate string `json:"latest_date"`
 	// Date 本次实际展示的快照日期（最新一天或用户选中的历史日期）
 	Date string `json:"date"`
 	// IsHistorical 是否正在查看历史快照（影响前端提示与「返回最新」入口）

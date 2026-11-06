@@ -326,6 +326,11 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 // ---------------------------------------------------------------------------
 
 // ListFavorites 返回全部收藏（按收藏时间倒序）。
+//
+// 顺带做一次「解读补齐」：早期版本收藏抓拍丢了中文解读字段，或用户先收藏、
+// 之后才生成解读，这类记录在收藏页只剩英文原文。这里按 repo 从榜单解读源
+// 把空列补上并回写收藏表（只补空列），下次读取即可直接命中，无需重新收藏。
+// 补齐失败只记日志，不影响收藏列表本身。
 func (a *App) ListFavorites() ([]favorites.Favorite, error) {
 	if a.fav == nil {
 		return nil, fmt.Errorf("收藏库未就绪，收藏功能不可用（请检查 SQLite 库路径权限）")
@@ -334,6 +339,27 @@ func (a *App) ListFavorites() ([]favorites.Favorite, error) {
 	if err != nil {
 		a.log.Warn().Err(err).Msg("读取收藏列表失败")
 		return nil, err
+	}
+	if a.ts != nil {
+		for i := range list {
+			f := &list[i]
+			if f.DescriptionZh != "" && f.ProblemSolvedZh != "" {
+				continue
+			}
+			c, ok := a.ts.Interpretation(f.Repo)
+			if !ok {
+				continue
+			}
+			if f.DescriptionZh == "" {
+				f.DescriptionZh = c.DescriptionZh
+			}
+			if f.ProblemSolvedZh == "" {
+				f.ProblemSolvedZh = c.ProblemSolvedZh
+			}
+			if err := a.fav.FillInterpretation(f.Repo, c.DescriptionZh, c.ProblemSolvedZh); err != nil {
+				a.log.Warn().Str("repo", f.Repo).Err(err).Msg("回填收藏的中文解读失败")
+			}
+		}
 	}
 	return list, nil
 }
@@ -374,6 +400,22 @@ func (a *App) SetFavoriteNote(repo, note string) error {
 		return err
 	}
 	return nil
+}
+
+// syncFavoriteInterpretation 把新生成的中文解读同步给已收藏的同一仓库（best-effort）。
+//
+// 收藏库未就绪、或该仓库压根没被收藏都是正常情况，静默跳过；
+// 只补空的解读列，不覆盖收藏记录里已有的内容，也不动备注与其它快照字段。
+func (a *App) syncFavoriteInterpretation(repo, descriptionZh, problemSolvedZh string) {
+	if a.fav == nil || strings.TrimSpace(repo) == "" {
+		return
+	}
+	if strings.TrimSpace(descriptionZh) == "" && strings.TrimSpace(problemSolvedZh) == "" {
+		return
+	}
+	if err := a.fav.FillInterpretation(repo, descriptionZh, problemSolvedZh); err != nil {
+		a.log.Warn().Str("repo", repo).Err(err).Msg("同步中文解读到收藏失败")
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -642,9 +684,12 @@ type AIInterpretResult struct {
 
 // AIInterpretRepo 对榜单中的某个仓库生成中文解读。
 //
-// 生成成功后写入两处：
+// 生成成功后写入三处：
 //   - 解读缓存（快照同目录 trendshift.interpretations.json），榜单/详情接口会补到缺失条目上；
-//   - DuckDB 的 repo_profiles 表（best-effort，失败不影响解读本身）。
+//   - DuckDB 的 repo_profiles 表（best-effort，失败不影响解读本身）；
+//   - 若该仓库已被收藏，把解读补进收藏记录（best-effort，只补空列）。
+//
+// 模型原始全文只在返回的 Text 里给弹窗展示，不落盘、不入库。
 func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (AIInterpretResult, error) {
 	client, err := a.aiClient()
 	if err != nil {
@@ -665,6 +710,7 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	if err := a.ts.SetProfileZH(repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
 		a.log.Warn().Str("repo", repo).Err(err).Msg("写入 DuckDB 画像失败（解读已缓存到本地文件）")
 	}
+	a.syncFavoriteInterpretation(repo, interp.DescriptionZh, interp.ProblemSolvedZh)
 	a.log.Info().Str("repo", repo).Msg("AI 解读已生成并缓存")
 	return AIInterpretResult{
 		Text:            interp.Text,
@@ -705,9 +751,10 @@ type FillInterpretResult struct {
 // limit 为本次最多处理的仓库数（<=0 时按默认 20 条）。
 // 单个仓库失败不影响其余仓库，失败原因记入 Errors。
 //
-// 解读会同时写入两处：
+// 解读会同时写入三处：
 //   - DuckDB 的 repo_profiles 表（持久化，跨进程保留）
 //   - 解读缓存文件（trendshift.interpretations.json，JSON 回退路径用）
+//   - 已收藏的同一仓库（只补空列，让「先收藏后解读」也能显示中文解读）
 func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error) {
 	res := FillInterpretResult{Errors: map[string]string{}}
 	if limit <= 0 {
@@ -752,6 +799,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 		}
 		// 同步写入解读缓存，使 JSON 回退路径也能显示中文解读。
 		a.ts.SetInterpretation(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh)
+		a.syncFavoriteInterpretation(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh)
 		res.Succeeded++
 	}
 
