@@ -1,0 +1,148 @@
+/**
+ * 仪表盘数据类型。
+ *
+ * 与 Go 侧 internal/app/dashboard.go 的 Dashboard 结构一一对应，
+ * 沿用项目惯例：业务代码使用本地镜像类型，不直接依赖 wailsjs 生成桶。
+ */
+
+/** 通用「名称 -> 数值」条目，供柱状/饼图直接使用 */
+export interface DashboardCount {
+  name: string
+  value: number
+}
+
+/** 本地数据文件体积与修改时间 */
+export interface DashboardFile {
+  name: string
+  path: string
+  bytes: number
+  modifiedAt: string
+  exists: boolean
+}
+
+/** 应用运行状况 */
+export interface DashboardSystem {
+  uptimeSec: number
+  startedAt: string
+  version: string
+  commit: string
+  buildTime: string
+  goVersion: string
+  platform: string
+  debug: boolean
+  goroutines: number
+  heapAllocMB: number
+  autoRefreshOn: boolean
+  autoRefreshMinutes: number
+  groups: number
+  pages: number
+  files: DashboardFile[]
+}
+
+/** 单个榜单条目规模 */
+export interface DashboardBoard {
+  source: string
+  label: string
+  count: number
+  latestDate: string
+  snapshotDays: number
+}
+
+/** 星标 TopN 仓库 */
+export interface DashboardRepo {
+  repo: string
+  stars: number
+  language: string
+}
+
+/** 榜单统计 */
+export interface DashboardTrend {
+  available: boolean
+  /** duckdb = 完整历史；json = 仅最新一天 */
+  mode: string
+  loadError: string
+  totalRepos: number
+  totalRows: number
+  snapshotDays: number
+  latestDate: string
+  oldestDate: string
+  generatedAt: string
+  staleDays: number
+  isStale: boolean
+  profiledZh: number
+  newCount: number
+  boards: DashboardBoard[]
+  languages: DashboardCount[]
+  starBuckets: DashboardCount[]
+  licenses: DashboardCount[]
+  tags: DashboardCount[]
+  daily: DashboardCount[]
+  topRepos: DashboardRepo[]
+}
+
+/** 监听端口统计。total 是记录数，uniquePorts 才是去重后的端口数 */
+export interface DashboardPorts {
+  available: boolean
+  message: string
+  total: number
+  uniquePorts: number
+  tcp: number
+  udp: number
+  exposed: number
+  loopbackOnly: number
+  restricted: number
+  processes: number
+  scannedAt: string
+  elapsedMs: number
+  protocol: DashboardCount[]
+  ranges: DashboardCount[]
+  families: DashboardCount[]
+  scopes: DashboardCount[]
+  topProcesses: DashboardCount[]
+}
+
+/** GPU 历史曲线采样点 */
+export interface DashboardGPUPoint {
+  time: number
+  gpuPercent: number
+  dedicatedMB: number
+  powerW: number
+  tempC: number
+  fanPercent: number
+}
+
+/** GPU 实时指标。hasTemp/hasPower/hasFan 为 false 时数值 0 表示不可用 */
+export interface DashboardGPU {
+  available: boolean
+  message: string
+  deviceName: string
+  vendor: string
+  source: string
+  gpuPercent: number
+  dedicatedUsedMB: number
+  dedicatedTotalMB: number
+  sharedUsedMB: number
+  sharedTotalMB: number
+  tempC: number
+  powerW: number
+  powerLimitW: number
+  fanPercent: number
+  hasTemp: boolean
+  hasPower: boolean
+  hasFan: boolean
+  windowSec: number
+  sampledAt: string
+  history: DashboardGPUPoint[]
+  /** 进程按专用显存占用排序，value 单位为 MB */
+  processes: DashboardCount[]
+}
+
+/** 一次拉取的全部仪表盘数据 */
+export interface Dashboard {
+  generatedAt: string
+  system: DashboardSystem
+  trend: DashboardTrend
+  ports: DashboardPorts
+  gpu: DashboardGPU
+  warnings: string[]
+}

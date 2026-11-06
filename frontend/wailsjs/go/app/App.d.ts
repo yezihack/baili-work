@@ -16,6 +16,8 @@ export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpre
 
 export function GetBootstrap():Promise<app.Bootstrap>;
 
+export function GetDashboard():Promise<app.Dashboard>;
+
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetMenuTree():Promise<Array<navigation.Node>>;

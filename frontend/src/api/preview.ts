@@ -10,25 +10,17 @@ import type { Bootstrap, MenuNode } from '@/types/workbench'
 export const PREVIEW_MENU: MenuNode[] = [
   {
     id: 'group.overview',
-    label: '概览',
+    label: '仪表盘',
     icon: 'Odometer',
     kind: 'group',
     children: [
       {
         id: 'page.home',
-        label: '工作台首页',
+        label: '总览',
         icon: 'HomeFilled',
         kind: 'page',
         viewKey: 'home',
-        description: '欢迎页，展示应用信息与框架能力概览。',
-      },
-      {
-        id: 'page.status',
-        label: '运行状态',
-        icon: 'Monitor',
-        kind: 'page',
-        viewKey: 'status',
-        description: '运行状态面板占位页。',
+        description: '系统仪表盘：汇总榜单、端口、GPU 与运行状态。',
       },
     ],
   },

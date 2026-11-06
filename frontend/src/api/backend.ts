@@ -26,6 +26,7 @@ import {
   GetSettings,
   SaveSettings,
   TestAISettings,
+  GetDashboard,
   GetGpuSnapshot,
   KillGpuProcess,
 } from '../../wailsjs/go/app/App'
@@ -53,6 +54,8 @@ import type { PortSnapshot } from '@/types/ports'
 import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
 import type { AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
+
+import type { Dashboard } from '@/types/dashboard'
 
 import type { AIInterpretResult } from '@/types/trendshift'
 
@@ -281,5 +284,20 @@ export async function fetchGpuSnapshot(): Promise<GpuSnapshot> {
 export async function killGpuProcess(pid: number): Promise<KillResult> {
   const raw = await KillGpuProcess(pid)
   return raw as unknown as KillResult
+}
+
+// ---------------------------------------------------------------------------
+// 仪表盘
+// ---------------------------------------------------------------------------
+
+/**
+ * 一次拉取系统运行、榜单、端口、GPU 的聚合统计。
+ *
+ * Go 侧 GetDashboard 不返回 error：任一模块采集失败只会在对应 Available /
+ * Message 与顶层 Warnings 中降级，因此这里始终能拿到一份可渲染的数据。
+ */
+export async function fetchDashboard(): Promise<Dashboard> {
+  const raw = await GetDashboard()
+  return raw as unknown as Dashboard
 }
 

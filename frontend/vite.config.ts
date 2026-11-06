@@ -19,6 +19,15 @@ export default defineConfig({
     outDir: '../internal/web/dist',
     emptyOutDir: true,
     chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        // ECharts（含 zrender）单独成块，避免主包被图表库撑到近 2MB。
+        // Wails 的 go:embed all:dist 会一并内置，相对路径引用不受影响。
+        manualChunks: {
+          echarts: ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers'],
+        },
+      },
+    },
   },
   server: {
     port: 34115,

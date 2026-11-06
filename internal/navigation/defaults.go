@@ -11,25 +11,17 @@ func DefaultTree() []*Node {
 	return []*Node{
 		{
 			ID:    "group.overview",
-			Label: "概览",
+			Label: "仪表盘",
 			Icon:  "Odometer",
 			Kind:  KindGroup,
 			Children: []*Node{
 				{
 					ID:          "page.home",
-					Label:       "工作台首页",
+					Label:       "总览",
 					Icon:        "HomeFilled",
 					Kind:        KindPage,
 					ViewKey:     "home",
-					Description: "欢迎页，展示应用信息与框架能力概览。",
-				},
-				{
-					ID:          "page.status",
-					Label:       "运行状态",
-					Icon:        "Monitor",
-					Kind:        KindPage,
-					ViewKey:     "status",
-					Description: "运行状态面板占位页，可在此接入指标采集与展示。",
+					Description: "系统仪表盘：汇总榜单、端口、GPU 与运行状态。",
 				},
 			},
 		},

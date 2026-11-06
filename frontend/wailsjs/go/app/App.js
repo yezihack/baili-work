@@ -22,6 +22,10 @@ export function GetBootstrap() {
   return window['go']['app']['App']['GetBootstrap']();
 }
 
+export function GetDashboard() {
+  return window['go']['app']['App']['GetDashboard']();
+}
+
 export function GetGpuSnapshot() {
   return window['go']['app']['App']['GetGpuSnapshot']();
 }

@@ -146,6 +146,405 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class DashboardGPUPoint {
+	    time: number;
+	    gpuPercent: number;
+	    dedicatedMB: number;
+	    powerW: number;
+	    tempC: number;
+	    fanPercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardGPUPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.dedicatedMB = source["dedicatedMB"];
+	        this.powerW = source["powerW"];
+	        this.tempC = source["tempC"];
+	        this.fanPercent = source["fanPercent"];
+	    }
+	}
+	export class DashboardGPU {
+	    available: boolean;
+	    message: string;
+	    deviceName: string;
+	    vendor: string;
+	    source: string;
+	    gpuPercent: number;
+	    dedicatedUsedMB: number;
+	    dedicatedTotalMB: number;
+	    sharedUsedMB: number;
+	    sharedTotalMB: number;
+	    tempC: number;
+	    powerW: number;
+	    powerLimitW: number;
+	    fanPercent: number;
+	    hasTemp: boolean;
+	    hasPower: boolean;
+	    hasFan: boolean;
+	    windowSec: number;
+	    sampledAt: string;
+	    history: DashboardGPUPoint[];
+	    processes: DashboardCount[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardGPU(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.deviceName = source["deviceName"];
+	        this.vendor = source["vendor"];
+	        this.source = source["source"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.dedicatedUsedMB = source["dedicatedUsedMB"];
+	        this.dedicatedTotalMB = source["dedicatedTotalMB"];
+	        this.sharedUsedMB = source["sharedUsedMB"];
+	        this.sharedTotalMB = source["sharedTotalMB"];
+	        this.tempC = source["tempC"];
+	        this.powerW = source["powerW"];
+	        this.powerLimitW = source["powerLimitW"];
+	        this.fanPercent = source["fanPercent"];
+	        this.hasTemp = source["hasTemp"];
+	        this.hasPower = source["hasPower"];
+	        this.hasFan = source["hasFan"];
+	        this.windowSec = source["windowSec"];
+	        this.sampledAt = source["sampledAt"];
+	        this.history = this.convertValues(source["history"], DashboardGPUPoint);
+	        this.processes = this.convertValues(source["processes"], DashboardCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DashboardPorts {
+	    available: boolean;
+	    message: string;
+	    total: number;
+	    uniquePorts: number;
+	    tcp: number;
+	    udp: number;
+	    exposed: number;
+	    loopbackOnly: number;
+	    restricted: number;
+	    processes: number;
+	    scannedAt: string;
+	    elapsedMs: number;
+	    protocol: DashboardCount[];
+	    ranges: DashboardCount[];
+	    families: DashboardCount[];
+	    scopes: DashboardCount[];
+	    topProcesses: DashboardCount[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardPorts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.total = source["total"];
+	        this.uniquePorts = source["uniquePorts"];
+	        this.tcp = source["tcp"];
+	        this.udp = source["udp"];
+	        this.exposed = source["exposed"];
+	        this.loopbackOnly = source["loopbackOnly"];
+	        this.restricted = source["restricted"];
+	        this.processes = source["processes"];
+	        this.scannedAt = source["scannedAt"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.protocol = this.convertValues(source["protocol"], DashboardCount);
+	        this.ranges = this.convertValues(source["ranges"], DashboardCount);
+	        this.families = this.convertValues(source["families"], DashboardCount);
+	        this.scopes = this.convertValues(source["scopes"], DashboardCount);
+	        this.topProcesses = this.convertValues(source["topProcesses"], DashboardCount);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DashboardRepo {
+	    repo: string;
+	    stars: number;
+	    language: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardRepo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repo = source["repo"];
+	        this.stars = source["stars"];
+	        this.language = source["language"];
+	    }
+	}
+	export class DashboardCount {
+	    name: string;
+	    value: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardCount(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.value = source["value"];
+	    }
+	}
+	export class DashboardBoard {
+	    source: string;
+	    label: string;
+	    count: number;
+	    latestDate: string;
+	    snapshotDays: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardBoard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.source = source["source"];
+	        this.label = source["label"];
+	        this.count = source["count"];
+	        this.latestDate = source["latestDate"];
+	        this.snapshotDays = source["snapshotDays"];
+	    }
+	}
+	export class DashboardTrend {
+	    available: boolean;
+	    mode: string;
+	    loadError: string;
+	    totalRepos: number;
+	    totalRows: number;
+	    snapshotDays: number;
+	    latestDate: string;
+	    oldestDate: string;
+	    generatedAt: string;
+	    staleDays: number;
+	    isStale: boolean;
+	    profiledZh: number;
+	    newCount: number;
+	    boards: DashboardBoard[];
+	    languages: DashboardCount[];
+	    starBuckets: DashboardCount[];
+	    licenses: DashboardCount[];
+	    tags: DashboardCount[];
+	    daily: DashboardCount[];
+	    topRepos: DashboardRepo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardTrend(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.mode = source["mode"];
+	        this.loadError = source["loadError"];
+	        this.totalRepos = source["totalRepos"];
+	        this.totalRows = source["totalRows"];
+	        this.snapshotDays = source["snapshotDays"];
+	        this.latestDate = source["latestDate"];
+	        this.oldestDate = source["oldestDate"];
+	        this.generatedAt = source["generatedAt"];
+	        this.staleDays = source["staleDays"];
+	        this.isStale = source["isStale"];
+	        this.profiledZh = source["profiledZh"];
+	        this.newCount = source["newCount"];
+	        this.boards = this.convertValues(source["boards"], DashboardBoard);
+	        this.languages = this.convertValues(source["languages"], DashboardCount);
+	        this.starBuckets = this.convertValues(source["starBuckets"], DashboardCount);
+	        this.licenses = this.convertValues(source["licenses"], DashboardCount);
+	        this.tags = this.convertValues(source["tags"], DashboardCount);
+	        this.daily = this.convertValues(source["daily"], DashboardCount);
+	        this.topRepos = this.convertValues(source["topRepos"], DashboardRepo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DashboardFile {
+	    name: string;
+	    path: string;
+	    bytes: number;
+	    modifiedAt: string;
+	    exists: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.bytes = source["bytes"];
+	        this.modifiedAt = source["modifiedAt"];
+	        this.exists = source["exists"];
+	    }
+	}
+	export class DashboardSystem {
+	    uptimeSec: number;
+	    startedAt: string;
+	    version: string;
+	    commit: string;
+	    buildTime: string;
+	    goVersion: string;
+	    platform: string;
+	    debug: boolean;
+	    goroutines: number;
+	    heapAllocMB: number;
+	    autoRefreshOn: boolean;
+	    autoRefreshMinutes: number;
+	    groups: number;
+	    pages: number;
+	    files: DashboardFile[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardSystem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.uptimeSec = source["uptimeSec"];
+	        this.startedAt = source["startedAt"];
+	        this.version = source["version"];
+	        this.commit = source["commit"];
+	        this.buildTime = source["buildTime"];
+	        this.goVersion = source["goVersion"];
+	        this.platform = source["platform"];
+	        this.debug = source["debug"];
+	        this.goroutines = source["goroutines"];
+	        this.heapAllocMB = source["heapAllocMB"];
+	        this.autoRefreshOn = source["autoRefreshOn"];
+	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
+	        this.groups = source["groups"];
+	        this.pages = source["pages"];
+	        this.files = this.convertValues(source["files"], DashboardFile);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Dashboard {
+	    generatedAt: string;
+	    system: DashboardSystem;
+	    trend: DashboardTrend;
+	    ports: DashboardPorts;
+	    gpu: DashboardGPU;
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Dashboard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generatedAt = source["generatedAt"];
+	        this.system = this.convertValues(source["system"], DashboardSystem);
+	        this.trend = this.convertValues(source["trend"], DashboardTrend);
+	        this.ports = this.convertValues(source["ports"], DashboardPorts);
+	        this.gpu = this.convertValues(source["gpu"], DashboardGPU);
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+	
+	
+	
+	
 	export class FillInterpretResult {
 	    total: number;
 	    succeeded: number;

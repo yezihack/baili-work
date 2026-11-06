@@ -41,6 +41,10 @@ type App struct {
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
+
+	// startedAt 记录 Wails 启动回调的时刻，供仪表盘计算运行时长。
+	// Startup 之前为零值，此时 GetDashboard 会把 uptime 留空而不是显示 0。
+	startedAt time.Time
 }
 
 // New 创建应用实例。
@@ -67,6 +71,7 @@ func New(
 // Startup Wails 启动回调，保存 context 以便调用 runtime 能力。
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
+	a.startedAt = time.Now()
 	a.log.Info().
 		Str("app", a.cfg.App.Name).
 		Str("version", version.String()).
