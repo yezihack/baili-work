@@ -14,9 +14,13 @@ export function AIInterpretRepo(arg1:string,arg2:string,arg3:string,arg4:number)
 
 export function AddFavorite(arg1:favorites.Input):Promise<void>;
 
+export function ClearAICooldowns():Promise<void>;
+
 export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
 
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
+
+export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 
 export function GetBootstrap():Promise<app.Bootstrap>;
 

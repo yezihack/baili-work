@@ -24,6 +24,8 @@ import {
   AIChat,
   FillPendingInterpretations,
   GetSettings,
+  GetAIModelStatus,
+  ClearAICooldowns,
   SaveSettings,
   TestAISettings,
   GetDashboard,
@@ -62,7 +64,7 @@ import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
-import type { AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
+import type { AIModelStatus, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
 import type { Dashboard } from '@/types/dashboard'
 
@@ -238,6 +240,17 @@ export async function getSettings(): Promise<AppSettings> {
 /** 持久化设置（AI 配置 + 自动更新间隔） */
 export async function saveSettings(s: AppSettings): Promise<void> {
   await SaveSettings(s as never)
+}
+
+/** 读取各候选模型的限速冷却状态（设置页「可用 / 冷却至…」标注） */
+export async function getAIModelStatus(): Promise<AIModelStatus[]> {
+  const raw = await GetAIModelStatus()
+  return (raw ?? []) as unknown as AIModelStatus[]
+}
+
+/** 手动解除全部模型的限速冷却，立刻重新参与轮询 */
+export async function clearAICooldowns(): Promise<void> {
+  await ClearAICooldowns()
 }
 
 /**

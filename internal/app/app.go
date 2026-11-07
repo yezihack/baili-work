@@ -8,10 +8,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -52,6 +55,13 @@ type App struct {
 	// startedAt 记录 Wails 启动回调的时刻，供仪表盘计算运行时长。
 	// Startup 之前为零值，此时 GetDashboard 会把 uptime 留空而不是显示 0。
 	startedAt time.Time
+
+	// aiRouter 缓存按当前 AI 配置构建的多模型轮询客户端。
+	// 配置指纹不变时复用同一实例，让限速冷却状态跨请求保留（批量补全尤其需要）；
+	// 用户在设置页改动任一候选（含密钥）后指纹变化，会重建并清空冷却。
+	aiRouterMu sync.Mutex
+	aiRouter   *ai.Router
+	aiRouterFP string
 }
 
 // New 创建应用实例。
@@ -422,14 +432,33 @@ func (a *App) syncFavoriteInterpretation(repo, descriptionZh, problemSolvedZh st
 // AI 大模型接入 API
 // ---------------------------------------------------------------------------
 
-// AISettings 设置页使用的 AI 配置视图模型（与 config.AI 字段对应）。
+// AICandidate 一档完整的模型接入配置。
+//
+// 用户可配置多个候选，按列表顺序优先使用；遇到 429 等限速错误时自动切换到
+// 下一个，并按服务端给出的重置时间把当前模型（或整个账号组）临时下线。
+// APIKey 不写入 settings 表，统一加密存 secrets 表。
+type AICandidate struct {
+	// Name 仅用于设置页与状态标注，留空时回退显示模型 ID
+	Name string `json:"name"`
+	// Protocol openai / anthropic / gemini
+	Protocol string `json:"protocol"`
+	// BaseURL 接口基址，留空用协议默认值
+	BaseURL string `json:"baseURL"`
+	// APIKey 明文只在内存与前端表单里出现，落库前剥离并加密
+	APIKey string `json:"apiKey"`
+	// Model 模型标识
+	Model string `json:"model"`
+}
+
+// AISettings 设置页使用的 AI 配置视图模型。
+//
+// 旧版是单档（protocol / baseURL / apiKey / model 直接挂在 ai 上），现改为
+// 候选列表。读取 SQLite 时会自动把旧记录迁移成只含一个候选的列表，
+// 用户无需手动重新配置。
 type AISettings struct {
-	Enabled    bool   `json:"enabled"`
-	Protocol   string `json:"protocol"`
-	BaseURL    string `json:"baseURL"`
-	APIKey     string `json:"apiKey"`
-	Model      string `json:"model"`
-	TimeoutSec int    `json:"timeoutSec"`
+	Enabled    bool          `json:"enabled"`
+	TimeoutSec int           `json:"timeoutSec"`
+	Candidates []AICandidate `json:"candidates"`
 }
 
 // AppSettings 设置页所需的全部配置。
@@ -466,15 +495,9 @@ func (a *App) SaveSettings(s AppSettings) error {
 	if err := a.saveAIToStore(s.AI); err != nil {
 		a.log.Warn().Err(err).Msg("保存 AI 配置失败（已跳过，不影响其他设置）")
 	}
-	// 内存配置即时生效，供 aiClient / AIInterpretRepo 等使用
-	a.cfg.AI = config.AI{
-		Enabled:    s.AI.Enabled,
-		Protocol:   s.AI.Protocol,
-		BaseURL:    s.AI.BaseURL,
-		APIKey:     s.AI.APIKey,
-		Model:      s.AI.Model,
-		TimeoutSec: s.AI.TimeoutSec,
-	}
+	// 内存配置即时生效（旧版单档镜像），供 config.yaml 回退路径与超时计算使用。
+	// 真正的请求入口每次仍从 SQLite 重读完整候选列表。
+	applyAIToConfig(a.cfg, s.AI)
 
 	// 2) 榜单自动更新间隔 → config.yaml
 	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
@@ -491,49 +514,86 @@ func (a *App) SaveSettings(s AppSettings) error {
 	return nil
 }
 
-// aiSettingsStored 写入 SQLite settings 表的 AI 非密字段结构（不含 apiKey）。
+// aiCandidateStored 是单个候选落库时的非密字段（API Key 一律剥离）。
+type aiCandidateStored struct {
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	BaseURL  string `json:"baseURL"`
+	Model    string `json:"model"`
+}
+
+// aiSettingsStored 写入 SQLite settings 表的 AI 非密字段结构。
+//
+// Protocol / BaseURL / Model 三个顶层字段是旧版单档配置留下的痕迹，
+// 仅用于读取旧记录时迁移成 Candidates[0]；写入时不再产生这些字段。
 type aiSettingsStored struct {
-	Enabled    bool   `json:"enabled"`
-	Protocol   string `json:"protocol"`
-	BaseURL    string `json:"baseURL"`
-	Model      string `json:"model"`
-	TimeoutSec int    `json:"timeoutSec"`
+	Enabled    bool                `json:"enabled"`
+	TimeoutSec int                 `json:"timeoutSec"`
+	Candidates []aiCandidateStored `json:"candidates"`
+	Protocol   string              `json:"protocol,omitempty"`
+	BaseURL    string              `json:"baseURL,omitempty"`
+	Model      string              `json:"model,omitempty"`
 }
 
-// aiToStored 把 AI 视图模型映射为可落库的「非密字段」结构（剔除 API Key）。
-func aiToStored(ai AISettings) aiSettingsStored {
-	return aiSettingsStored{
-		Enabled:    ai.Enabled,
-		Protocol:   ai.Protocol,
-		BaseURL:    ai.BaseURL,
-		Model:      ai.Model,
-		TimeoutSec: ai.TimeoutSec,
-	}
-}
-
-// storedToAI 把落库的非密字段还原为 AI 视图模型（API Key 另行填充）。
-func storedToAI(s aiSettingsStored) AISettings {
-	return AISettings{
+// aiToStored 把视图模型映射为可落库结构（剔除所有 API Key）。
+func aiToStored(s AISettings) aiSettingsStored {
+	out := aiSettingsStored{
 		Enabled:    s.Enabled,
-		Protocol:   s.Protocol,
-		BaseURL:    s.BaseURL,
-		Model:      s.Model,
 		TimeoutSec: s.TimeoutSec,
+		Candidates: make([]aiCandidateStored, 0, len(s.Candidates)),
+	}
+	for _, c := range s.Candidates {
+		out.Candidates = append(out.Candidates, aiCandidateStored{
+			Name: c.Name, Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model,
+		})
+	}
+	return out
+}
+
+// storedToAI 还原视图模型（API Key 由 secrets 表另行填充）。
+// 旧记录没有 candidates 字段时，按单档配置合成一个候选，实现无感升级。
+func storedToAI(s aiSettingsStored) AISettings {
+	out := AISettings{Enabled: s.Enabled, TimeoutSec: s.TimeoutSec}
+	if len(s.Candidates) == 0 {
+		out.Candidates = []AICandidate{{Protocol: s.Protocol, BaseURL: s.BaseURL, Model: s.Model}}
+		return out
+	}
+	out.Candidates = make([]AICandidate, 0, len(s.Candidates))
+	for _, c := range s.Candidates {
+		out.Candidates = append(out.Candidates, AICandidate{
+			Name: c.Name, Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model,
+		})
+	}
+	return out
+}
+
+// applyAIToConfig 把候选列表的首项镜像回 config.AI，供 config.yaml 回退路径、
+// 超时计算与旧调用点使用。真相源始终是 SQLite 里的完整候选列表。
+func applyAIToConfig(cfg *config.Config, s AISettings) {
+	cfg.AI = config.AI{Enabled: s.Enabled, TimeoutSec: s.TimeoutSec}
+	if len(s.Candidates) > 0 {
+		c := s.Candidates[0]
+		cfg.AI.Protocol = c.Protocol
+		cfg.AI.BaseURL = c.BaseURL
+		cfg.AI.APIKey = c.APIKey
+		cfg.AI.Model = c.Model
 	}
 }
 
 // getAISettings 从 SQLite 读取 AI 配置；store 未就绪或尚无记录时回退到 config.yaml。
 //
-// 读取策略：若 settings 表存在 AI 记录则以其非密字段为准，并用 secrets 表中
-// 解密的 API Key 覆盖；否则整体回退到内存中由 config.yaml 载入的值。
+// 非密字段来自 settings 表；所有候选的密钥来自 secrets 表中的加密 JSON 数组
+// （SecretAIKeys），旧版单密钥（SecretAIKey）作为兼容来源。明文密钥不落盘。
 func (a *App) getAISettings() AISettings {
 	base := AISettings{
 		Enabled:    a.cfg.AI.Enabled,
-		Protocol:   a.cfg.AI.Protocol,
-		BaseURL:    a.cfg.AI.BaseURL,
-		APIKey:     a.cfg.AI.APIKey,
-		Model:      a.cfg.AI.Model,
 		TimeoutSec: a.cfg.AI.TimeoutSec,
+		Candidates: []AICandidate{{
+			Protocol: a.cfg.AI.Protocol,
+			BaseURL:  a.cfg.AI.BaseURL,
+			APIKey:   a.cfg.AI.APIKey,
+			Model:    a.cfg.AI.Model,
+		}},
 	}
 	if a.store == nil {
 		return base
@@ -548,36 +608,64 @@ func (a *App) getAISettings() AISettings {
 			a.log.Warn().Err(jsonErr).Msg("解析 AI 设置失败，回退 config.yaml")
 		}
 	}
-	if key, ok, err := a.store.GetSecret(store.SecretAIKey); err != nil {
-		a.log.Warn().Err(err).Msg("读取 AI 密钥失败，回退 config.yaml")
+	if keysBlob, ok, err := a.store.GetSecret(store.SecretAIKeys); err != nil {
+		a.log.Warn().Err(err).Msg("读取 AI 密钥失败，回退旧密钥")
 	} else if ok {
-		base.APIKey = key
+		var keys []string
+		if e := json.Unmarshal([]byte(keysBlob), &keys); e == nil {
+			for i := range base.Candidates {
+				if i < len(keys) {
+					base.Candidates[i].APIKey = keys[i]
+				}
+			}
+		} else if len(base.Candidates) > 0 {
+			// 兼容早期把单串直接写进多档键的情况
+			base.Candidates[0].APIKey = keysBlob
+		}
+	} else if key, ok, err := a.store.GetSecret(store.SecretAIKey); err != nil {
+		a.log.Warn().Err(err).Msg("读取旧版 AI 密钥失败")
+	} else if ok && len(base.Candidates) > 0 {
+		base.Candidates[0].APIKey = key // 旧版单档密钥
 	}
 	return base
 }
 
-// saveAIToStore 把 AI 配置写入 SQLite：非密字段存 settings 表，apiKey 加密存 secrets 表。
+// saveAIToStore 把 AI 配置写入 SQLite：非密字段存 settings 表，
+// 所有候选的 API Key 组成一个 JSON 数组整体加密存 secrets 表。
 //
-// apiKey 为空时删除已有密钥（用户清空），避免遗留旧密文。
-func (a *App) saveAIToStore(ai AISettings) error {
+// 全部密钥为空时删除密文记录（用户清空），并顺带删除旧版单密钥，
+// 避免回退读取逻辑拿到过期值。
+func (a *App) saveAIToStore(s AISettings) error {
 	if a.store == nil {
 		return fmt.Errorf("本地数据库未就绪，无法保存 AI 配置（请检查 SQLite 库路径权限）")
 	}
-	blob, err := json.Marshal(aiToStored(ai))
+	blob, err := json.Marshal(aiToStored(s))
 	if err != nil {
 		return fmt.Errorf("序列化 AI 配置失败: %w", err)
 	}
 	if err := a.store.PutSetting(store.SettingAI, string(blob)); err != nil {
 		return err
 	}
-	if ai.APIKey != "" {
-		if err := a.store.PutSecret(store.SecretAIKey, ai.APIKey); err != nil {
+	keys := make([]string, len(s.Candidates))
+	anyKey := false
+	for i, c := range s.Candidates {
+		keys[i] = c.APIKey
+		if strings.TrimSpace(c.APIKey) != "" {
+			anyKey = true
+		}
+	}
+	if anyKey {
+		kb, err := json.Marshal(keys)
+		if err != nil {
+			return fmt.Errorf("序列化 AI 密钥失败: %w", err)
+		}
+		if err := a.store.PutSecret(store.SecretAIKeys, string(kb)); err != nil {
 			return err
 		}
-	} else if err := a.store.DeleteSecret(store.SecretAIKey); err != nil {
+	} else if err := a.store.DeleteSecret(store.SecretAIKeys); err != nil {
 		return err
 	}
-	return nil
+	return a.store.DeleteSecret(store.SecretAIKey)
 }
 
 // migrateAIFromConfig 在 store 可用且 SQLite 尚无 AI 记录时，把 config.yaml 中的
@@ -597,11 +685,13 @@ func (a *App) migrateAIFromConfig() {
 	}
 	if err := a.saveAIToStore(AISettings{
 		Enabled:    c.Enabled,
-		Protocol:   c.Protocol,
-		BaseURL:    c.BaseURL,
-		APIKey:     c.APIKey,
-		Model:      c.Model,
 		TimeoutSec: c.TimeoutSec,
+		Candidates: []AICandidate{{
+			Protocol: c.Protocol,
+			BaseURL:  c.BaseURL,
+			APIKey:   c.APIKey,
+			Model:    c.Model,
+		}},
 	}); err != nil {
 		a.log.Warn().Err(err).Msg("首次迁移 AI 配置到 SQLite 失败，回退为读取 config.yaml")
 	} else {
@@ -615,37 +705,22 @@ func (a *App) loadAIFromStoreIntoConfig() {
 	if a.store == nil {
 		return
 	}
-	s := a.getAISettings()
-	a.cfg.AI = config.AI{
-		Enabled:    s.Enabled,
-		Protocol:   s.Protocol,
-		BaseURL:    s.BaseURL,
-		APIKey:     s.APIKey,
-		Model:      s.Model,
-		TimeoutSec: s.TimeoutSec,
-	}
+	applyAIToConfig(a.cfg, a.getAISettings())
 }
 
-// currentAIConfig 返回当前生效的 AI 配置。
+// currentAIConfig 返回当前生效的 AI 配置（候选列表首项的镜像）。
 //
 // AI 配置的真相源是本地 SQLite（GetSettings / SaveSettings 都走这里）。
 // 早期实现只在 Startup 时把配置载入 a.cfg.AI，此后再保存设置只有「保存动作
-// 所在进程」的内存会更新：多开窗口/多开 dev 实例时，其它窗口仍按旧地址请求，
-// 表现为「设置里明明改好了，点补全却全部连接被拒」。因此每次发起 AI 请求前
-// 重新读一次库（本地 SQLite 单表查询，开销可忽略），保证配置即时生效且跨窗口一致。
+// 所在进程」的内存会更新：多开窗口/多开 dev 实例时，其它窗口仍按旧地址请求。
+// 因此每次发起 AI 请求前都重新读一次库，保证配置即时生效且跨窗口一致。
 func (a *App) currentAIConfig() config.AI {
 	if a.store == nil {
 		return a.cfg.AI // store 不可用时沿用 config.yaml 回退值
 	}
-	s := a.getAISettings()
-	return config.AI{
-		Enabled:    s.Enabled,
-		Protocol:   s.Protocol,
-		BaseURL:    s.BaseURL,
-		APIKey:     s.APIKey,
-		Model:      s.Model,
-		TimeoutSec: s.TimeoutSec,
-	}
+	tmp := *a.cfg
+	applyAIToConfig(&tmp, a.getAISettings())
+	return tmp.AI
 }
 
 // aiTimeout 返回单次 AI 请求的超时。
@@ -660,16 +735,92 @@ func (a *App) aiTimeout() time.Duration {
 	return time.Duration(sec) * time.Second
 }
 
-// aiClient 按当前配置构造 AI 客户端（懒校验密钥）。
+// aiEndpoints 把候选列表展开为轮询客户端所需的端点，跳过完全空白的行。
+// Index 保留原始下标，供冷却状态准确对回设置页的对应行。
+func (a *App) aiEndpoints(s AISettings) []ai.Endpoint {
+	out := make([]ai.Endpoint, 0, len(s.Candidates))
+	for i, c := range s.Candidates {
+		if strings.TrimSpace(c.Model) == "" &&
+			strings.TrimSpace(c.BaseURL) == "" &&
+			strings.TrimSpace(c.APIKey) == "" {
+			continue
+		}
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			name = fmt.Sprintf("模型 %d", i+1)
+		}
+		out = append(out, ai.Endpoint{
+			Name:  name,
+			Index: i,
+			Config: config.AI{
+				Enabled:    true,
+				Protocol:   c.Protocol,
+				BaseURL:    c.BaseURL,
+				APIKey:     c.APIKey,
+				Model:      c.Model,
+				TimeoutSec: s.TimeoutSec,
+			},
+		})
+	}
+	return out
+}
+
+// aiFingerprint 用于判断配置是否变化；变化即重建 Router 并清空冷却，
+// 这样用户在设置页改完保存后可以立刻重试刚被限速的模型。
+func aiFingerprint(s AISettings, eps []ai.Endpoint) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%t|%d|", s.Enabled, s.TimeoutSec)
+	for _, e := range eps {
+		fmt.Fprintf(&b, "%s|%s|%s|%s|%s|", e.Name, e.Config.Protocol,
+			e.Config.BaseURL, e.Config.APIKey, e.Config.Model)
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:8])
+}
+
+// ensureAIRouter 返回按当前配置构建的多模型轮询客户端。
+// 配置不变时复用同一实例，使限速冷却状态在多次请求之间保留。
+func (a *App) ensureAIRouter() (*ai.Router, error) {
+	s := a.getAISettings()
+	eps := a.aiEndpoints(s)
+	fp := aiFingerprint(s, eps)
+
+	a.aiRouterMu.Lock()
+	defer a.aiRouterMu.Unlock()
+	if a.aiRouter != nil && a.aiRouterFP == fp {
+		return a.aiRouter, nil
+	}
+	if len(eps) == 0 {
+		return nil, fmt.Errorf("未配置任何 AI 模型，请在「系统管理 → 设置」中添加至少一个候选")
+	}
+	r, err := ai.NewRouter(eps)
+	if err != nil {
+		return nil, err
+	}
+	a.aiRouter, a.aiRouterFP = r, fp
+	return r, nil
+}
+
+// aiClient 按当前配置构造 AI 客户端（多模型轮询 + 限速冷却）。
+//
+// 返回的是缓存的 *ai.Router（实现 ai.Client），因此 AIInterpretRepo / AIChat /
+// FillPendingInterpretations 无需任何改动即可获得失败转移能力。
 func (a *App) aiClient() (ai.Client, error) {
-	c := a.currentAIConfig()
-	if !c.Enabled {
+	s := a.getAISettings()
+	if !s.Enabled {
 		return nil, fmt.Errorf("AI 功能未启用，请在「系统管理 → 设置」中开启")
 	}
-	if c.APIKey == "" {
+	hasKey := false
+	for _, c := range s.Candidates {
+		if strings.TrimSpace(c.APIKey) != "" {
+			hasKey = true
+			break
+		}
+	}
+	if !hasKey {
 		return nil, fmt.Errorf("未配置 AI API Key，请在「系统管理 → 设置」中填写")
 	}
-	return ai.New(c)
+	return a.ensureAIRouter()
 }
 
 // AIInterpretResult 单仓库 AI 解读结果。
@@ -815,38 +966,95 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 // TestAISettings 使用传入的表单配置做一次连通性测试。
 //
 // 与 AIChat / aiClient 不同，本方法不读取已保存配置、也不写回文件，
-// 因此用户可以在「保存设置」之前，直接用当前表单里的协议/地址/密钥/模型
-// 验证连通性，避免「开关已打开但没保存 → 测试报未启用」的困惑。
-// 注意：它不会改动 a.cfg，保存仍由 SaveSettings 负责。
+// 因此用户可以在「保存设置」之前直接用当前表单验证连通性。
+// 它按候选顺序走同一套限速失败转移，但使用临时 Router（不写入主 Router 的
+// 冷却表，测试连接不应把生产模型临时下线），返回值里带上实际使用的模型名。
 func (a *App) TestAISettings(s AppSettings) (string, error) {
-	if s.AI.APIKey == "" {
+	eps := a.aiEndpoints(s.AI)
+	if len(eps) == 0 {
+		return "", fmt.Errorf("请至少配置一个模型")
+	}
+	hasKey := false
+	for _, e := range eps {
+		if strings.TrimSpace(e.Config.APIKey) != "" {
+			hasKey = true
+			break
+		}
+	}
+	if !hasKey {
 		return "", fmt.Errorf("未填写 API Key，无法测试连接")
 	}
-	cfg := config.AI{
-		Enabled:    s.AI.Enabled,
-		Protocol:   s.AI.Protocol,
-		BaseURL:    s.AI.BaseURL,
-		APIKey:     s.AI.APIKey,
-		Model:      s.AI.Model,
-		TimeoutSec: s.AI.TimeoutSec,
-	}
-	client, err := ai.New(cfg)
+	r, err := ai.NewRouter(eps)
 	if err != nil {
 		return "", err
 	}
-	sec := cfg.TimeoutSec
+	sec := s.AI.TimeoutSec
 	if sec <= 0 {
 		sec = 60 // 与 ai.timeout() 默认值一致，避免 0 秒超时
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sec)*time.Second)
 	defer cancel()
-	reply, err := client.Chat(ctx, []ai.Message{
+	reply, used, err := r.ChatWithMeta(ctx, []ai.Message{
 		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},
 	})
 	if err != nil {
 		return "", err
 	}
+	if used != "" {
+		return fmt.Sprintf("[%s] %s", used, reply), nil
+	}
 	return reply, nil
+}
+
+// AIModelStatus 设置页展示的候选模型状态。
+type AIModelStatus struct {
+	Index         int    `json:"index"`
+	Name          string `json:"name"`
+	Model         string `json:"model"`
+	Available     bool   `json:"available"`
+	CooldownUntil string `json:"cooldownUntil"`
+	Reason        string `json:"reason"`
+}
+
+// GetAIModelStatus 返回每个候选当前的可用 / 冷却状态。
+//
+// 冷却是进程内存状态，重启应用后自动清空；配置尚未就绪时返回「全部可用」
+// 而不是报错，避免 AI 未启用时设置页整体加载失败。
+func (a *App) GetAIModelStatus() []AIModelStatus {
+	s := a.getAISettings()
+	out := make([]AIModelStatus, len(s.Candidates))
+	for i, c := range s.Candidates {
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			name = strings.TrimSpace(c.Model)
+		}
+		if name == "" {
+			name = fmt.Sprintf("模型 %d", i+1)
+		}
+		out[i] = AIModelStatus{Index: i, Name: name, Model: c.Model, Available: true}
+	}
+	r, err := a.ensureAIRouter()
+	if err != nil {
+		return out
+	}
+	for _, st := range r.Status() {
+		if st.Index < 0 || st.Index >= len(out) {
+			continue
+		}
+		out[st.Index].Available = st.Available
+		out[st.Index].CooldownUntil = st.CooldownUntil
+		out[st.Index].Reason = st.Reason
+	}
+	return out
+}
+
+// ClearAICooldowns 手动解除所有模型的限速冷却（设置页「清除冷却」按钮）。
+func (a *App) ClearAICooldowns() {
+	a.aiRouterMu.Lock()
+	defer a.aiRouterMu.Unlock()
+	if a.aiRouter != nil {
+		a.aiRouter.Clear()
+	}
 }
 
 // ---------------------------------------------------------------------------

@@ -6,18 +6,43 @@
  * 保持与项目现有 trendshift.ts 同构（前端不直接依赖生成桶，避免耦合）。
  */
 
-/** AI 接入配置（与 config.AI 对应） */
-export interface AISettings {
-  enabled: boolean
+/**
+ * 单个 AI 模型候选：一档完整的接入配置。
+ * 每项可指向不同账号 / 供应商，才能真正绕过 OpenRouter 免费额度的账号级日限。
+ */
+export interface AICandidate {
+  /** 显示名（可选，留空时显示模型 ID） */
+  name: string
   /** 协议：openai / anthropic / gemini */
   protocol: string
   /** 接口基址（国内兼容厂商填各自网关） */
   baseURL: string
-  /** 鉴权密钥（明文存本地，勿提交到版本库） */
+  /** 鉴权密钥（加密存本机 SQLite，勿提交到版本库） */
   apiKey: string
   /** 模型标识 */
   model: string
+}
+
+/** AI 接入配置（与 Go 侧 app.AISettings 对应） */
+export interface AISettings {
+  enabled: boolean
+  /** 单次请求超时（秒），所有候选共用 */
   timeoutSec: number
+  /** 按列表顺序优先；遇到 429 限速自动切换下一个并把当前项临时下线 */
+  candidates: AICandidate[]
+}
+
+/** 候选模型当前的限速状态（后端进程内存，重启应用后清空） */
+export interface AIModelStatus {
+  index: number
+  name: string
+  model: string
+  /** 是否可用；false 表示正在限速冷却中 */
+  available: boolean
+  /** 冷却截止时间（RFC3339），可用时为空串 */
+  cooldownUntil: string
+  /** 冷却原因，如「账号级日/分钟配额」 */
+  reason: string
 }
 
 /** 设置页整体配置 */

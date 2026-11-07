@@ -119,6 +119,10 @@ func splitRoles(messages []Message) (system string, conv []Message) {
 }
 
 // postJSON 发送 JSON POST 并读取响应体（或错误体片段）。
+//
+// 非 2xx 时返回 *HTTPError，保留状态码、响应头与响应体：X-RateLimit-Reset /
+// Retry-After 这些限速信息只在响应头里，旧实现把它们压成一句字符串丢掉了，
+// 导致客户端无法按服务端给出的时间把模型临时下线。
 func postJSON(ctx context.Context, client *http.Client, url string, headers map[string]string, payload any) ([]byte, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -149,11 +153,13 @@ func postJSON(ctx context.Context, client *http.Client, url string, headers map[
 		return nil, fmt.Errorf("读取响应失败: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet := string(data)
-		if len(snippet) > 400 {
-			snippet = snippet[:400] + "…"
+		body := string(data)
+		// 错误体可能很大（OpenRouter 会附带 remedy_hint 等长文本），
+		// 但要保留足够内容以解析 error.metadata.headers 里的限速头兜底值。
+		if len(body) > 8192 {
+			body = body[:8192]
 		}
-		return nil, fmt.Errorf("AI 服务返回错误（HTTP %d）：%s", resp.StatusCode, snippet)
+		return nil, &HTTPError{StatusCode: resp.StatusCode, Header: resp.Header.Clone(), Body: body}
 	}
 	return data, nil
 }
@@ -167,6 +173,7 @@ type openAIClient struct {
 	apiKey  string
 	model   string
 	client  *http.Client
+	info    endpointInfo
 }
 
 func newOpenAIClient(cfg config.AI) *openAIClient {
@@ -176,6 +183,7 @@ func newOpenAIClient(cfg config.AI) *openAIClient {
 		apiKey:  cfg.APIKey,
 		model:   model,
 		client:  &http.Client{Timeout: timeout(cfg)},
+		info:    newEndpointInfo(cfg),
 	}
 }
 
@@ -191,7 +199,7 @@ func (c *openAIClient) Chat(ctx context.Context, messages []Message) (string, er
 		"Authorization": "Bearer " + c.apiKey,
 	}, payload)
 	if err != nil {
-		return "", err
+		return "", classifyError(err, c.info)
 	}
 	var out struct {
 		Choices []struct {
@@ -237,6 +245,7 @@ type anthropicClient struct {
 	apiKey  string
 	model   string
 	client  *http.Client
+	info    endpointInfo
 }
 
 func newAnthropicClient(cfg config.AI) *anthropicClient {
@@ -246,6 +255,7 @@ func newAnthropicClient(cfg config.AI) *anthropicClient {
 		apiKey:  cfg.APIKey,
 		model:   model,
 		client:  &http.Client{Timeout: timeout(cfg)},
+		info:    newEndpointInfo(cfg),
 	}
 }
 
@@ -277,7 +287,7 @@ func (c *anthropicClient) Chat(ctx context.Context, messages []Message) (string,
 		"anthropic-version": "2023-06-01",
 	}, payload)
 	if err != nil {
-		return "", err
+		return "", classifyError(err, c.info)
 	}
 	var out struct {
 		Content []struct {
@@ -309,6 +319,7 @@ type geminiClient struct {
 	apiKey  string
 	model   string
 	client  *http.Client
+	info    endpointInfo
 }
 
 func newGeminiClient(cfg config.AI) *geminiClient {
@@ -318,6 +329,7 @@ func newGeminiClient(cfg config.AI) *geminiClient {
 		apiKey:  cfg.APIKey,
 		model:   model,
 		client:  &http.Client{Timeout: timeout(cfg)},
+		info:    newEndpointInfo(cfg),
 	}
 }
 
@@ -348,7 +360,7 @@ func (c *geminiClient) Chat(ctx context.Context, messages []Message) (string, er
 	url := fmt.Sprintf("%s/v1beta/models/%s:generateContent?key=%s", c.baseURL, c.model, c.apiKey)
 	data, err := postJSON(ctx, c.client, url, nil, payload)
 	if err != nil {
-		return "", err
+		return "", classifyError(err, c.info)
 	}
 	var out struct {
 		Candidates []struct {

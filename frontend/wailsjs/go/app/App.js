@@ -14,12 +14,20 @@ export function AddFavorite(arg1) {
   return window['go']['app']['App']['AddFavorite'](arg1);
 }
 
+export function ClearAICooldowns() {
+  return window['go']['app']['App']['ClearAICooldowns']();
+}
+
 export function DescribePage(arg1) {
   return window['go']['app']['App']['DescribePage'](arg1);
 }
 
 export function FillPendingInterpretations(arg1) {
   return window['go']['app']['App']['FillPendingInterpretations'](arg1);
+}
+
+export function GetAIModelStatus() {
+  return window['go']['app']['App']['GetAIModelStatus']();
 }
 
 export function GetBootstrap() {

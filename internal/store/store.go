@@ -60,8 +60,13 @@ type Store struct {
 const (
 	// SettingAI 存放 AI 设置（非密字段）的 KV 键。
 	SettingAI = "ai"
-	// SecretAIKey 存放 AI API Key（加密）的 secrets 主键。
+	// SecretAIKey 存放旧版「单档」AI API Key（加密）的 secrets 主键。
+	// 多候选配置改用 SecretAIKeys；此键仅作为升级后读取旧数据的兼容来源。
 	SecretAIKey = "ai.apiKey"
+	// SecretAIKeys 存放多候选 AI 配置的所有 API Key。
+	// 值是一个 JSON 字符串数组（顺序与候选列表一致），作为整体加密后落库，
+	// 因此每个候选的密钥都不会以明文出现在 settings 表或配置文件里。
+	SecretAIKeys = "ai.apiKeys"
 )
 
 // Open 打开（必要时创建）位于 path 的 SQLite 库，并初始化表结构。
