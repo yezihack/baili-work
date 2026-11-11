@@ -63,7 +63,11 @@ export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
 
+export function TestAICandidate(arg1:number,arg2:app.AppSettings):Promise<app.AITestResult>;
+
 export function TestAISettings(arg1:app.AppSettings):Promise<string>;
+
+export function TestAllAICandidates(arg1:app.AppSettings):Promise<Array<app.AITestResult>>;
 
 export function TodoAdd(arg1:string,arg2:number):Promise<todo.Task>;
 

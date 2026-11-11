@@ -29,6 +29,8 @@ import {
   ClearAICooldowns,
   SaveSettings,
   TestAISettings,
+  TestAICandidate,
+  TestAllAICandidates,
   GetDashboard,
   GetGpuSnapshot,
   KillGpuProcess,
@@ -67,7 +69,7 @@ import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
 import type { ProcessSnapshot } from '@/types/processes'
 
-import type { AIModelStatus, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
+import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
 import type { Dashboard } from '@/types/dashboard'
 
@@ -232,6 +234,25 @@ export async function aiChat(prompt: string): Promise<string> {
  */
 export async function testAISettings(s: AppSettings): Promise<string> {
   return await TestAISettings(s as never)
+}
+
+/**
+ * 测试单个候选的连通性（按当前表单值，不依赖是否已保存）。
+ *
+ * 与 testAISettings 不同，本方法只测 index 指定的那一档，便于在「保存设置」之前
+ * 单独验证某一档密钥与地址；返回的 AITestResult 里带 ok 与 message（失败原因）。
+ */
+export async function testAICandidate(index: number, s: AppSettings): Promise<AITestResult> {
+  return (await TestAICandidate(index, s as never)) as unknown as AITestResult
+}
+
+/**
+ * 并行测试所有已配置候选的连通性，逐条返回结果（index 对应候选行，空行被跳过）。
+ *
+ * 用于设置页「一键测试所有模型连通性」：一次拿到全部模型的可用情况，无需逐个点。
+ */
+export async function testAllAICandidates(s: AppSettings): Promise<AITestResult[]> {
+  return (await TestAllAICandidates(s as never)) as unknown as AITestResult[]
 }
 
 /** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */
