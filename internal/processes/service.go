@@ -46,6 +46,11 @@ type Service struct {
 	last    Snapshot
 	lastAt  time.Time
 	hasLast bool
+
+	// 后台监听会话。单独一把锁：StartMonitor 要等旧采样 goroutine 退出，
+	// 而 goroutine 内部会调用 Snapshot 并短暂持有 s.mu，不能复用 s.mu。
+	monMu sync.Mutex
+	mon   *monitor
 }
 
 // New 创建进程采集服务。初始化失败不 panic，Snapshot 时原样返回原因。

@@ -120,6 +120,10 @@ func (a *App) Shutdown(ctx context.Context) {
 		close(a.autoRefreshStop)
 		a.autoRefreshStop = nil
 	}
+	// 后台监听会持续调用 GPU 计数器，必须在释放 PDH 句柄之前先停掉
+	if a.procs != nil {
+		a.procs.StopMonitor()
+	}
 	// 释放 PDH 查询句柄
 	if err := a.gpu.Close(); err != nil {
 		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")

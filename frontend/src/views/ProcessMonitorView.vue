@@ -17,6 +17,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import EChart from '@/components/workbench/EChart.vue'
+import ProcessMonitorDrawer from '@/components/workbench/ProcessMonitorDrawer.vue'
 import { fetchProcessSnapshot, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
@@ -89,6 +90,13 @@ const keyword = ref('')
 const onlyGpu = ref(false)
 const drawer = ref(false)
 const selectedKey = ref('')
+const monitorOpen = ref(false)
+const monitorKey = ref('')
+const monitorLabel = ref('')
+/** 名称优先取实时快照，快照还没到位时退回点击时记下的标签 */
+const monitorName = computed(
+  () => apps.value.find((a) => a.key === monitorKey.value)?.name || monitorLabel.value || monitorKey.value,
+)
 
 let disposed = false
 let timer: number | undefined
@@ -288,6 +296,14 @@ function openDetail(row: ProcessApp): void {
   drawer.value = true
 }
 
+/** 「监听」从操作列进入：关掉详情抽屉，打开常驻采样的折线面板 */
+function openMonitor(row: ProcessApp): void {
+  drawer.value = false
+  monitorKey.value = row.key
+  monitorLabel.value = row.name
+  monitorOpen.value = true
+}
+
 // ---------------------------------------------------------------------------
 // 轮询
 // ---------------------------------------------------------------------------
@@ -356,13 +372,20 @@ function syncHeight(): void {
 }
 
 onMounted(() => {
-  // DEV 预览可用 ?detail=<软件 key> 直接展开详情抽屉，便于单独调试抽屉版式。
-  // 生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
+  // DEV 预览可用 ?detail=<软件 key> / ?monitor=<软件 key> 直接展开抽屉，
+  // 便于单独调试版式。生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
   if (import.meta.env.DEV && !isWailsRuntime()) {
-    const detail = new URLSearchParams(window.location.search).get('detail')
+    const params = new URLSearchParams(window.location.search)
+    const detail = params.get('detail')
     if (detail) {
       selectedKey.value = detail.toLowerCase()
       drawer.value = true
+    }
+    const monitor = params.get('monitor')
+    if (monitor) {
+      monitorKey.value = monitor.toLowerCase()
+      monitorLabel.value = monitor
+      monitorOpen.value = true
     }
   }
 
@@ -531,7 +554,7 @@ onBeforeUnmount(() => {
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
           <h2 class="wb-section-title">软件占用明细</h2>
           <span class="text-[11px] text-slate-500">
-            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情
+            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，或点「监听」跟踪趋势
           </span>
           <div class="ml-auto flex items-center gap-2">
             <el-switch v-model="onlyGpu" size="small" active-text="只看占显存" />
@@ -562,7 +585,15 @@ onBeforeUnmount(() => {
             <el-table-column prop="name" label="软件" min-width="190" sortable>
               <template #default="{ row }">
                 <div class="leading-tight">
-                  <div class="text-[12.5px] text-slate-200">{{ row.name }}</div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[12.5px] text-slate-200">{{ row.name }}</span>
+                    <el-tag
+                      v-if="monitorOpen && row.key === monitorKey"
+                      size="small"
+                      effect="light"
+                      type="success"
+                    >监听中</el-tag>
+                  </div>
                   <div class="mt-0.5 text-[10.5px] text-slate-500">
                     {{ row.executable }} · {{ row.processCount }} 个进程
                   </div>
@@ -628,11 +659,16 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="92" fixed="right">
+            <el-table-column label="操作" width="156" fixed="right">
               <template #default="{ row }">
-                <el-button size="small" type="primary" plain @click.stop="openDetail(row)">
-                  详情
-                </el-button>
+                <div class="flex items-center gap-1.5">
+                  <el-button size="small" type="primary" plain @click.stop="openDetail(row)">
+                    详情
+                  </el-button>
+                  <el-button size="small" type="success" plain @click.stop="openMonitor(row)">
+                    监听
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
@@ -786,6 +822,15 @@ onBeforeUnmount(() => {
         该软件已退出运行，请关闭抽屉后重新选择。
       </div>
     </el-drawer>
+
+    <!-- 监听抽屉：后台采样 + CPU / 内存 / 显存折线，关闭即停止 -->
+    <ProcessMonitorDrawer
+      :open="monitorOpen"
+      :app-key="monitorKey"
+      :app-name="monitorName"
+      :gpu-ready="gpuReady"
+      @close="monitorOpen = false"
+    />
   </div>
 </template>
 

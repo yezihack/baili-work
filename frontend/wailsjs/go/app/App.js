@@ -46,6 +46,10 @@ export function GetMenuTree() {
   return window['go']['app']['App']['GetMenuTree']();
 }
 
+export function GetProcessMonitor(arg1) {
+  return window['go']['app']['App']['GetProcessMonitor'](arg1);
+}
+
 export function GetProcessSnapshot() {
   return window['go']['app']['App']['GetProcessSnapshot']();
 }
@@ -108,6 +112,14 @@ export function SaveSettings(arg1) {
 
 export function SetFavoriteNote(arg1, arg2) {
   return window['go']['app']['App']['SetFavoriteNote'](arg1, arg2);
+}
+
+export function SetProcessMonitor(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetProcessMonitor'](arg1, arg2, arg3);
+}
+
+export function StopProcessMonitor() {
+  return window['go']['app']['App']['StopProcessMonitor']();
 }
 
 export function TestAISettings(arg1) {

@@ -1,0 +1,620 @@
+<script setup lang="ts">
+/**
+ * 资源监听抽屉：折线图展示某软件（或整机）CPU / 内存 / 专用显存随时间的变化。
+ *
+ * 数据链路：Go 侧后台 goroutine 按 intervalMs 采样并保留 windowSec 的历史，
+ * 前端每秒用 since 增量拉取新点，因此切走选项卡 / 隐藏窗口时曲线不断档。
+ * 浏览器预览（非 Wails 运行时）用确定性假数据流补满整个窗口，方便调版式。
+ *
+ * 图表交互按参考图实现：鼠标停在折线上显示「数值 + 完整日期时间」，
+ * 折线最高点用圆点 + 数值标注；三项指标各一张图，单位不同不混轴。
+ */
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+
+import EChart from '@/components/workbench/EChart.vue'
+import {
+  fetchProcessMonitor,
+  isWailsRuntime,
+  logger,
+  setProcessMonitor,
+  stopProcessMonitor,
+} from '@/api/backend'
+import type { EChartsCoreOption } from 'echarts/core'
+import type {
+  ProcessMonitorPoint,
+  ProcessMonitorState,
+} from '@/types/processes'
+
+const props = defineProps<{
+  open: boolean
+  appKey: string
+  appName: string
+  /** GPU 计数器不可用时显存图显示占位说明，不画一条 0 直线 */
+  gpuReady: boolean
+}>()
+const emit = defineEmits<{ (e: 'close'): void }>()
+
+const POLL_UI_MS = 1000
+
+const INTERVAL_OPTIONS = [
+  { label: '1 秒', value: 1000 },
+  { label: '2 秒', value: 2000 },
+  { label: '5 秒', value: 5000 },
+  { label: '10 秒', value: 10000 },
+  { label: '30 秒', value: 30000 },
+  { label: '60 秒', value: 60000 },
+]
+const WINDOW_OPTIONS = [
+  { label: '5 分钟', value: 300 },
+  { label: '15 分钟', value: 900 },
+  { label: '30 分钟', value: 1800 },
+  { label: '1 小时', value: 3600 },
+  { label: '2 小时', value: 7200 },
+  { label: '6 小时', value: 21600 },
+]
+
+const LABEL = '#94a3b8'
+const TEXT = '#e2e8f0'
+const SHELL = '#0f172a'
+const TOOLTIP = {
+  backgroundColor: '#0f172a',
+  borderColor: 'rgba(255,255,255,0.14)',
+  borderWidth: 1,
+  padding: [8, 10],
+  textStyle: { color: TEXT, fontSize: 11 },
+  extraCssText: 'box-shadow:0 10px 30px rgba(0,0,0,.55);border-radius:8px;',
+}
+
+/** ECharts 按需注册后 option 是严格字面量联合类型，统一用断言收口 */
+type RawOption = Record<string, unknown>
+function opt(o: RawOption): EChartsCoreOption {
+  return o as unknown as EChartsCoreOption
+}
+
+type MetricKey = 'cpu' | 'mem' | 'vram'
+interface MetricSpec {
+  key: MetricKey
+  title: string
+  color: string
+  unit: 'pct' | 'bytes'
+  pick: (p: ProcessMonitorPoint) => number
+  fmt: (v: number) => string
+}
+interface MetricCard extends MetricSpec {
+  option: EChartsCoreOption | null
+  latest: number
+  max: number
+}
+
+function fmtSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`
+  return `${(bytes / 1024).toFixed(0)} KB`
+}
+
+function fmtPct(v: number): string {
+  return `${Number(v ?? 0).toFixed(1)}%`
+}
+
+const pad = (n: number): string => String(n).padStart(2, '0')
+
+/** 悬停提示的第二行：15:22:14 2026/11/11 */
+function fmtDateTime(ts: number): string {
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return '—'
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
+}
+
+function fmtClock(ts: number, withSeconds: boolean): string {
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return ''
+  return withSeconds
+    ? `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    : `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function fmtAxisValue(v: number, unit: 'pct' | 'bytes'): string {
+  if (unit === 'pct') return `${v.toFixed(0)}%`
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toFixed(1)}G`
+  if (v >= 1024 ** 2) return `${(v / 1024 ** 2).toFixed(0)}M`
+  return `${v.toFixed(0)}`
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const h = hex.replace('#', '')
+  const r = parseInt(h.slice(0, 2), 16)
+  const g = parseInt(h.slice(2, 4), 16)
+  const b = parseInt(h.slice(4, 6), 16)
+  return `rgba(${r},${g},${b},${alpha})`
+}
+
+// ---------------------------------------------------------------------------
+// 状态
+// ---------------------------------------------------------------------------
+
+const intervalMs = ref(1000)
+const windowSec = ref(3600)
+const scope = ref<'app' | 'host'>('app')
+const points = ref<ProcessMonitorPoint[]>([])
+const state = ref<ProcessMonitorState | null>(null)
+const error = ref('')
+const pageVisible = ref(true)
+
+const drawerOpen = computed({
+  get: () => props.open,
+  set: (v: boolean) => {
+    if (!v) emit('close')
+  },
+})
+const chartVisible = computed(() => props.open && pageVisible.value)
+
+const windowLabel = computed(
+  () => WINDOW_OPTIONS.find((o) => o.value === windowSec.value)?.label ?? `${windowSec.value} 秒`,
+)
+const intervalLabel = computed(
+  () => INTERVAL_OPTIONS.find((o) => o.value === intervalMs.value)?.label ?? `${intervalMs.value / 1000} 秒`,
+)
+const lastSampleText = computed(() => {
+  const ts = state.value?.lastSampleAt || (points.value.length ? points.value[points.value.length - 1].ts : 0)
+  return ts ? fmtClock(ts, true) : '—'
+})
+
+const metricSpecs = computed<MetricSpec[]>(() => {
+  const app = scope.value === 'app'
+  return [
+    {
+      key: 'cpu',
+      title: 'CPU 占用',
+      color: '#f5a524',
+      unit: 'pct',
+      pick: (p) => (app ? p.cpuPercent : p.totalCpuPercent),
+      fmt: fmtPct,
+    },
+    {
+      key: 'mem',
+      title: '物理内存（工作集）',
+      color: '#7dd3fc',
+      unit: 'bytes',
+      pick: (p) => (app ? p.memoryBytes : p.totalMemoryBytes),
+      fmt: fmtSize,
+    },
+    {
+      key: 'vram',
+      title: '专用显存',
+      color: '#a78bfa',
+      unit: 'bytes',
+      pick: (p) => (app ? p.dedicatedUsedBytes : p.totalDedicatedBytes),
+      fmt: fmtSize,
+    },
+  ]
+})
+
+/** 折线 option：时间轴 + 网格 + 面积填充 + 悬停读数 + 峰值标注 */
+function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCoreOption | null {
+  if (!chartVisible.value) return null
+  const list = points.value
+  if (list.length === 0) return null
+
+  const end = list[list.length - 1].ts
+  const start = end - windowSec.value * 1000
+  const data: [number, number | null][] = list.map((p) => [
+    p.ts,
+    scope.value === 'app' && !p.present ? null : spec.pick(p),
+  ])
+
+  return opt({
+    animation: false,
+    textStyle: { fontFamily: 'inherit' },
+    grid: { left: 60, right: 14, top: 18, bottom: 24 },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: 'axis',
+      confine: true,
+      axisPointer: {
+        type: 'line',
+        lineStyle: { color: 'rgba(255,255,255,.42)', width: 1, type: 'dashed' },
+      },
+      formatter: (raw: unknown) => {
+        const arr = Array.isArray(raw) ? raw : [raw]
+        const first = arr[0] as { axisValue?: number; value?: [number, number | null] } | undefined
+        const ts = Number(first?.axisValue ?? first?.value?.[0] ?? end)
+        const v = first?.value?.[1]
+        const text = v === null || v === undefined ? '—（软件已退出）' : spec.fmt(Number(v))
+        return `<div style="line-height:1.7"><b style="color:${spec.color};font-size:12px">${text}</b><br/><span style="color:${LABEL};font-size:11px">${fmtDateTime(ts)}</span></div>`
+      },
+    },
+    xAxis: {
+      type: 'time',
+      min: start,
+      max: end,
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,.14)' } },
+      axisTick: { show: false },
+      axisLabel: {
+        color: LABEL,
+        fontSize: 10,
+        hideOverlap: true,
+        formatter: (v: number) => fmtClock(v, windowSec.value <= 900),
+      },
+      splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,.055)' } },
+      splitNumber: 8,
+    },
+    yAxis: {
+      type: 'value',
+      scale: true,
+      splitNumber: 3,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        color: LABEL,
+        fontSize: 10,
+        formatter: (v: number) => fmtAxisValue(v, spec.unit),
+      },
+      splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,.055)' } },
+    },
+    series: [
+      {
+        type: 'line',
+        name: spec.title,
+        showSymbol: false,
+        smooth: 0.15,
+        connectNulls: false,
+        lineStyle: { width: 1.6, color: spec.color },
+        itemStyle: { color: spec.color },
+        areaStyle: {
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: withAlpha(spec.color, 0.34) },
+              { offset: 1, color: withAlpha(spec.color, 0.02) },
+            ],
+          },
+        },
+        data,
+        // 参考图里的最高值：在真实峰值坐标打点并在上方标数值。
+        // 用显式 coord 而不是 type:'max'，保证图上标注与卡片「区间峰值」是同一个数。
+        markPoint: {
+          symbol: 'circle',
+          symbolSize: 6,
+          itemStyle: { color: spec.color, borderColor: SHELL, borderWidth: 1 },
+          label: {
+            show: true,
+            position: 'top',
+            distance: 6,
+            color: TEXT,
+            fontSize: 10,
+            formatter: () => spec.fmt(maxVal),
+          },
+          data: maxTs > 0
+            ? [{ coord: [maxTs, maxVal], value: maxVal, name: '峰值' }]
+            : [],
+        },
+      },
+    ],
+  })
+}
+
+/** 当前值 / 区间峰值同时给卡片与图表复用 */
+const cards = computed<MetricCard[]>(() =>
+  metricSpecs.value.map((spec) => {
+    const usable = points.value.filter((p) => scope.value === 'host' || p.present)
+    let max = 0
+    let maxTs = 0
+    for (const p of usable) {
+      const v = spec.pick(p)
+      if (Number.isFinite(v) && v > max) {
+        max = v
+        maxTs = p.ts
+      }
+    }
+    return {
+      ...spec,
+      option: lineOption(spec, max, maxTs),
+      latest: usable.length ? spec.pick(usable[usable.length - 1]) : 0,
+      max,
+    }
+  }),
+)
+
+// ---------------------------------------------------------------------------
+// 采样驱动
+// ---------------------------------------------------------------------------
+
+let disposed = false
+let generation = 0
+let timer: number | undefined
+let lastTs = 0
+let stopChain: Promise<unknown> = Promise.resolve()
+
+function clearTimer(): void {
+  if (timer) window.clearTimeout(timer)
+  timer = undefined
+}
+
+function trim(): void {
+  const cutoff = Date.now() - windowSec.value * 1000
+  const kept = points.value.filter((p) => p.ts >= cutoff)
+  if (kept.length !== points.value.length) points.value = kept
+  if (points.value.length > 20000) points.value = points.value.slice(-20000)
+}
+
+async function pull(): Promise<void> {
+  if (isWailsRuntime()) {
+    const data = await fetchProcessMonitor(lastTs)
+    state.value = data.state
+    const fresh = data.points.filter((p) => p.ts > lastTs)
+    if (fresh.length) {
+      points.value = [...points.value, ...fresh]
+      lastTs = fresh[fresh.length - 1].ts
+      trim()
+    }
+    if (data.state.message && data.state.message !== '监听未启动') {
+      logger.warn('进程监听提示', data.state.message)
+    }
+    return
+  }
+  if (!import.meta.env.DEV) return
+
+  const { previewMonitorPoint, previewMonitorState } = await import('@/api/preview-processes')
+  const now = Date.now()
+  const step = intervalMs.value
+  const added: ProcessMonitorPoint[] = []
+  // 页面隐藏很久时不要一次补齐两万个点，最多补 60 秒后的起点开始
+  let t = lastTs > 0
+    ? Math.max(lastTs + step, now - 60_000)
+    : now - Math.min(windowSec.value, 60) * 1000
+  while (t <= now && added.length < 20000) {
+    added.push(previewMonitorPoint(props.appKey, t))
+    t += step
+  }
+  if (added.length) {
+    points.value = [...points.value, ...added]
+    lastTs = added[added.length - 1].ts
+    trim()
+  }
+  state.value = previewMonitorState(
+    props.appKey, props.appName, intervalMs.value, windowSec.value, points.value.length, now,
+  )
+}
+
+async function loop(gen: number): Promise<void> {
+  if (disposed || gen !== generation || !props.open) return
+  try {
+    await pull()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    error.value = `监听采样失败：${msg}`
+    logger.error('进程监听失败', msg)
+  }
+  if (disposed || gen !== generation || !props.open) return
+  timer = window.setTimeout(() => void loop(gen), POLL_UI_MS)
+}
+
+async function start(): Promise<void> {
+  clearTimer()
+  const gen = ++generation
+  // 串行等待上一次停止，避免「关掉又立刻打开」时旧的 stop 清空新会话
+  await stopChain
+  if (disposed || gen !== generation || !props.open) return
+
+  points.value = []
+  state.value = null
+  error.value = ''
+  lastTs = 0
+  try {
+    if (isWailsRuntime()) {
+      state.value = await setProcessMonitor(props.appKey, intervalMs.value, windowSec.value)
+    } else if (import.meta.env.DEV) {
+      const { previewMonitorHistory, previewMonitorState } = await import('@/api/preview-processes')
+      points.value = previewMonitorHistory(props.appKey, intervalMs.value, windowSec.value)
+      lastTs = points.value.length ? points.value[points.value.length - 1].ts : 0
+      state.value = previewMonitorState(
+        props.appKey, props.appName, intervalMs.value, windowSec.value, points.value.length,
+      )
+    } else {
+      error.value = '浏览器预览模式下无法监听真实进程，请运行桌面应用。'
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    error.value = `启动监听失败：${msg}`
+    logger.error('启动进程监听失败', msg)
+  }
+  if (!disposed && gen === generation && props.open) void loop(gen)
+}
+
+function requestStop(): void {
+  generation++
+  clearTimer()
+  if (isWailsRuntime()) {
+    stopChain = stopChain
+      .then(() => stopProcessMonitor())
+      .catch((err) => logger.warn('停止进程监听失败', String(err)))
+  }
+  points.value = []
+  state.value = null
+  lastTs = 0
+}
+
+/** 「重新采样」清空前后端历史后重新开始 */
+async function restart(): Promise<void> {
+  if (isWailsRuntime()) {
+    try {
+      await stopProcessMonitor()
+    } catch (err) {
+      logger.warn('重置监听失败', String(err))
+    }
+  }
+  if (props.open) await start()
+}
+
+async function applySettings(): Promise<void> {
+  if (!props.open) return
+  trim()
+  try {
+    if (isWailsRuntime()) {
+      state.value = await setProcessMonitor(props.appKey, intervalMs.value, windowSec.value)
+    } else if (import.meta.env.DEV) {
+      const { previewMonitorHistory, previewMonitorState } = await import('@/api/preview-processes')
+      points.value = previewMonitorHistory(props.appKey, intervalMs.value, windowSec.value)
+      lastTs = points.value.length ? points.value[points.value.length - 1].ts : 0
+      state.value = previewMonitorState(
+        props.appKey, props.appName, intervalMs.value, windowSec.value, points.value.length,
+      )
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    error.value = `应用设置失败：${msg}`
+    logger.error('更新监听设置失败', msg)
+  }
+}
+
+watch(() => props.open, (open) => {
+  if (open) void start()
+  else requestStop()
+})
+watch(() => props.appKey, () => {
+  if (props.open) void start()
+})
+watch([intervalMs, windowSec], () => { void applySettings() })
+
+function onVisibility(): void {
+  pageVisible.value = document.visibilityState !== 'hidden'
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', onVisibility)
+  if (props.open) void start()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  generation++
+  clearTimer()
+  document.removeEventListener('visibilitychange', onVisibility)
+  if (isWailsRuntime() && props.open) {
+    void stopProcessMonitor().catch((err) => logger.warn('卸载时停止监听失败', String(err)))
+  }
+})
+</script>
+
+<template>
+  <el-drawer
+    v-model="drawerOpen"
+    direction="rtl"
+    size="84%"
+    :with-header="false"
+    append-to-body
+    class="wb-monitor-drawer"
+  >
+    <div class="flex h-full min-h-0 flex-col">
+      <header class="shrink-0 border-b border-white/[0.08] px-6 py-4">
+        <div class="flex items-start justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h2 class="truncate text-lg font-semibold text-slate-100">
+                资源监听 · {{ appName || appKey }}
+              </h2>
+              <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
+                {{ state?.active ? '监听中' : '已停止' }}
+              </el-tag>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">
+              每 {{ intervalLabel }} 采样 · 有效区间 {{ windowLabel }} ·
+              {{ points.length }} 个点 · 最近 {{ lastSampleText }}
+              <span v-if="state?.message"> · {{ state.message }}</span>
+            </p>
+          </div>
+          <el-button size="small" @click="drawerOpen = false">关闭</el-button>
+        </div>
+      </header>
+
+      <!-- 采样设置 -->
+      <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.06] px-6 py-3">
+        <span class="text-[11px] text-slate-400">采样间隔</span>
+        <el-select v-model="intervalMs" size="small" class="!w-28">
+          <el-option v-for="o in INTERVAL_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+        <span class="text-[11px] text-slate-400">有效区间</span>
+        <el-select v-model="windowSec" size="small" class="!w-32">
+          <el-option v-for="o in WINDOW_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+        <span class="text-[11px] text-slate-400">监控对象</span>
+        <el-radio-group v-model="scope" size="small">
+          <el-radio-button value="app">本软件</el-radio-button>
+          <el-radio-button value="host">整机汇总</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" class="ml-auto" @click="restart">
+          <el-icon class="mr-1"><Refresh /></el-icon>重新采样
+        </el-button>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+        <el-alert v-if="error" type="error" :closable="false" :title="error" class="mb-3" />
+
+        <!-- 当前值 / 区间峰值 -->
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <section v-for="c in cards" :key="c.key" class="wb-panel px-4 py-3">
+            <div class="text-[11px] tracking-wide text-slate-400">{{ c.title }}</div>
+            <div class="mt-1 font-mono text-lg font-semibold" :style="{ color: c.color }">
+              {{ c.fmt(c.latest) }}
+            </div>
+            <div class="mt-1 text-[10.5px] text-slate-500">
+              区间峰值 <span class="font-mono text-slate-300">{{ c.fmt(c.max) }}</span>
+            </div>
+          </section>
+        </div>
+
+        <div class="mb-2 mt-5 flex items-baseline justify-between">
+          <h3 class="wb-section-title">变化趋势</h3>
+          <span class="text-[10.5px] text-slate-500">
+            悬停折线查看「数值 + 时间」 · 峰值已标注 · 单位互不相同故分图展示
+          </span>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          <section
+            v-for="c in cards"
+            :key="`chart-${c.key}`"
+            class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5"
+            style="height: 196px"
+          >
+            <div class="flex shrink-0 items-baseline justify-between">
+              <span class="text-[11px] font-medium text-slate-400">{{ c.title }}</span>
+              <span class="text-[10.5px] text-slate-500">
+                {{ scope === 'app' ? '本软件' : '整机' }} · 峰值
+                <span class="font-mono" :style="{ color: c.color }">{{ c.fmt(c.max) }}</span>
+              </span>
+            </div>
+            <div class="min-h-0 flex-1">
+              <EChart
+                v-if="c.option && !(c.key === 'vram' && !gpuReady)"
+                :option="c.option"
+                merge
+              />
+              <div v-else class="flex h-full items-center justify-center text-xs text-slate-500">
+                {{ c.key === 'vram' && !gpuReady ? 'GPU 计数器不可用，无法监听专用显存' : '等待采样数据…' }}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-slate-600">
+          采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉即停止并清空历史。
+          CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器。
+          更改间隔 / 区间会保留已采到的点，点「重新采样」才清空。
+        </p>
+      </div>
+    </div>
+  </el-drawer>
+</template>
+
+<style>
+/* el-drawer 挂到 body 后不带 scoped 属性，用独特类名做全局覆盖 */
+.wb-monitor-drawer.el-drawer {
+  background: #0b1220;
+}
+.wb-monitor-drawer .el-drawer__body {
+  padding: 0;
+  overflow: hidden;
+}
+</style>
