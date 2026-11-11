@@ -88,3 +88,39 @@ export interface ShareItem {
   name: string
   value: number
 }
+
+// ---------------------------------------------------------------------------
+// 进程监听（后台按间隔采样，前端增量拉取画折线）
+// ---------------------------------------------------------------------------
+
+/** 一个采样点。ts 为 Unix 毫秒；同时带软件级与整机级读数，切换监控对象无需重新取数 */
+export interface ProcessMonitorPoint {
+  ts: number
+  cpuPercent: number
+  memoryBytes: number
+  dedicatedUsedBytes: number
+  totalCpuPercent: number
+  totalMemoryBytes: number
+  totalDedicatedBytes: number
+  /** false 表示该轮软件已退出，折线应断开而不是画成 0 */
+  present: boolean
+}
+
+export interface ProcessMonitorState {
+  active: boolean
+  key: string
+  name: string
+  /** Unix 毫秒 */
+  startedAt: number
+  intervalMs: number
+  windowSec: number
+  pointCount: number
+  lastSampleAt: number
+  message: string
+}
+
+/** GetProcessMonitor(since) 的返回：只带增量点，避免每秒回传整段历史 */
+export interface ProcessMonitorData {
+  state: ProcessMonitorState
+  points: ProcessMonitorPoint[]
+}

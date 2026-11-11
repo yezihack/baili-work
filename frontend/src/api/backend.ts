@@ -11,6 +11,7 @@ import {
   DescribePage,
   GetBootstrap,
   GetMenuTree,
+  GetProcessMonitor,
   GetProcessSnapshot,
   GetTrendCalendar,
   GetTrendRepoDetail,
@@ -28,6 +29,8 @@ import {
   GetAIModelStatus,
   ClearAICooldowns,
   SaveSettings,
+  SetProcessMonitor,
+  StopProcessMonitor,
   TestAISettings,
   TestAICandidate,
   TestAllAICandidates,
@@ -67,7 +70,7 @@ import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
-import type { ProcessSnapshot } from '@/types/processes'
+import type { ProcessMonitorData, ProcessMonitorState, ProcessSnapshot } from '@/types/processes'
 
 import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
@@ -350,6 +353,31 @@ export async function killGpuProcess(pid: number): Promise<KillResult> {
 export async function fetchProcessSnapshot(): Promise<ProcessSnapshot> {
   const raw = await GetProcessSnapshot()
   return raw as unknown as ProcessSnapshot
+}
+
+/**
+ * 启动 / 重配进程监听（Go 侧后台采样，切走标签页也不会断档）。
+ * 同一软件重复调用会保留已采到的历史；换软件重新开始。
+ */
+export async function setProcessMonitor(
+  key: string,
+  intervalMs: number,
+  windowSec: number,
+): Promise<ProcessMonitorState> {
+  const raw = await SetProcessMonitor(key, intervalMs, windowSec)
+  return raw as unknown as ProcessMonitorState
+}
+
+/** 增量拉取监听数据：since 为已收到的最后一个点的 Unix 毫秒时间戳 */
+export async function fetchProcessMonitor(since: number): Promise<ProcessMonitorData> {
+  const raw = await GetProcessMonitor(since)
+  return raw as unknown as ProcessMonitorData
+}
+
+/** 停止后台采样并清空历史（关闭监听抽屉时调用） */
+export async function stopProcessMonitor(): Promise<ProcessMonitorState> {
+  const raw = await StopProcessMonitor()
+  return raw as unknown as ProcessMonitorState
 }
 
 // ---------------------------------------------------------------------------

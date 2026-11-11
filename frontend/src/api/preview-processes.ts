@@ -8,6 +8,8 @@
 import type {
   ProcessApp,
   ProcessDetail,
+  ProcessMonitorPoint,
+  ProcessMonitorState,
   ProcessSnapshot,
   ProcessTotals,
 } from '@/types/processes'
@@ -117,6 +119,92 @@ function buildApps(now: number): ProcessApp[] {
     }
   })
   return apps.sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryBytes - a.memoryBytes || a.name.localeCompare(b.name))
+}
+
+// ---------------------------------------------------------------------------
+// 监听折线的假数据流
+// ---------------------------------------------------------------------------
+
+/**
+ * 监听窗口是「小时级」，不能用主表格那种秒级振荡（会画成一片噪声）。
+ * 这里用小时为自变量的慢波：一小时里只有几段平缓起伏，再叠一点点秒级抖动，
+ * 形状更接近参考图里那种「基本平稳、偶有台阶」的真实资源曲线。
+ */
+function monitorWave(ts: number, seed: number): number {
+  const h = ts / 3_600_000
+  return (
+    Math.sin(h * 2.1 + seed) +
+    Math.sin(h * 5.3 + seed * 1.7) * 0.35 +
+    Math.sin(h * 0.8 + seed * 0.6) * 0.6
+  ) / 1.95
+}
+
+/**
+ * 按绝对时间生成一条确定性曲线：同一时间戳多次调用结果一致，
+ * 因此「先补满整个窗口 + 每秒追加一个点」时曲线连续滚动，不会整体乱跳。
+ * 整机内存加了一道每小时 :22 的回落台阶，用来验证峰值标注与悬停读数。
+ */
+export function previewMonitorPoint(key: string, ts: number): ProcessMonitorPoint {
+  const idx = SEEDS.findIndex((s) => s.name.toLowerCase() === key.toLowerCase())
+  const i = idx >= 0 ? idx : 0
+  const seed = SEEDS[i]
+  const slow = monitorWave(ts, i * 1.31)
+  // 抖动也用「分钟」尺度：秒级正弦在 1 小时 / 3600 点上会糊成一条噪带
+  const jitter =
+    Math.sin((ts / 60000) * 0.7 + i) * 0.012 +
+    Math.sin((ts / 60000) * 1.9 + i * 2) * 0.008
+  const spike = Math.max(0, Math.sin((ts / 3_600_000) * 6.8 + i) * 3 - 2.55)
+
+  const hourStart = Math.floor(ts / 3_600_000) * 3_600_000
+  const drop = ts >= hourStart + 22 * 60_000 ? 1.6 : 0
+
+  return {
+    ts,
+    cpuPercent: Math.max(0, seed.cpu * (1 + slow * 0.22 + spike * 0.5 + jitter * 2)),
+    memoryBytes: Math.max(0, seed.memMB * MB * (1 + slow * 0.012 + spike * 0.01 + jitter * 0.15)),
+    dedicatedUsedBytes: Math.max(0, seed.vramMB * MB * (1 + slow * 0.008 + spike * 0.006 + jitter * 0.1)),
+    totalCpuPercent: Math.min(100, Math.max(0, 28 + slow * 9 + spike * 5 + jitter * 100)),
+    totalMemoryBytes: Math.max(0, (27.4 + slow * 0.22 - drop + spike * 0.18 + jitter * 2) * GB),
+    totalDedicatedBytes: Math.max(0, (4.62 + slow * 0.08 + spike * 0.05 + jitter * 0.8) * GB),
+    present: true,
+  }
+}
+
+/** 一次补满整个有效区间，便于浏览器预览时立刻看到完整折线 */
+export function previewMonitorHistory(
+  key: string,
+  intervalMs: number,
+  windowSec: number,
+  now = Date.now(),
+): ProcessMonitorPoint[] {
+  const count = Math.min(20000, Math.max(1, Math.floor((windowSec * 1000) / intervalMs)))
+  const out: ProcessMonitorPoint[] = new Array(count)
+  for (let i = 0; i < count; i++) {
+    out[i] = previewMonitorPoint(key, now - (count - 1 - i) * intervalMs)
+  }
+  return out
+}
+
+/** 浏览器预览下的监听状态（没有 Go 后台采样，前端自己按间隔补点） */
+export function previewMonitorState(
+  key: string,
+  name: string,
+  intervalMs: number,
+  windowSec: number,
+  pointCount: number,
+  now = Date.now(),
+): ProcessMonitorState {
+  return {
+    active: true,
+    key,
+    name,
+    startedAt: now - pointCount * intervalMs,
+    intervalMs,
+    windowSec,
+    pointCount,
+    lastSampleAt: now,
+    message: '浏览器预览数据，非真实采集',
+  }
 }
 
 /** 构造一份完整的预览快照 */

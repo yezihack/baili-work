@@ -31,6 +31,8 @@ export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetMenuTree():Promise<Array<navigation.Node>>;
 
+export function GetProcessMonitor(arg1:number):Promise<processes.MonitorData>;
+
 export function GetProcessSnapshot():Promise<processes.Snapshot>;
 
 export function GetSettings():Promise<app.AppSettings>;
@@ -62,6 +64,10 @@ export function RemoveFavorite(arg1:string):Promise<void>;
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
+
+export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<processes.MonitorState>;
+
+export function StopProcessMonitor():Promise<processes.MonitorState>;
 
 export function TestAICandidate(arg1:number,arg2:app.AppSettings):Promise<app.AITestResult>;
 

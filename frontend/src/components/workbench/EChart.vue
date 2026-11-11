@@ -15,10 +15,12 @@ import { init, use } from 'echarts/core'
 import type { EChartsCoreOption } from 'echarts/core'
 import { BarChart, GaugeChart, HeatmapChart, LineChart, PieChart } from 'echarts/charts'
 import {
+  AxisPointerComponent,
   CalendarComponent,
   GridComponent,
   LegendComponent,
   LegendScrollComponent,
+  MarkPointComponent,
   TitleComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -33,6 +35,9 @@ use([
   HeatmapChart,
   GridComponent,
   TooltipComponent,
+  // 折线图悬停十字准线与「峰值」标注需要单独注册
+  AxisPointerComponent,
+  MarkPointComponent,
   LegendComponent,
   // 环图 / 玫瑰图用了 type:'scroll' 的图例，ECharts 6 需单独注册
   LegendScrollComponent,
@@ -45,6 +50,11 @@ use([
 const props = defineProps<{
   /** 为 null 时表示暂无数据，由外层渲染占位文案 */
   option: EChartsCoreOption | null
+  /**
+   * 合并更新而不是整份替换。每秒刷新的时序图需要它保留 hover 中的
+   * tooltip / axisPointer；饼图、日历热力图等结构会变的图保持默认整份替换。
+   */
+  merge?: boolean
 }>()
 
 const el = ref<HTMLDivElement | null>(null)
@@ -53,8 +63,9 @@ let observer: ResizeObserver | null = null
 
 function render(): void {
   if (!chart || !props.option) return
-  // notMerge：数据刷新后不残留上一次的 series / visualMap 区间
-  chart.setOption(props.option, { notMerge: true, lazyUpdate: false })
+  // 默认整份替换，避免数据刷新后残留上一次的 series / visualMap 区间；
+  // merge 模式下保留图表状态，供每秒重绘的折线图维持悬停提示。
+  chart.setOption(props.option, { notMerge: !props.merge, lazyUpdate: false })
 }
 
 function ensure(): void {

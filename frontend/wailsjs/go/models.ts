@@ -1151,6 +1151,94 @@ export namespace processes {
 	        this.sharedTotalBytes = source["sharedTotalBytes"];
 	    }
 	}
+	export class MonitorPoint {
+	    ts: number;
+	    cpuPercent: number;
+	    memoryBytes: number;
+	    dedicatedUsedBytes: number;
+	    totalCpuPercent: number;
+	    totalMemoryBytes: number;
+	    totalDedicatedBytes: number;
+	    present: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ts = source["ts"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.totalCpuPercent = source["totalCpuPercent"];
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.totalDedicatedBytes = source["totalDedicatedBytes"];
+	        this.present = source["present"];
+	    }
+	}
+	export class MonitorState {
+	    active: boolean;
+	    key: string;
+	    name: string;
+	    startedAt: number;
+	    intervalMs: number;
+	    windowSec: number;
+	    pointCount: number;
+	    lastSampleAt: number;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.active = source["active"];
+	        this.key = source["key"];
+	        this.name = source["name"];
+	        this.startedAt = source["startedAt"];
+	        this.intervalMs = source["intervalMs"];
+	        this.windowSec = source["windowSec"];
+	        this.pointCount = source["pointCount"];
+	        this.lastSampleAt = source["lastSampleAt"];
+	        this.message = source["message"];
+	    }
+	}
+	export class MonitorData {
+	    state: MonitorState;
+	    points: MonitorPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorData(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = this.convertValues(source["state"], MonitorState);
+	        this.points = this.convertValues(source["points"], MonitorPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 	
 	export class Totals {
 	    processCount: number;

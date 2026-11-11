@@ -30,6 +30,38 @@ func (a *App) GetProcessSnapshot() processes.Snapshot {
 	return a.procs.Snapshot(a.processGPUContext())
 }
 
+// SetProcessMonitor 启动或重新配置进程监听。
+//
+// 采样在 Go 侧后台 goroutine 里跑，因此用户切走选项卡 / 隐藏窗口时曲线不断档；
+// 同一软件重复调用（改采样间隔或有效区间）会保留已采到的历史，换软件则重新开始。
+// intervalMS 默认 1000（下限 1000、上限 60000），windowSec 默认 3600（下限 60、上限 86400）。
+func (a *App) SetProcessMonitor(key string, intervalMS int, windowSec int) processes.MonitorState {
+	if a.procs == nil {
+		return processes.MonitorState{Message: "进程采集服务未初始化"}
+	}
+	return a.procs.StartMonitor(key, intervalMS, windowSec, a.processGPUContext)
+}
+
+// GetProcessMonitor 增量拉取监听数据：只返回 since（Unix 毫秒）之后的采样点。
+// 前端按窗口自行裁剪，避免每秒回传整段 1 小时历史。
+func (a *App) GetProcessMonitor(since int64) processes.MonitorData {
+	if a.procs == nil {
+		return processes.MonitorData{
+			State:  processes.MonitorState{Message: "进程采集服务未初始化"},
+			Points: []processes.MonitorPoint{},
+		}
+	}
+	return a.procs.MonitorData(since)
+}
+
+// StopProcessMonitor 停止后台采样并清空历史（关闭监听抽屉时调用）。
+func (a *App) StopProcessMonitor() processes.MonitorState {
+	if a.procs == nil {
+		return processes.MonitorState{Message: "进程采集服务未初始化"}
+	}
+	return a.procs.StopMonitor()
+}
+
 // processGPUContext 把 gpu.Snapshot 转成进程聚合所需的上下文。
 //
 // gpu.Snapshot 自身带 800ms 节流，多个页面同时轮询时只会有一次真实采样；
