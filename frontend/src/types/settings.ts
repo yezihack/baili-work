@@ -32,6 +32,20 @@ export interface AISettings {
   candidates: AICandidate[]
 }
 
+/** 单个候选的连通性测试结果（设置页逐条测试 / 一键测试全部共用） */
+export interface AITestResult {
+  /** 候选在列表中的原始下标，便于前端对回到对应行 */
+  index: number
+  /** 候选名（留空时为模型 ID） */
+  name: string
+  /** 模型标识 */
+  model: string
+  /** 连通是否正常 */
+  ok: boolean
+  /** 正常时为回复摘要；失败时为错误原因 */
+  message: string
+}
+
 /** 候选模型当前的限速状态（后端进程内存，重启应用后清空） */
 export interface AIModelStatus {
   index: number

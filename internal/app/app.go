@@ -1018,6 +1018,61 @@ func (a *App) TestAISettings(s AppSettings) (string, error) {
 	return reply, nil
 }
 
+// TestAICandidate 用当前表单的候选配置测试单个模型连通性（不依赖是否已保存）。
+//
+// index 为候选在表单列表中的下标；这样用户可以在「保存设置」之前，单独验证某一档
+// 密钥与地址是否正确，而不必像 TestAISettings 那样按列表顺序只测到第一个可用模型。
+func (a *App) TestAICandidate(index int, s AppSettings) (AITestResult, error) {
+	res := AITestResult{Index: index}
+	if index < 0 || index >= len(s.AI.Candidates) {
+		res.Message = "候选下标越界"
+		return res, nil
+	}
+	c := s.AI.Candidates[index]
+	name := strings.TrimSpace(c.Name)
+	if name == "" {
+		name = strings.TrimSpace(c.Model)
+	}
+	if name == "" {
+		name = fmt.Sprintf("模型 %d", index+1)
+	}
+	ep := ai.Endpoint{
+		Name:  name,
+		Index: index,
+		Config: config.AI{
+			Enabled:    true,
+			Protocol:   c.Protocol,
+			BaseURL:    c.BaseURL,
+			APIKey:     c.APIKey,
+			Model:      c.Model,
+			TimeoutSec: s.AI.TimeoutSec,
+		},
+	}
+	return a.testSingleEndpoint(ep, s.AI.TimeoutSec), nil
+}
+
+// TestAllAICandidates 并行测试所有已配置候选的连通性，逐条返回结果。
+//
+// 空行（model / baseURL / apiKey 全空）由 aiEndpoints 跳过，不计入结果；
+// 各候选独立上下文与超时，互不阻塞，整体耗时约等于最慢的一档而非累加。
+func (a *App) TestAllAICandidates(s AppSettings) ([]AITestResult, error) {
+	eps := a.aiEndpoints(s.AI)
+	if len(eps) == 0 {
+		return nil, fmt.Errorf("请至少配置一个模型")
+	}
+	results := make([]AITestResult, len(eps))
+	var wg sync.WaitGroup
+	for pos, ep := range eps {
+		wg.Add(1)
+		go func(pos int, ep ai.Endpoint) {
+			defer wg.Done()
+			results[pos] = a.testSingleEndpoint(ep, s.AI.TimeoutSec)
+		}(pos, ep)
+	}
+	wg.Wait()
+	return results, nil
+}
+
 // AIModelStatus 设置页展示的候选模型状态。
 type AIModelStatus struct {
 	Index         int    `json:"index"`
@@ -1026,6 +1081,48 @@ type AIModelStatus struct {
 	Available     bool   `json:"available"`
 	CooldownUntil string `json:"cooldownUntil"`
 	Reason        string `json:"reason"`
+}
+
+// AITestResult 单个候选的连通性测试结果。
+//
+// 设置页「每个候选旁测试」与「一键测试所有模型」共用：ok 为 true 表示连通正常，
+// 失败原因放在 Message 中（不通过 error 返回），便于批量测试时逐条展示各自结果，
+// 而不是被第一条失败中断。
+type AITestResult struct {
+	Index   int    `json:"index"`
+	Name    string `json:"name"`
+	Model   string `json:"model"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// testSingleEndpoint 用临时客户端测试单个端点连通性。
+//
+// 不写入主 Router 的冷却表——测试连接不应把生产模型临时下线；
+// 返回结构里带上候选名，便于前端逐条回显。
+func (a *App) testSingleEndpoint(ep ai.Endpoint, timeoutSec int) AITestResult {
+	res := AITestResult{Index: ep.Index, Name: ep.Name, Model: ep.Config.Model}
+	client, err := ai.New(ep.Config)
+	if err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	sec := timeoutSec
+	if sec <= 0 {
+		sec = 60 // 与 ai.timeout() 默认值一致，避免 0 秒超时
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sec)*time.Second)
+	defer cancel()
+	reply, err := client.Chat(ctx, []ai.Message{
+		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},
+	})
+	if err != nil {
+		res.Message = err.Error()
+		return res
+	}
+	res.OK = true
+	res.Message = reply
+	return res
 }
 
 // GetAIModelStatus 返回每个候选当前的可用 / 冷却状态。

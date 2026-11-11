@@ -110,8 +110,16 @@ export function SetFavoriteNote(arg1, arg2) {
   return window['go']['app']['App']['SetFavoriteNote'](arg1, arg2);
 }
 
+export function TestAICandidate(arg1, arg2) {
+  return window['go']['app']['App']['TestAICandidate'](arg1, arg2);
+}
+
 export function TestAISettings(arg1) {
   return window['go']['app']['App']['TestAISettings'](arg1);
+}
+
+export function TestAllAICandidates(arg1) {
+  return window['go']['app']['App']['TestAllAICandidates'](arg1);
 }
 
 export function TodoAdd(arg1, arg2) {

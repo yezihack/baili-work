@@ -15,17 +15,29 @@ import { ElMessage } from 'element-plus'
 import {
   getSettings,
   saveSettings,
-  testAISettings,
+  testAICandidate,
+  testAllAICandidates,
   fillPendingInterpretations,
   getAIModelStatus,
   clearAICooldowns,
 } from '@/api/backend'
-import { AI_PROTOCOLS, type AICandidate, type AIModelStatus, type AppSettings } from '@/types/settings'
+import {
+  AI_PROTOCOLS,
+  type AICandidate,
+  type AIModelStatus,
+  type AITestResult,
+  type AppSettings,
+} from '@/types/settings'
 
 const loading = ref(false)
 const saving = ref(false)
-const testing = ref(false)
+const testingAll = ref(false)
 const clearing = ref(false)
+
+/** 各候选单独的测试进行中状态（按下标，支持同时测多个） */
+const candidateTesting = reactive<Record<number, boolean>>({})
+/** 各候选最近一次连通性测试结果（按下标） */
+const testResults = reactive<Record<number, AITestResult>>({})
 
 const form = reactive<AppSettings>({
   ai: {
@@ -82,6 +94,45 @@ function coolingReason(i: number): string {
 
 const cooldownCount = computed(() => aiStatuses.value.filter((s) => !s.available).length)
 
+/** 已配置（非空）的候选数——即「接入了多少个模型」 */
+const configuredCount = computed(() =>
+  form.ai.candidates.filter((c) => c.model.trim() || c.baseURL.trim() || c.apiKey.trim()).length,
+)
+
+/** 当前可用（未处于限速冷却）的已配置候选数 */
+const availableCount = computed(() => {
+  let n = 0
+  form.ai.candidates.forEach((c, i) => {
+    const configured = c.model.trim() || c.baseURL.trim() || c.apiKey.trim()
+    if (!configured) return
+    const st = statusOf(i)
+    if (!st || st.available) n++
+  })
+  return n
+})
+
+// 环形图几何参数
+const donutR = 52
+const donutW = 14
+const donutC = 2 * Math.PI * donutR
+const availLen = computed(() =>
+  configuredCount.value === 0 ? 0 : (availableCount.value / configuredCount.value) * donutC,
+)
+const availDash = computed(() => `${availLen.value} ${donutC}`)
+const unavailLen = computed(() => donutC - availLen.value)
+const unavailDash = computed(() => `${unavailLen.value} ${donutC}`)
+
+function isConfigured(i: number): boolean {
+  const c = form.ai.candidates[i]
+  return !!(c && (c.model.trim() || c.baseURL.trim() || c.apiKey.trim()))
+}
+
+/** 增删 / 调整候选顺序后，旧的下标映射失效，清空逐条测试结果与进行中标记 */
+function resetTestResults(): void {
+  for (const k of Object.keys(testResults)) delete testResults[+k]
+  for (const k of Object.keys(candidateTesting)) delete candidateTesting[+k]
+}
+
 async function refreshStatus(): Promise<void> {
   try {
     aiStatuses.value = await getAIModelStatus()
@@ -115,12 +166,14 @@ function addCandidate(): void {
   form.ai.candidates.push(newCandidate())
   // 下标变化后旧状态不再对应，清空避免错行标注
   aiStatuses.value = []
+  resetTestResults()
 }
 
 function removeCandidate(i: number): void {
   form.ai.candidates.splice(i, 1)
   if (form.ai.candidates.length === 0) form.ai.candidates.push(newCandidate())
   aiStatuses.value = []
+  resetTestResults()
 }
 
 function moveCandidate(i: number, delta: number): void {
@@ -129,6 +182,7 @@ function moveCandidate(i: number, delta: number): void {
   if (j < 0 || j >= list.length) return
   ;[list[i], list[j]] = [list[j], list[i]]
   aiStatuses.value = []
+  resetTestResults()
 }
 
 async function onSave(): Promise<void> {
@@ -148,20 +202,59 @@ async function onSave(): Promise<void> {
   }
 }
 
-/** 测试连通性：按候选顺序发一个最小请求；若第一个被限速会自动切换，返回实际使用的模型名 */
-async function onTest(): Promise<void> {
-  if (!form.ai.candidates.some((c) => c.apiKey.trim())) {
-    ElMessage.warning('请至少为一个模型填写 API Key')
+/** 测试单个候选的连通性（只测当前这一档，不论是否已保存） */
+async function onTestCandidate(i: number): Promise<void> {
+  if (!isConfigured(i)) {
+    ElMessage.warning('请先填写该模型的 Base URL / 模型 / API Key 再测试')
     return
   }
-  testing.value = true
+  candidateTesting[i] = true
   try {
-    const reply = await testAISettings(form)
-    ElMessage.success('连接正常：' + reply.slice(0, 60))
+    const r = await testAICandidate(i, form)
+    testResults[i] = r
+    if (r.ok) {
+      ElMessage.success(`「${r.name}」连接正常`)
+    } else {
+      ElMessage.error(`「${r.name}」连接失败：${r.message}`)
+    }
   } catch (err) {
-    ElMessage.error('连接失败：' + (err instanceof Error ? err.message : String(err)))
+    testResults[i] = {
+      index: i,
+      name: form.ai.candidates[i]?.name || `模型 ${i + 1}`,
+      model: '',
+      ok: false,
+      message: err instanceof Error ? err.message : String(err),
+    }
+    ElMessage.error('测试失败：' + (err instanceof Error ? err.message : String(err)))
   } finally {
-    testing.value = false
+    candidateTesting[i] = false
+  }
+}
+
+/** 一键测试所有已配置候选的连通性，逐条回显结果 */
+async function onTestAll(): Promise<void> {
+  if (configuredCount.value === 0) {
+    ElMessage.warning('请至少配置一个模型')
+    return
+  }
+  testingAll.value = true
+  try {
+    const results = await testAllAICandidates(form)
+    for (const r of results) {
+      testResults[r.index] = r
+    }
+    const ok = results.filter((r) => r.ok).length
+    const fail = results.length - ok
+    if (fail === 0) {
+      ElMessage.success(`全部 ${ok} 个模型连接正常`)
+    } else {
+      ElMessage.warning(`${ok} 个正常，${fail} 个失败；详情见各候选下方`)
+    }
+    await refreshStatus()
+  } catch (err) {
+    ElMessage.error('测试失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    testingAll.value = false
   }
 }
 
@@ -248,6 +341,48 @@ onMounted(load)
             单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
           </p>
 
+          <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
+          <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-white/10 bg-shell-950 p-4">
+            <div class="relative h-[120px] w-[120px] shrink-0">
+              <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
+                <circle cx="60" cy="60" :r="donutR" fill="none" stroke="#334155" :stroke-width="donutW" />
+                <circle
+                  v-if="configuredCount > 0"
+                  cx="60" cy="60" :r="donutR" fill="none"
+                  stroke="#22c55e" :stroke-width="donutW" :stroke-dasharray="availDash"
+                  :stroke-linecap="availableCount === configuredCount ? 'butt' : 'round'"
+                />
+                <circle
+                  v-if="configuredCount > 0 && availableCount < configuredCount"
+                  cx="60" cy="60" :r="donutR" fill="none"
+                  stroke="#f59e0b" :stroke-width="donutW" :stroke-dasharray="unavailDash"
+                  :stroke-dashoffset="availLen" stroke-linecap="round"
+                />
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span class="text-lg font-semibold text-slate-100">{{ availableCount }}/{{ configuredCount }}</span>
+                <span class="text-[10px] text-slate-400">可用</span>
+              </div>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
+                <div><span class="text-slate-400">接入模型：</span><span class="font-medium text-slate-200">{{ configuredCount }} 个</span></div>
+                <div><span class="text-slate-400">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
+                <div v-if="configuredCount - availableCount > 0">
+                  <span class="text-slate-400">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
+                </div>
+              </div>
+              <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+                「可用」按限速冷却状态实时统计（无需联网）；点右侧按钮可主动验证每个模型的真实连通性。
+              </p>
+              <div class="mt-3">
+                <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">
+                  {{ testingAll ? '测试中…' : '一键测试所有模型连通性' }}
+                </el-button>
+              </div>
+            </div>
+          </div>
+
           <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <el-form label-position="top">
               <el-form-item label="超时（秒，所有模型共用）">
@@ -293,11 +428,27 @@ onMounted(load)
                     :disabled="i === form.ai.candidates.length - 1"
                     @click="moveCandidate(i, 1)"
                   >↓</el-button>
+                  <el-button
+                    size="small"
+                    text
+                    :disabled="candidateTesting[i]"
+                    :loading="candidateTesting[i]"
+                    @click="onTestCandidate(i)"
+                  >测试连接</el-button>
                   <el-button size="small" text type="danger" @click="removeCandidate(i)">删除</el-button>
                 </div>
               </div>
               <div v-if="isCooling(i)" class="mb-2 text-[11px] leading-relaxed text-amber-400">
                 {{ coolingReason(i) }} —— 已暂时跳过，{{ coolingUntil(i) }} 自动恢复；批量补全会直接使用其它可用模型。
+              </div>
+
+              <div
+                v-if="testResults[i]"
+                class="mb-2 text-[11px] leading-relaxed"
+                :class="testResults[i].ok ? 'text-emerald-400' : 'text-rose-400'"
+              >
+                <template v-if="testResults[i].ok">✓ 连接正常</template>
+                <template v-else>✗ 连接失败：{{ testResults[i].message }}</template>
               </div>
 
               <el-form label-position="top" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
@@ -337,8 +488,7 @@ onMounted(load)
 
           <div class="mt-3 flex flex-wrap items-center gap-3">
             <el-button size="small" @click="addCandidate">+ 添加模型</el-button>
-            <el-button size="small" :loading="testing" @click="onTest">测试连接</el-button>
-            <span class="text-xs text-slate-500">按列表顺序优先，遇到 429 自动切换并临时下线。</span>
+            <span class="text-xs text-slate-500">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
           </div>
 
           <p class="mt-2 text-[11px] leading-relaxed text-slate-500">

@@ -92,6 +92,26 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class AITestResult {
+	    index: number;
+	    name: string;
+	    model: string;
+	    ok: boolean;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AITestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.index = source["index"];
+	        this.name = source["name"];
+	        this.model = source["model"];
+	        this.ok = source["ok"];
+	        this.message = source["message"];
+	    }
+	}
 	export class AppSettings {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
