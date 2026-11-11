@@ -62,8 +62,11 @@ tar xzf duckdb-shared-libs-windows-amd64.tar.gz -C . duckdb.dll duckdb.lib
 3. `D:\duckdb`
 4. `%LOCALAPPDATA%\duckdb`
 
-> 找到后走动态库模式：`dev.ps1` 把该目录加入 PATH，`make dev` 把 `duckdb.dll`
-> 拷到 `build/bin/`，两者都是为了让运行时能加载到 DLL。
+> 找到后走动态库模式：`dev.ps1` 会把该目录加入 PATH（供链接期与 `go test` 用），
+> 并且**无论 DLL 在哪个目录、无论 dev 还是 build 模式**，都会额外把 `duckdb.dll`
+> 复制到 `build/bin/`（exe 同目录）。这一步是必须的：双击 exe 时不会继承脚本的 PATH，
+> Windows 加载器只在「exe 同目录 → 系统目录 → PATH」里找 DLL。
+> `Makefile` 的 `dev` / `build-duckdb-dll` / `package` 也会复制，且失败会直接报错。
 
 ### 3. 准备 C 编译器
 
@@ -119,15 +122,38 @@ make build-duckdb
 ## 命令速查
 
 ```cmd
+dev.cmd                 :: 开发模式
+dev.cmd build           :: 构建正式版（duckdb.dll 自动落到 build/bin）
+dev.cmd build run       :: 构建后运行
+build.cmd               :: 双击构建（等同 dev.cmd build）
+build.cmd nsis          :: 构建并生成 NSIS 安装包（需 makensis）
 make dev                :: 自动检测（动态库 → 静态库 → stub）
 make dev-noduckdb       :: 强制 stub 构建
 make build              :: 正式版，不含 DuckDB（无需 C 工具链）
 make build-duckdb       :: 正式版，静态库（需 gcc ≤ 15）
 make build-duckdb-dll   :: 正式版，动态库（并把 duckdb.dll 拷到 build/bin/）
+make package            :: NSIS 安装包（动态库版，安装包内含 duckdb.dll，需 makensis）
 ```
 
-> `make dev` 与 `make build-duckdb-dll` 都会从「根目录优先、D 盘兜底」的目录取 DLL，
-> 并在构建时拷一份到 `build/bin/`，避免运行时报 `0xc0000135`。
+> 所有动态库构建路径都会把 `duckdb.dll` 拷到 `build/bin/`，
+> 所以 `build/bin/` 整个目录直接分发即可，不用手工放 DLL、也不用改 PATH。
+> **单独只拷贝 exe 会再次触发 `0xc0000135`**。
+
+### NSIS 安装包
+
+`build/windows/installer/project.nsi` 在 `!insertmacro wails.files` 之后，
+把 `duckdb.dll` 一起装到 `$INSTDIR`（与 exe 同目录），卸载时随 `RMDir /r $INSTDIR` 删除：
+
+```nsis
+File /nonfatal "..\..\bin\duckdb.dll"
+```
+
+- `wails build -nsis` 在**编译期**读取该文件，因此 `dev.ps1` / `make package` 会在构建**之前**
+  先把 DLL 部署到 `build/bin`；直接手工敲 `wails build -nsis` 前也要先跑过一次构建，
+  否则安装包里会缺 DLL。
+- `/nonfatal` 让不含 DuckDB 的 stub 构建也能正常编译安装包。
+- 需要本机安装 **NSIS 3.x**（`makensis` 在 PATH 中）。`build.cmd nsis` 与 `make package`
+  是推荐入口，它们会先部署 DLL 再打安装包。
 
 ---
 
@@ -138,7 +164,7 @@ make build-duckdb-dll   :: 正式版，动态库（并把 duckdb.dll 拷到 buil
 | `exec: "gcc": executable file not found` | gcc 不在 PATH，也不在常见本地目录（`D:\msys64\ucrt64\bin` 等） |
 | `undefined reference to __emutls_v._ZSt11__once_call` | 用了静态库 + gcc 16。改用动态库（方案 A） |
 | 链接报 `cannot find -lduckdb` | 动态库模式缺 `CGO_LDFLAGS`；确认项目根目录（或兜底目录）的 `duckdb.lib` 与 `duckdb.dll` 同目录存在 |
-| 运行时 `0xc0000135`（DLL 找不到） | `duckdb.dll` 不在 exe 同目录也不在 PATH；用 `dev.cmd`（会加 PATH），或 `make dev` / `make build-duckdb-dll`（会拷到 `build/bin/`） |
+| 运行时 `0xc0000135`（DLL 找不到） | `duckdb.dll` 不在 exe 同目录。用 `dev.cmd` / `build.cmd` / `make dev` / `make build-duckdb-dll` 重新构建一次（会自动拷到 `build/bin/`）；单独分发 exe 时必须连 `duckdb.dll` 一起带上 |
 | `unsupported Scan ... []interface {} into type *[]string` | DuckDB 的 `VARCHAR[]` 列不能直接扫进 `*[]string`，需扫进 `**[]any` 后转换（见 `internal/trendshift/duckdb_source.go` 的 `anySliceToStrings`） |
 | 启动后仍提示「未启用 DuckDB」 | 控制台没有「检测到 DuckDB 动态库」那行；看脚本的检测输出 |
 

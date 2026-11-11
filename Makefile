@@ -11,6 +11,8 @@
 #       Windows: TDM-GCC / MSYS2 (gcc)   macOS: clang   Linux: gcc
 #   - 动态库模式：duckdb.dll + duckdb.lib 优先放项目根目录（不入库，见 .gitignore），
 #     找不到时回退本机 D:/tools/duckdb-dll。
+#     构建时 duckdb.dll 必须同时落到 build/bin（与 exe 同目录），
+#     否则双击 exe 时 Windows 加载器找不到 DLL，报 0xc0000135。
 
 APP_NAME := workbench
 BUILD_DIR := build/bin
@@ -26,7 +28,7 @@ DUCKDB_DLL_SRC  := D:/tools/duckdb-dll/duckdb.dll
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help dev dev-noduckdb build build-duckdb build-duckdb-dll frontend build-only bindings tidy vet fmt typecheck clean run
+.PHONY: help dev dev-noduckdb build build-duckdb build-duckdb-dll package frontend build-only bindings tidy vet fmt typecheck clean run
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -34,8 +36,8 @@ help: ## 显示可用命令
 dev: ## 开发模式（前端热重载；自动检测 DuckDB 链接方式）
 	@if [ -f "$(DUCKDB_DLL_SRC)" ]; then \
 		echo "检测到 DuckDB 动态库：$(DUCKDB_LIB_DIR)（使用 -tags 'duckdb duckdb_use_lib'）"; \
-		mkdir -p build/bin 2>/dev/null || true; \
-		cp "$(DUCKDB_DLL_SRC)" build/bin/duckdb.dll 2>/dev/null || true; \
+		mkdir -p build/bin || exit 1; \
+		cp "$(DUCKDB_DLL_SRC)" build/bin/duckdb.dll || { echo "错误：无法复制 duckdb.dll 到 build/bin（双击 exe 会报 0xc0000135）"; exit 1; }; \
 		CGO_ENABLED=1 CGO_LDFLAGS="-L$(DUCKDB_LIB_DIR) -lduckdb" wails dev -tags "duckdb duckdb_use_lib"; \
 	elif command -v gcc >/dev/null 2>&1 && [ "$$(gcc -dumpversion | cut -d. -f1)" -le 15 ]; then \
 		echo "检测到 gcc（$$(gcc -dumpversion)），使用静态库"; \
@@ -57,8 +59,13 @@ build-duckdb: ## 构建含 DuckDB（CGO）的正式程序，需 C 工具链（TD
 	CGO_ENABLED=1 wails build -tags duckdb
 
 build-duckdb-dll: ## 构建含 DuckDB 的正式程序（动态库版，任何 gcc 均可）
+	@mkdir -p build/bin && cp "$(DUCKDB_DLL_SRC)" build/bin/duckdb.dll
 	CGO_ENABLED=1 CGO_LDFLAGS="-L$(DUCKDB_LIB_DIR) -lduckdb" wails build -tags "duckdb duckdb_use_lib"
-	cp "$(DUCKDB_DLL_SRC)" build/bin/duckdb.dll 2>/dev/null || true
+	@test -f build/bin/duckdb.dll || { echo "错误：build/bin/duckdb.dll 丢失，请检查复制步骤"; exit 1; }
+
+package: ## 生成 NSIS 安装包（动态库版，自动带上 duckdb.dll；需 makensis）
+	@mkdir -p build/bin && cp "$(DUCKDB_DLL_SRC)" build/bin/duckdb.dll
+	CGO_ENABLED=1 CGO_LDFLAGS="-L$(DUCKDB_LIB_DIR) -lduckdb" wails build -nsis -tags "duckdb duckdb_use_lib"
 
 frontend: ## 安装前端依赖
 	cd frontend && npm install

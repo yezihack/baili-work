@@ -1,0 +1,49 @@
+@echo off
+REM workbench one-click build entry (double-click).
+REM Delegates to dev.cmd / dev.ps1, which handles CGO + DuckDB DLL deployment.
+REM
+REM Usage:
+REM   build.cmd         build only
+REM   build.cmd run     build, then run workbench.exe
+REM   build.cmd nsis    build and produce NSIS installer (needs makensis)
+
+setlocal
+
+set "EXTRA_ARG=%~1"
+
+echo.
+echo ========================================
+echo   workbench build
+echo ========================================
+echo.
+
+if /i "%EXTRA_ARG%"=="run" (
+    call "%~dp0dev.cmd" build run
+    goto :result
+)
+if /i "%EXTRA_ARG%"=="nsis" (
+    call "%~dp0dev.cmd" build nsis
+    goto :result
+)
+call "%~dp0dev.cmd" build
+
+:result
+set "EXIT_CODE=%ERRORLEVEL%"
+
+if %EXIT_CODE% neq 0 (
+    echo.
+    echo [ERROR] build failed: %EXIT_CODE%
+    echo Press any key to exit ...
+    pause >nul
+    exit /b %EXIT_CODE%
+)
+
+echo.
+echo [OK] build finished.
+echo.
+if /i not "%EXTRA_ARG%"=="run" (
+    echo Press any key to exit ...
+    pause >nul
+)
+
+endlocal

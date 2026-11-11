@@ -88,6 +88,12 @@ Section
 
     !insertmacro wails.files
 
+    # DuckDB DLL: the CGO-built exe needs duckdb.dll next to it at load time.
+    # Windows only searches the exe dir / system dirs / PATH, not the project root.
+    # Build scripts deploy it to build/bin BEFORE wails build, so NSIS can pick it up.
+    # /nonfatal keeps stub builds (no DuckDB) compilable when the file is absent.
+    File /nonfatal "..\..\bin\duckdb.dll"
+
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
