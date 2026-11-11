@@ -26,6 +26,10 @@ export function FillPendingInterpretations(arg1) {
   return window['go']['app']['App']['FillPendingInterpretations'](arg1);
 }
 
+export function FillProcessNamesZh() {
+  return window['go']['app']['App']['FillProcessNamesZh']();
+}
+
 export function GetAIModelStatus() {
   return window['go']['app']['App']['GetAIModelStatus']();
 }
@@ -48,6 +52,10 @@ export function GetMenuTree() {
 
 export function GetProcessMonitor(arg1) {
   return window['go']['app']['App']['GetProcessMonitor'](arg1);
+}
+
+export function GetProcessNameStatus() {
+  return window['go']['app']['App']['GetProcessNameStatus']();
 }
 
 export function GetProcessSnapshot() {

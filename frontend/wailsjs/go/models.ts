@@ -639,6 +639,26 @@ export namespace app {
 	        this.errors = source["errors"];
 	    }
 	}
+	export class ProcessNameStatus {
+	    aiEnabled: boolean;
+	    builtinCount: number;
+	    cachedCount: number;
+	    pendingCount: number;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessNameStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.aiEnabled = source["aiEnabled"];
+	        this.builtinCount = source["builtinCount"];
+	        this.cachedCount = source["cachedCount"];
+	        this.pendingCount = source["pendingCount"];
+	        this.message = source["message"];
+	    }
+	}
 	
 
 }
@@ -1077,6 +1097,8 @@ export namespace processes {
 	    key: string;
 	    name: string;
 	    executable: string;
+	    nameZh: string;
+	    nameEn: string;
 	    processCount: number;
 	    cpuPercent: number;
 	    memoryBytes: number;
@@ -1098,6 +1120,8 @@ export namespace processes {
 	        this.key = source["key"];
 	        this.name = source["name"];
 	        this.executable = source["executable"];
+	        this.nameZh = source["nameZh"];
+	        this.nameEn = source["nameEn"];
 	        this.processCount = source["processCount"];
 	        this.cpuPercent = source["cpuPercent"];
 	        this.memoryBytes = source["memoryBytes"];

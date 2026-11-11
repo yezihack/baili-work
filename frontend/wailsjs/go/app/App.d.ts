@@ -21,6 +21,8 @@ export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
 
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
+export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;
+
 export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 
 export function GetBootstrap():Promise<app.Bootstrap>;
@@ -32,6 +34,8 @@ export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 export function GetMenuTree():Promise<Array<navigation.Node>>;
 
 export function GetProcessMonitor(arg1:number):Promise<processes.MonitorData>;
+
+export function GetProcessNameStatus():Promise<app.ProcessNameStatus>;
 
 export function GetProcessSnapshot():Promise<processes.Snapshot>;
 

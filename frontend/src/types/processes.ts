@@ -46,6 +46,10 @@ export interface ProcessApp {
   key: string
   name: string
   executable: string
+  /** 中文标注（内置字典 / 本地缓存 / AI 补全），查不到时为空字符串，界面留白 */
+  nameZh: string
+  /** 英文全称，仅内置字典提供，用于 tooltip 补充；可能为空 */
+  nameEn: string
   processCount: number
   cpuPercent: number
   memoryBytes: number
@@ -123,4 +127,21 @@ export interface ProcessMonitorState {
 export interface ProcessMonitorData {
   state: ProcessMonitorState
   points: ProcessMonitorPoint[]
+}
+
+// ---------------------------------------------------------------------------
+// 进程名称中文标注
+// ---------------------------------------------------------------------------
+
+/** GetProcessNameStatus / FillProcessNamesZh 的返回 */
+export interface ProcessNameStatus {
+  aiEnabled: boolean
+  /** 内置字典条目数 */
+  builtinCount: number
+  /** AI 已补全并缓存的条目数 */
+  cachedCount: number
+  /** 后台待补队列长度 */
+  pendingCount: number
+  /** 面向用户的状态说明（含 AI 未配置 / 补全失败的原因） */
+  message: string
 }

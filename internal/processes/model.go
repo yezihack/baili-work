@@ -110,9 +110,14 @@ type ProcessDetail struct {
 // 各项占用是该软件下所有 PID 之和；GPUPercent 相加后封顶 100（与 GPU 监控页
 // 的口径一致，避免多个引擎实例叠加出现 >100%）。
 type AppRow struct {
-	Key                string          `json:"key"`
-	Name               string          `json:"name"`
-	Executable         string          `json:"executable"`
+	Key        string `json:"key"`
+	Name       string `json:"name"`
+	Executable string `json:"executable"`
+	// NameZh 中文标注（如 dwm.exe → 桌面窗口管理器），由 app 层按三层解析补齐：
+	// 内置字典 → 本地缓存 → AI 批量补全；三者都查不到时为空字符串，前端留白。
+	// NameEn 是英文全称，仅内置字典提供，用作 tooltip 补充。
+	NameZh             string          `json:"nameZh"`
+	NameEn             string          `json:"nameEn"`
 	ProcessCount       int             `json:"processCount"`
 	CPUPercent         float64         `json:"cpuPercent"`
 	MemoryBytes        uint64          `json:"memoryBytes"`

@@ -10,6 +10,7 @@ import type {
   ProcessDetail,
   ProcessMonitorPoint,
   ProcessMonitorState,
+  ProcessNameStatus,
   ProcessSnapshot,
   ProcessTotals,
 } from '@/types/processes'
@@ -53,7 +54,41 @@ const SEEDS: Seed[] = [
   { name: 'audiodg.exe', count: 1, pid: 13020, cpu: 0.5, memMB: 60, vramMB: 0, gpu: 0, path: 'C:\\Windows\\System32\\audiodg.exe' },
   { name: 'csrss.exe', count: 2, pid: 700, cpu: 0.3, memMB: 40, vramMB: 0, gpu: 0, path: 'C:\\Windows\\System32\\csrss.exe' },
   { name: 'System', count: 1, pid: 4, cpu: 0.6, memMB: 0, vramMB: 0, gpu: 0, path: '', restricted: true },
+  // 两个「陌生」软件故意不给名称，用来预览「未配置 AI → 中文标注留白」的效果
+  { name: 'acme-helper.exe', count: 1, pid: 40200, cpu: 0.4, memMB: 96, vramMB: 0, gpu: 0, path: 'C:\\Program Files\\Acme\\acme-helper.exe' },
+  { name: 'mysteryd.exe', count: 1, pid: 40310, cpu: 0.2, memMB: 48, vramMB: 0, gpu: 0, path: 'C:\\Program Files\\Mystery\\mysteryd.exe' },
 ]
+
+/** 模拟 Go 侧内置字典；未列出的映像名在预览里留空（等价于 AI 未配置） */
+const PREVIEW_NAMES: Record<string, { zh: string; en: string }> = {
+  'msedge.exe': { zh: '微软 Edge 浏览器', en: 'Microsoft Edge' },
+  'code.exe': { zh: 'VS Code 编辑器', en: 'Visual Studio Code' },
+  'llama.exe': { zh: 'llama.cpp 本地推理服务', en: 'llama.cpp Server' },
+  'workbench.exe': { zh: 'WorkBuddy 工作台', en: 'Workbench' },
+  'chrome.exe': { zh: '谷歌浏览器', en: 'Google Chrome' },
+  'dwm.exe': { zh: '桌面窗口管理器', en: 'Desktop Window Manager' },
+  'wechat.exe': { zh: '微信', en: 'WeChat' },
+  'windowsterminal.exe': { zh: 'Windows 终端', en: 'Windows Terminal' },
+  'explorer.exe': { zh: 'Windows 资源管理器', en: 'Windows Explorer' },
+  'nvcontainer.exe': { zh: 'NVIDIA 容器服务', en: 'NVIDIA Container' },
+  'searchindexer.exe': { zh: 'Windows 搜索索引器', en: 'Microsoft Windows Search Indexer' },
+  'svchost.exe': { zh: 'Windows 服务宿主', en: 'Service Host' },
+  'msmpeng.exe': { zh: 'Microsoft Defender 反恶意软件服务', en: 'Microsoft Defender Antimalware Service' },
+  'audiodg.exe': { zh: '音频设备图形隔离', en: 'Windows Audio Device Graph Isolation' },
+  'csrss.exe': { zh: '客户端服务器运行时', en: 'Client Server Runtime Process' },
+  'system': { zh: '系统', en: 'System' },
+}
+
+/** 与预览快照配套的中文标注状态（预览模式统一假装未配置 AI） */
+export function previewProcessNameStatus(): ProcessNameStatus {
+  return {
+    aiEnabled: false,
+    builtinCount: Object.keys(PREVIEW_NAMES).length,
+    cachedCount: 0,
+    pendingCount: 2,
+    message: '未配置或未启用 AI，未内置的名称留空（浏览器预览数据）',
+  }
+}
 
 /** 以绝对时间为自变量的平滑波，保证每秒刷新时数值是连续滚动而非整体乱跳 */
 function wave(t: number, seed: number): number {
@@ -101,10 +136,13 @@ function buildApps(now: number): ProcessApp[] {
     const privateBytes = processes.reduce((s, p) => s + p.privateBytes, 0)
     const dedicatedUsedBytes = processes.reduce((s, p) => s + p.dedicatedUsedBytes, 0)
     const sharedUsedBytes = processes.reduce((s, p) => s + p.sharedUsedBytes, 0)
+    const nameInfo = PREVIEW_NAMES[seed.name.toLowerCase()]
     return {
       key: seed.name.toLowerCase(),
       name: seed.name.replace(/\.exe$/i, ''),
       executable: seed.name,
+      nameZh: nameInfo?.zh ?? '',
+      nameEn: nameInfo?.en ?? '',
       processCount: processes.length,
       cpuPercent,
       memoryBytes,

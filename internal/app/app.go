@@ -45,6 +45,9 @@ type App struct {
 	// procs 进程资源采集服务：CPU / 内存由它自己采，显存来自 gpu 的按 PID 数据，
 	// 在 GetProcessSnapshot 里按 PID 合并成软件视图。
 	procs *processes.Service
+	// names 进程中文标注解析器：内置字典 + 本地缓存 + 后台 AI 批量补全。
+	// 与 procs 解耦，AI 请求失败不会影响进程占用采集。
+	names *processNameResolver
 	// store 统一 SQLite 库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
 	// 为 nil 时 AI 配置降级为只读配置文件，TODO / 收藏同样不可用。
 	store *store.Store
@@ -81,7 +84,7 @@ func New(
 	todoSvc *todo.Service,
 	favSvc *favorites.Service,
 ) *App {
-	return &App{
+	a := &App{
 		cfg:   cfg,
 		log:   log,
 		nav:   nav,
@@ -93,6 +96,9 @@ func New(
 		todo:  todoSvc,
 		fav:   favSvc,
 	}
+	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
+	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath, a.aiClient, a.aiTimeout)
+	return a
 }
 
 // Startup Wails 启动回调，保存 context 以便调用 runtime 能力。
@@ -119,6 +125,10 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.autoRefreshStop != nil {
 		close(a.autoRefreshStop)
 		a.autoRefreshStop = nil
+	}
+	// 后台 AI 补全会读 SQLite 里的密钥，必须在 store.Close 之前先停掉
+	if a.names != nil {
+		a.names.Close()
 	}
 	// 后台监听会持续调用 GPU 计数器，必须在释放 PDH 句柄之前先停掉
 	if a.procs != nil {

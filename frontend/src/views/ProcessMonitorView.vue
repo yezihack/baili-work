@@ -18,11 +18,18 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import EChart from '@/components/workbench/EChart.vue'
 import ProcessMonitorDrawer from '@/components/workbench/ProcessMonitorDrawer.vue'
-import { fetchProcessSnapshot, isWailsRuntime, logger } from '@/api/backend'
+import {
+  fetchProcessNameStatus,
+  fetchProcessSnapshot,
+  fillProcessNamesZh,
+  isWailsRuntime,
+  logger,
+} from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
   ProcessApp,
   ProcessDetail,
+  ProcessNameStatus,
   ProcessSnapshot,
   ShareItem,
 } from '@/types/processes'
@@ -93,6 +100,10 @@ const selectedKey = ref('')
 const monitorOpen = ref(false)
 const monitorKey = ref('')
 const monitorLabel = ref('')
+/** 中文标注解析状态（内置 / 缓存 / 待补），低频拉取，不随 2 秒快照轮询 */
+const nameStatus = ref<ProcessNameStatus | null>(null)
+const fillingNames = ref(false)
+let lastNameStatusAt = 0
 /** 名称优先取实时快照，快照还没到位时退回点击时记下的标签 */
 const monitorName = computed(
   () => apps.value.find((a) => a.key === monitorKey.value)?.name || monitorLabel.value || monitorKey.value,
@@ -126,6 +137,9 @@ const filteredApps = computed<ProcessApp[]>(() => {
     return (
       a.name.toLowerCase().includes(kw) ||
       a.executable.toLowerCase().includes(kw) ||
+      // 中文标注补齐后可以按「桌面窗口管理器」这类中文名或英文全称直接搜
+      (a.nameZh ?? '').toLowerCase().includes(kw) ||
+      (a.nameEn ?? '').toLowerCase().includes(kw) ||
       a.processes.some((p) => String(p.pid).includes(kw))
     )
   })
@@ -314,9 +328,50 @@ async function tick(): Promise<void> {
     snapshot.value = snap
     error.value = ''
     if (snap.message) logger.warn('进程采集提示', snap.message)
+    // 状态条不用跟着 2 秒快照刷；AI 后台补全是异步的，8 秒同步一次足够
+    if (Date.now() - lastNameStatusAt > 8000) {
+      lastNameStatusAt = Date.now()
+      void fetchNameStatus()
+    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
     logger.error('采集进程占用失败', error.value)
+  }
+}
+
+/** 拉取中文标注解析状态；浏览器预览模式用假状态 */
+async function fetchNameStatus(): Promise<void> {
+  if (!isWailsRuntime() && import.meta.env.DEV) {
+    nameStatus.value = (await import('@/api/preview-processes')).previewProcessNameStatus()
+    return
+  }
+  try {
+    nameStatus.value = await fetchProcessNameStatus()
+  } catch (err) {
+    logger.warn('读取进程名称状态失败', err instanceof Error ? err.message : String(err))
+  }
+}
+
+/** 手动重试用 AI 补全未内置的名称（配置好 AI 或上次失败后点） */
+async function fillNames(): Promise<void> {
+  fillingNames.value = true
+  try {
+    if (!isWailsRuntime() && import.meta.env.DEV) {
+      nameStatus.value = (await import('@/api/preview-processes')).previewProcessNameStatus()
+    } else {
+      nameStatus.value = await fillProcessNamesZh()
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    logger.warn('AI 补全进程名称失败', msg)
+    nameStatus.value = {
+      ...(nameStatus.value ?? {
+        aiEnabled: false, builtinCount: 0, cachedCount: 0, pendingCount: 0, message: '',
+      }),
+      message: `补全失败：${msg}`,
+    }
+  } finally {
+    fillingNames.value = false
   }
 }
 
@@ -372,6 +427,8 @@ function syncHeight(): void {
 }
 
 onMounted(() => {
+  void fetchNameStatus()
+
   // DEV 预览可用 ?detail=<软件 key> / ?monitor=<软件 key> 直接展开抽屉，
   // 便于单独调试版式。生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
   if (import.meta.env.DEV && !isWailsRuntime()) {
@@ -387,6 +444,9 @@ onMounted(() => {
       monitorLabel.value = monitor
       monitorOpen.value = true
     }
+    // ?keyword=<中文名> 可预填搜索框，便于单独验证中文标注的过滤与留白效果
+    const kw = params.get('keyword')
+    if (kw) keyword.value = kw
   }
 
   syncHeight()
@@ -557,17 +617,36 @@ onBeforeUnmount(() => {
             {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，或点「监听」跟踪趋势
           </span>
           <div class="ml-auto flex items-center gap-2">
+            <el-tooltip content="用已配置的 AI 模型补全内置字典里没有的进程名称；未配置 AI 时不会发起请求" placement="top">
+              <el-button size="small" :loading="fillingNames" @click="fillNames">
+                AI 补全名称
+              </el-button>
+            </el-tooltip>
             <el-switch v-model="onlyGpu" size="small" active-text="只看占显存" />
             <el-input
               v-model="keyword"
               size="small"
-              placeholder="搜索软件 / PID"
+              placeholder="搜索软件 / 中文名 / PID"
               clearable
               class="!w-52"
             >
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
           </div>
+        </div>
+
+        <!-- 中文标注解析状态：内置字典优先，AI 只补漏；未配置 AI 时明确说明留白原因 -->
+        <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-white/[0.06] px-4 py-1.5 text-[10.5px]">
+          <span class="shrink-0 font-medium text-slate-400">中文标注</span>
+          <span
+            class="min-w-0 truncate"
+            :class="nameStatus?.aiEnabled ? 'text-emerald-400/90' : 'text-slate-500'"
+          >
+            {{ nameStatus?.message || '正在读取标注状态…' }}
+          </span>
+          <span class="ml-auto shrink-0 text-slate-600">
+            内置 {{ nameStatus?.builtinCount ?? '—' }} 项 · AI 已补 {{ nameStatus?.cachedCount ?? '—' }} 项 · 待补 {{ nameStatus?.pendingCount ?? '—' }} 项
+          </span>
         </div>
 
         <div ref="tableWrapRef" class="min-h-0 flex-1 px-1 pb-1">
@@ -582,11 +661,17 @@ onBeforeUnmount(() => {
             empty-text="暂无进程数据"
             @row-click="openDetail"
           >
-            <el-table-column prop="name" label="软件" min-width="190" sortable>
+            <el-table-column prop="name" label="软件" min-width="260" sortable>
               <template #default="{ row }">
                 <div class="leading-tight">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[12.5px] text-slate-200">{{ row.name }}</span>
+                  <div class="flex min-w-0 items-center gap-1.5">
+                    <span class="shrink-0 text-[12.5px] text-slate-200">{{ row.name }}</span>
+                    <!-- 中文标注：内置字典 / 本地缓存 / AI 补全；查不到就不显示，不写占位符 -->
+                    <span
+                      v-if="row.nameZh"
+                      class="max-w-[132px] shrink truncate text-[10.5px] font-medium text-emerald-300/90"
+                      :title="row.nameEn ? `${row.nameEn} · ${row.executable}` : row.executable"
+                    >【{{ row.nameZh }}】</span>
                     <el-tag
                       v-if="monitorOpen && row.key === monitorKey"
                       size="small"
@@ -594,8 +679,8 @@ onBeforeUnmount(() => {
                       type="success"
                     >监听中</el-tag>
                   </div>
-                  <div class="mt-0.5 text-[10.5px] text-slate-500">
-                    {{ row.executable }} · {{ row.processCount }} 个进程
+                  <div class="mt-0.5 truncate text-[10.5px] text-slate-500">
+                    {{ row.nameEn ? `${row.nameEn} · ` : '' }}{{ row.executable }} · {{ row.processCount }} 个进程
                   </div>
                 </div>
               </template>
@@ -678,6 +763,7 @@ onBeforeUnmount(() => {
       <p class="shrink-0 pb-1 text-[10.5px] leading-relaxed text-slate-600">
         口径：CPU 为两次采样的 CPU 时间差 ÷ 墙钟时间 ÷ 逻辑核数（同任务管理器）；
         内存为工作集；显存占用率 = 该软件专用显存 ÷ 显卡专用显存总量，与使用 GPU 算力的「GPU 使用率」是两回事。
+        中文标注优先取内置字典，查不到的在配置 AI 后由模型批量补全并缓存到本地；未配置 AI 时留空。
         本页只读，不提供结束进程操作。
       </p>
     </div>
@@ -695,14 +781,18 @@ onBeforeUnmount(() => {
         <header class="shrink-0 border-b border-white/[0.08] px-6 py-4">
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <h2 class="truncate text-lg font-semibold text-slate-100">{{ selected.name }}</h2>
+              <div class="flex min-w-0 items-center gap-2">
+                <h2 class="shrink-0 text-lg font-semibold text-slate-100">{{ selected.name }}</h2>
+                <el-tag v-if="selected.nameZh" size="small" effect="light" type="success">
+                  【{{ selected.nameZh }}】
+                </el-tag>
                 <el-tag size="small" effect="plain" type="info">
                   {{ selected.processCount }} 个进程
                 </el-tag>
               </div>
-              <p class="mt-1 truncate text-xs text-slate-500">
-                {{ selected.executable }} · {{ selected.processes[0]?.executablePath || '路径不可读' }}
+              <p class="mt-1 truncate text-xs text-slate-500" :title="selected.processes[0]?.executablePath">
+                {{ selected.nameEn ? `${selected.nameEn} · ` : '' }}{{ selected.executable }} ·
+                {{ selected.processes[0]?.executablePath || '路径不可读' }}
               </p>
             </div>
             <el-button size="small" @click="drawer = false">关闭</el-button>

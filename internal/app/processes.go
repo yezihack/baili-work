@@ -19,6 +19,8 @@ import (
 //
 // 前端按 2 秒轮询调用；服务端自带 900ms 节流与 CPU 差值基线，切走标签页时
 // 前端会停止轮询，不会在后台常驻采集。
+// 返回前会给每行补上中文标注（内置 / 缓存 / AI 已补全的），并把仍缺标注的
+// 映像名交给后台异步补全——本方法本身永远不等待 AI 请求。
 func (a *App) GetProcessSnapshot() processes.Snapshot {
 	if a.procs == nil {
 		return processes.Snapshot{
@@ -27,7 +29,9 @@ func (a *App) GetProcessSnapshot() processes.Snapshot {
 			Message:     "进程采集服务未初始化",
 		}
 	}
-	return a.procs.Snapshot(a.processGPUContext())
+	snap := a.procs.Snapshot(a.processGPUContext())
+	a.decorateProcessNames(&snap)
+	return snap
 }
 
 // SetProcessMonitor 启动或重新配置进程监听。

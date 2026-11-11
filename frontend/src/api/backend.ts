@@ -25,6 +25,8 @@ import {
   AIInterpretRepo,
   AIChat,
   FillPendingInterpretations,
+  FillProcessNamesZh,
+  GetProcessNameStatus,
   GetSettings,
   GetAIModelStatus,
   ClearAICooldowns,
@@ -70,7 +72,12 @@ import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuSnapshot, KillResult } from '@/types/gpu'
 
-import type { ProcessMonitorData, ProcessMonitorState, ProcessSnapshot } from '@/types/processes'
+import type {
+  ProcessMonitorData,
+  ProcessMonitorState,
+  ProcessNameStatus,
+  ProcessSnapshot,
+} from '@/types/processes'
 
 import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
@@ -353,6 +360,28 @@ export async function killGpuProcess(pid: number): Promise<KillResult> {
 export async function fetchProcessSnapshot(): Promise<ProcessSnapshot> {
   const raw = await GetProcessSnapshot()
   return raw as unknown as ProcessSnapshot
+}
+
+/**
+ * 读取进程中文标注的解析状态。
+ *
+ * 标注本身随快照一起返回（AppRow.nameZh / nameEn），这里只取「内置 / 缓存 / 待补」
+ * 计数与状态文案，供页面顶部状态条展示，调用频率远低于快照轮询。
+ */
+export async function fetchProcessNameStatus(): Promise<ProcessNameStatus> {
+  const raw = await GetProcessNameStatus()
+  return raw as unknown as ProcessNameStatus
+}
+
+/**
+ * 手动重试用 AI 补全未内置的名称。
+ *
+ * 用于设置页刚配好 AI、或上次补全失败后立刻重试；后端会清掉失败冷却。
+ * 未配置 AI 时不发任何请求，直接返回原因。
+ */
+export async function fillProcessNamesZh(): Promise<ProcessNameStatus> {
+  const raw = await FillProcessNamesZh()
+  return raw as unknown as ProcessNameStatus
 }
 
 /**
