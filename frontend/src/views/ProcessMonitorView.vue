@@ -1,0 +1,805 @@
+<script setup lang="ts">
+/**
+ * 进程资源：按软件聚合查看 CPU / 内存 / 显存占用。
+ *
+ * 数据链路：Go 侧 internal/processes 用 GetProcessTimes 差值算 CPU、psapi 取工作集，
+ * app 层把 internal/gpu 的按 PID 显存数据按 PID 合并进来；前端每 2 秒轮询一次，
+ * 服务端自带 900ms 节流与 CPU 基线管理。
+ *
+ * 三层表达：
+ *   1. 顶部概览卡 —— 整机资源用了多少；
+ *   2. 全局饼图 —— CPU / 内存 / 显存在各软件之间的分布（谁吃得多）；
+ *   3. 点击软件打开抽屉 —— 该软件占整机的份额环图 + 各 PID 明细。
+ *
+ * 轮询纪律与 GPU 监控页一致：内容区用 v-show 切换选项卡，组件不销毁，
+ * 因此用 offsetParent + visibilityState 判断可见性，离开页面即停。
+ */
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import EChart from '@/components/workbench/EChart.vue'
+import { fetchProcessSnapshot, isWailsRuntime, logger } from '@/api/backend'
+import type { EChartsCoreOption } from 'echarts/core'
+import type {
+  ProcessApp,
+  ProcessDetail,
+  ProcessSnapshot,
+  ShareItem,
+} from '@/types/processes'
+
+// ---------------------------------------------------------------------------
+// 常量与工具
+// ---------------------------------------------------------------------------
+
+const POLL_MS = 2000
+/** 每张全局饼图最多直接列出几个软件，其余合并成「其它软件」 */
+const TOP_N = 7
+
+const PALETTE = [
+  '#f5a524', '#7dd3fc', '#a78bfa', '#34d399', '#fb7185',
+  '#60a5fa', '#f472b6', '#4ade80',
+]
+const LABEL = '#94a3b8'
+const TEXT = '#e2e8f0'
+const SHELL = '#0f172a'
+const IDLE = '#2a3648'
+const OTHER = '#64748b'
+const TOOLTIP = {
+  backgroundColor: '#0f172a',
+  borderColor: 'rgba(255,255,255,0.14)',
+  borderWidth: 1,
+  padding: [8, 10],
+  textStyle: { color: TEXT, fontSize: 11 },
+  extraCssText: 'box-shadow:0 10px 30px rgba(0,0,0,.55);border-radius:8px;',
+}
+
+/** ECharts 按需注册后 series 是字面量联合类型，统一用断言收口 */
+type RawOption = Record<string, unknown>
+function opt(o: RawOption): EChartsCoreOption {
+  return o as unknown as EChartsCoreOption
+}
+
+function fmtSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '—'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`
+  return `${(bytes / 1024).toFixed(0)} KB`
+}
+
+function fmtPct(v: number, digits = 1): string {
+  return `${Number(v ?? 0).toFixed(digits)}%`
+}
+
+/** 条宽按 100% 绝对比例，绝不让 3% 看起来像 30% */
+function barWidth(v: number): string {
+  return `${Math.max(0, Math.min(100, Number(v ?? 0))).toFixed(1)}%`
+}
+
+function shortName(s: string, n = 12): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s
+}
+
+// ---------------------------------------------------------------------------
+// 状态
+// ---------------------------------------------------------------------------
+
+const snapshot = ref<ProcessSnapshot | null>(null)
+const error = ref('')
+const paused = ref(false)
+const keyword = ref('')
+const onlyGpu = ref(false)
+const drawer = ref(false)
+const selectedKey = ref('')
+
+let disposed = false
+let timer: number | undefined
+
+const host = computed(() => snapshot.value?.host ?? null)
+const totals = computed(() => snapshot.value?.totals ?? null)
+const apps = computed<ProcessApp[]>(() => snapshot.value?.apps ?? [])
+const gpuReady = computed(() => !!host.value?.gpuAvailable && (host.value?.dedicatedTotalBytes ?? 0) > 0)
+const selected = computed<ProcessApp | null>(
+  () => apps.value.find((a) => a.key === selectedKey.value) ?? null,
+)
+
+const sampledAtText = computed(() => {
+  const raw = snapshot.value?.generatedAt
+  if (!raw) return '—'
+  const d = new Date(raw.replace(' ', 'T'))
+  if (Number.isNaN(d.getTime())) return raw
+  return d.toLocaleTimeString('zh-CN', { hour12: false })
+})
+
+/** 表格本地过滤：关键字 + 只看占显存的软件 */
+const filteredApps = computed<ProcessApp[]>(() => {
+  const kw = keyword.value.trim().toLowerCase()
+  return apps.value.filter((a) => {
+    if (onlyGpu.value && a.dedicatedUsedBytes <= 0) return false
+    if (!kw) return true
+    return (
+      a.name.toLowerCase().includes(kw) ||
+      a.executable.toLowerCase().includes(kw) ||
+      a.processes.some((p) => String(p.pid).includes(kw))
+    )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 全局饼图数据
+// ---------------------------------------------------------------------------
+
+/** 把 Top N 之后的条目合并成「其它软件」，避免图例被几十个小扇区淹没 */
+function collapse(items: ShareItem[], limit: number): ShareItem[] {
+  const sorted = [...items].sort((a, b) => b.value - a.value).filter((i) => i.value > 0)
+  const head = sorted.slice(0, limit)
+  const rest = sorted.slice(limit).reduce((sum, i) => sum + i.value, 0)
+  if (rest > 0) head.push({ name: '其它软件', value: rest })
+  return head
+}
+
+/** CPU 是相对量（占全部核），没有可靠的「空闲」分母，只按软件分布切分 */
+const cpuSlices = computed<ShareItem[]>(() =>
+  collapse(apps.value.map((a) => ({ name: a.name, value: a.cpuPercent })), TOP_N),
+)
+
+/** 内存 / 显存有确定的总量，补一个「空闲 / 可用」扇区，整张饼就是完整资源 */
+const memSlices = computed<ShareItem[]>(() => {
+  const list = apps.value.map((a) => ({ name: a.name, value: a.memoryBytes }))
+  const out = collapse(list, TOP_N)
+  const used = list.reduce((s, i) => s + i.value, 0)
+  const free = Math.max(0, (host.value?.totalMemoryBytes ?? 0) - used)
+  if (free > 0) out.push({ name: '空闲', value: free })
+  return out
+})
+
+const vramSlices = computed<ShareItem[]>(() => {
+  if (!gpuReady.value) return []
+  const list = apps.value.map((a) => ({ name: a.name, value: a.dedicatedUsedBytes }))
+  const out = collapse(list, TOP_N)
+  const used = list.reduce((s, i) => s + i.value, 0)
+  const free = Math.max(0, (host.value?.dedicatedTotalBytes ?? 0) - used)
+  if (free > 0) out.push({ name: '可用显存', value: free })
+  return out
+})
+
+function sliceColor(name: string, index: number): string {
+  if (name === '空闲' || name === '可用显存') return IDLE
+  if (name === '其它软件') return OTHER
+  return PALETTE[index % PALETTE.length]
+}
+
+/** 全局分布环图：深色主题 + 右侧滚动图例 + 悬停显示数值与百分比 */
+function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption | null {
+  if (items.length === 0) return null
+  return opt({
+    animationDuration: 420,
+    textStyle: { fontFamily: 'inherit' },
+    tooltip: {
+      ...TOOLTIP,
+      trigger: 'item',
+      formatter: (p: { name: string; value: number; percent?: number }) => {
+        const main = unit === 'pct' ? fmtPct(p.value) : fmtSize(p.value)
+        return `${p.name}<br/><b>${main}</b> · 占饼图 ${Number(p.percent ?? 0).toFixed(1)}%`
+      },
+    },
+    legend: {
+      type: 'scroll',
+      orient: 'vertical',
+      right: 2,
+      top: 4,
+      bottom: 4,
+      itemWidth: 9,
+      itemHeight: 9,
+      itemGap: 7,
+      textStyle: { color: LABEL, fontSize: 10 },
+      pageIconColor: LABEL,
+      pageIconInactiveColor: '#475569',
+      pageTextStyle: { color: LABEL, fontSize: 10 },
+      formatter: (name: string) => shortName(name, 11),
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['46%', '72%'],
+        center: ['30%', '52%'],
+        avoidLabelOverlap: true,
+        minAngle: 2,
+        itemStyle: { borderColor: SHELL, borderWidth: 2 },
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: {
+          scale: true,
+          scaleSize: 4,
+          label: { show: true, color: TEXT, fontSize: 11, formatter: '{b}\n{d}%' },
+        },
+        data: items.map((it, i) => ({
+          name: it.name,
+          value: it.value,
+          itemStyle: { color: sliceColor(it.name, i) },
+        })),
+      },
+    ],
+  })
+}
+
+const cpuPieOption = computed(() => pieOption(cpuSlices.value, 'pct'))
+const memPieOption = computed(() => pieOption(memSlices.value, 'bytes'))
+const vramPieOption = computed(() => pieOption(vramSlices.value, 'bytes'))
+
+// ---------------------------------------------------------------------------
+// 详情抽屉：单软件占整机资源的份额环图
+// ---------------------------------------------------------------------------
+
+/** 中心显示百分比的环图；剩余扇区表示「其余进程 / 空闲」 */
+function ringOption(share: number, valueText: string, color: string): EChartsCoreOption {
+  const pct = Math.max(0, Math.min(100, Number(share ?? 0)))
+  return opt({
+    animationDuration: 420,
+    title: [
+      {
+        text: fmtPct(pct),
+        left: 'center',
+        top: '36%',
+        textStyle: { color: TEXT, fontSize: 19, fontWeight: 600 },
+      },
+      {
+        text: valueText,
+        left: 'center',
+        top: '57%',
+        textStyle: { color: LABEL, fontSize: 10, fontWeight: 400 },
+      },
+    ],
+    tooltip: {
+      ...TOOLTIP,
+      trigger: 'item',
+      formatter: (p: { name: string; value: number }) =>
+        `${p.name}<br/><b>${Number(p.value ?? 0).toFixed(1)}%</b>`,
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['64%', '82%'],
+        center: ['50%', '50%'],
+        label: { show: false },
+        labelLine: { show: false },
+        itemStyle: { borderColor: SHELL, borderWidth: 2 },
+        data: [
+          { value: pct, name: '该软件占用', itemStyle: { color } },
+          { value: Math.max(0, 100 - pct), name: '其余 / 空闲', itemStyle: { color: IDLE } },
+        ],
+      },
+    ],
+  })
+}
+
+const detailRings = computed(() => {
+  const a = selected.value
+  if (!a) return []
+  return [
+    { key: 'cpu', title: 'CPU（占全部核心）', option: ringOption(a.cpuPercent, `${fmtPct(a.cpuPercent)} · ${host.value?.logicalCpus ?? 1} 核`, '#f5a524') },
+    { key: 'mem', title: '物理内存', option: ringOption(a.memoryPercent, fmtSize(a.memoryBytes), '#7dd3fc') },
+    { key: 'vram', title: '专用显存', option: ringOption(gpuReady.value ? a.vramPercent : 0, gpuReady.value ? fmtSize(a.dedicatedUsedBytes) : '不可用', '#a78bfa') },
+  ]
+})
+
+const detailProcesses = computed<ProcessDetail[]>(() => selected.value?.processes ?? [])
+
+function openDetail(row: ProcessApp): void {
+  selectedKey.value = row.key
+  drawer.value = true
+}
+
+// ---------------------------------------------------------------------------
+// 轮询
+// ---------------------------------------------------------------------------
+
+async function tick(): Promise<void> {
+  try {
+    const snap = await fetchProcessSnapshot()
+    snapshot.value = snap
+    error.value = ''
+    if (snap.message) logger.warn('进程采集提示', snap.message)
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+    logger.error('采集进程占用失败', error.value)
+  }
+}
+
+const rootRef = ref<HTMLElement | null>(null)
+
+/** 内容区用 v-show 切换选项卡，display:none 时 offsetParent 为 null */
+function isVisible(): boolean {
+  if (document.visibilityState === 'hidden') return false
+  return rootRef.value !== null && rootRef.value.offsetParent !== null
+}
+
+/** setTimeout 链：上一次请求未回来时不叠加新请求 */
+async function loop(): Promise<void> {
+  if (disposed) return
+  if (!paused.value && isVisible()) await tick()
+  if (disposed) return
+  timer = window.setTimeout(loop, POLL_MS)
+}
+
+function togglePause(): void {
+  paused.value = !paused.value
+}
+
+async function refreshNow(): Promise<void> {
+  if (!isWailsRuntime() && import.meta.env.DEV) {
+    snapshot.value = (await import('@/api/preview-processes')).previewProcessSnapshot()
+    return
+  }
+  await tick()
+}
+
+/** 浏览器预览：用伪造数据驱动界面，生产构建时整块被摇树移除 */
+function startPreviewLoop(): void {
+  const run = async (): Promise<void> => {
+    if (disposed) return
+    if (isVisible()) {
+      const { previewProcessSnapshot } = await import('@/api/preview-processes')
+      snapshot.value = previewProcessSnapshot()
+    }
+    timer = window.setTimeout(() => void run(), POLL_MS)
+  }
+  void run()
+}
+
+// 表格需要确定高度才能固定表头，跟随容器尺寸调整
+const tableWrapRef = ref<HTMLElement | null>(null)
+const tableHeight = ref(260)
+let observer: ResizeObserver | null = null
+
+function syncHeight(): void {
+  if (!tableWrapRef.value) return
+  tableHeight.value = Math.max(180, tableWrapRef.value.clientHeight)
+}
+
+onMounted(() => {
+  // DEV 预览可用 ?detail=<软件 key> 直接展开详情抽屉，便于单独调试抽屉版式。
+  // 生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
+  if (import.meta.env.DEV && !isWailsRuntime()) {
+    const detail = new URLSearchParams(window.location.search).get('detail')
+    if (detail) {
+      selectedKey.value = detail.toLowerCase()
+      drawer.value = true
+    }
+  }
+
+  syncHeight()
+  if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
+    observer = new ResizeObserver(syncHeight)
+    observer.observe(tableWrapRef.value)
+  }
+  window.addEventListener('resize', syncHeight)
+
+  if (isWailsRuntime()) {
+    void loop()
+    return
+  }
+  if (import.meta.env.DEV) {
+    startPreviewLoop()
+    return
+  }
+  error.value = '当前处于浏览器预览模式，进程采集需要运行桌面应用。'
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  if (timer) window.clearTimeout(timer)
+  observer?.disconnect()
+  observer = null
+  window.removeEventListener('resize', syncHeight)
+})
+</script>
+
+<template>
+  <div ref="rootRef" class="flex h-full min-h-0 flex-col">
+    <!-- 顶部：主机信息 + 采样状态 -->
+    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="truncate text-base font-semibold text-slate-100">进程资源</h1>
+            <el-tag size="small" effect="plain" type="info">
+              {{ host?.logicalCpus ?? '—' }} 逻辑核
+            </el-tag>
+            <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
+            <el-tag v-if="snapshot?.warming" size="small" effect="light" type="warning">
+              CPU 基线建立中
+            </el-tag>
+          </div>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <span>采样于 <span class="font-medium text-slate-300">{{ sampledAtText }}</span></span>
+            <span v-if="snapshot && snapshot.elapsedMs > 0">· 耗时 {{ snapshot.elapsedMs }} ms</span>
+            <span>· {{ host?.gpuName || '未识别显卡' }}</span>
+            <span v-if="gpuReady">· 专用显存 {{ fmtSize(host?.dedicatedTotalBytes ?? 0) }}</span>
+          </p>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2">
+          <el-button size="small" @click="refreshNow">
+            <el-icon class="mr-1"><Refresh /></el-icon>刷新
+          </el-button>
+          <el-button size="small" :type="paused ? 'primary' : 'default'" @click="togglePause">
+            <el-icon class="mr-1">
+              <VideoPause v-if="!paused" />
+              <VideoPlay v-else />
+            </el-icon>
+            {{ paused ? '继续' : '暂停' }}
+          </el-button>
+        </div>
+      </div>
+    </header>
+
+    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
+      <el-alert v-if="error" type="error" :closable="false" :title="error" />
+      <el-alert
+        v-if="snapshot?.message && !error"
+        type="info"
+        :closable="false"
+        :title="snapshot.message"
+        class="!py-1.5"
+      />
+
+      <!-- 概览卡 -->
+      <div class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
+        <section class="wb-panel px-4 py-3">
+          <div class="text-[11px] tracking-wide text-slate-400">正在运行的软件</div>
+          <div class="mt-1 font-mono text-xl font-semibold text-slate-100">
+            {{ totals?.appCount ?? '—' }}
+            <span class="ml-1 text-xs font-normal text-slate-500">
+              / {{ totals?.processCount ?? '—' }} 个进程
+            </span>
+          </div>
+          <div class="mt-1 text-[11px] text-slate-500">按映像名同名合并</div>
+        </section>
+        <section class="wb-panel px-4 py-3">
+          <div class="text-[11px] tracking-wide text-slate-400">CPU 占用（全部核心）</div>
+          <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
+            {{ totals ? fmtPct(totals.cpuPercent) : '—' }}
+          </div>
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
+              :style="{ width: barWidth(totals?.cpuPercent ?? 0) }" />
+          </div>
+        </section>
+        <section class="wb-panel px-4 py-3">
+          <div class="text-[11px] tracking-wide text-slate-400">物理内存</div>
+          <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
+            {{ totals ? fmtSize(totals.memoryBytes) : '—' }}
+            <span class="ml-1 text-xs font-normal text-slate-500">
+              / {{ fmtSize(host?.totalMemoryBytes ?? 0) }}
+            </span>
+          </div>
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="h-full rounded-full bg-sky-300 transition-[width] duration-500"
+              :style="{ width: barWidth(totals?.memoryPercent ?? 0) }" />
+          </div>
+        </section>
+        <section class="wb-panel px-4 py-3">
+          <div class="text-[11px] tracking-wide text-slate-400">专用显存</div>
+          <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
+            {{ gpuReady ? fmtSize(totals?.dedicatedUsedBytes ?? 0) : '—' }}
+            <span v-if="gpuReady" class="ml-1 text-xs font-normal text-slate-500">
+              / {{ fmtSize(host?.dedicatedTotalBytes ?? 0) }}
+            </span>
+          </div>
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
+              :style="{ width: gpuReady ? barWidth(totals?.vramPercent ?? 0) : '0%' }" />
+          </div>
+        </section>
+      </div>
+
+      <!-- 全局分布饼图 -->
+      <div class="grid shrink-0 grid-cols-1 gap-3 xl:grid-cols-3" style="height: 226px">
+        <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
+          <div class="flex shrink-0 items-baseline justify-between">
+            <h2 class="wb-section-title">CPU 占用分布</h2>
+            <span class="text-[10.5px] text-slate-500">占全部 {{ host?.logicalCpus ?? '—' }} 核</span>
+          </div>
+          <div class="min-h-0 flex-1">
+            <EChart :option="cpuPieOption" />
+          </div>
+        </section>
+        <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
+          <div class="flex shrink-0 items-baseline justify-between">
+            <h2 class="wb-section-title">内存占用分布</h2>
+            <span class="text-[10.5px] text-slate-500">工作集 · 含空闲</span>
+          </div>
+          <div class="min-h-0 flex-1">
+            <EChart :option="memPieOption" />
+          </div>
+        </section>
+        <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
+          <div class="flex shrink-0 items-baseline justify-between">
+            <h2 class="wb-section-title">显存占用分布</h2>
+            <span class="text-[10.5px] text-slate-500">专用显存 · 含可用</span>
+          </div>
+          <div class="min-h-0 flex-1">
+            <EChart v-if="vramPieOption" :option="vramPieOption" />
+            <div v-else class="flex h-full items-center justify-center text-xs text-slate-500">
+              GPU 计数器不可用或拿不到显存上限
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 软件占用表 -->
+      <section class="wb-panel flex min-h-[260px] flex-1 flex-col">
+        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+          <h2 class="wb-section-title">软件占用明细</h2>
+          <span class="text-[11px] text-slate-500">
+            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <el-switch v-model="onlyGpu" size="small" active-text="只看占显存" />
+            <el-input
+              v-model="keyword"
+              size="small"
+              placeholder="搜索软件 / PID"
+              clearable
+              class="!w-52"
+            >
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+          </div>
+        </div>
+
+        <div ref="tableWrapRef" class="min-h-0 flex-1 px-1 pb-1">
+          <el-table
+            :data="filteredApps"
+            :height="tableHeight"
+            size="small"
+            stripe
+            highlight-current-row
+            :row-class-name="() => 'wb-proc-row'"
+            :default-sort="{ prop: 'cpuPercent', order: 'descending' }"
+            empty-text="暂无进程数据"
+            @row-click="openDetail"
+          >
+            <el-table-column prop="name" label="软件" min-width="190" sortable>
+              <template #default="{ row }">
+                <div class="leading-tight">
+                  <div class="text-[12.5px] text-slate-200">{{ row.name }}</div>
+                  <div class="mt-0.5 text-[10.5px] text-slate-500">
+                    {{ row.executable }} · {{ row.processCount }} 个进程
+                  </div>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="cpuPercent" label="CPU" width="150" sortable>
+              <template #default="{ row }">
+                <div class="flex items-center gap-2">
+                  <div class="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                    <div class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
+                      :style="{ width: barWidth(row.cpuPercent) }" />
+                  </div>
+                  <span class="w-12 shrink-0 font-mono text-[12px] text-slate-300">
+                    {{ fmtPct(row.cpuPercent) }}
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="memoryBytes" label="内存" width="150" sortable>
+              <template #default="{ row }">
+                <div class="leading-tight">
+                  <div class="font-mono text-[12px] text-sky-300/90">{{ fmtSize(row.memoryBytes) }}</div>
+                  <div class="text-[10.5px] text-slate-500">占整机 {{ fmtPct(row.memoryPercent) }}</div>
+                </div>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="126" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-violet-300/90">
+                  {{ gpuReady ? fmtSize(row.dedicatedUsedBytes) : '—' }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="vramPercent" label="显存占用率" width="160" sortable>
+              <template #default="{ row }">
+                <div v-if="gpuReady" class="flex items-center gap-2">
+                  <div class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                    <div class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
+                      :style="{ width: barWidth(row.vramPercent) }" />
+                  </div>
+                  <span class="font-mono text-[12px] text-slate-300">{{ fmtPct(row.vramPercent) }}</span>
+                </div>
+                <span v-else class="text-[12px] text-slate-600">—</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="gpuPercent" label="GPU 使用率" width="112" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-400">
+                  {{ gpuReady || host?.gpuAvailable ? fmtPct(row.gpuPercent) : '—' }}
+                </span>
+              </template>
+            </el-table-column>
+
+            <el-table-column prop="threadCount" label="线程" width="82" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-500">{{ row.threadCount }}</span>
+              </template>
+            </el-table-column>
+
+            <el-table-column label="操作" width="92" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" type="primary" plain @click.stop="openDetail(row)">
+                  详情
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </section>
+
+      <p class="shrink-0 pb-1 text-[10.5px] leading-relaxed text-slate-600">
+        口径：CPU 为两次采样的 CPU 时间差 ÷ 墙钟时间 ÷ 逻辑核数（同任务管理器）；
+        内存为工作集；显存占用率 = 该软件专用显存 ÷ 显卡专用显存总量，与使用 GPU 算力的「GPU 使用率」是两回事。
+        本页只读，不提供结束进程操作。
+      </p>
+    </div>
+
+    <!-- 详情抽屉 -->
+    <el-drawer
+      v-model="drawer"
+      direction="rtl"
+      size="72%"
+      :with-header="false"
+      append-to-body
+      class="wb-process-drawer"
+    >
+      <div v-if="selected" class="flex h-full min-h-0 flex-col">
+        <header class="shrink-0 border-b border-white/[0.08] px-6 py-4">
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h2 class="truncate text-lg font-semibold text-slate-100">{{ selected.name }}</h2>
+                <el-tag size="small" effect="plain" type="info">
+                  {{ selected.processCount }} 个进程
+                </el-tag>
+              </div>
+              <p class="mt-1 truncate text-xs text-slate-500">
+                {{ selected.executable }} · {{ selected.processes[0]?.executablePath || '路径不可读' }}
+              </p>
+            </div>
+            <el-button size="small" @click="drawer = false">关闭</el-button>
+          </div>
+        </header>
+
+        <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+          <!-- 四项关键数值 -->
+          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div class="wb-panel px-4 py-3">
+              <div class="text-[11px] text-slate-400">CPU 占用</div>
+              <div class="mt-1 font-mono text-lg font-semibold text-amber-400">
+                {{ fmtPct(selected.cpuPercent) }}
+              </div>
+            </div>
+            <div class="wb-panel px-4 py-3">
+              <div class="text-[11px] text-slate-400">内存（工作集）</div>
+              <div class="mt-1 font-mono text-lg font-semibold text-sky-300">
+                {{ fmtSize(selected.memoryBytes) }}
+              </div>
+            </div>
+            <div class="wb-panel px-4 py-3">
+              <div class="text-[11px] text-slate-400">专用显存</div>
+              <div class="mt-1 font-mono text-lg font-semibold text-violet-300">
+                {{ gpuReady ? fmtSize(selected.dedicatedUsedBytes) : '—' }}
+              </div>
+            </div>
+            <div class="wb-panel px-4 py-3">
+              <div class="text-[11px] text-slate-400">GPU 使用率</div>
+              <div class="mt-1 font-mono text-lg font-semibold text-emerald-300">
+                {{ host?.gpuAvailable ? fmtPct(selected.gpuPercent) : '—' }}
+              </div>
+            </div>
+          </div>
+
+          <!-- 单软件占整机份额环图 -->
+          <h3 class="wb-section-title mb-2 mt-5">占整机资源的份额</h3>
+          <div class="grid grid-cols-1 gap-3 lg:grid-cols-3" style="height: 190px">
+            <section
+              v-for="r in detailRings"
+              :key="r.key"
+              class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5"
+            >
+              <span class="shrink-0 text-[11px] font-medium text-slate-400">{{ r.title }}</span>
+              <div class="min-h-0 flex-1"><EChart :option="r.option" /></div>
+            </section>
+          </div>
+
+          <!-- 各 PID 明细 -->
+          <div class="mb-2 mt-5 flex items-baseline justify-between">
+            <h3 class="wb-section-title">进程明细</h3>
+            <span class="text-[10.5px] text-slate-500">
+              共 {{ detailProcesses.length }} 个 PID · 数据随页面轮询实时更新
+            </span>
+          </div>
+          <el-table :data="detailProcesses" size="small" stripe border empty-text="无进程明细">
+            <el-table-column prop="pid" label="PID" width="86" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-400">{{ row.pid }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="cpuPercent" label="CPU" width="96" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-amber-300/90">{{ fmtPct(row.cpuPercent) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="memoryBytes" label="工作集" width="106" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-sky-300/90">{{ fmtSize(row.memoryBytes) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="privateBytes" label="私有提交" width="106" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-400">{{ fmtSize(row.privateBytes) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="106" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-violet-300/90">
+                  {{ gpuReady ? fmtSize(row.dedicatedUsedBytes) : '—' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="sharedUsedBytes" label="共享显存" width="106" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-500">
+                  {{ gpuReady ? fmtSize(row.sharedUsedBytes) : '—' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="gpuPercent" label="GPU%" width="86" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-emerald-300/90">{{ fmtPct(row.gpuPercent) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="threadCount" label="线程" width="76" sortable>
+              <template #default="{ row }">
+                <span class="font-mono text-[12px] text-slate-500">{{ row.threadCount }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="startedAt" label="启动时间" width="146">
+              <template #default="{ row }">
+                <span class="font-mono text-[11px] text-slate-500">{{ row.startedAt || '—' }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" min-width="90">
+              <template #default="{ row }">
+                <el-tag v-if="row.restricted" size="small" effect="plain" type="warning">受限</el-tag>
+                <span v-else class="text-[11px] text-slate-600">正常</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+
+      <div v-else class="flex h-full items-center justify-center text-sm text-slate-500">
+        该软件已退出运行，请关闭抽屉后重新选择。
+      </div>
+    </el-drawer>
+  </div>
+</template>
+
+<style>
+/* el-drawer 挂到 body 后不带 scoped 属性，这里用独特类名做全局覆盖 */
+.wb-process-drawer.el-drawer {
+  background: #0b1220;
+}
+.wb-process-drawer .el-drawer__body {
+  padding: 0;
+  overflow: hidden;
+}
+.wb-proc-table .wb-proc-row,
+.wb-proc-row {
+  cursor: pointer;
+}
+</style>

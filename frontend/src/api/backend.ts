@@ -11,6 +11,7 @@ import {
   DescribePage,
   GetBootstrap,
   GetMenuTree,
+  GetProcessSnapshot,
   GetTrendCalendar,
   GetTrendRepoDetail,
   GetTrendShiftMeta,
@@ -63,6 +64,8 @@ import type {
 import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuSnapshot, KillResult } from '@/types/gpu'
+
+import type { ProcessSnapshot } from '@/types/processes'
 
 import type { AIModelStatus, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
 
@@ -310,6 +313,22 @@ export async function fetchGpuSnapshot(): Promise<GpuSnapshot> {
 export async function killGpuProcess(pid: number): Promise<KillResult> {
   const raw = await KillGpuProcess(pid)
   return raw as unknown as KillResult
+}
+
+// ---------------------------------------------------------------------------
+// 进程资源
+// ---------------------------------------------------------------------------
+
+/**
+ * 拉取按软件聚合的进程占用快照。
+ *
+ * Go 侧按 900ms 节流，并用两轮 GetProcessTimes 差值算 CPU；前端按 2 秒轮询，
+ * 切走标签页即停。GPU 计数器不可用时显存列会降级为 0，由 host.gpuAvailable
+ * 决定前端显示「—」。
+ */
+export async function fetchProcessSnapshot(): Promise<ProcessSnapshot> {
+  const raw = await GetProcessSnapshot()
+  return raw as unknown as ProcessSnapshot
 }
 
 // ---------------------------------------------------------------------------

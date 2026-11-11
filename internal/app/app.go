@@ -26,6 +26,7 @@ import (
 	"workbench/internal/gpu"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
+	"workbench/internal/processes"
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/trendshift"
@@ -41,6 +42,9 @@ type App struct {
 	ts    *trendshift.Service
 	ports *ports.Service
 	gpu   *gpu.Service
+	// procs 进程资源采集服务：CPU / 内存由它自己采，显存来自 gpu 的按 PID 数据，
+	// 在 GetProcessSnapshot 里按 PID 合并成软件视图。
+	procs *processes.Service
 	// store 统一 SQLite 库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
 	// 为 nil 时 AI 配置降级为只读配置文件，TODO / 收藏同样不可用。
 	store *store.Store
@@ -72,6 +76,7 @@ func New(
 	ts *trendshift.Service,
 	portSvc *ports.Service,
 	gpuSvc *gpu.Service,
+	procSvc *processes.Service,
 	st *store.Store,
 	todoSvc *todo.Service,
 	favSvc *favorites.Service,
@@ -83,6 +88,7 @@ func New(
 		ts:    ts,
 		ports: portSvc,
 		gpu:   gpuSvc,
+		procs: procSvc,
 		store: st,
 		todo:  todoSvc,
 		fav:   favSvc,
@@ -117,6 +123,12 @@ func (a *App) Shutdown(ctx context.Context) {
 	// 释放 PDH 查询句柄
 	if err := a.gpu.Close(); err != nil {
 		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
+	}
+	// 进程采集不持有常驻句柄，走一遍保持接口一致
+	if a.procs != nil {
+		if err := a.procs.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("释放进程采集资源失败")
+		}
 	}
 	// TODO / 收藏复用 store 的共享连接，其 Close 为空操作；先走一遍保持接口一致，
 	// 真正的底层连接由 store.Close 最后统一关闭。

@@ -4,6 +4,7 @@ import {app} from '../models';
 import {favorites} from '../models';
 import {navigation} from '../models';
 import {gpu} from '../models';
+import {processes} from '../models';
 import {trendshift} from '../models';
 import {ports} from '../models';
 import {todo} from '../models';
@@ -29,6 +30,8 @@ export function GetDashboard():Promise<app.Dashboard>;
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetMenuTree():Promise<Array<navigation.Node>>;
+
+export function GetProcessSnapshot():Promise<processes.Snapshot>;
 
 export function GetSettings():Promise<app.AppSettings>;
 

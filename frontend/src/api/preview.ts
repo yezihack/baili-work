@@ -70,6 +70,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         viewKey: 'system-gpu',
         description: '实时查看显卡使用率、显存、功耗温度曲线与进程占用。',
       },
+      {
+        id: 'page.tool.processes',
+        label: '进程资源',
+        icon: 'Monitor',
+        kind: 'page',
+        viewKey: 'system-processes',
+        description: '按软件聚合 CPU / 内存 / 显存占用，点击查看详情与占比饼图。',
+      },
     ],
   },
   {

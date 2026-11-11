@@ -1015,6 +1015,194 @@ export namespace ports {
 
 }
 
+export namespace processes {
+	
+	export class ProcessDetail {
+	    pid: number;
+	    name: string;
+	    executablePath: string;
+	    parentPid: number;
+	    threadCount: number;
+	    startedAt: string;
+	    cpuPercent: number;
+	    memoryBytes: number;
+	    privateBytes: number;
+	    gpuPercent: number;
+	    dedicatedUsedBytes: number;
+	    sharedUsedBytes: number;
+	    restricted: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pid = source["pid"];
+	        this.name = source["name"];
+	        this.executablePath = source["executablePath"];
+	        this.parentPid = source["parentPid"];
+	        this.threadCount = source["threadCount"];
+	        this.startedAt = source["startedAt"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.privateBytes = source["privateBytes"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.sharedUsedBytes = source["sharedUsedBytes"];
+	        this.restricted = source["restricted"];
+	    }
+	}
+	export class AppRow {
+	    key: string;
+	    name: string;
+	    executable: string;
+	    processCount: number;
+	    cpuPercent: number;
+	    memoryBytes: number;
+	    privateBytes: number;
+	    memoryPercent: number;
+	    dedicatedUsedBytes: number;
+	    sharedUsedBytes: number;
+	    vramPercent: number;
+	    gpuPercent: number;
+	    threadCount: number;
+	    processes: ProcessDetail[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AppRow(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.name = source["name"];
+	        this.executable = source["executable"];
+	        this.processCount = source["processCount"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.privateBytes = source["privateBytes"];
+	        this.memoryPercent = source["memoryPercent"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.sharedUsedBytes = source["sharedUsedBytes"];
+	        this.vramPercent = source["vramPercent"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.threadCount = source["threadCount"];
+	        this.processes = this.convertValues(source["processes"], ProcessDetail);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Host {
+	    totalMemoryBytes: number;
+	    logicalCpus: number;
+	    gpuName: string;
+	    gpuAvailable: boolean;
+	    dedicatedTotalBytes: number;
+	    sharedTotalBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Host(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.logicalCpus = source["logicalCpus"];
+	        this.gpuName = source["gpuName"];
+	        this.gpuAvailable = source["gpuAvailable"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.sharedTotalBytes = source["sharedTotalBytes"];
+	    }
+	}
+	
+	export class Totals {
+	    processCount: number;
+	    appCount: number;
+	    cpuPercent: number;
+	    memoryBytes: number;
+	    memoryPercent: number;
+	    dedicatedUsedBytes: number;
+	    vramPercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Totals(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.processCount = source["processCount"];
+	        this.appCount = source["appCount"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.memoryPercent = source["memoryPercent"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.vramPercent = source["vramPercent"];
+	    }
+	}
+	export class Snapshot {
+	    generatedAt: string;
+	    host: Host;
+	    totals: Totals;
+	    apps: AppRow[];
+	    available: boolean;
+	    message: string;
+	    warming: boolean;
+	    elapsedMs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generatedAt = source["generatedAt"];
+	        this.host = this.convertValues(source["host"], Host);
+	        this.totals = this.convertValues(source["totals"], Totals);
+	        this.apps = this.convertValues(source["apps"], AppRow);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.warming = source["warming"];
+	        this.elapsedMs = source["elapsedMs"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace todo {
 	
 	export class AgeBucket {

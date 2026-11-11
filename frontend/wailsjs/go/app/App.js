@@ -46,6 +46,10 @@ export function GetMenuTree() {
   return window['go']['app']['App']['GetMenuTree']();
 }
 
+export function GetProcessSnapshot() {
+  return window['go']['app']['App']['GetProcessSnapshot']();
+}
+
 export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }

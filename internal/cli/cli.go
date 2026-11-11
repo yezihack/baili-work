@@ -26,6 +26,7 @@ import (
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
+	"workbench/internal/processes"
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/trendshift"
@@ -172,6 +173,12 @@ func run(_ context.Context, f *flags) error {
 		return fmt.Errorf("挂载 GPU 监控模块失败: %w", err)
 	}
 
+	// 进程资源：按软件聚合 CPU / 内存 / 显存，复用 gpu 服务的按 PID 显存数据。
+	procSvc := processes.New()
+	if err := navSvc.Mount(processes.GroupID, processes.Nodes()...); err != nil {
+		return fmt.Errorf("挂载进程资源模块失败: %w", err)
+	}
+
 	// 将「系统管理」固定置底：业务模块（趋势榜、系统工具）通过 Mount 追加到末尾，
 	// 这里在全部挂载完成后再把系统管理移到最末，保证它始终位于左侧导航最下方。
 	navSvc.MoveToEnd("group.system")
@@ -226,7 +233,7 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, st, todoSvc, favSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, favSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

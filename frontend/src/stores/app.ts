@@ -52,6 +52,14 @@ export const useAppStore = defineStore('app', () => {
         // 浏览器预览：使用降级数据，便于脱离 Wails 单独调试界面
         previewMode.value = true
         data = PREVIEW_BOOTSTRAP
+        // DEV 下可用 ?view=<viewKey> 把指定页面设为启动页，方便单独调某个视图。
+        // 生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
+        if (import.meta.env.DEV) {
+          const view = new URLSearchParams(window.location.search).get('view')
+          if (view) {
+            data = { ...data, preferences: { ...data.preferences, homeViewKey: view } }
+          }
+        }
         logger.warn('未检测到 Wails 运行时，已启用浏览器预览数据')
       } else {
         data = await fetchBootstrap()
