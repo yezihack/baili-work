@@ -130,6 +130,10 @@ export function StopProcessMonitor() {
   return window['go']['app']['App']['StopProcessMonitor']();
 }
 
+export function TerminateProcessApp(arg1) {
+  return window['go']['app']['App']['TerminateProcessApp'](arg1);
+}
+
 export function TestAICandidate(arg1, arg2) {
   return window['go']['app']['App']['TestAICandidate'](arg1, arg2);
 }

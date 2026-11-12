@@ -142,6 +142,7 @@ func (s *Service) Snapshot(gpu GPUContext) Snapshot {
 	s.prev = cpuTimesFrom(samples)
 	s.prevAt = curAt
 	apps, totals := Aggregate(samples, gpu, s.host)
+	applyGuard(apps)
 
 	msg := s.message
 	if !gpu.Available && gpu.Message != "" {

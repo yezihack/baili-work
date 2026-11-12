@@ -9,13 +9,15 @@
  * 三层表达：
  *   1. 顶部概览卡 —— 整机资源用了多少；
  *   2. 全局饼图 —— CPU / 内存 / 显存在各软件之间的分布（谁吃得多）；
- *   3. 点击软件打开抽屉 —— 该软件占整机的份额环图 + 各 PID 明细。
+ *   3. 点击软件打开抽屉 —— 该软件占整机的份额环图 + 各 PID 明细；
+ *   4. 「结束」二次确认后交由 Go 侧重新枚举 PID，终止该软件及整棵子进程树。
  *
  * 轮询纪律与 GPU 监控页一致：内容区用 v-show 切换选项卡，组件不销毁，
  * 因此用 offsetParent + visibilityState 判断可见性，离开页面即停。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { ElMessage, ElMessageBox } from 'element-plus'
 import EChart from '@/components/workbench/EChart.vue'
 import ProcessMonitorDrawer from '@/components/workbench/ProcessMonitorDrawer.vue'
 import {
@@ -24,6 +26,7 @@ import {
   fillProcessNamesZh,
   isWailsRuntime,
   logger,
+  terminateProcessApp,
 } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
@@ -32,6 +35,7 @@ import type {
   ProcessNameStatus,
   ProcessSnapshot,
   ShareItem,
+  TerminateResult,
 } from '@/types/processes'
 
 // ---------------------------------------------------------------------------
@@ -316,6 +320,93 @@ function openMonitor(row: ProcessApp): void {
   monitorKey.value = row.key
   monitorLabel.value = row.name
   monitorOpen.value = true
+}
+
+// ---------------------------------------------------------------------------
+// 结束软件：前端只给软件 key，PID 由 Go 侧实时重新枚举
+// ---------------------------------------------------------------------------
+
+/** 正在结束的软件 key；同一时刻只允许一个结束操作，避免连点重复提交 */
+const terminatingKey = ref('')
+
+/** 确认弹窗用 HTML 展示 PID 清单，映像名先转义，避免把文件名当成标签解析 */
+function escapeHtml(s: string): string {
+  const map: Record<string, string> = {
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }
+  return s.replace(/[&<>"']/g, (c) => map[c] ?? c)
+}
+
+function terminateLabel(row: ProcessApp): string {
+  return row.nameZh ? `${row.name}【${row.nameZh}】` : row.name
+}
+
+/** 二次确认：列明范围与 PID，明确告知不可撤销 */
+async function confirmTerminate(row: ProcessApp): Promise<void> {
+  if (terminatingKey.value !== '') return
+  // 后端还会再校验一次，这里只是别让被保护的行弹确认框
+  if (row.protectedReason) {
+    ElMessage.warning(`禁止结束：${row.protectedReason}`)
+    return
+  }
+
+  const pids = row.processes.map((p) => p.pid).sort((a, b) => a - b)
+  const shown = pids.slice(0, 12).join('、')
+  const more = pids.length > 12 ? ` … 等共 ${pids.length} 个` : ''
+  const html = [
+    `<p style="margin:0 0 8px">确定要结束软件 <b>${escapeHtml(terminateLabel(row))}</b>（${escapeHtml(row.executable)}）吗？</p>`,
+    `<p style="margin:0 0 8px;color:#94a3b8">将强制终止该软件下 <b>${row.processCount}</b> 个同名进程，以及由它们派生的子进程（可能包含不同名的辅助进程）：</p>`,
+    `<p style="margin:0 0 8px;font-family:monospace">PID ${shown}${more}</p>`,
+    '<p style="margin:0;color:#f87171">此操作不可撤销，未保存的数据可能丢失。系统关键进程与工作台自身已禁止结束。</p>',
+  ].join('')
+
+  try {
+    await ElMessageBox.confirm(html, '结束软件', {
+      type: 'warning',
+      dangerouslyUseHTMLString: true,
+      confirmButtonText: '结束软件',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    })
+  } catch {
+    return // 用户取消
+  }
+  await doTerminate(row)
+}
+
+async function doTerminate(row: ProcessApp): Promise<void> {
+  terminatingKey.value = row.key
+  try {
+    let res: TerminateResult
+    if (!isWailsRuntime() && import.meta.env.DEV) {
+      // 浏览器预览不碰真实进程，只把该软件从假快照里移除，便于验证交互与版式
+      const { previewTerminateApp } = await import('@/api/preview-processes')
+      res = previewTerminateApp(row.key, row.name, row.processes)
+    } else {
+      res = await terminateProcessApp(row.key)
+    }
+    logger.info('结束软件结果', res.key, res.message)
+
+    if (res.failed > 0) {
+      ElMessage.warning(`${res.message}；失败原因见该软件「进程明细」`)
+    } else if (res.killed > 0) {
+      ElMessage.success(res.message)
+    } else {
+      ElMessage.info(res.message || '没有进程被结束')
+    }
+
+    // 抽屉正好停在这个软件上时收起，避免留下一个已退出的空详情
+    if (res.killed > 0 && drawer.value && selectedKey.value === row.key) {
+      drawer.value = false
+    }
+    await refreshNow()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    logger.error('结束软件失败', msg)
+    ElMessage.error(`结束软件失败：${msg}`)
+  } finally {
+    terminatingKey.value = ''
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -614,7 +705,7 @@ onBeforeUnmount(() => {
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
           <h2 class="wb-section-title">软件占用明细</h2>
           <span class="text-[11px] text-slate-500">
-            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，或点「监听」跟踪趋势
+            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，点「监听」跟踪趋势，点「结束」终止该软件及其子进程
           </span>
           <div class="ml-auto flex items-center gap-2">
             <el-tooltip content="用已配置的 AI 模型补全内置字典里没有的进程名称；未配置 AI 时不会发起请求" placement="top">
@@ -744,7 +835,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="156" fixed="right">
+            <el-table-column label="操作" width="220" fixed="right">
               <template #default="{ row }">
                 <div class="flex items-center gap-1.5">
                   <el-button size="small" type="primary" plain @click.stop="openDetail(row)">
@@ -752,6 +843,24 @@ onBeforeUnmount(() => {
                   </el-button>
                   <el-button size="small" type="success" plain @click.stop="openMonitor(row)">
                     监听
+                  </el-button>
+                  <el-tooltip
+                    v-if="row.protectedReason"
+                    :content="`禁止结束：${row.protectedReason}`"
+                    placement="top"
+                  >
+                    <span><el-button size="small" type="danger" plain disabled>结束</el-button></span>
+                  </el-tooltip>
+                  <el-button
+                    v-else
+                    size="small"
+                    type="danger"
+                    plain
+                    :loading="terminatingKey === row.key"
+                    :disabled="terminatingKey !== ''"
+                    @click.stop="confirmTerminate(row)"
+                  >
+                    结束
                   </el-button>
                 </div>
               </template>
@@ -764,7 +873,7 @@ onBeforeUnmount(() => {
         口径：CPU 为两次采样的 CPU 时间差 ÷ 墙钟时间 ÷ 逻辑核数（同任务管理器）；
         内存为工作集；显存占用率 = 该软件专用显存 ÷ 显卡专用显存总量，与使用 GPU 算力的「GPU 使用率」是两回事。
         中文标注优先取内置字典，查不到的在配置 AI 后由模型批量补全并缓存到本地；未配置 AI 时留空。
-        本页只读，不提供结束进程操作。
+        「结束」会强制终止该软件的所有同名进程及其派生的子进程，操作不可撤销且可能丢失未保存数据；系统关键进程与工作台自身已禁止结束。
       </p>
     </div>
 
@@ -795,7 +904,27 @@ onBeforeUnmount(() => {
                 {{ selected.processes[0]?.executablePath || '路径不可读' }}
               </p>
             </div>
-            <el-button size="small" @click="drawer = false">关闭</el-button>
+            <div class="flex shrink-0 items-center gap-2">
+              <el-tooltip
+                v-if="selected.protectedReason"
+                :content="`禁止结束：${selected.protectedReason}`"
+                placement="top"
+              >
+                <span><el-button size="small" type="danger" plain disabled>结束软件</el-button></span>
+              </el-tooltip>
+              <el-button
+                v-else
+                size="small"
+                type="danger"
+                plain
+                :loading="terminatingKey === selected.key"
+                :disabled="terminatingKey !== ''"
+                @click="confirmTerminate(selected)"
+              >
+                结束软件
+              </el-button>
+              <el-button size="small" @click="drawer = false">关闭</el-button>
+            </div>
           </div>
         </header>
 

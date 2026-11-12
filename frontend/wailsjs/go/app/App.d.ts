@@ -73,6 +73,8 @@ export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<p
 
 export function StopProcessMonitor():Promise<processes.MonitorState>;
 
+export function TerminateProcessApp(arg1:string):Promise<processes.TerminateResult>;
+
 export function TestAICandidate(arg1:number,arg2:app.AppSettings):Promise<app.AITestResult>;
 
 export function TestAISettings(arg1:app.AppSettings):Promise<string>;

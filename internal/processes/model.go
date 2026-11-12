@@ -10,7 +10,8 @@
 //     GPU 不可用时 CPU / 内存视图依然完整可用。
 //   - 同名进程（chrome.exe 的多个 PID）按映像名合并成一行，明细保留在
 //     Processes 里，前端点击软件即可展开各 PID。
-//   - 全程只读，不提供结束进程等写操作。
+//   - 采集本身全程只读；唯一的写操作是 Service.TerminateApp（结束软件及其
+//     子进程树），带系统关键进程保护与 PID 复用校验，见 terminate.go。
 //
 // 平台支持：Windows 为完整实现，其他平台返回明确的不支持提示。
 package processes
@@ -129,6 +130,10 @@ type AppRow struct {
 	GPUPercent         float64         `json:"gpuPercent"`
 	ThreadCount        int             `json:"threadCount"`
 	Processes          []ProcessDetail `json:"processes"`
+	// ProtectedReason 非空表示该软件是系统关键进程或工作台自身，禁止结束。
+	// 由 Service.Snapshot 填充，前端据此禁用「结束」按钮；后端 TerminateApp
+	// 仍会逐个复核，不把前端的禁用当作安全边界。
+	ProtectedReason string `json:"protectedReason"`
 }
 
 // Totals 全局汇总，用于顶部概览卡。

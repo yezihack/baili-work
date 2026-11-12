@@ -66,6 +66,33 @@ func (a *App) StopProcessMonitor() processes.MonitorState {
 	return a.procs.StopMonitor()
 }
 
+// TerminateProcessApp 结束某个软件下的全部进程及其子进程树。
+//
+// 前端只传软件 key（映像名小写），PID 由后端实时重新枚举，避免用 2 秒前的
+// 快照误杀 PID 已被复用的无关程序。系统关键进程 / 工作台自身在后端再次校验，
+// 前端的按钮禁用只是提示，不作为安全边界。
+//
+// 与 GetProcessSnapshot 一样不返回 error：逐 PID 的结果、被跳过与失败数量
+// 都在 TerminateResult 里，前端据此给出反馈并刷新列表。
+func (a *App) TerminateProcessApp(key string) processes.TerminateResult {
+	if a.procs == nil {
+		return processes.TerminateResult{
+			Key:     key,
+			Items:   []processes.TerminateItem{},
+			Message: "进程采集服务未初始化",
+		}
+	}
+	res := a.procs.TerminateApp(key)
+	a.log.Info().
+		Str("key", key).
+		Int("requested", res.Requested).
+		Int("killed", res.Killed).
+		Int("skipped", res.Skipped).
+		Int("failed", res.Failed).
+		Msg("结束软件进程")
+	return res
+}
+
 // processGPUContext 把 gpu.Snapshot 转成进程聚合所需的上下文。
 //
 // gpu.Snapshot 自身带 800ms 节流，多个页面同时轮询时只会有一次真实采样；

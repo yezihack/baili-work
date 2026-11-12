@@ -13,6 +13,8 @@ import type {
   ProcessNameStatus,
   ProcessSnapshot,
   ProcessTotals,
+  TerminateItem,
+  TerminateResult,
 } from '@/types/processes'
 
 const GB = 1024 ** 3
@@ -86,6 +88,25 @@ const PREVIEW_NAMES: Record<string, { zh: string; en: string }> = {
   'csrss.exe': { zh: '客户端服务器运行时', en: 'Client Server Runtime Process' },
   'system': { zh: '系统', en: 'System' },
 }
+
+/**
+ * 预览数据里对应的系统关键进程 / 工作台自身。
+ * 真实环境由 Go 侧 Snapshot.protectedReason 下发，这里只是让浏览器预览的
+ * 「结束」按钮禁用状态与桌面版一致。
+ */
+const PREVIEW_GUARD: Record<string, string> = {
+  'workbench.exe': '不能结束工作台自身进程',
+  'dwm.exe': '系统关键进程（桌面窗口管理器），已拒绝结束',
+  'explorer.exe': '系统关键进程（Windows 资源管理器），已拒绝结束',
+  'svchost.exe': '系统关键进程（系统服务宿主进程），已拒绝结束',
+  'csrss.exe': '系统关键进程（Windows 客户端/服务器运行时），已拒绝结束',
+  'system': '系统关键进程（系统内核进程），已拒绝结束',
+  'audiodg.exe': '系统关键进程（Windows 音频设备图形隔离），已拒绝结束',
+  'msmpeng.exe': '系统关键进程（Windows Defender 防病毒），已拒绝结束',
+}
+
+/** 预览模式下被「结束」的软件，用于让列表像真机一样刷新后消失 */
+const terminatedKeys = new Set<string>()
 
 /** 与预览快照配套的中文标注状态（预览模式统一假装未配置 AI） */
 export function previewProcessNameStatus(): ProcessNameStatus {
@@ -162,9 +183,43 @@ function buildApps(now: number): ProcessApp[] {
       gpuPercent: round1(processes.reduce((s, p) => s + p.gpuPercent, 0)),
       threadCount: processes.reduce((s, p) => s + p.threadCount, 0),
       processes,
+      protectedReason: PREVIEW_GUARD[seed.name.toLowerCase()] ?? '',
     }
   })
-  return apps.sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryBytes - a.memoryBytes || a.name.localeCompare(b.name))
+  return apps
+    .filter((a) => !terminatedKeys.has(a.key))
+    .sort((a, b) => b.cpuPercent - a.cpuPercent || b.memoryBytes - a.memoryBytes || a.name.localeCompare(b.name))
+}
+
+/**
+ * 浏览器预览下的「结束软件」：不碰真实进程，只把该软件从假快照里移除，
+ * 让确认弹窗、结果反馈与列表刷新都能在纯前端环境里验证。
+ */
+export function previewTerminateApp(
+  key: string,
+  name: string,
+  processes: ProcessDetail[],
+): TerminateResult {
+  terminatedKeys.add(key.toLowerCase())
+  const items: TerminateItem[] = processes.map((p) => ({
+    pid: p.pid,
+    name: p.name,
+    parentPid: p.parentPid,
+    depth: 0,
+    status: 'killed',
+    message: '已结束（浏览器预览模拟）',
+  }))
+  return {
+    key,
+    name,
+    requested: items.length,
+    killed: items.length,
+    skipped: 0,
+    failed: 0,
+    gone: 0,
+    items,
+    message: `预览模拟：已结束 ${items.length} 个进程（未操作真实进程）`,
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -33,6 +33,7 @@ import {
   SaveSettings,
   SetProcessMonitor,
   StopProcessMonitor,
+  TerminateProcessApp,
   TestAISettings,
   TestAICandidate,
   TestAllAICandidates,
@@ -77,6 +78,7 @@ import type {
   ProcessMonitorState,
   ProcessNameStatus,
   ProcessSnapshot,
+  TerminateResult,
 } from '@/types/processes'
 
 import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
@@ -407,6 +409,18 @@ export async function fetchProcessMonitor(since: number): Promise<ProcessMonitor
 export async function stopProcessMonitor(): Promise<ProcessMonitorState> {
   const raw = await StopProcessMonitor()
   return raw as unknown as ProcessMonitorState
+}
+
+/**
+ * 结束某个软件下的全部同名 PID 及其派生的子进程树。
+ *
+ * 只传软件 key，PID 由 Go 侧实时重新枚举，避免用 2 秒前的快照误杀被复用的 PID；
+ * 系统关键进程与工作台自身由后端拒绝。返回结构化结果而非抛异常，便于前端
+ * 展示「成功 / 跳过 / 失败」的数量并刷新列表。
+ */
+export async function terminateProcessApp(key: string): Promise<TerminateResult> {
+  const raw = await TerminateProcessApp(key)
+  return raw as unknown as TerminateResult
 }
 
 // ---------------------------------------------------------------------------

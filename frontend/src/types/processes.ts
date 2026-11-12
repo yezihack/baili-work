@@ -61,6 +61,11 @@ export interface ProcessApp {
   gpuPercent: number
   threadCount: number
   processes: ProcessDetail[]
+  /**
+   * 非空表示该软件是系统关键进程或工作台自身，禁止结束。
+   * 由后端 Snapshot 统一填充（前端不自带名单），「结束」按钮据此禁用。
+   */
+  protectedReason: string
 }
 
 /** 全局汇总 */
@@ -143,5 +148,36 @@ export interface ProcessNameStatus {
   /** 后台待补队列长度 */
   pendingCount: number
   /** 面向用户的状态说明（含 AI 未配置 / 补全失败的原因） */
+  message: string
+}
+
+// ---------------------------------------------------------------------------
+// 结束软件（同名 PID + 子进程树）
+// ---------------------------------------------------------------------------
+
+/** 单个 PID 的终止结果 */
+export interface TerminateItem {
+  pid: number
+  name: string
+  parentPid: number
+  /** 距离软件主进程的层数：0 为同名主进程，>0 为派生子进程 */
+  depth: number
+  /** killed / skipped / failed / gone */
+  status: string
+  message: string
+}
+
+/** TerminateProcessApp 的返回：不抛异常，逐 PID 结果都在这里 */
+export interface TerminateResult {
+  key: string
+  name: string
+  /** 纳入终止范围的 PID 总数（含被保护而跳过的） */
+  requested: number
+  killed: number
+  skipped: number
+  failed: number
+  /** 执行时已退出的进程数，不计入成功或失败 */
+  gone: number
+  items: TerminateItem[]
   message: string
 }
