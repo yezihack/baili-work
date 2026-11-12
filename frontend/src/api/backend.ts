@@ -31,6 +31,7 @@ import {
   GetAIModelStatus,
   ClearAICooldowns,
   SaveSettings,
+  ResetProcessMonitor,
   SetProcessMonitor,
   StopProcessMonitor,
   TerminateProcessApp,
@@ -405,9 +406,15 @@ export async function fetchProcessMonitor(since: number): Promise<ProcessMonitor
   return raw as unknown as ProcessMonitorData
 }
 
-/** 停止后台采样并清空历史（关闭监听抽屉时调用） */
+/** 暂停后台采样（关闭监听抽屉时调用）；历史按软件 key 保留到应用退出 */
 export async function stopProcessMonitor(): Promise<ProcessMonitorState> {
   const raw = await StopProcessMonitor()
+  return raw as unknown as ProcessMonitorState
+}
+
+/** 清空指定软件的监听历史（「重新采样」）；后台采样不停，下一帧即新曲线起点 */
+export async function resetProcessMonitor(key: string): Promise<ProcessMonitorState> {
+  const raw = await ResetProcessMonitor(key)
   return raw as unknown as ProcessMonitorState
 }
 

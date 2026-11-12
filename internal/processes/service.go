@@ -51,6 +51,10 @@ type Service struct {
 	// 而 goroutine 内部会调用 Snapshot 并短暂持有 s.mu，不能复用 s.mu。
 	monMu sync.Mutex
 	mon   *monitor
+
+	// history 应用级监听历史（按软件 key 分桶），生命周期与 Service 一致：
+	// 关闭监听只暂停不清零，Close() 时统一释放。同样由 monMu 保护。
+	history map[string]*monitorHistory
 }
 
 // New 创建进程采集服务。初始化失败不 panic，Snapshot 时原样返回原因。
@@ -71,8 +75,12 @@ func New() *Service {
 	return s
 }
 
-// Close 释放采集器持有的资源。
+// Close 释放采集器持有的资源，并清空应用级监听历史（应用退出即清理）。
+//
+// 清理历史必须放在拿 s.mu 之前：clearMonitorHistory 会等采样 goroutine 退出，
+// 而该 goroutine 收尾时可能正调用 Snapshot（需要 s.mu），反过来会死锁。
 func (s *Service) Close() error {
+	s.clearMonitorHistory()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.c == nil {
@@ -81,6 +89,22 @@ func (s *Service) Close() error {
 	err := s.c.Close()
 	s.c = nil
 	return err
+}
+
+// clearMonitorHistory 应用退出时清空全部监听历史（含当前会话与分桶归档）。
+func (s *Service) clearMonitorHistory() {
+	s.monMu.Lock()
+	m := s.mon
+	s.mon = nil
+	s.history = nil
+	s.monMu.Unlock()
+	if m == nil {
+		return
+	}
+	m.shutdown()
+	m.mu.Lock()
+	m.points = nil
+	m.mu.Unlock()
 }
 
 // Snapshot 采集一次进程占用并与注入的 GPU 数据聚合。

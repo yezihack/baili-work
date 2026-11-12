@@ -58,12 +58,27 @@ func (a *App) GetProcessMonitor(since int64) processes.MonitorData {
 	return a.procs.MonitorData(since)
 }
 
-// StopProcessMonitor 停止后台采样并清空历史（关闭监听抽屉时调用）。
+// StopProcessMonitor 暂停后台采样（关闭监听抽屉时调用）。
+//
+// 历史不清零：采样点按软件 key 保留在进程内存里，重新打开抽屉会接着采，
+// 切到别的软件再切回来也能看到旧曲线；只有应用退出或 ResetProcessMonitor
+// 才会清空。
 func (a *App) StopProcessMonitor() processes.MonitorState {
 	if a.procs == nil {
 		return processes.MonitorState{Message: "进程采集服务未初始化"}
 	}
 	return a.procs.StopMonitor()
+}
+
+// ResetProcessMonitor 清空指定软件已采到的历史（前端「重新采样」）。
+//
+// 关闭监听只暂停不清零，只有这里与应用退出才会真正清掉。后台采样循环不停，
+// 下一帧就是新曲线的起点。
+func (a *App) ResetProcessMonitor(key string) processes.MonitorState {
+	if a.procs == nil {
+		return processes.MonitorState{Message: "进程采集服务未初始化"}
+	}
+	return a.procs.ResetMonitor(key)
 }
 
 // TerminateProcessApp 结束某个软件下的全部进程及其子进程树。

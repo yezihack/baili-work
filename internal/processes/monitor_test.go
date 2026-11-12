@@ -57,6 +57,19 @@ func testGPU() GPUContext {
 	}
 }
 
+// waitMonitorPoints 等后台采样 goroutine 至少写出 n 个点。
+func waitMonitorPoints(t *testing.T, s *Service, n int) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(s.MonitorData(0).Points) >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("等待 %d 个采样点超时", n)
+}
+
 func TestClampInt(t *testing.T) {
 	if got := clampInt(0, 1000, 60000); got != 1000 {
 		t.Fatalf("下限应为 1000，实际 %d", got)
@@ -112,18 +125,8 @@ func TestMonitorLifecycle(t *testing.T) {
 	}
 
 	// 采样 goroutine 启动后会立刻采一帧，等它写完再断言
-	var data MonitorData
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		data = s.MonitorData(0)
-		if len(data.Points) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(data.Points) == 0 {
-		t.Fatal("启动后应至少采到一个点")
-	}
+	waitMonitorPoints(t, s, 1)
+	data := s.MonitorData(0)
 	p := data.Points[0]
 	if !p.Present {
 		t.Fatal("demo.exe 在快照里，Present 应为 true")
@@ -162,12 +165,110 @@ func TestMonitorLifecycle(t *testing.T) {
 		t.Fatalf("同软件重配应保留历史，实际只剩 %d 个点", got)
 	}
 
-	stopped := s.StopMonitor()
-	if stopped.Active || stopped.Message != "监听已停止" {
-		t.Fatalf("停止状态不正确：%+v", stopped)
+	// 关闭监听只暂停采样，历史不清零（应用生命周期内一直保留）
+	paused := s.StopMonitor()
+	if paused.Active || paused.Message != "监听已暂停，历史已保留" {
+		t.Fatalf("暂停状态不正确：%+v", paused)
+	}
+	beforePause := len(s.MonitorData(0).Points)
+	if beforePause < 2 {
+		t.Fatalf("暂停后应保留历史，实际 %d 个点", beforePause)
+	}
+	if s.MonitorState().Active {
+		t.Fatal("暂停后 MonitorState 应为 Active=false")
+	}
+	// 重复 Stop 必须幂等：stopOnce 保证 close 不重复，不能 panic
+	s.StopMonitor()
+
+	// 重新打开同一软件：从应用级归档恢复历史，接着采
+	reopened := s.StartMonitor("demo.exe", 1000, 3600, testGPU)
+	if !reopened.Active {
+		t.Fatalf("重开后应恢复监听：%+v", reopened)
+	}
+	if got := len(s.MonitorData(0).Points); got < beforePause {
+		t.Fatalf("重开应恢复历史，暂停前 %d 个点，重开后 %d 个", beforePause, got)
+	}
+
+	// 应用退出：整体清理当前会话与全部归档
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close 失败: %v", err)
 	}
 	if got := len(s.MonitorData(0).Points); got != 0 {
-		t.Fatalf("停止后应清空历史，实际 %d 个点", got)
+		t.Fatalf("Close 后应清空全部历史，实际 %d 个点", got)
+	}
+	s.monMu.Lock()
+	histLen := len(s.history)
+	s.monMu.Unlock()
+	if histLen != 0 {
+		t.Fatalf("Close 后应清空应用级归档，实际 %d 个 key", histLen)
+	}
+}
+
+// TestMonitorHistoryPerKey 验证换软件时旧会话被归档，切回来还能看到旧曲线。
+func TestMonitorHistoryPerKey(t *testing.T) {
+	s := testService()
+	s.StartMonitor("demo.exe", 1000, 3600, testGPU)
+	waitMonitorPoints(t, s, 1)
+	demoCount := len(s.MonitorData(0).Points)
+	if demoCount == 0 {
+		t.Fatal("demo.exe 应采到点")
+	}
+
+	// 暂停后切到别的软件：demo 的历史归档，other 从空开始
+	s.StopMonitor()
+	s.StartMonitor("other.exe", 1000, 3600, testGPU)
+	waitMonitorPoints(t, s, 1)
+
+	// 切回 demo：应恢复此前采到的整段曲线
+	s.StartMonitor("demo.exe", 1000, 3600, testGPU)
+	waitMonitorPoints(t, s, demoCount)
+	if got := len(s.MonitorData(0).Points); got < demoCount {
+		t.Fatalf("切回 demo.exe 应恢复历史，此前 %d 个点，现在 %d 个", demoCount, got)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close 失败: %v", err)
+	}
+}
+
+// TestResetMonitorClearsHistory 验证「重新采样」只清历史、不停采样循环，
+// 且重开时不会从归档把旧点带回来。
+func TestResetMonitorClearsHistory(t *testing.T) {
+	s := testService()
+	s.StartMonitor("demo.exe", 1000, 3600, testGPU)
+	waitMonitorPoints(t, s, 1)
+
+	oldLast := int64(0)
+	for _, p := range s.MonitorData(0).Points {
+		if p.Timestamp > oldLast {
+			oldLast = p.Timestamp
+		}
+	}
+	if oldLast == 0 {
+		t.Fatal("重置前应已采到点")
+	}
+
+	st := s.ResetMonitor("DEMO.EXE")
+	if !st.Active {
+		t.Fatalf("重置只应清历史，不停后台采样：%+v", st)
+	}
+	if st.PointCount != 0 {
+		t.Fatalf("重置后点数应为 0，实际 %d", st.PointCount)
+	}
+	s.monMu.Lock()
+	_, archived := s.history["demo.exe"]
+	s.monMu.Unlock()
+	if archived {
+		t.Fatal("重置应删掉应用级归档，否则重开会把旧点带回来")
+	}
+
+	// 暂停消除并发写入后再重开，确认恢复的都是重置之后的新点
+	s.StopMonitor()
+	s.StartMonitor("demo.exe", 1000, 3600, testGPU)
+	waitMonitorPoints(t, s, 1)
+	for _, p := range s.MonitorData(0).Points {
+		if p.Timestamp <= oldLast {
+			t.Fatalf("重置后仍出现重置前的旧点：ts=%d <= oldLast=%d", p.Timestamp, oldLast)
+		}
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close 失败: %v", err)
@@ -177,17 +278,8 @@ func TestMonitorLifecycle(t *testing.T) {
 func TestMonitorAppExitedMarksGap(t *testing.T) {
 	s := testService()
 	s.StartMonitor("gone.exe", 1000, 60, testGPU)
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(s.MonitorData(0).Points) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitMonitorPoints(t, s, 1)
 	data := s.MonitorData(0)
-	if len(data.Points) == 0 {
-		t.Fatal("应采到一个点")
-	}
 	if data.Points[0].Present {
 		t.Fatal("软件不存在时 Present 应为 false，前端据此断开折线")
 	}

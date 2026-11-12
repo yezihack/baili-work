@@ -1042,7 +1042,7 @@ onBeforeUnmount(() => {
       </div>
     </el-drawer>
 
-    <!-- 监听抽屉：后台采样 + CPU / 内存 / 显存折线，关闭即停止 -->
+    <!-- 监听抽屉：后台采样 + CPU / 内存 / 显存折线，关闭即暂停（历史保留到应用退出） -->
     <ProcessMonitorDrawer
       :open="monitorOpen"
       :app-key="monitorKey"

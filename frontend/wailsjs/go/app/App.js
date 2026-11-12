@@ -114,6 +114,10 @@ export function RemoveFavorite(arg1) {
   return window['go']['app']['App']['RemoveFavorite'](arg1);
 }
 
+export function ResetProcessMonitor(arg1) {
+  return window['go']['app']['App']['ResetProcessMonitor'](arg1);
+}
+
 export function SaveSettings(arg1) {
   return window['go']['app']['App']['SaveSettings'](arg1);
 }

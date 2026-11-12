@@ -65,6 +65,8 @@ export function RefreshTrendData():Promise<trendshift.Meta>;
 
 export function RemoveFavorite(arg1:string):Promise<void>;
 
+export function ResetProcessMonitor(arg1:string):Promise<processes.MonitorState>;
+
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;

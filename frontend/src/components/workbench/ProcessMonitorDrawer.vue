@@ -4,6 +4,8 @@
  *
  * 数据链路：Go 侧后台 goroutine 按 intervalMs 采样并保留 windowSec 的历史，
  * 前端每秒用 since 增量拉取新点，因此切走选项卡 / 隐藏窗口时曲线不断档。
+ * 历史按软件 key 保存在应用进程内：关闭抽屉只暂停采样、不清零，重新打开时
+ * 用 since=0 拉回整段曲线；只有点「重新采样」或退出应用才清空。
  * 浏览器预览（非 Wails 运行时）用确定性假数据流补满整个窗口，方便调版式
  * （?exited=1 可模拟软件退出，验证卡片归零与折线断开）。
  *
@@ -21,6 +23,7 @@ import {
   fetchProcessMonitor,
   isWailsRuntime,
   logger,
+  resetProcessMonitor,
   setProcessMonitor,
   stopProcessMonitor,
 } from '@/api/backend'
@@ -453,10 +456,13 @@ async function loop(gen: number): Promise<void> {
 async function start(): Promise<void> {
   clearTimer()
   const gen = ++generation
-  // 串行等待上一次停止，避免「关掉又立刻打开」时旧的 stop 清空新会话
+  // 串行等待上一次停止：关闭抽屉是异步暂停，必须等它完成再重启，
+  // 否则后到的 stop 会把刚启动的新会话也停掉。
   await stopChain
   if (disposed || gen !== generation || !props.open) return
 
+  // 前端缓存先清掉，随后 loop 用 lastTs=0 从后端拉回该软件保留的整段历史，
+  // 因此关闭抽屉 / 切换软件后再打开，曲线仍然接得上。
   points.value = []
   state.value = null
   error.value = ''
@@ -482,6 +488,7 @@ async function start(): Promise<void> {
   if (!disposed && gen === generation && props.open) void loop(gen)
 }
 
+/** 关闭抽屉：只暂停后端采样，前端缓存与后端历史都不清，下次打开接着看 */
 function requestStop(): void {
   generation++
   clearTimer()
@@ -490,21 +497,26 @@ function requestStop(): void {
       .then(() => stopProcessMonitor())
       .catch((err) => logger.warn('停止进程监听失败', String(err)))
   }
+}
+
+/** 「重新采样」按软件 key 清空前后端历史；采样循环不停，下一帧即新曲线起点 */
+async function restart(): Promise<void> {
+  clearTimer()
+  const gen = ++generation
   points.value = []
   state.value = null
   lastTs = 0
-}
-
-/** 「重新采样」清空前后端历史后重新开始 */
-async function restart(): Promise<void> {
+  error.value = ''
   if (isWailsRuntime()) {
     try {
-      await stopProcessMonitor()
+      await resetProcessMonitor(props.appKey)
     } catch (err) {
-      logger.warn('重置监听失败', String(err))
+      const msg = err instanceof Error ? err.message : String(err)
+      logger.warn('重置监听失败', msg)
+      error.value = `清空监听历史失败：${msg}`
     }
   }
-  if (props.open) await start()
+  if (!disposed && gen === generation && props.open) void loop(gen)
 }
 
 async function applySettings(): Promise<void> {
@@ -551,6 +563,7 @@ onBeforeUnmount(() => {
   generation++
   clearTimer()
   document.removeEventListener('visibilitychange', onVisibility)
+  // 组件卸载只暂停采样；应用退出时由后端 Service.Close 统一清空历史
   if (isWailsRuntime() && props.open) {
     void stopProcessMonitor().catch((err) => logger.warn('卸载时停止监听失败', String(err)))
   }
@@ -575,7 +588,7 @@ onBeforeUnmount(() => {
                 资源监听 · {{ appName || appKey }}
               </h2>
               <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
-                {{ state?.active ? '监听中' : '已停止' }}
+                {{ state?.active ? '监听中' : '已暂停' }}
               </el-tag>
               <el-tag v-if="appStopped" size="small" effect="light" type="warning">软件已退出</el-tag>
             </div>
@@ -680,10 +693,11 @@ onBeforeUnmount(() => {
         </div>
 
         <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-slate-600">
-          采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉即停止并清空历史。
+          采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉只暂停采样，
+          历史按软件保留到退出应用，重新打开或切回来都能接着看。
           CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器；「/ 总量」与占比分别以
           本机物理内存、显卡专用显存总量为分母。软件退出后当前值归零，区间峰值仍保留退出前的历史最大值。
-          更改间隔 / 区间会保留已采到的点，点「重新采样」才清空。
+          更改间隔 / 区间会保留已采到的点，只有点「重新采样」或退出应用才清空。
         </p>
       </div>
     </div>
