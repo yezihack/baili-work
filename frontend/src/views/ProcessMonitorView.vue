@@ -919,6 +919,7 @@ onBeforeUnmount(() => {
       :app-key="monitorKey"
       :app-name="monitorName"
       :gpu-ready="gpuReady"
+      :host="host"
       @close="monitorOpen = false"
     />
   </div>

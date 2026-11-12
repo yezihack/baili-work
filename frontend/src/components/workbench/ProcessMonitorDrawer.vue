@@ -4,7 +4,12 @@
  *
  * 数据链路：Go 侧后台 goroutine 按 intervalMs 采样并保留 windowSec 的历史，
  * 前端每秒用 since 增量拉取新点，因此切走选项卡 / 隐藏窗口时曲线不断档。
- * 浏览器预览（非 Wails 运行时）用确定性假数据流补满整个窗口，方便调版式。
+ * 浏览器预览（非 Wails 运行时）用确定性假数据流补满整个窗口，方便调版式
+ * （?exited=1 可模拟软件退出，验证卡片归零与折线断开）。
+ *
+ * 软件退出后 Go 侧仍持续出点（present=false、软件级读数全 0），卡片当前值必须
+ * 按最新点归零，不能停在退出前最后一个 present 点上；区间峰值仍取存活期间最大值。
+ * 卡片同时展示「当前 / 系统总量 + 占比 + 进度条」，总量由页面传入的 host 提供。
  *
  * 图表交互按参考图实现：鼠标停在折线上显示「数值 + 完整日期时间」，
  * 折线最高点用圆点 + 数值标注；三项指标各一张图，单位不同不混轴。
@@ -21,6 +26,7 @@ import {
 } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
+  ProcessHost,
   ProcessMonitorPoint,
   ProcessMonitorState,
 } from '@/types/processes'
@@ -31,6 +37,8 @@ const props = defineProps<{
   appName: string
   /** GPU 计数器不可用时显存图显示占位说明，不画一条 0 直线 */
   gpuReady: boolean
+  /** 本机资源总量，作为卡片「当前 / 总量」与占比的分母 */
+  host: ProcessHost | null
 }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
@@ -79,11 +87,23 @@ interface MetricSpec {
   unit: 'pct' | 'bytes'
   pick: (p: ProcessMonitorPoint) => number
   fmt: (v: number) => string
+  /** 占比分母：CPU 固定 100（全部逻辑核），内存/显存取本机总量；0 表示拿不到 */
+  total: number
+  /** 大数值后面追加的总量文案，如 "/ 16.00 GB" */
+  capacityText: string
 }
 interface MetricCard extends MetricSpec {
   option: EChartsCoreOption | null
+  /** 当前值：软件已退出时归零，不再停留在退出前的读数 */
   latest: number
+  /** 区间峰值：只统计软件仍在运行的采样点 */
   max: number
+  /** 当前值占系统总量的百分比，用于进度条 */
+  percent: number
+  /** 右下角说明：CPU 显示逻辑核数，内存/显存显示占比 */
+  usageText: string
+  /** 监控对象为本软件且最新采样点显示软件已退出 */
+  stopped: boolean
 }
 
 function fmtSize(bytes: number): string {
@@ -162,6 +182,9 @@ const lastSampleText = computed(() => {
 
 const metricSpecs = computed<MetricSpec[]>(() => {
   const app = scope.value === 'app'
+  const memTotal = props.host?.totalMemoryBytes ?? 0
+  // GPU 计数器不可用或拿不到上限时不要显示分母，也不要画进度条
+  const vramTotal = props.gpuReady ? (props.host?.dedicatedTotalBytes ?? 0) : 0
   return [
     {
       key: 'cpu',
@@ -170,6 +193,8 @@ const metricSpecs = computed<MetricSpec[]>(() => {
       unit: 'pct',
       pick: (p) => (app ? p.cpuPercent : p.totalCpuPercent),
       fmt: fmtPct,
+      total: 100,
+      capacityText: '',
     },
     {
       key: 'mem',
@@ -178,6 +203,8 @@ const metricSpecs = computed<MetricSpec[]>(() => {
       unit: 'bytes',
       pick: (p) => (app ? p.memoryBytes : p.totalMemoryBytes),
       fmt: fmtSize,
+      total: memTotal,
+      capacityText: memTotal > 0 ? `/ ${fmtSize(memTotal)}` : '',
     },
     {
       key: 'vram',
@@ -186,6 +213,8 @@ const metricSpecs = computed<MetricSpec[]>(() => {
       unit: 'bytes',
       pick: (p) => (app ? p.dedicatedUsedBytes : p.totalDedicatedBytes),
       fmt: fmtSize,
+      total: vramTotal,
+      capacityText: vramTotal > 0 ? `/ ${fmtSize(vramTotal)}` : '',
     },
   ]
 })
@@ -294,10 +323,26 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
   })
 }
 
+/**
+ * 最新采样点里 present=false 表示软件已退出：此后 Go 侧仍会持续出点，
+ * 但软件级读数全为 0。卡片必须跟着这个状态走，不能停在退出前的最后一个
+ * present 点上（否则软件关了还显示占着 4 GB 内存 / 5 GB 显存）。
+ * 整机汇总口径不受 present 影响。
+ */
+const appStopped = computed(() => {
+  if (scope.value !== 'app' || points.value.length === 0) return false
+  return !points.value[points.value.length - 1].present
+})
+
 /** 当前值 / 区间峰值同时给卡片与图表复用 */
-const cards = computed<MetricCard[]>(() =>
-  metricSpecs.value.map((spec) => {
-    const usable = points.value.filter((p) => scope.value === 'host' || p.present)
+const cards = computed<MetricCard[]>(() => {
+  const list = points.value
+  const last = list.length ? list[list.length - 1] : null
+  const stopped = appStopped.value
+  const cpus = props.host?.logicalCpus ?? 0
+  return metricSpecs.value.map((spec) => {
+    // 峰值只统计软件仍在运行的点，退出后补的 0 点不参与，也不拉低历史峰值
+    const usable = list.filter((p) => scope.value === 'host' || p.present)
     let max = 0
     let maxTs = 0
     for (const p of usable) {
@@ -307,14 +352,29 @@ const cards = computed<MetricCard[]>(() =>
         maxTs = p.ts
       }
     }
+    const latest = !stopped && last ? spec.pick(last) : 0
+    const percent = spec.total > 0
+      ? Math.max(0, Math.min(100, (latest / spec.total) * 100))
+      : 0
+    let usageText: string
+    if (spec.key === 'cpu') {
+      usageText = cpus > 0 ? `共 ${cpus} 逻辑核` : '占全部逻辑核'
+    } else if (spec.total > 0) {
+      usageText = `${spec.key === 'mem' ? '占整机' : '占显存'} ${percent.toFixed(1)}%`
+    } else {
+      usageText = '总量未知'
+    }
     return {
       ...spec,
       option: lineOption(spec, max, maxTs),
-      latest: usable.length ? spec.pick(usable[usable.length - 1]) : 0,
+      latest,
       max,
+      percent,
+      usageText,
+      stopped,
     }
-  }),
-)
+  })
+})
 
 // ---------------------------------------------------------------------------
 // 采样驱动
@@ -517,6 +577,7 @@ onBeforeUnmount(() => {
               <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
                 {{ state?.active ? '监听中' : '已停止' }}
               </el-tag>
+              <el-tag v-if="appStopped" size="small" effect="light" type="warning">软件已退出</el-tag>
             </div>
             <p class="mt-1 text-xs text-slate-500">
               每 {{ intervalLabel }} 采样 · 有效区间 {{ windowLabel }} ·
@@ -551,15 +612,35 @@ onBeforeUnmount(() => {
       <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <el-alert v-if="error" type="error" :closable="false" :title="error" class="mb-3" />
 
-        <!-- 当前值 / 区间峰值 -->
+        <!-- 当前值 / 系统总量 / 占比 / 区间峰值 -->
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <section v-for="c in cards" :key="c.key" class="wb-panel px-4 py-3">
-            <div class="text-[11px] tracking-wide text-slate-400">{{ c.title }}</div>
-            <div class="mt-1 font-mono text-lg font-semibold" :style="{ color: c.color }">
-              {{ c.fmt(c.latest) }}
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-[11px] tracking-wide text-slate-400">{{ c.title }}</div>
+              <el-tag v-if="c.stopped" size="small" effect="plain" type="info">软件已退出</el-tag>
             </div>
-            <div class="mt-1 text-[10.5px] text-slate-500">
-              区间峰值 <span class="font-mono text-slate-300">{{ c.fmt(c.max) }}</span>
+            <div
+              class="mt-1 font-mono text-lg font-semibold"
+              :style="{ color: c.stopped ? '#64748b' : c.color }"
+            >
+              {{ c.fmt(c.latest) }}
+              <span v-if="c.capacityText" class="ml-1 text-xs font-normal text-slate-500">
+                {{ c.capacityText }}
+              </span>
+            </div>
+            <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                class="h-full rounded-full transition-[width] duration-500"
+                :style="{
+                  width: `${c.percent}%`,
+                  backgroundColor: c.color,
+                  opacity: c.stopped ? 0.35 : 1,
+                }"
+              />
+            </div>
+            <div class="mt-1.5 flex items-baseline justify-between gap-2 text-[10.5px] text-slate-500">
+              <span>区间峰值 <span class="font-mono text-slate-300">{{ c.fmt(c.max) }}</span></span>
+              <span class="shrink-0 font-mono text-slate-400">{{ c.usageText }}</span>
             </div>
           </section>
         </div>
@@ -600,7 +681,8 @@ onBeforeUnmount(() => {
 
         <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-slate-600">
           采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉即停止并清空历史。
-          CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器。
+          CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器；「/ 总量」与占比分别以
+          本机物理内存、显卡专用显存总量为分母。软件退出后当前值归零，区间峰值仍保留退出前的历史最大值。
           更改间隔 / 区间会保留已采到的点，点「重新采样」才清空。
         </p>
       </div>

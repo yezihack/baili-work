@@ -21,6 +21,14 @@ const MB = 1024 ** 2
 const TOTAL_MEM = 32 * GB
 const VRAM_TOTAL = 16 * GB
 
+/**
+ * 浏览器预览可用 ?exited=1 模拟「软件已退出」：最近 10 分钟的点软件级读数全 0、
+ * present=false，与 Go 侧 sampleMonitor 找不到软件时的行为一致，便于验证
+ * 卡片归零 / 折线断开 / 区间峰值保留。仅 DEV 动态 import 时生效。
+ */
+const SIM_EXIT = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('exited') === '1'
+
 interface Seed {
   name: string
   count: number
@@ -195,16 +203,18 @@ export function previewMonitorPoint(key: string, ts: number): ProcessMonitorPoin
 
   const hourStart = Math.floor(ts / 3_600_000) * 3_600_000
   const drop = ts >= hourStart + 22 * 60_000 ? 1.6 : 0
+  const exited = SIM_EXIT && ts > Date.now() - 600_000
 
   return {
     ts,
-    cpuPercent: Math.max(0, seed.cpu * (1 + slow * 0.22 + spike * 0.5 + jitter * 2)),
-    memoryBytes: Math.max(0, seed.memMB * MB * (1 + slow * 0.012 + spike * 0.01 + jitter * 0.15)),
-    dedicatedUsedBytes: Math.max(0, seed.vramMB * MB * (1 + slow * 0.008 + spike * 0.006 + jitter * 0.1)),
+    cpuPercent: exited ? 0 : Math.max(0, seed.cpu * (1 + slow * 0.22 + spike * 0.5 + jitter * 2)),
+    memoryBytes: exited ? 0 : Math.max(0, seed.memMB * MB * (1 + slow * 0.012 + spike * 0.01 + jitter * 0.15)),
+    dedicatedUsedBytes: exited ? 0 : Math.max(0, seed.vramMB * MB * (1 + slow * 0.008 + spike * 0.006 + jitter * 0.1)),
+    // 整机汇总口径与软件是否退出无关，退出后仍持续采样
     totalCpuPercent: Math.min(100, Math.max(0, 28 + slow * 9 + spike * 5 + jitter * 100)),
     totalMemoryBytes: Math.max(0, (27.4 + slow * 0.22 - drop + spike * 0.18 + jitter * 2) * GB),
     totalDedicatedBytes: Math.max(0, (4.62 + slow * 0.08 + spike * 0.05 + jitter * 0.8) * GB),
-    present: true,
+    present: !exited,
   }
 }
 
