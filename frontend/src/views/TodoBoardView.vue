@@ -11,7 +11,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Check, Close, Refresh, Tickets } from '@element-plus/icons-vue'
+import { Check, Close, Refresh, Tickets, Timer } from '@element-plus/icons-vue'
 import {
   addTaskWithPriority,
   buildTree,
@@ -21,7 +21,8 @@ import {
   subscribeTodoEvents,
   toggleTask,
 } from '@/api/todo'
-import { relativeTime } from '@/utils/time'
+import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
+import { useNowTick } from '@/utils/now-tick'
 import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
 import type { TodoPriority, TodoReminder, TodoTask, TodoTaskNode } from '@/types/todo'
 
@@ -31,6 +32,8 @@ interface ColumnCard {
   total: number
   /** 已完成的子孙数 */
   done: number
+  /** 截止倒计时徽章（无截止或已完成时为 null） */
+  badge: { text: string; cls: string; tip: string } | null
 }
 
 const tasks = ref<TodoTask[]>([])
@@ -67,7 +70,7 @@ const columns = computed(() =>
     for (const root of roots.value) {
       if (priorityMeta(root.priority).value !== meta.value) continue
       if (root.done && !showDone.value) continue
-      cards.push({ node: root, ...childProgress(root) })
+      cards.push({ node: root, ...childProgress(root), badge: dueBadge(root.dueAt, root.done) })
     }
     // 未完成在前；有截止日期的按时间升序（近的在前）；其余按创建时间倒序
     cards.sort((a, b) => {
@@ -91,26 +94,22 @@ const summary = computed(() => {
 })
 
 // ---------------------------------------------------------------------------
-// 截止时间标签
+// 截止倒计时：未到期「还剩 X」、已过期「已逾期 X」，随共享时钟自动走字
 // ---------------------------------------------------------------------------
-function dueInfo(ts: number): { text: string; cls: string } | null {
-  if (!ts) return null
-  const d = new Date(ts * 1000)
-  const now = new Date()
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  if (ts * 1000 < now.getTime()) {
-    const days = Math.floor((now.getTime() - ts * 1000) / 86400000)
-    return { text: days >= 1 ? `逾期 ${days} 天` : `逾期 ${hm}`, cls: 'bg-rose-300/[0.12] text-rose-300' }
-  }
-  const tomorrow = new Date(now)
-  tomorrow.setDate(now.getDate() + 1)
-  if (d.toDateString() === now.toDateString()) {
-    return { text: `今天 ${hm}`, cls: 'bg-amber-300/[0.14] text-amber-300' }
-  }
-  if (d.toDateString() === tomorrow.toDateString()) {
-    return { text: `明天 ${hm}`, cls: 'bg-amber-300/[0.10] text-amber-300' }
-  }
-  return { text: `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`, cls: 'bg-c-fill text-c-muted' }
+const now = useNowTick()
+
+const TONE_CLASS: Record<string, string> = {
+  overdue: 'bg-rose-300/[0.14] text-rose-300',
+  urgent: 'bg-amber-300/[0.20] text-amber-300',
+  soon: 'bg-amber-300/[0.10] text-amber-300',
+  later: 'bg-c-fill text-c-muted',
+}
+
+function dueBadge(ts: number, done: boolean): { text: string; cls: string; tip: string } | null {
+  if (!ts || done) return null
+  const cd = dueCountdown(ts, now.value)
+  if (!cd) return null
+  return { text: cd.text, cls: TONE_CLASS[cd.tone], tip: `截止 ${formatDueAt(ts)}` }
 }
 
 // ---------------------------------------------------------------------------
@@ -367,11 +366,13 @@ onBeforeUnmount(() => {
 
               <div class="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
                 <span
-                  v-if="card.node.dueAt"
-                  class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                  :class="dueInfo(card.node.dueAt)?.cls"
+                  v-if="card.badge"
+                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                  :class="card.badge.cls"
+                  :title="card.badge.tip"
                 >
-                  {{ dueInfo(card.node.dueAt)?.text }}
+                  <el-icon :size="9"><Timer /></el-icon>
+                  {{ card.badge.text }}
                 </span>
                 <span
                   v-if="card.total"

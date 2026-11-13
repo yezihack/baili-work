@@ -13,7 +13,8 @@ import { computed, ref } from 'vue'
 import { ElIcon } from 'element-plus'
 import { Check, Plus, Delete, ArrowRight, EditPen, Memo, Calendar, Close } from '@element-plus/icons-vue'
 import type { TodoDragHint, TodoDropPosition, TodoTaskNode } from '@/types/todo'
-import { relativeTime } from '@/utils/time'
+import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
+import { useNowTick } from '@/utils/now-tick'
 
 const MAX_NOTE = 32 * 1024
 const NOTE_PREVIEW_LIMIT = 240
@@ -63,16 +64,22 @@ const notePreview = computed(() =>
 const overdue = computed(
   () => !props.node.done && props.node.dueAt > 0 && props.node.dueAt * 1000 < Date.now(),
 )
-const dueLabel = computed(() => {
-  if (!props.node.dueAt) return ''
-  const d = new Date(props.node.dueAt * 1000)
-  const now = new Date()
-  const sameDay =
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  return sameDay ? `今天 ${hm}` : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+const dueLabel = computed(() => formatDueAt(props.node.dueAt))
+
+// 倒计时随共享时钟走字：还剩多久 / 已逾期多久
+const now = useNowTick()
+const countdown = computed(() => (props.node.done ? null : dueCountdown(props.node.dueAt, now.value)))
+const countdownClass = computed(() => {
+  switch (countdown.value?.tone) {
+    case 'overdue':
+      return 'bg-rose-500/15 text-rose-300'
+    case 'urgent':
+      return 'bg-amber-400/[0.20] text-amber-300'
+    case 'soon':
+      return 'bg-amber-400/[0.12] text-amber-300'
+    default:
+      return 'bg-c-fill-faint text-c-muted'
+  }
 })
 
 const hintPosition = computed<TodoDropPosition | null>(() =>
@@ -276,10 +283,12 @@ function onDragEnd(): void {
             {{ node.title }}
           </span>
           <span
-            v-if="overdue"
-            class="shrink-0 rounded-full bg-rose-500/15 px-1.5 py-px text-[10.5px] text-rose-300"
+            v-if="countdown"
+            class="shrink-0 rounded-full px-1.5 py-px text-[10.5px]"
+            :class="countdownClass"
+            :title="`截止 ${dueLabel}`"
           >
-            已逾期
+            {{ countdown.text }}
           </span>
         </div>
 
@@ -292,7 +301,7 @@ function onDragEnd(): void {
             type="button"
             class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors hover:bg-c-fill-faint"
             :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
-            :title="node.dueAt ? '点击修改截止日期' : '点击设置截止日期'"
+            :title="node.dueAt ? `截止 ${dueLabel} · 点击修改` : '点击设置截止日期'"
             @click="startEditDue"
           >
             <el-icon :size="11"><Calendar /></el-icon>
