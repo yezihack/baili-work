@@ -89,7 +89,6 @@ type DashboardRepo struct {
 // DashboardTrend 榜单统计。
 type DashboardTrend struct {
 	Available    bool             `json:"available"`
-	Mode         string           `json:"mode"` // duckdb / json
 	LoadError    string           `json:"loadError"`
 	TotalRepos   int              `json:"totalRepos"`
 	TotalRows    int              `json:"totalRows"`
@@ -209,9 +208,7 @@ func (a *App) GetDashboard() Dashboard {
 	}
 	d.Warnings = []string{}
 	if !d.Trend.Available {
-		d.Warnings = append(d.Warnings, "榜单数据不可用："+firstNonEmpty(d.Trend.LoadError, "快照尚未加载"))
-	} else if d.Trend.Mode == "json" {
-		d.Warnings = append(d.Warnings, "当前为 JSON 快照模式：历史趋势仅有最新一天，部分统计为最新一日口径")
+		d.Warnings = append(d.Warnings, "榜单数据不可用："+firstNonEmpty(d.Trend.LoadError, "DuckDB 榜单库尚未加载"))
 	}
 	if !d.Ports.Available {
 		d.Warnings = append(d.Warnings, "端口统计不可用："+firstNonEmpty(d.Ports.Message, "采集失败"))
@@ -277,7 +274,6 @@ func (a *App) dashboardFiles() []DashboardFile {
 	paths := []struct{ name, path string }{
 		{"统一 SQLite 库", a.cfg.ResolveSQLitePath()},
 		{"DuckDB 榜单库（含中文解读）", a.cfg.ResolveDuckDBPath()},
-		{"榜单 JSON 快照（不含中文解读）", a.ts.SnapshotPath()},
 		{"运行日志", logging.DefaultLogFile()},
 	}
 	out := make([]DashboardFile, 0, len(paths))
@@ -299,7 +295,6 @@ func (a *App) dashboardFiles() []DashboardFile {
 
 func (a *App) dashboardTrend() DashboardTrend {
 	out := DashboardTrend{
-		Mode:      "json",
 		Boards:    []DashboardBoard{},
 		Languages: []DashboardCount{},
 		Licenses:  []DashboardCount{},
@@ -324,9 +319,6 @@ func (a *App) dashboardTrend() DashboardTrend {
 	out.IsStale = m.IsStale
 	out.ProfiledZh = m.ProfiledZh
 	out.Available = m.TotalRepos > 0 && strings.TrimSpace(m.LoadError) == ""
-	if m.HasHistory {
-		out.Mode = "duckdb"
-	}
 
 	for _, b := range m.Boards {
 		out.Boards = append(out.Boards, DashboardBoard{

@@ -2,25 +2,28 @@
 /**
  * 递归任务节点：自身引用自身渲染子任务，形成树。
  *
- * 每个节点展示：自定义勾选框、标题（完成则删除线 + 降透明度）、人性化创建时间、
- * 完成时间、可折叠的备注预览；操作区有「编辑备注」「加子任务」（内联输入框）
- * 与「删除」。勾选会级联子孙（后端实现）。备注按 Unicode 字符计数，上限 32K 字。
+ * 每个节点展示：自定义勾选框、标题（双击可改名）、截止时刻（可编辑 / 清除）、
+ * 逾期高亮、人性化创建时间、可折叠的备注预览；操作区有「编辑备注」
+ * 「加子任务」（内联输入框）与「删除」。
  *
- * 数据操作统一上抛给父组件（TodoView），由它调用 api/todo 并刷新，节点只管 UI 与事件。
+ * 手动排序模式下节点可拖拽：按落点在节点高度的上 / 中 / 下三段，
+ * 分别表示「插到前面」「成为子任务」「插到后面」，事件统一上抛给 TodoView。
  */
 import { computed, ref } from 'vue'
 import { ElIcon } from 'element-plus'
-import { Check, Plus, Delete, ArrowRight, EditPen, Memo } from '@element-plus/icons-vue'
-import type { TodoTaskNode } from '@/types/todo'
+import { Check, Plus, Delete, ArrowRight, EditPen, Memo, Calendar, Close } from '@element-plus/icons-vue'
+import type { TodoDragHint, TodoDropPosition, TodoTaskNode } from '@/types/todo'
 import { relativeTime } from '@/utils/time'
 
 const MAX_NOTE = 32 * 1024
-// 备注预览超过该字数时先折叠，避免 32K 长文把任务列表撑爆
 const NOTE_PREVIEW_LIMIT = 240
 
 const props = defineProps<{
   node: TodoTaskNode
   depth: number
+  draggableEnabled: boolean
+  draggingId: number | null
+  dropHint: TodoDragHint | null
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +31,12 @@ const emit = defineEmits<{
   (e: 'add', payload: { parentId: number; title: string }): void
   (e: 'remove', id: number): void
   (e: 'note', payload: { id: number; note: string }): void
+  (e: 'title', payload: { id: number; title: string }): void
+  (e: 'due', payload: { id: number; dueAt: number }): void
+  (e: 'drag-start', id: number): void
+  (e: 'drag-hint', payload: TodoDragHint): void
+  (e: 'drag-drop', payload: TodoDragHint): void
+  (e: 'drag-end'): void
 }>()
 
 const adding = ref(false)
@@ -36,8 +45,11 @@ const editingNote = ref(false)
 const noteDraft = ref('')
 const noteExpanded = ref(false)
 
-// 按 Unicode 字符（rune）计数，与 Go 侧 len([]rune(note)) 的 32K 上限一致；
-// 浏览器 maxlength 按 UTF-16 码元计数，遇到 emoji 等字符会比后端更早截断。
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const editingDue = ref(false)
+const dueDraft = ref<Date | null>(null)
+
 const noteCount = computed(() => Array.from(noteDraft.value).length)
 const noteTooLong = computed(() => noteCount.value > MAX_NOTE)
 const noteChars = computed(() => Array.from(props.node.note ?? ''))
@@ -47,6 +59,26 @@ const notePreview = computed(() =>
     ? `${noteChars.value.slice(0, NOTE_PREVIEW_LIMIT).join('')}…`
     : (props.node.note ?? ''),
 )
+
+const overdue = computed(
+  () => !props.node.done && props.node.dueAt > 0 && props.node.dueAt * 1000 < Date.now(),
+)
+const dueLabel = computed(() => {
+  if (!props.node.dueAt) return ''
+  const d = new Date(props.node.dueAt * 1000)
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return sameDay ? `今天 ${hm}` : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+})
+
+const hintPosition = computed<TodoDropPosition | null>(() =>
+  props.dropHint?.id === props.node.id ? props.dropHint.position : null,
+)
+const isDragging = computed(() => props.draggingId === props.node.id)
 
 function onToggle(): void {
   emit('toggle', props.node.id)
@@ -73,6 +105,45 @@ function cancelSub(): void {
   subTitle.value = ''
 }
 
+function startEditTitle(): void {
+  titleDraft.value = props.node.title
+  editingTitle.value = true
+}
+
+function submitTitle(): void {
+  if (!editingTitle.value) return
+  const title = titleDraft.value.trim()
+  if (title && title !== props.node.title) {
+    emit('title', { id: props.node.id, title })
+  }
+  editingTitle.value = false
+}
+
+function cancelTitle(): void {
+  editingTitle.value = false
+}
+
+function startEditDue(): void {
+  dueDraft.value = props.node.dueAt ? new Date(props.node.dueAt * 1000) : new Date()
+  editingDue.value = true
+}
+
+function submitDue(): void {
+  const d = dueDraft.value
+  if (!d) return
+  // 只选了日期没选具体时刻时，Element Plus 给的是 00:00，按约定改为 9:00
+  if (d.getHours() === 0 && d.getMinutes() === 0) {
+    d.setHours(9, 0, 0, 0)
+  }
+  emit('due', { id: props.node.id, dueAt: Math.floor(d.getTime() / 1000) })
+  editingDue.value = false
+}
+
+function clearDue(): void {
+  emit('due', { id: props.node.id, dueAt: 0 })
+  editingDue.value = false
+}
+
 function startEditNote(): void {
   noteDraft.value = props.node.note ?? ''
   editingNote.value = true
@@ -80,7 +151,6 @@ function startEditNote(): void {
 }
 
 function submitNote(): void {
-  // 前端按 rune 校验，超限直接拒绝，避免用户白等一次后端报错
   if (noteTooLong.value) return
   emit('note', { id: props.node.id, note: noteDraft.value })
   editingNote.value = false
@@ -94,14 +164,79 @@ function cancelNote(): void {
 function onRemove(): void {
   emit('remove', props.node.id)
 }
+
+// ---------------------------------------------------------------------------
+// 拖拽
+// ---------------------------------------------------------------------------
+let lastHintKey = ''
+
+function calcPosition(e: DragEvent): TodoDropPosition {
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const ratio = (e.clientY - rect.top) / Math.max(rect.height, 1)
+  if (ratio < 0.28) return 'before'
+  if (ratio > 0.72) return 'after'
+  return 'inside'
+}
+
+function onDragStart(e: DragEvent): void {
+  if (!props.draggableEnabled) return
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(props.node.id))
+  }
+  lastHintKey = ''
+  emit('drag-start', props.node.id)
+}
+
+function onDragOver(e: DragEvent): void {
+  if (!props.draggableEnabled || props.draggingId === null || props.draggingId === props.node.id) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  const position = calcPosition(e)
+  const key = `${props.node.id}:${position}`
+  if (key === lastHintKey) return
+  lastHintKey = key
+  emit('drag-hint', { id: props.node.id, position })
+}
+
+function onDrop(e: DragEvent): void {
+  if (!props.draggableEnabled || props.draggingId === null) return
+  e.preventDefault()
+  emit('drag-drop', { id: props.node.id, position: calcPosition(e) })
+  emit('drag-end')
+}
+
+function onDragEnd(): void {
+  lastHintKey = ''
+  emit('drag-end')
+}
 </script>
 
 <template>
   <div class="todo-node">
     <div
-      class="group flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors hover:bg-white/[0.03]"
-      :class="{ 'opacity-55': node.done }"
+      class="group relative flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors"
+      :class="[
+        node.done ? 'opacity-55' : '',
+        isDragging ? 'opacity-35' : '',
+        draggableEnabled && !node.done ? 'cursor-grab' : '',
+        hintPosition === 'inside' ? 'bg-brand-400/15 ring-1 ring-inset ring-brand-400/50' : 'hover:bg-white/[0.03]',
+      ]"
+      :draggable="draggableEnabled && !node.done"
+      @dragstart.stop="onDragStart"
+      @dragover.stop="onDragOver"
+      @drop.stop="onDrop"
+      @dragend.stop="onDragEnd"
     >
+      <span
+        v-if="hintPosition === 'before'"
+        class="pointer-events-none absolute -top-px left-2 right-2 h-0.5 rounded bg-brand-400"
+      />
+      <span
+        v-if="hintPosition === 'after'"
+        class="pointer-events-none absolute -bottom-px left-2 right-2 h-0.5 rounded bg-brand-400"
+      />
+
       <!-- 勾选框 -->
       <button
         type="button"
@@ -121,24 +256,72 @@ function onRemove(): void {
       <!-- 主体 -->
       <div class="min-w-0 flex-1">
         <div class="flex items-baseline gap-2">
+          <el-input
+            v-if="editingTitle"
+            v-model="titleDraft"
+            size="small"
+            class="max-w-[420px]"
+            maxlength="500"
+            @keyup.enter="submitTitle"
+            @keyup.esc="cancelTitle"
+            @blur="submitTitle"
+          />
           <span
+            v-else
             class="break-words text-[13.5px] leading-snug"
             :class="node.done ? 'text-slate-400 line-through decoration-white/20' : 'text-slate-100'"
+            title="双击可改名"
+            @dblclick="startEditTitle"
           >
             {{ node.title }}
           </span>
+          <span
+            v-if="overdue"
+            class="shrink-0 rounded-full bg-rose-500/15 px-1.5 py-px text-[10.5px] text-rose-300"
+          >
+            已逾期
+          </span>
         </div>
+
         <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
           <span>{{ relativeTime(node.createdAt) }}</span>
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
             完成于 {{ relativeTime(node.doneAt) }}
           </span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors hover:bg-white/[0.06]"
+            :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
+            :title="node.dueAt ? '点击修改截止日期' : '点击设置截止日期'"
+            @click="startEditDue"
+          >
+            <el-icon :size="11"><Calendar /></el-icon>
+            {{ node.dueAt ? dueLabel : '设截止' }}
+          </button>
           <span
             v-if="node.children.length"
             class="rounded-full bg-white/[0.05] px-1.5 py-px text-[10.5px] text-slate-400"
           >
             {{ node.children.length }} 子项
           </span>
+        </div>
+
+        <!-- 截止日期编辑 -->
+        <div v-if="editingDue" class="mt-2 flex flex-wrap items-center gap-2">
+          <el-date-picker
+            v-model="dueDraft"
+            type="datetime"
+            size="small"
+            placeholder="选择截止日期时间"
+            :clearable="false"
+            format="MM-DD HH:mm"
+          />
+          <el-button size="small" type="primary" @click="submitDue">保存</el-button>
+          <el-button v-if="node.dueAt" size="small" @click="clearDue">清除</el-button>
+          <el-button size="small" text @click="editingDue = false">
+            <el-icon :size="13"><Close /></el-icon>
+          </el-button>
+          <span class="text-[11px] text-slate-500">只选日期默认 9:00</span>
         </div>
 
         <!-- 内联加子任务 -->
@@ -233,10 +416,19 @@ function onRemove(): void {
         :key="child.id"
         :node="child"
         :depth="depth + 1"
+        :draggable-enabled="draggableEnabled"
+        :dragging-id="draggingId"
+        :drop-hint="dropHint"
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
         @remove="(id) => emit('remove', id)"
         @note="(p) => emit('note', p)"
+        @title="(p) => emit('title', p)"
+        @due="(p) => emit('due', p)"
+        @drag-start="(id) => emit('drag-start', id)"
+        @drag-hint="(p) => emit('drag-hint', p)"
+        @drag-drop="(p) => emit('drag-drop', p)"
+        @drag-end="() => emit('drag-end')"
       />
     </div>
   </div>

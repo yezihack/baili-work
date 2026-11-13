@@ -1,0 +1,17 @@
+//go:build !windows
+
+// 非 Windows 平台的 no-op 实现：让 internal/app 的编排层无需 //go:build 分支，
+// 同时保证 go vet / 交叉编译能通过。项目实际只在 Windows 上启用这些能力。
+package winui
+
+import "errors"
+
+var ErrUnsupported = errors.New("当前系统不支持该原生 UI 能力")
+
+type Taskbar struct{}
+
+func NewTaskbar() (*Taskbar, error) { return nil, ErrUnsupported }
+func (t *Taskbar) Set(float64)      {}
+func (t *Taskbar) Clear()           {}
+
+func FindMainWindow() (uintptr, error) { return 0, ErrUnsupported }

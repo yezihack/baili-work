@@ -3,23 +3,42 @@ package app
 import (
 	"errors"
 
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
 	"workbench/internal/todo"
 )
 
 // errTodoUnavailable TODO 服务未就绪（库打开失败）时统一返回的错误。
 var errTodoUnavailable = errors.New("TODO 服务未就绪（本地数据库不可用）")
 
-// TodoAdd 新增一条 TODO。parentID<=0 表示根任务；返回新建的任务。
-func (a *App) TodoAdd(title string, parentID int64) (todo.Task, error) {
+// TodoReminder 一条到点提醒的事件载荷（todo:remind）。
+type TodoReminder struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	DueAt   int64  `json:"dueAt"`
+	Overdue bool   `json:"overdue"`
+}
+
+// emitTodoUpdated 在任何写操作成功后广播一次，让两个 TODO 页面按需重拉，
+// 取代原来各页面 15 秒一次的全量轮询。Startup 之前 ctx 为空，静默跳过。
+func (a *App) emitTodoUpdated() {
+	if a.ctx != nil {
+		wailsruntime.EventsEmit(a.ctx, "todo:updated")
+	}
+}
+
+// TodoAdd 新增一条 TODO。parentID<=0 表示根任务；dueAt 为截止时刻（unix 秒），<=0 表示无。
+func (a *App) TodoAdd(title string, parentID int64, dueAt int64) (todo.Task, error) {
 	if a.todo == nil {
 		return todo.Task{}, errTodoUnavailable
 	}
-	t, err := a.todo.Add(title, parentID)
+	t, err := a.todo.Add(title, parentID, dueAt)
 	if err != nil {
 		a.log.Warn().Err(err).Msg("新增 TODO 失败")
 		return todo.Task{}, err
 	}
-	a.log.Debug().Int64("id", t.ID).Int64("parent", t.ParentID).Msg("新增 TODO")
+	a.log.Debug().Int64("id", t.ID).Int64("parent", t.ParentID).Int64("due", t.DueAt).Msg("新增 TODO")
+	a.emitTodoUpdated()
 	return t, nil
 }
 
@@ -31,6 +50,15 @@ func (a *App) TodoList() ([]todo.Task, error) {
 	return a.todo.List()
 }
 
+// TodoSearch 带条件的列表查询：按标题/备注模糊匹配，可只取未完成任务。
+// 领域层对应 List(ListOptions)；前端用它拿到匹配 ID 集合，再在完整树上保留祖先链。
+func (a *App) TodoSearch(keyword string, undoneOnly bool) ([]todo.Task, error) {
+	if a.todo == nil {
+		return nil, errTodoUnavailable
+	}
+	return a.todo.List(todo.ListOptions{Search: keyword, UndoneOnly: undoneOnly})
+}
+
 // TodoToggleDone 切换某任务的完成状态（级联子孙）。
 func (a *App) TodoToggleDone(id int64) error {
 	if a.todo == nil {
@@ -40,6 +68,7 @@ func (a *App) TodoToggleDone(id int64) error {
 		a.log.Warn().Err(err).Int64("id", id).Msg("切换 TODO 状态失败")
 		return err
 	}
+	a.emitTodoUpdated()
 	return nil
 }
 
@@ -52,6 +81,7 @@ func (a *App) TodoDelete(id int64) error {
 		a.log.Warn().Err(err).Int64("id", id).Msg("删除 TODO 失败")
 		return err
 	}
+	a.emitTodoUpdated()
 	return nil
 }
 
@@ -72,5 +102,45 @@ func (a *App) TodoSetNote(id int64, note string) error {
 		a.log.Warn().Err(err).Int64("id", id).Msg("更新 TODO 备注失败")
 		return err
 	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoSetTitle 重命名任务。
+func (a *App) TodoSetTitle(id int64, title string) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.SetTitle(id, title); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("重命名 TODO 失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoSetDueAt 设置或清除截止时刻（0 表示清除）。
+func (a *App) TodoSetDueAt(id int64, dueAt int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.SetDueAt(id, dueAt); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("更新 TODO 截止日期失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoReorder 批量应用拖拽结果（同层改序 / 跨层改父），领域层在事务里校验并落库。
+func (a *App) TodoReorder(items []todo.ReorderItem) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.Reorder(items); err != nil {
+		a.log.Warn().Err(err).Int("count", len(items)).Msg("调整 TODO 顺序失败")
+		return err
+	}
+	a.emitTodoUpdated()
 	return nil
 }

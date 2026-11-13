@@ -1,14 +1,28 @@
 /**
  * 浏览器预览（npm run dev，非 Wails 运行时）下的 TODO 样例数据与服务。
  *
- * 仅当未运行在 Wails 运行时 + DEV 构建时由 api/todo.ts 调用，
- * 生产构建时整段被摇树移除。提供一个带级联的内存数据层，
- * 让「新增 / 勾选 / 删除 / 统计」在预览里也能完整跑通，便于确认界面与图表。
+ * 与 Wails 后端暴露的 API 一一对应：新增可带截止日期、改名、改期、拖拽改序、
+ * 带条件搜索、级联完成/删除、统计。预览里的写操作由 api/todo.ts 统一广播，
+ * 让「事件驱动刷新」在浏览器里也有相同的行为。
  */
-import type { TodoTask, TodoStats, TodoAgeBucket, TodoDailyCount } from '@/types/todo'
+import type {
+  TodoTask,
+  TodoStats,
+  TodoAgeBucket,
+  TodoDailyCount,
+  TodoReorderItem,
+} from '@/types/todo'
 
 const DAY = 86400
 const nowSec = (): number => Math.floor(Date.now() / 1000)
+
+/** 相对今天第 offsetDays 天、当天的 hour:minute（用于造临期样例） */
+function at(offsetDays: number, hour: number, minute = 0): number {
+  const d = new Date()
+  d.setDate(d.getDate() + offsetDays)
+  d.setHours(hour, minute, 0, 0)
+  return Math.floor(d.getTime() / 1000)
+}
 
 function mk(
   id: number,
@@ -17,28 +31,27 @@ function mk(
   done: boolean,
   ageDays: number,
   doneDaysAgo = 0,
+  dueAt = 0,
 ): TodoTask {
   const createdAt = nowSec() - Math.floor(ageDays * DAY)
   const doneAt = done ? nowSec() - Math.floor(doneDaysAgo * DAY) : 0
-  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '' }
+  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '', dueAt }
 }
 
-// 样例树：覆盖「刚建 / 数小时 / 数天 / 超一月」与「已完成 / 未完成」各种状态，
-// 让年龄分桶、时间窗、趋势折线都有内容可看。
 let seq = 1000
 let tasks: TodoTask[] = [
   mk(1, 0, '完成 WorkBuddy TODO 模块', true, 6, 1),
   mk(11, 1, '设计数据模型与 API', true, 6, 2),
   mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5),
   mk(13, 1, '实现前端视图与图表', true, 4, 0.5),
-  mk(2, 0, '准备周会演示', false, 2),
+  mk(2, 0, '准备周会演示', false, 2, 0, at(0, 18, 0)),
   mk(21, 2, '整理功能截图', false, 1),
   mk(22, 2, '写演讲稿', true, 1.2, 0.8),
-  mk(3, 0, '读书《设计心理学》', false, 22),
-  mk(4, 0, '健身计划', false, 3),
+  mk(3, 0, '读书《设计心理学》', false, 22, 0, at(-1, 15, 0)),
+  mk(4, 0, '健身计划', false, 3, 0, at(2, 9, 0)),
   mk(41, 4, '周一跑步 5km', true, 3, 2),
   mk(42, 4, '周三力量训练', false, 2),
-  mk(5, 0, '修复登录页偶发白屏', false, 0.1),
+  mk(5, 0, '修复登录页偶发白屏', false, 0.1, 0, at(0, 20, 30)),
   mk(6, 0, '学习 Rust 异步', false, 11),
   mk(7, 0, '整理桌面文件', true, 9, 7),
 ]
@@ -139,11 +152,35 @@ export const previewTodoService = {
   list(): TodoTask[] {
     return tasks.map((t) => ({ ...t }))
   },
-  add(title: string, parentId = 0): TodoTask {
+  search(keyword: string): TodoTask[] {
+    const k = keyword.trim().toLowerCase()
+    if (!k) return tasks.map((t) => ({ ...t }))
+    return tasks
+      .filter((t) => t.title.toLowerCase().includes(k) || t.note.toLowerCase().includes(k))
+      .map((t) => ({ ...t }))
+  },
+  add(title: string, parentId = 0, dueAt = 0): TodoTask {
     const id = ++seq
-    const t = mk(id, parentId, title, false, 0)
+    const t = mk(id, parentId, title, false, 0, 0, dueAt)
     tasks.push(t)
     return { ...t }
+  },
+  setTitle(id: number, title: string): void {
+    const t = tasks.find((x) => x.id === id)
+    if (t) t.title = title
+  },
+  setDue(id: number, dueAt: number): void {
+    const t = tasks.find((x) => x.id === id)
+    if (t) t.dueAt = dueAt
+  },
+  reorder(items: TodoReorderItem[]): void {
+    for (const item of items) {
+      const t = tasks.find((x) => x.id === item.id)
+      if (t) {
+        t.parentId = item.parent_id
+        t.orderNo = item.order_no
+      }
+    }
   },
   toggle(id: number): void {
     const t = tasks.find((x) => x.id === id)

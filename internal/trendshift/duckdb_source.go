@@ -73,7 +73,7 @@ WHERE s.source = ? AND s.snapshot_date = ?
 ORDER BY s.rank ASC`
 
 // duckDBConn 返回可用的 DuckDB 连接；未注入库或未启用 CGO 构建时返回 nil。
-// 调用方据此优雅降级（回退 JSON 快照）。
+// 调用方据此给出明确错误（cli 启动阶段已经拒绝过这种构建）。
 func (s *Service) duckDBConn() *sql.DB {
 	if s.duckdbDB == nil {
 		return nil
@@ -310,7 +310,7 @@ type CalendarDay struct {
 }
 
 // CalendarDays 返回某榜每天是否有榜单（日期升序，含当天条数），供日历渲染。
-// 优先走 DuckDB 的真实历史；JSON 回退时仅能给出最新一天（JSON 快照不含历史）。
+// 数据全部来自 DuckDB 的 snapshots 表；库不可用时返回错误，不再有「只有最新一天」的降级。
 func (s *Service) CalendarDays(source string) ([]CalendarDay, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -319,41 +319,33 @@ func (s *Service) CalendarDays(source string) ([]CalendarDay, error) {
 
 // calendarDaysLocked 是 CalendarDays / Calendar 的共用实现，调用方需已持有读锁。
 func (s *Service) calendarDaysLocked(source string) ([]CalendarDay, error) {
-	if conn := s.duckDBConn(); conn != nil {
-		rows, err := conn.Query(`
-			SELECT snapshot_date, COUNT(*)
-			FROM snapshots WHERE source = ?
-			GROUP BY snapshot_date ORDER BY snapshot_date`, source)
-		if err != nil {
-			return nil, fmt.Errorf("查询日历日期失败: %w", err)
-		}
-		defer rows.Close()
-		out := make([]CalendarDay, 0, 32)
-		for rows.Next() {
-			var (
-				d time.Time
-				n int64
-			)
-			if err := rows.Scan(&d, &n); err != nil {
-				return nil, fmt.Errorf("扫描日历日期失败: %w", err)
-			}
-			out = append(out, CalendarDay{Date: d.Format("2006-01-02"), Count: int(n)})
-		}
-		if err := rows.Err(); err != nil {
-			return nil, fmt.Errorf("遍历日历日期失败: %w", err)
-		}
-		return out, nil
+	conn := s.duckDBConn()
+	if conn == nil {
+		return nil, fmt.Errorf("查询榜单日历失败：DuckDB 榜单库不可用")
 	}
-
-	// JSON 回退：仅最新一天
-	if s.snap != nil {
-		for _, b := range s.snap.Boards {
-			if b.Source == source && b.LatestDate != "" {
-				return []CalendarDay{{Date: b.LatestDate, Count: len(b.Items)}}, nil
-			}
-		}
+	rows, err := conn.Query(`
+		SELECT snapshot_date, COUNT(*)
+		FROM snapshots WHERE source = ?
+		GROUP BY snapshot_date ORDER BY snapshot_date`, source)
+	if err != nil {
+		return nil, fmt.Errorf("查询日历日期失败: %w", err)
 	}
-	return []CalendarDay{}, nil
+	defer rows.Close()
+	out := make([]CalendarDay, 0, 32)
+	for rows.Next() {
+		var (
+			d time.Time
+			n int64
+		)
+		if err := rows.Scan(&d, &n); err != nil {
+			return nil, fmt.Errorf("扫描日历日期失败: %w", err)
+		}
+		out = append(out, CalendarDay{Date: d.Format("2006-01-02"), Count: int(n)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历日历日期失败: %w", err)
+	}
+	return out, nil
 }
 
 // Calendar 返回某榜出现的全部日期（升序）。
@@ -373,7 +365,7 @@ func (s *Service) Calendar(source string) ([]string, error) {
 	return out, nil
 }
 
-// Close 释放 DuckDB 连接（如有）。JSON 路径无需关闭。
+// Close 释放 DuckDB 连接（如有）。
 func (s *Service) Close() error {
 	if s.duckdbDB != nil {
 		return s.duckdbDB.Close()

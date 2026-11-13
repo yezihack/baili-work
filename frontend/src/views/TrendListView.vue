@@ -3,7 +3,7 @@
  * TrendShift 榜单视图。
  *
  * 六个榜单共用本组件，靠 viewKey 解析出 source 区分。
- * 数据来自 Go 侧 internal/trendshift（优先读 DuckDB，回退 JSON 快照），
+ * 数据来自 Go 侧 internal/trendshift（直读 DuckDB），
  * 历史上下文（是否首次上榜 / 名次变化）由读层计算。
  *
  * 本视图能力：

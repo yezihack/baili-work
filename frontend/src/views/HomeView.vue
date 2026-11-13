@@ -638,7 +638,7 @@ const kpis = computed(() => {
     },
     {
       label: '榜单仓库', value: fmtNum(d.trend.totalRepos),
-      sub: `${d.trend.snapshotDays} 天快照 · ${d.trend.mode === 'duckdb' ? 'DuckDB' : 'JSON'}`,
+      sub: `${d.trend.snapshotDays} 天快照 · DuckDB`,
       color: '#7dd3fc',
     },
     {
@@ -678,7 +678,7 @@ const systemRows = computed(() => {
     { label: '堆内存', value: `${s.heapAllocMB.toFixed(1)} MB` },
     { label: '自动采集', value: s.autoRefreshOn ? `每 ${s.autoRefreshMinutes} 分钟` : '关闭' },
     { label: '导航规模', value: `${s.groups} 组 / ${s.pages} 页` },
-    { label: '数据模式', value: d.trend.mode === 'duckdb' ? 'DuckDB 历史库' : 'JSON 快照' },
+    { label: '数据模式', value: 'DuckDB 榜单库' },
   ]
 })
 

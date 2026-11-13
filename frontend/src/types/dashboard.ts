@@ -58,8 +58,6 @@ export interface DashboardRepo {
 /** 榜单统计 */
 export interface DashboardTrend {
   available: boolean
-  /** duckdb = 完整历史；json = 仅最新一天 */
-  mode: string
   loadError: string
   totalRepos: number
   totalRows: number

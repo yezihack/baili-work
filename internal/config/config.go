@@ -50,17 +50,13 @@ type UI struct {
 
 // TrendShift 榜单数据源配置。
 //
-// 数据由应用内置的 Go 采集器（internal/collector）抓取，写入 DuckDB；
-// 桌面应用优先直读 DuckDB，JSON 快照仅作兼容兜底。
+// 数据由应用内置的 Go 采集器（internal/collector）抓取，写入 DuckDB，
+// 桌面应用直读同一个库；不再有 JSON 快照文件与兜底读取路径。
 //
-// 原有的 pythonBin / runScript（外部 Python 采集脚本）已随 P3 的 Go 采集器
-// 落地而移除——采集不再依赖外部进程。旧配置文件里的这两个键会被静默忽略
-// （viper 未启用 ErrorUnused），不影响加载；P5 统一清理 config.yaml 时
-// 会从示例文件中移除相关说明。
+// 原有的 pythonBin / runScript（外部 Python 采集脚本）与 snapshotPath
+// （JSON 兜底快照）均已移除。旧配置文件里的这些键会被静默忽略
+// （viper 未启用 ErrorUnused），不影响加载。
 type TrendShift struct {
-	// SnapshotPath 快照 JSON 的绝对路径；为空则用内置默认路径。
-	// 仅作 DuckDB 不可用时的兜底读取路径。
-	SnapshotPath string `mapstructure:"snapshotPath"`
 	// AutoRefreshMinutes 自动采集间隔（分钟）；<=0 表示关闭自动更新
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
 	// DuckDBPath 分析/榜单库（DuckDB）路径 —— spec D4 约定的配置键。
@@ -250,7 +246,6 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ui.sidebarWidth", def.UI.SidebarWidth)
 	v.SetDefault("ui.sidebarCollapsed", def.UI.SidebarCollapsed)
 	v.SetDefault("ui.homeViewKey", def.UI.HomeViewKey)
-	v.SetDefault("trendshift.snapshotPath", def.TrendShift.SnapshotPath)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
 	v.SetDefault("trendshift.duckdbPath", def.TrendShift.DuckDBPath)
 	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)
@@ -394,7 +389,6 @@ func (c *Config) Save() error {
 	}
 	doc := map[string]any{
 		"trendshift": map[string]any{
-			"snapshotPath":       c.TrendShift.SnapshotPath,
 			"autoRefreshMinutes": c.TrendShift.AutoRefreshMinutes,
 			"duckdbPath":         c.TrendShift.DuckDBPath,
 		},

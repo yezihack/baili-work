@@ -17,15 +17,46 @@ export interface TodoTask {
   createdAt: number
   /** 完成时刻（unix 秒）；0 表示未完成 */
   doneAt: number
-  /** 同层排序权重（越大越靠后） */
+  /** 同层排序权重（越大越靠前） */
   orderNo: number
   /** 备注（最多 32K 字） */
   note: string
+  /** 截止时刻（unix 秒）；0 表示无截止日期 */
+  dueAt: number
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */
 export interface TodoTaskNode extends TodoTask {
   children: TodoTaskNode[]
+}
+
+/** 拖拽后提交的单条新位置（字段名对齐 Wails 生成的 todo.ReorderItem） */
+export interface TodoReorderItem {
+  id: number
+  parent_id: number
+  order_no: number
+}
+
+/** 到点提醒事件载荷（对齐 app.TodoReminder） */
+export interface TodoReminder {
+  id: number
+  title: string
+  dueAt: number
+  overdue: boolean
+}
+
+/** 分区：按根任务的截止时刻划分 */
+export type TodoBucket = 'all' | 'today' | 'soon' | 'overdue' | 'none'
+
+/** 排序方式；manual 才允许拖拽改序 */
+export type TodoSort = 'manual' | 'due' | 'created' | 'title'
+
+/** 拖拽落点：同层插到前面 / 成为子任务 / 同层插到后面 */
+export type TodoDropPosition = 'before' | 'inside' | 'after'
+
+export interface TodoDragHint {
+  id: number
+  position: TodoDropPosition
 }
 
 /** 未完成任务按「已挂起天数」分桶 */

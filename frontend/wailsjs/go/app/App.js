@@ -18,6 +18,10 @@ export function ClearAICooldowns() {
   return window['go']['app']['App']['ClearAICooldowns']();
 }
 
+export function Ctx() {
+  return window['go']['app']['App']['Ctx']();
+}
+
 export function DescribePage(arg1) {
   return window['go']['app']['App']['DescribePage'](arg1);
 }
@@ -62,6 +66,10 @@ export function GetProcessSnapshot() {
   return window['go']['app']['App']['GetProcessSnapshot']();
 }
 
+export function GetResourceOverview() {
+  return window['go']['app']['App']['GetResourceOverview']();
+}
+
 export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }
@@ -98,6 +106,10 @@ export function LogMessage(arg1, arg2) {
   return window['go']['app']['App']['LogMessage'](arg1, arg2);
 }
 
+export function MinimizeToTray() {
+  return window['go']['app']['App']['MinimizeToTray']();
+}
+
 export function NotImplemented(arg1) {
   return window['go']['app']['App']['NotImplemented'](arg1);
 }
@@ -130,6 +142,10 @@ export function SetProcessMonitor(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetProcessMonitor'](arg1, arg2, arg3);
 }
 
+export function ShowMainWindow() {
+  return window['go']['app']['App']['ShowMainWindow']();
+}
+
 export function StopProcessMonitor() {
   return window['go']['app']['App']['StopProcessMonitor']();
 }
@@ -150,8 +166,8 @@ export function TestAllAICandidates(arg1) {
   return window['go']['app']['App']['TestAllAICandidates'](arg1);
 }
 
-export function TodoAdd(arg1, arg2) {
-  return window['go']['app']['App']['TodoAdd'](arg1, arg2);
+export function TodoAdd(arg1, arg2, arg3) {
+  return window['go']['app']['App']['TodoAdd'](arg1, arg2, arg3);
 }
 
 export function TodoDelete(arg1) {
@@ -162,8 +178,24 @@ export function TodoList() {
   return window['go']['app']['App']['TodoList']();
 }
 
+export function TodoReorder(arg1) {
+  return window['go']['app']['App']['TodoReorder'](arg1);
+}
+
+export function TodoSearch(arg1, arg2) {
+  return window['go']['app']['App']['TodoSearch'](arg1, arg2);
+}
+
+export function TodoSetDueAt(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetDueAt'](arg1, arg2);
+}
+
 export function TodoSetNote(arg1, arg2) {
   return window['go']['app']['App']['TodoSetNote'](arg1, arg2);
+}
+
+export function TodoSetTitle(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetTitle'](arg1, arg2);
 }
 
 export function TodoStats() {

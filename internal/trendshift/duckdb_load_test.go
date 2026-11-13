@@ -3,7 +3,6 @@
 package trendshift
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -176,7 +175,7 @@ func newCalendarFixtureDB(t *testing.T) *duckdb.DB {
 
 // TestCalendarDaysFromDuckDB 日历应按榜单分组返回日期与当天条数（升序）。
 func TestCalendarDaysFromDuckDB(t *testing.T) {
-	s := New(filepath.Join(t.TempDir(), "nope.json"), newCalendarFixtureDB(t))
+	s := New(newCalendarFixtureDB(t))
 
 	days, err := s.CalendarDays("daily")
 	if err != nil {
@@ -204,7 +203,7 @@ func TestCalendarDaysFromDuckDB(t *testing.T) {
 // TestListHistoricalDateFromDuckDB 前端点选历史日期时，List 应直查该日快照，
 // 且产出与「最新一天」同构的 Item（含 URL 兜底 / times_listed / is_new）。
 func TestListHistoricalDateFromDuckDB(t *testing.T) {
-	s := New(filepath.Join(t.TempDir(), "nope.json"), newCalendarFixtureDB(t))
+	s := New(newCalendarFixtureDB(t))
 
 	res, err := s.List(ListOptions{Source: "daily", Date: "2026-09-23"})
 	if err != nil {

@@ -31,6 +31,7 @@ import (
 	"workbench/internal/todo"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
+	"workbench/internal/winui"
 )
 
 // App 工作台应用实例。
@@ -59,6 +60,13 @@ type App struct {
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
 
+	// TODO 到点提醒调度：stop/done 控制后台 goroutine 生命周期，
+	// reminded 记录本进程已提醒过的任务 ID，避免 30 秒一轮重复弹通知。
+	todoRemindStop chan struct{}
+	todoRemindDone chan struct{}
+	remindMu       sync.Mutex
+	reminded       map[int64]bool
+
 	// startedAt 记录 Wails 启动回调的时刻，供仪表盘计算运行时长。
 	// Startup 之前为零值，此时 GetDashboard 会把 uptime 留空而不是显示 0。
 	startedAt time.Time
@@ -69,6 +77,16 @@ type App struct {
 	aiRouterMu sync.Mutex
 	aiRouter   *ai.Router
 	aiRouterFP string
+
+	// 状态栏 / 任务栏 / 托盘：一份 2 秒采样缓存供全局共用，避免多页面重复枚举进程。
+	resourceBarMu   sync.RWMutex
+	resourceBar     ResourceBarSettings
+	resourceCacheMu sync.RWMutex
+	resourceCache   DashboardResources
+	resourceStop    chan struct{}
+	resourceDone    chan struct{}
+	taskbarMu       sync.Mutex
+	taskbar         *winui.Taskbar
 }
 
 // New 创建应用实例。
@@ -101,6 +119,11 @@ func New(
 	return a
 }
 
+// Ctx 返回 Wails 启动时保存的上下文，供启动链路里的系统托盘回调使用。
+func (a *App) Ctx() context.Context {
+	return a.ctx
+}
+
 // Startup Wails 启动回调，保存 context 以便调用 runtime 能力。
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
@@ -118,6 +141,13 @@ func (a *App) Startup(ctx context.Context) {
 
 	// 若配置了自动采集间隔，启动后台定时更新榜单
 	a.startAutoRefresh()
+
+	// 待办到点提醒：窗口隐藏到托盘后后台 goroutine 仍在跑
+	a.startTodoReminder()
+
+	// 状态栏实时数值 + 任务栏进度条 + 托盘提示：统一由 Go 侧后台采样驱动，
+	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
+	a.startResourceBar()
 }
 
 // Shutdown Wails 退出回调。
@@ -126,6 +156,10 @@ func (a *App) Shutdown(ctx context.Context) {
 		close(a.autoRefreshStop)
 		a.autoRefreshStop = nil
 	}
+	// 到点提醒会查 SQLite 且会发系统通知，必须在 store.Close 之前停掉并等 goroutine 退出
+	a.stopTodoReminder()
+	// 资源采样会读进程与 GPU 计数器，必须在 procs/gpu 释放之前停掉
+	a.stopResourceBar()
 	// 后台 AI 补全会读 SQLite 里的密钥，必须在 store.Close 之前先停掉
 	if a.names != nil {
 		a.names.Close()
@@ -291,7 +325,7 @@ func (a *App) ListTrendRepos(source string, date string, keyword string, sortBy 
 
 // GetTrendCalendar 返回某榜每天是否有快照及当天条数（升序），供前端日历高亮。
 //
-// DuckDB 模式下是完整的真实历史；纯 JSON 快照模式下只有最新一天。
+// 日期与条数全部来自 DuckDB 的 snapshots 表。
 func (a *App) GetTrendCalendar(source string) ([]trendshift.CalendarDay, error) {
 	days, err := a.ts.CalendarDays(source)
 	if err != nil {
@@ -311,23 +345,23 @@ func (a *App) GetTrendRepoDetail(repo string) (*trendshift.RepoDetail, error) {
 	return detail, nil
 }
 
-// RefreshTrendData 重新加载本地数据（DuckDB 优先，回退 JSON 快照）。
+// RefreshTrendData 从 DuckDB 重新加载本地数据。
 //
 // 注意：这里只重读本地数据，不触发网络抓取——抓取由 UpdateTrendData 负责。
 func (a *App) RefreshTrendData() (trendshift.Meta, error) {
 	if err := a.ts.Refresh(); err != nil {
-		a.log.Warn().Err(err).Msg("重新加载 TrendShift 快照失败")
+		a.log.Warn().Err(err).Msg("重新加载 TrendShift 榜单失败")
 		return a.ts.Meta(), err
 	}
-	a.log.Info().Str("path", a.ts.SnapshotPath()).Msg("TrendShift 快照已重新加载")
+	a.log.Info().Msg("TrendShift 榜单已从 DuckDB 重新加载")
 	return a.ts.Meta(), nil
 }
 
 // UpdateTrendData 重新采集榜单数据并写入 DuckDB，然后重新加载。
 //
 // 这是「点击更新 / 自动更新」的核心：Go 直接抓取 trendshift.io 的六个榜、
-// 写入 DuckDB、刷新内存模型，并导出 JSON 快照供未启用 DuckDB 的构建读取。
-// 全程不依赖外部 Python 进程。返回采集摘要与最新元信息供前端展示。
+// 写入 DuckDB、刷新内存模型。全程不依赖外部 Python 进程，也不再写 JSON 快照。
+// 返回采集摘要与最新元信息供前端展示。
 func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -495,9 +529,9 @@ type AISettings struct {
 // trendshift.pythonBin 字段仍保留（不再被读取），以便旧配置文件继续可用；
 // P5 统一清理 config.yaml 时再一并移除。
 type AppSettings struct {
-	AI                 AISettings `json:"ai"`
-	AutoRefreshMinutes int        `json:"autoRefreshMinutes"`
-	SnapshotPath       string     `json:"snapshotPath"`
+	AI                 AISettings          `json:"ai"`
+	AutoRefreshMinutes int                 `json:"autoRefreshMinutes"`
+	ResourceBar        ResourceBarSettings `json:"resourceBar"`
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
@@ -508,7 +542,7 @@ func (a *App) GetSettings() AppSettings {
 	return AppSettings{
 		AI:                 a.getAISettings(),
 		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
-		SnapshotPath:       a.ts.SnapshotPath(),
+		ResourceBar:        a.getResourceBarSettings(),
 	}
 }
 
@@ -526,7 +560,15 @@ func (a *App) SaveSettings(s AppSettings) error {
 	// 真正的请求入口每次仍从 SQLite 重读完整候选列表。
 	applyAIToConfig(a.cfg, s.AI)
 
-	// 2) 榜单自动更新间隔 → config.yaml
+	// 2) 资源显示偏好 → SQLite（失败只告警，不阻断后面的设置）。
+	//    先写内存再落库并立即应用到任务栏，用户点「保存」当轮就能看到变化。
+	a.setResourceBarSettings(s.ResourceBar)
+	if err := a.saveResourceBarSettings(s.ResourceBar); err != nil {
+		a.log.Warn().Err(err).Msg("保存资源显示设置失败（已跳过，不影响其他设置）")
+	}
+	a.applyResourceBarSettings(s.ResourceBar)
+
+	// 3) 榜单自动更新间隔 → config.yaml
 	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
 	a.cfg.Normalize()
 	if err := a.cfg.Save(); err != nil {

@@ -40,6 +40,9 @@ import {
   TestAllAICandidates,
   GetDashboard,
   GetGpuSnapshot,
+  GetResourceOverview,
+  MinimizeToTray,
+  ShowMainWindow,
   KillGpuProcess,
   TodoAdd,
   TodoDelete,
@@ -82,7 +85,7 @@ import type {
   TerminateResult,
 } from '@/types/processes'
 
-import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, UpdateResult } from '@/types/settings'
+import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, ResourceOverview, UpdateResult } from '@/types/settings'
 
 import type { Dashboard } from '@/types/dashboard'
 
@@ -157,7 +160,7 @@ export async function fetchTrendMeta(): Promise<TrendMeta> {
  * 按条件查询某个榜单的仓库列表。
  *
  * opt.date 传 YYYY-MM-DD 时查看该日历史快照；留空则看最新一天。
- * 历史查询依赖 DuckDB，纯 JSON 快照模式下后端会返回明确错误。
+ * 所有数据（含历史）都来自 DuckDB。
  */
 export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListResult> {
   const raw = await ListTrendRepos(
@@ -174,7 +177,7 @@ export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListRe
 /**
  * 读取某榜每天的快照情况（升序），用于日历区分「有榜单 / 无数据」的日期。
  *
- * DuckDB 模式返回完整历史；纯 JSON 快照模式下只有最新一天。
+ * 日期与条数来自 DuckDB 的 snapshots 表，返回完整历史。
  */
 export async function fetchTrendCalendar(source: string): Promise<TrendCalendarDay[]> {
   const raw = await GetTrendCalendar(source)
@@ -446,12 +449,35 @@ export async function fetchDashboard(): Promise<Dashboard> {
 }
 
 // ---------------------------------------------------------------------------
+// 状态栏资源概览 / 窗口控制
+// ---------------------------------------------------------------------------
+
+/**
+ * 状态栏每 2 秒拉一次。数值来自 Go 侧后台采样缓存，本调用不会触发进程枚举；
+ * 设置一起返回，设置页保存后状态栏最多 2 秒自动生效。
+ */
+export async function fetchResourceOverview(): Promise<ResourceOverview> {
+  const raw = await GetResourceOverview()
+  return raw as unknown as ResourceOverview
+}
+
+/** 隐藏主窗口到系统托盘（托盘菜单「显示主窗口」可恢复） */
+export async function minimizeToTray(): Promise<void> {
+  await MinimizeToTray()
+}
+
+/** 从托盘恢复主窗口 */
+export async function showMainWindow(): Promise<void> {
+  await ShowMainWindow()
+}
+
+// ---------------------------------------------------------------------------
 // TODO（新增 / 统计 两个页面共用）
 // ---------------------------------------------------------------------------
 
 /** 新增任务（parentId<=0 为根任务），返回新建的任务 */
-export async function todoAdd(title: string, parentId: number): Promise<TodoTask> {
-  return (await TodoAdd(title, parentId)) as unknown as TodoTask
+export async function todoAdd(title: string, parentId: number, dueAt = 0): Promise<TodoTask> {
+  return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask
 }
 
 /** 拉取全部任务（扁平列表） */

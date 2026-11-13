@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/app"
 	"workbench/internal/config"
@@ -29,6 +31,7 @@ import (
 	"workbench/internal/processes"
 	"workbench/internal/store"
 	"workbench/internal/todo"
+	"workbench/internal/tray"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 	"workbench/internal/web"
@@ -42,6 +45,22 @@ type flags struct {
 
 // Main 程序入口。
 func Main() {
+	// 第一件事：落一行启动打点。双击启动失败时最常见的形态是「只有进程，没有任何
+	// 日志」，有了这条记录才能区分「代码跑了但写不了日志」和「进程压根没进 Go 运行时」。
+	logging.MarkStartup()
+
+	// panic 兜底：GUI 子系统双击时 stderr 是无效句柄，panic 栈会彻底消失，
+	// 用户看到的同样只是「双击没反应」。
+	defer func() {
+		if r := recover(); r != nil {
+			panicErr := fmt.Errorf("panic: %v\n%s", r, debug.Stack())
+			if path, logErr := logging.WriteCrashLog(panicErr); logErr == nil {
+				fmt.Fprintf(os.Stderr, "崩溃日志: %s\n", path)
+			}
+			os.Exit(2)
+		}
+	}()
+
 	if err := newRootCmd().Execute(); err != nil {
 		fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 
@@ -125,35 +144,36 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	// DuckDB 分析/榜单库（P2 新增，P3 起为采集写入目标）：
-	// 打开（必要时创建）配置指向的库文件，采集器把抓到的数据写进去。
-	// 打开失败（未启用 CGO 构建 / 路径不可写 / 文件损坏）仅告警，
-	// 传 nil 让 Service 回退 JSON 快照读取（只读场景仍可用）。
+	// DuckDB 榜单库是唯一数据源：打不开就直接终止启动，不带空榜单运行。
+	// 常见原因：未用 -tags duckdb 构建、分发时漏带 duckdb.dll、
+	// 库路径不可写、或库文件被另一个 workbench 实例独占。
 	duckDBPath := cfg.ResolveDuckDBPath()
-	var duckDB *duckdb.DB
-	if db, openErr := duckdb.Open(duckDBPath); openErr != nil {
-		logger.Warn().Str("path", duckDBPath).Err(openErr).
-			Msg("DuckDB 打开失败，榜单读取回退 JSON 快照（采集更新将不可用）")
+	duckDB, err := duckdb.Open(duckDBPath)
+	if err != nil && !bindingMode {
+		// GUI 子系统下 stderr 无人接收，先把原因落进 workbench.log 再退出。
+		logger.Error().Str("path", duckDBPath).Err(err).
+			Msg("DuckDB 榜单库不可用，应用终止：请用 -tags duckdb 构建，确认 duckdb.dll 已随程序分发，且库文件未被其它实例独占")
+		return fmt.Errorf("DuckDB 榜单库不可用（%s）：%w", duckDBPath, err)
+	}
+	if err != nil {
+		// 仅绑定生成模式会走到这里：不需要真实数据，继续装配即可。
+		logger.Warn().Str("path", duckDBPath).Err(err).Msg("绑定生成模式：跳过 DuckDB 检查")
 	} else {
-		duckDB = db
 		logger.Info().Str("path", duckDBPath).Msg("DuckDB 库已就绪")
 	}
 
-	trendSvc := trendshift.New(cfg.TrendShift.SnapshotPath, duckDB)
-	if status := trendSvc.InterpMigrationStatus(); status != "" {
-		logger.Info().Msg("中文解读存储迁移：" + status)
-	}
+	trendSvc := trendshift.New(duckDB)
 	// 本模块自带分组节点，挂到根（parentID 为空）；若只想挂到已有分组，
 	// 把 parentID 换成目标分组 ID、并改为传 trendshift.PageNodes() 即可。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {
 		return fmt.Errorf("挂载 TrendShift 榜单模块失败: %w", err)
 	}
 	if err := trendSvc.Err(); err != nil {
-		// 快照缺失不阻断启动：界面仍可打开，由前端提示数据未就绪
+		// 库已打开但暂无数据（如首次安装）不阻断启动，用户可点「更新数据」采集。
 		logger.Warn().
-			Str("path", trendSvc.SnapshotPath()).
+			Str("path", duckDBPath).
 			Err(err).
-			Msg("TrendShift 快照未加载，榜单页面将显示为空")
+			Msg("TrendShift 榜单尚未加载，榜单页面将显示为空")
 	} else {
 		meta := trendSvc.Meta()
 		logger.Info().
@@ -244,6 +264,23 @@ func run(_ context.Context, f *flags) error {
 		Bool("debug", cfg.App.Debug).
 		Msg("正在启动工作台")
 
+	// 系统托盘：点窗口 X 时隐藏到托盘而不是退出，后台到点提醒仍能弹出。
+	// systray 必须在 wails.Run 之前启动——它要占一个独立的消息循环线程，
+	// 与 Wails 主线程并存；放在 Run 之后再启动会抢不到线程导致界面卡死。
+	tray.Start(
+		func() {
+			if ctx := application.Ctx(); ctx != nil {
+				wailsruntime.WindowShow(ctx)
+			}
+		},
+		func() {
+			if ctx := application.Ctx(); ctx != nil {
+				wailsruntime.Quit(ctx)
+			}
+		},
+	)
+	defer tray.Stop()
+
 	return wails.Run(&options.App{
 		Title:     cfg.App.Title,
 		Width:     cfg.App.Width,
@@ -257,6 +294,14 @@ func run(_ context.Context, f *flags) error {
 		EnableDefaultContextMenu: false,
 		OnStartup:                application.Startup,
 		OnShutdown:               application.Shutdown,
+		OnBeforeClose: func(ctx context.Context) bool {
+			// 托盘菜单「退出」放行；用户点窗口 X 则隐藏到托盘，后台提醒继续跑。
+			if tray.IsForceQuit() {
+				return false
+			}
+			wailsruntime.WindowHide(ctx)
+			return true
+		},
 		Bind: []interface{}{
 			application,
 		},

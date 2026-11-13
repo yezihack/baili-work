@@ -1,43 +1,34 @@
 // Package trendshift 提供 TrendShift 榜单数据的读取与展示能力。
 //
-// 数据链路分工（重要）：
+// 数据链路（P5 清理后，DuckDB 是唯一数据源）：
 //
-//	采集           → internal/collector 抓 trendshift.io，写入 DuckDB（真相源）
-//	中文解读       → internal/ai 生成，唯一持久化在 DuckDB 的 repo_profiles，
-//	               与仓库名同一行（repo 为主键）；不再写任何 JSON 文件
-//	导出快照       → 本包把内存模型导出为 trendshift.snapshot.json（兼容路径，
-//	               不含中文解读两列，只是无 DuckDB 构建时的榜单数据兜底）
-//	读取 + 展示    → 本包经 app 层暴露给前端，解读经 repo_profiles LEFT JOIN 带入
+//	采集           → internal/collector 抓 trendshift.io，写入 DuckDB 的 snapshots
+//	中文解读       → internal/ai 生成，存 DuckDB 的 repo_profiles（repo 为主键，
+//	               与仓库名同一行），经 LEFT JOIN 带入榜单
+//	读取 + 展示    → internal/trendshift/duckdb_source.go SQL 直查，重建内存模型，
+//	               再经 app 层暴露给前端
 //
-// 读取侧有两条等价路径，产出同构的内存模型供 List/Meta/Detail 复用：
-//
-//	DuckDB（优先）→ internal/trendshift/duckdb_source.go，SQL 直查分析库；
-//	JSON（兜底）  → 用 bytedance/sonic 解析导出的快照文件。
-//
-// DuckDB 绑定是 CGO 依赖，被隔离在 internal/duckdb 的 `//go:build duckdb` 之后，
-// 默认构建不引入 CGO，走 JSON 兜底路径（见 internal/duckdb/duckdb_stub.go）。
+// 不再有任何 JSON 快照文件：读兜底、采集后导出、无库时的降级采集均已移除。
+// DuckDB 绑定是 CGO 依赖，隔离在 internal/duckdb 的 `//go:build duckdb` 之后；
+// 未启用该构建的进程会在启动时被 cli 直接拒绝，Service 自身也给出明确错误。
 package trendshift
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/bytedance/sonic"
 
 	"workbench/internal/collector"
 	"workbench/internal/duckdb"
 )
 
 // ---------------------------------------------------------------------------
-// JSON 契约：与 Python 侧 run_sync.py 的 build_payload 一一对应。
-// 该契约同时是 DuckDB 读层重建内存模型时的输出格式（见 duckdb_source.go）。
+// API 契约：字段与早期 Python 侧 build_payload 的 JSON 一致，现作为
+// app → 前端的传输结构；DuckDB 读层重建内存模型时也产出同构结构。
 // ---------------------------------------------------------------------------
 
 // Item 单个仓库在榜单上的快照条目。
@@ -124,13 +115,11 @@ type Snapshot struct {
 // 服务
 // ---------------------------------------------------------------------------
 
-// Service 数据读取服务。快照文件只在启动时加载一次，
-// 界面通过 Refresh 主动触发重载（对应文件被脚本重新生成后）。
+// Service 榜单数据读取服务。启动时从 DuckDB 重建一次内存模型，
+// 界面通过 Refresh 主动触发重载（采集入库后）。
 type Service struct {
-	jsonPath string
-
-	// duckdbDB DuckDB 分析/榜单库连接（P2 新增）。为 nil 时整体回退到 JSON 快照。
-	// 读取顺序：DuckDB 优先（库存在且有数据），失败/未配置时回退 JSON。
+	// duckdbDB DuckDB 分析/榜单库连接，唯一数据源；由 cli 启动时注入。
+	// 未注入或连接不可用时所有读取都返回明确错误，不再有任何文件兜底。
 	duckdbDB *duckdb.DB
 
 	// fetcher 采集函数，默认为真实网络采集。
@@ -141,43 +130,18 @@ type Service struct {
 	snap *Snapshot
 	byID map[string]*Board // source -> board
 	load error             // 最近一次加载错误，供前端提示
-
-	// migration 启动时的历史解读迁移结果，仅在构造期间写入，供 cli 打日志。
-	migration string
 }
 
-// 默认快照路径，与数据库文件一样统一放在 ./data 目录下。
-// 可用环境变量 TRENDSHIFT_SNAPSHOT 或配置项 trendshift.snapshotPath 覆盖。
-const (
-	defaultSnapshotPath = "./data/trendshift.snapshot.json"
-	envSnapshotPath     = "TRENDSHIFT_SNAPSHOT"
-)
-
-// New 创建服务并尝试加载数据。文件缺失不视为致命错误——
-// 界面仍能启动，只是数据为空并给出提示。
+// New 创建服务并从 DuckDB 加载数据。
 //
-// duckDB 为可选的 DuckDB 连接（由 cli 按 db.duckdbPath 打开后注入）：
-//   - 非 nil 且能查到数据 → 优先从 DuckDB 重建内存模型；
-//   - 为 nil 或查询失败/为空 → 回退到 JSON 快照（jsonPath）。
-//
-// 注意：DuckDB 文件不存在时调用方应传 nil（而非打开一个空库），
-// 否则空库会被误判为「已加载但无数据」，进而吞掉 JSON 回退。
-func New(jsonPath string, duckDB *duckdb.DB) *Service {
-	if jsonPath == "" {
-		jsonPath = os.Getenv(envSnapshotPath)
-	}
-	if jsonPath == "" {
-		jsonPath = defaultSnapshotPath
-	}
+// cli 已在打开 DuckDB 失败时终止启动，这里仍做一次防御性检查：
+// 单测或被其它入口复用时，连接不可用会记入 Err() 而不是 panic。
+func New(duckDB *duckdb.DB) *Service {
 	s := &Service{
-		jsonPath: jsonPath,
 		duckdbDB: duckDB,
 		byID:     map[string]*Board{},
 	}
 	_ = s.loadOnce()
-	// 把历史 JSON 副本里的解读迁回 repo_profiles，成功后清掉文件。
-	// 全程 best-effort：DuckDB 不可用时保留文件，等下次启动重试。
-	s.migrateLegacyInterpretations()
 	return s
 }
 
@@ -217,47 +181,34 @@ func (s *Service) profileZH(repo string) (ZhInterp, bool) {
 	return ZhInterp{DescriptionZh: desc, ProblemSolvedZh: problem}, true
 }
 
-// SnapshotPath 返回当前使用的快照文件路径。
-func (s *Service) SnapshotPath() string { return s.jsonPath }
-
 func (s *Service) loadOnce() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.loadLocked()
 }
 
-// loadLocked 选择数据源并加载：DuckDB 优先，失败/未配置回退 JSON 快照。
+// loadLocked 只从 DuckDB 重建内存模型。任何失败都不做降级——
+// 没有数据库就没有榜单数据，静默展示过期数据比明确报错更危险。
 func (s *Service) loadLocked() error {
-	if s.duckdbDB != nil {
-		if snap, err := s.loadFromDuckDB(); err == nil && snap != nil && len(snap.Boards) > 0 {
-			s.applySnapshot(snap)
-			return nil
-		}
-		// DuckDB 不可用/为空 → 回退 JSON；此处不覆盖 s.load（由 JSON 路径负责）。
+	fail := func(err error) error {
+		s.load = err
+		s.snap = nil
+		s.byID = map[string]*Board{}
+		return s.load
 	}
-	return s.loadJSONLocked()
-}
 
-// loadJSONLocked 从 JSON 快照文件加载（历史默认路径，作为 DuckDB 的兜底）。
-func (s *Service) loadJSONLocked() error {
-	data, err := os.ReadFile(s.jsonPath)
+	conn := s.duckDBConn()
+	if conn == nil {
+		return fail(fmt.Errorf("DuckDB 榜单库不可用：请用 -tags duckdb 构建，并确认 duckdb.dll 已随程序分发、库文件未被其它实例独占"))
+	}
+	snap, err := s.loadFromDuckDB()
 	if err != nil {
-		s.load = fmt.Errorf("读取快照文件失败: %w", err)
-		s.snap = nil
-		s.byID = map[string]*Board{}
-		return s.load
+		return fail(fmt.Errorf("从 DuckDB 加载榜单失败: %w", err))
 	}
-
-	var snap Snapshot
-	// bytedance/sonic：SIMD 加速的 JSON 解析，性能优于标准库
-	if err := sonic.Unmarshal(data, &snap); err != nil {
-		s.load = fmt.Errorf("解析快照 JSON 失败: %w", err)
-		s.snap = nil
-		s.byID = map[string]*Board{}
-		return s.load
+	if snap == nil || len(snap.Boards) == 0 {
+		return fail(fmt.Errorf("DuckDB 榜单库已连接但暂无数据，请先点「更新数据」采集一次"))
 	}
-
-	s.applySnapshot(&snap)
+	s.applySnapshot(snap)
 	return nil
 }
 
@@ -294,7 +245,7 @@ func normalizeItems(items []Item) {
 	}
 }
 
-// Refresh 重新加载快照文件。
+// Refresh 从 DuckDB 重新加载榜单数据。
 func (s *Service) Refresh() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -324,35 +275,24 @@ func (s *Service) Update(ctx context.Context) UpdateResult {
 // UpdateWithProgress 同 Update，但每完成一榜回调一次 onLine，
 // 供前端展示实时进度日志（onLine 为 nil 时行为与 Update 完全一致）。
 //
-// 流程：Go 抓取六个榜 → 写入 DuckDB → 重新加载内存模型 → 导出 JSON 快照。
-// 最后一步是为了让「未启用 DuckDB 的构建」也能读到新数据——默认构建读的是 JSON 快照。
-//
-// 没有 DuckDB 连接时（默认构建无 CGO）自动降级为 JSON 模式：
-// 重建内存模型并导出 JSON 快照，不写数据库。
+// 流程：Go 抓取六个榜 → 写入 DuckDB → 从库里重新加载内存模型。
+// 没有 DuckDB 连接时直接返回失败，不做任何降级，也不再导出 JSON 快照。
 //
 // 成功与失败是互斥的：任何一榜采集失败或写入失败，Success 均为 false 且 Error 非空，
 // 前端据此显示告警而非「采集成功」。已成功入库的榜不回滚（数据本身是有效的）。
 func (s *Service) UpdateWithProgress(ctx context.Context, onLine func(string)) UpdateResult {
 	res := UpdateResult{}
 
+	if s.duckDBConn() == nil {
+		res.Error = "DuckDB 榜单库不可用，无法采集入库（请用 -tags duckdb 构建，并确认 duckdb.dll 已随程序分发）"
+		res.Meta = s.Meta()
+		return res
+	}
+
 	if onLine != nil {
 		onLine("开始采集 trendshift.io 榜单…")
 	}
-
-	// 有 DuckDB 走正常路径，否则降级为 JSON 模式。
-	var (
-		sync SyncResult
-		err  error
-	)
-	if s.duckDBConn() != nil {
-		sync, err = s.Sync(ctx, s.progressReporter(onLine))
-	} else {
-		if onLine != nil {
-			onLine("未启用 DuckDB（CGO 未开启），本次以 JSON 快照模式更新：历史天数与名次对比仅与上一版比较，不完整。")
-			onLine("提示：安装 C 工具链（gcc）后用 `wails dev -tags duckdb` 启动即可启用完整 DuckDB 能力。")
-		}
-		sync, err = s.SyncJSON(ctx, s.progressReporter(onLine))
-	}
+	sync, err := s.Sync(ctx, s.progressReporter(onLine))
 	res.Output = formatSyncSummary(sync)
 
 	// 收集失败原因：单榜失败 + 整体性错误（入库失败等）。
@@ -370,18 +310,8 @@ func (s *Service) UpdateWithProgress(ctx context.Context, onLine func(string)) U
 		failures = append(failures, err.Error())
 	}
 
-	// DuckDB 模式需要重新加载（数据在库里）；JSON 模式的内存模型已由 SyncJSON 更新，
-	// 此时再 Refresh 会从尚未更新的 JSON 文件读回旧数据，故跳过。
-	if !sync.JSONFallback {
-		if reloadErr := s.Refresh(); reloadErr != nil {
-			failures = append(failures, fmt.Sprintf("重新加载失败：%v", reloadErr))
-		}
-	}
-
-	// 导出 JSON 快照：默认构建（无 DuckDB）读的就是这个文件。
-	// 导出失败不影响主流程（DuckDB 里已有数据），仅记入摘要。
-	if exportErr := s.ExportJSONSnapshot(); exportErr != nil {
-		res.Output += "\n注意：JSON 快照导出失败：" + exportErr.Error()
+	if reloadErr := s.Refresh(); reloadErr != nil {
+		failures = append(failures, fmt.Sprintf("重新加载失败：%v", reloadErr))
 	}
 
 	if len(failures) > 0 {
@@ -412,18 +342,11 @@ func (s *Service) progressReporter(onLine func(string)) func(src string, count i
 // formatSyncSummary 把采集结果格式化为可读摘要。
 func formatSyncSummary(r SyncResult) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "共采集 %d 条", r.Total)
-	if r.JSONFallback {
-		sb.WriteString("（JSON 快照模式，未写数据库）")
-	} else {
-		fmt.Fprintf(&sb, "，写入 %d 行", r.Written)
-	}
+	fmt.Fprintf(&sb, "共采集 %d 条，写入 %d 行", r.Total, r.Written)
 	if r.ProfilesNew > 0 {
 		fmt.Fprintf(&sb, "，新增仓库画像 %d 个", r.ProfilesNew)
 	}
-	if !r.JSONFallback {
-		fmt.Fprintf(&sb, "（画像库累计 %d 个）", r.ProfilesTotal)
-	}
+	fmt.Fprintf(&sb, "（画像库累计 %d 个）", r.ProfilesTotal)
 	if len(r.Failed) > 0 {
 		fmt.Fprintf(&sb, "，%d 个榜单失败", len(r.Failed))
 	}
@@ -443,7 +366,6 @@ func (s *Service) Err() error {
 
 // Meta 服务元信息，前端顶栏展示数据时效用。
 type Meta struct {
-	SnapshotPath string `json:"snapshot_path"`
 	GeneratedAt  string `json:"generated_at"`
 	LatestDate   string `json:"latest_date"`
 	OldestDate   string `json:"oldest_date"`
@@ -477,8 +399,7 @@ func (s *Service) Meta() Meta {
 	defer s.mu.RUnlock()
 
 	m := Meta{
-		SnapshotPath: s.jsonPath,
-		RefreshAt:    time.Now().Format("2006-01-02 15:04:05"),
+		RefreshAt: time.Now().Format("2006-01-02 15:04:05"),
 	}
 	if s.load != nil {
 		m.LoadError = s.load.Error()
@@ -596,7 +517,7 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 	if isHistorical {
 		conn := s.duckDBConn()
 		if conn == nil {
-			return nil, errors.New("查看历史榜单需要 DuckDB（当前为 JSON 快照模式，仅保留最新一天数据）")
+			return nil, errors.New("查看历史榜单需要 DuckDB 连接")
 		}
 		var err error
 		sourceItems, err = s.queryBoard(conn, source, day)
@@ -721,7 +642,7 @@ func (s *Service) Detail(repo string) (*RepoDetail, error) {
 	if detail == nil {
 		return nil, fmt.Errorf("未找到仓库 %q 的数据", repo)
 	}
-	// 缺中文解读时从 repo_profiles 补上（唯一真相源，JSON 快照已不带这两列）。
+	// 缺中文解读时从 repo_profiles 补上（唯一真相源）。
 	if detail.DescriptionZh == "" || detail.ProblemSolvedZh == "" {
 		if c, ok := s.profileZH(detail.Repo); ok {
 			if detail.DescriptionZh == "" {
@@ -785,24 +706,4 @@ func sortItems(items []Item, sortBy, order string) {
 		}
 		return less(i, j)
 	})
-}
-
-// ResolveSnapshotPath 供外部构造服务时复用路径解析逻辑。
-func ResolveSnapshotPath(explicit string) string {
-	if explicit != "" {
-		return explicit
-	}
-	if env := os.Getenv(envSnapshotPath); env != "" {
-		return env
-	}
-	return defaultSnapshotPath
-}
-
-// DefaultSnapshotPath 返回默认快照路径（绝对化后）。
-func DefaultSnapshotPath() string {
-	p := ResolveSnapshotPath("")
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
-	}
-	return p
 }

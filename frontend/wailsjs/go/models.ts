@@ -112,10 +112,30 @@ export namespace app {
 	        this.message = source["message"];
 	    }
 	}
+	export class ResourceBarSettings {
+	    showCpu: boolean;
+	    showMemory: boolean;
+	    showVram: boolean;
+	    showMinimize: boolean;
+	    taskbarMetric: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResourceBarSettings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.showCpu = source["showCpu"];
+	        this.showMemory = source["showMemory"];
+	        this.showVram = source["showVram"];
+	        this.showMinimize = source["showMinimize"];
+	        this.taskbarMetric = source["taskbarMetric"];
+	    }
+	}
 	export class AppSettings {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
-	    snapshotPath: string;
+	    resourceBar: ResourceBarSettings;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -125,7 +145,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ai = this.convertValues(source["ai"], AISettings);
 	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
-	        this.snapshotPath = source["snapshotPath"];
+	        this.resourceBar = this.convertValues(source["resourceBar"], ResourceBarSettings);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -466,7 +486,6 @@ export namespace app {
 	}
 	export class DashboardTrend {
 	    available: boolean;
-	    mode: string;
 	    loadError: string;
 	    totalRepos: number;
 	    totalRows: number;
@@ -493,7 +512,6 @@ export namespace app {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.available = source["available"];
-	        this.mode = source["mode"];
 	        this.loadError = source["loadError"];
 	        this.totalRepos = source["totalRepos"];
 	        this.totalRows = source["totalRows"];
@@ -701,6 +719,43 @@ export namespace app {
 	        this.pendingCount = source["pendingCount"];
 	        this.message = source["message"];
 	    }
+	}
+	
+	export class ResourceOverview {
+	    resources: DashboardResources;
+	    settings: ResourceBarSettings;
+	    taskbarAvailable: boolean;
+	    trayAvailable: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ResourceOverview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.resources = this.convertValues(source["resources"], DashboardResources);
+	        this.settings = this.convertValues(source["settings"], ResourceBarSettings);
+	        this.taskbarAvailable = source["taskbarAvailable"];
+	        this.trayAvailable = source["trayAvailable"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	
 
@@ -1478,6 +1533,22 @@ export namespace todo {
 	        this.count = source["count"];
 	    }
 	}
+	export class ReorderItem {
+	    id: number;
+	    parent_id: number;
+	    order_no: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ReorderItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.parent_id = source["parent_id"];
+	        this.order_no = source["order_no"];
+	    }
+	}
 	export class Stats {
 	    total: number;
 	    done: number;
@@ -1537,6 +1608,7 @@ export namespace todo {
 	    doneAt: number;
 	    orderNo: number;
 	    note: string;
+	    dueAt: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -1552,6 +1624,7 @@ export namespace todo {
 	        this.doneAt = source["doneAt"];
 	        this.orderNo = source["orderNo"];
 	        this.note = source["note"];
+	        this.dueAt = source["dueAt"];
 	    }
 	}
 
@@ -1710,7 +1783,6 @@ export namespace trendshift {
 		}
 	}
 	export class Meta {
-	    snapshot_path: string;
 	    generated_at: string;
 	    latest_date: string;
 	    oldest_date: string;
@@ -1731,7 +1803,6 @@ export namespace trendshift {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.snapshot_path = source["snapshot_path"];
 	        this.generated_at = source["generated_at"];
 	        this.latest_date = source["latest_date"];
 	        this.oldest_date = source["oldest_date"];

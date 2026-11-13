@@ -1,8 +1,8 @@
 // Package todo 个人 TODO 领域包：任务与子任务的树形管理 + 完成度统计。
 //
-// 持久化使用 modernc.org/sqlite（纯 Go，无 CGO），与配置库（store）相互独立、
-// 各开一个库文件，避免复用连接带来的并发/锁耦合。时间戳统一以「unix 秒」整型
-// 落库，避免不同 locale 下日期解析的歧义，也方便前端直接做「x 分钟前」之类的换算。
+// 持久化使用 modernc.org/sqlite（纯 Go，无 CGO）。统一库模式下通过 NewWithDB
+// 复用 store 的共享 *sql.DB，New(path) 仅供单测独立使用。
+// 时间戳统一以「unix 秒」整型落库，避免不同 locale 下日期解析的歧义。
 package todo
 
 // Task 单条待办。parent_id 为 0 表示根任务；子任务通过 parent_id 指向父任务形成树。
@@ -13,8 +13,9 @@ type Task struct {
 	Done      bool   `json:"done"`
 	CreatedAt int64  `json:"createdAt"` // unix 秒
 	DoneAt    int64  `json:"doneAt"`    // unix 秒；0 表示未完成
-	OrderNo   int64  `json:"orderNo"`   // 同层排序（默认取创建时刻，越大越靠后）
+	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
 	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
+	DueAt     int64  `json:"dueAt"`     // 截止时刻（unix 秒）；0 表示无截止日期
 }
 
 // TaskNode 树形节点，前端递归渲染。
@@ -48,4 +49,23 @@ type Stats struct {
 	UnfinishedWithin7d  int          `json:"unfinishedWithin7d"`  // 未完成且挂起 ≤7 天
 	UnfinishedWithin30d int          `json:"unfinishedWithin30d"` // 未完成且挂起 ≤30 天
 	DailyCompleted      []DailyCount `json:"dailyCompleted"`      // 近 14 天每日完成数
+}
+
+// ListOptions 任务查询条件，零值表示全部返回。由 List(opts...) 使用，
+// 主列表（树形渲染）传零值，搜索 / 提醒调度传具体条件。
+type ListOptions struct {
+	Search     string `json:"search"`      // 标题或备注模糊匹配
+	UndoneOnly bool   `json:"undone_only"` // 仅未完成
+	DoneOnly   bool   `json:"done_only"`   // 仅已完成
+	HasDue     bool   `json:"has_due"`     // 仅设置了截止日期的任务
+	DueBefore  int64  `json:"due_before"`  // >0 时只取 due_at < 该时刻
+	DueAfter   int64  `json:"due_after"`   // >0 时只取 due_at > 该时刻
+}
+
+// ReorderItem 一次拖拽后单条任务的新位置。前端提交受影响兄弟组的全量顺序，
+// 后端在一个事务里批量更新，避免逐条写产生中间态。
+type ReorderItem struct {
+	ID       int64 `json:"id"`
+	ParentID int64 `json:"parent_id"`
+	OrderNo  int64 `json:"order_no"`
 }

@@ -8,7 +8,8 @@
 //
 // 为保证调用方在两种构建下都能编译，本占位实现刻意与 duckdb_cgo.go 暴露
 // 完全一致的方法集（Open/Close/Conn/Path）；默认构建下这些方法返回零值或
-// ErrNotCompiled，调用方应据此优雅降级（例如回退到 JSON 快照读取）。
+// ErrNotCompiled。榜单数据以 DuckDB 为唯一来源，因此 cli 会在 Open 失败时
+// 直接终止启动，而不是带着空数据继续跑。
 package duckdb
 
 import (

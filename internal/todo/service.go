@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS todos (
     created_at INTEGER NOT NULL,
     done_at    INTEGER NOT NULL DEFAULT 0,
     order_no   INTEGER NOT NULL DEFAULT 0,
-    note       TEXT    NOT NULL DEFAULT ''
+    note       TEXT    NOT NULL DEFAULT '',
+    due_at     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
@@ -68,11 +69,21 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
 	}
-	// 兼容旧库：note 列可能尚不存在，尝试追加；列已存在则忽略该错误。
-	if _, err := db.Exec("ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''"); err != nil {
-		if !strings.Contains(err.Error(), "duplicate column") {
-			return nil, fmt.Errorf("迁移 TODO 表（追加 note 列）失败: %w", err)
+	// 兼容旧库：逐列尝试追加，列已存在时忽略 SQLite 的 duplicate column 错误。
+	// 存量数据 due_at 保持 0（无截止日期），不影响原有行为。
+	for _, migration := range []string{
+		"ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE todos ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0",
+	} {
+		if _, err := db.Exec(migration); err != nil {
+			if !strings.Contains(err.Error(), "duplicate column") {
+				return nil, fmt.Errorf("迁移 TODO 表失败（%s）: %w", migration, err)
+			}
 		}
+	}
+	// 旧库创建时建表语句还没有这个索引，这里补建（幂等）。
+	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_at)"); err != nil {
+		return nil, fmt.Errorf("创建 TODO 截止日期索引失败: %w", err)
 	}
 	return &Service{db: db, ownsDB: owns}, nil
 }
@@ -85,8 +96,11 @@ func (s *Service) Close() error {
 	return s.db.Close()
 }
 
-// Add 新增一条任务。parentID<=0 视为根任务。空标题会被拒绝。
-func (s *Service) Add(title string, parentID int64) (Task, error) {
+// Add 新增一条任务。parentID<=0 视为根任务；可选 dueAt 为截止时刻（unix 秒，<=0 表示无）。
+//
+// dueAt 用可变参数是为了保持既有调用点 svc.Add(title, parent) 不变，
+// 同时让「快速录入 + 自然语言解析」能一次把解析出的截止日期写入同一条记录。
+func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Task{}, errors.New("任务标题不能为空")
@@ -97,10 +111,17 @@ func (s *Service) Add(title string, parentID int64) (Task, error) {
 	if parentID < 0 {
 		parentID = 0
 	}
+	var due int64
+	if len(dueAt) > 0 {
+		due = dueAt[0]
+	}
+	if due < 0 {
+		due = 0
+	}
 	now := time.Now().Unix()
 	res, err := s.db.Exec(
-		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note) VALUES(?, ?, 0, ?, 0, ?, '')",
-		parentID, title, now, now, now,
+		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note, due_at) VALUES(?, ?, 0, ?, 0, ?, '', ?)",
+		parentID, title, now, now, due,
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("写入任务失败: %w", err)
@@ -118,15 +139,53 @@ func (s *Service) Add(title string, parentID int64) (Task, error) {
 		DoneAt:    0,
 		OrderNo:   now,
 		Note:      "",
+		DueAt:     due,
 	}, nil
 }
 
-// List 返回扁平化的全部任务（按 父节点 / 排序 / 创建时间 升序），由前端组装成树。
-func (s *Service) List() ([]Task, error) {
-	rows, err := s.db.Query(
-		"SELECT id, parent_id, title, done, created_at, done_at, order_no, note " +
-			"FROM todos ORDER BY parent_id, order_no, created_at",
-	)
+// List 返回扁平化的任务列表，由前端组装成树。
+//
+// opts 传零值时不过滤（树形渲染必须拿到全量，否则父节点会丢失）；
+// 搜索与到点提醒调度通过 ListOptions 走带条件的查询，避免为了几条结果扫全表再在内存里筛。
+// order_no 越大越靠前，默认取创建时刻，因此旧数据自然是「最新在前」。
+func (s *Service) List(opts ...ListOptions) ([]Task, error) {
+	q := ListOptions{}
+	if len(opts) > 0 {
+		q = opts[0]
+	}
+
+	var where []string
+	var args []any
+	if q.Search != "" {
+		where = append(where, "(title LIKE ? OR note LIKE ?)")
+		like := "%" + q.Search + "%"
+		args = append(args, like, like)
+	}
+	if q.UndoneOnly {
+		where = append(where, "done = 0")
+	}
+	if q.DoneOnly {
+		where = append(where, "done = 1")
+	}
+	if q.HasDue {
+		where = append(where, "due_at > 0")
+	}
+	if q.DueBefore > 0 {
+		where = append(where, "due_at < ?")
+		args = append(args, q.DueBefore)
+	}
+	if q.DueAfter > 0 {
+		where = append(where, "due_at > ?")
+		args = append(args, q.DueAfter)
+	}
+
+	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at FROM todos"
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
+	}
+	query += " ORDER BY parent_id, order_no DESC, created_at DESC"
+
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("查询任务列表失败: %w", err)
 	}
@@ -136,7 +195,7 @@ func (s *Service) List() ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
 		t.Done = done != 0
@@ -162,6 +221,129 @@ func (s *Service) SetNote(id int64, note string) error {
 		return fmt.Errorf("任务 %d 不存在", id)
 	}
 	return nil
+}
+
+// SetTitle 重命名任务。空标题拒绝、超长截断，规则与 Add 保持一致。
+func (s *Service) SetTitle(id int64, title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return errors.New("任务标题不能为空")
+	}
+	if len([]rune(title)) > 500 {
+		title = string([]rune(title)[:500])
+	}
+	res, err := s.db.Exec("UPDATE todos SET title = ? WHERE id = ?", title, id)
+	if err != nil {
+		return fmt.Errorf("重命名任务失败: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("任务 %d 不存在", id)
+	}
+	return nil
+}
+
+// SetDueAt 设置或清除截止时刻（0 表示清除）。负数按 0 处理。
+func (s *Service) SetDueAt(id int64, dueAt int64) error {
+	if dueAt < 0 {
+		dueAt = 0
+	}
+	res, err := s.db.Exec("UPDATE todos SET due_at = ? WHERE id = ?", dueAt, id)
+	if err != nil {
+		return fmt.Errorf("更新截止日期失败: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("任务 %d 不存在", id)
+	}
+	return nil
+}
+
+// Reorder 批量应用拖拽结果：一次事务内更新 parent_id 与 order_no。
+//
+// 前端提交的是受影响兄弟组的全量顺序。这里先校验所有 ID 存在、父节点存在，
+// 再按「新的」父子关系逐个向上遍历检测环，避免把父任务拖进自己的子孙里
+// 导致树渲染死循环。校验通过才进事务，不会留下半套排序。
+func (s *Service) Reorder(items []ReorderItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	rows, err := s.db.Query("SELECT id, parent_id FROM todos")
+	if err != nil {
+		return fmt.Errorf("读取任务层级失败: %w", err)
+	}
+	parentOf := make(map[int64]int64)
+	for rows.Next() {
+		var id, p int64
+		if err := rows.Scan(&id, &p); err != nil {
+			rows.Close()
+			return fmt.Errorf("读取任务层级失败: %w", err)
+		}
+		parentOf[id] = p
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("遍历任务层级失败: %w", err)
+	}
+	rows.Close()
+
+	for _, it := range items {
+		if _, ok := parentOf[it.ID]; !ok {
+			return fmt.Errorf("任务 %d 不存在", it.ID)
+		}
+		if it.ParentID < 0 {
+			return fmt.Errorf("任务 %d 的父 ID 不能为负", it.ID)
+		}
+		if it.ParentID != 0 {
+			if _, ok := parentOf[it.ParentID]; !ok {
+				return fmt.Errorf("父任务 %d 不存在", it.ParentID)
+			}
+		}
+	}
+	for _, it := range items {
+		parentOf[it.ID] = it.ParentID
+	}
+	for _, it := range items {
+		seen := map[int64]bool{it.ID: true}
+		for p := parentOf[it.ID]; p != 0; p = parentOf[p] {
+			if seen[p] {
+				return fmt.Errorf("拖拽会形成循环引用（任务 %d）", it.ID)
+			}
+			seen[p] = true
+		}
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启拖拽事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.Prepare("UPDATE todos SET parent_id = ?, order_no = ? WHERE id = ?")
+	if err != nil {
+		return fmt.Errorf("准备拖拽更新失败: %w", err)
+	}
+	for _, it := range items {
+		if _, err := stmt.Exec(it.ParentID, it.OrderNo, it.ID); err != nil {
+			stmt.Close()
+			return fmt.Errorf("更新任务 %d 位置失败: %w", it.ID, err)
+		}
+	}
+	if err := stmt.Close(); err != nil {
+		return fmt.Errorf("关闭拖拽语句失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交拖拽结果失败: %w", err)
+	}
+	return nil
+}
+
+// DueSoon 返回需要提醒的任务：未完成、设了截止日期，且已到期或将在 leadSec 内到期。
+// staleSec 限制最多回溯多久，避免很久以前的逾期任务在每次启动后反复弹通知。
+func (s *Service) DueSoon(now, leadSec, staleSec int64) ([]Task, error) {
+	return s.List(ListOptions{
+		UndoneOnly: true,
+		HasDue:     true,
+		DueBefore:  now + leadSec,
+		DueAfter:   now - staleSec,
+	})
 }
 
 // ToggleDone 切换某任务的完成状态，并级联到其全部子孙任务。

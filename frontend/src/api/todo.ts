@@ -1,20 +1,63 @@
 /**
  * TODO 数据层：统一封装「Wails 运行时走后端 / 浏览器预览走本地 mock」两条路径。
  *
- * 视图层只依赖本文件，不直接接触 wailsjs 绑定或 mock 实现，便于在两种环境下
- * 都能完整演示新增 / 勾选 / 删除 / 统计。
+ * 写操作完成后由后端广播 todo:updated，两个页面据此重拉，取代原来各 15 秒
+ * 一次的全量轮询；预览模式没有 Wails 事件，用内存监听器模拟同样的行为。
  */
 import {
   TodoAdd,
   TodoDelete,
   TodoList,
+  TodoReorder,
+  TodoSearch,
+  TodoSetDueAt,
   TodoSetNote as GoTodoSetNote,
+  TodoSetTitle,
   TodoStats as GoTodoStats,
   TodoToggleDone,
 } from '../../wailsjs/go/app/App'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import { previewTodoService } from '@/api/preview-todo'
-import type { TodoStats, TodoTask, TodoTaskNode } from '@/types/todo'
+import type {
+  TodoReorderItem,
+  TodoReminder,
+  TodoSort,
+  TodoStats,
+  TodoTask,
+  TodoTaskNode,
+} from '@/types/todo'
+
+export interface TodoEventHandlers {
+  onUpdated?: () => void
+  onRemind?: (reminder: TodoReminder) => void
+}
+
+const previewHandlers = new Set<TodoEventHandlers>()
+
+/** 预览模式没有 Wails 事件，写操作后手动广播一次 */
+function emitLocalIfPreview(): void {
+  if (isWailsRuntime()) return
+  previewHandlers.forEach((h) => h.onUpdated?.())
+}
+
+/** 订阅后端事件；返回解绑函数（组件卸载时调用）。 */
+export function subscribeTodoEvents(handlers: TodoEventHandlers): () => void {
+  if (isWailsRuntime()) {
+    const offUpdated = EventsOn('todo:updated', () => handlers.onUpdated?.())
+    const offRemind = EventsOn('todo:remind', (payload: unknown) => {
+      handlers.onRemind?.(payload as TodoReminder)
+    })
+    return () => {
+      offUpdated()
+      offRemind()
+    }
+  }
+  previewHandlers.add(handlers)
+  return () => {
+    previewHandlers.delete(handlers)
+  }
+}
 
 /** 拉取全部任务（扁平列表，前端再组装成树） */
 export async function loadTasks(): Promise<TodoTask[]> {
@@ -24,12 +67,22 @@ export async function loadTasks(): Promise<TodoTask[]> {
   return previewTodoService.list()
 }
 
-/** 新增任务；parentId<=0 表示根任务 */
-export async function addTask(title: string, parentId = 0): Promise<TodoTask> {
+/** 带条件的搜索（后端 ListOptions），返回扁平匹配结果 */
+export async function searchTasks(keyword: string): Promise<TodoTask[]> {
   if (isWailsRuntime()) {
-    return (await TodoAdd(title, parentId)) as unknown as TodoTask
+    return (await TodoSearch(keyword, false)) as unknown as TodoTask[]
   }
-  return previewTodoService.add(title, parentId)
+  return previewTodoService.search(keyword)
+}
+
+/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期 */
+export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<TodoTask> {
+  if (isWailsRuntime()) {
+    return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask
+  }
+  const t = previewTodoService.add(title, parentId, dueAt)
+  emitLocalIfPreview()
+  return t
 }
 
 /** 切换完成状态（后端会级联子孙） */
@@ -39,6 +92,7 @@ export async function toggleTask(id: number): Promise<void> {
     return
   }
   previewTodoService.toggle(id)
+  emitLocalIfPreview()
 }
 
 /** 删除任务及其全部子孙 */
@@ -48,6 +102,7 @@ export async function deleteTask(id: number): Promise<void> {
     return
   }
   previewTodoService.remove(id)
+  emitLocalIfPreview()
 }
 
 /** 更新任务备注（最多 32K 字） */
@@ -57,6 +112,37 @@ export async function setTaskNote(id: number, note: string): Promise<void> {
     return
   }
   previewTodoService.setNote(id, note)
+  emitLocalIfPreview()
+}
+
+/** 重命名任务 */
+export async function setTaskTitle(id: number, title: string): Promise<void> {
+  if (isWailsRuntime()) {
+    await TodoSetTitle(id, title)
+    return
+  }
+  previewTodoService.setTitle(id, title)
+  emitLocalIfPreview()
+}
+
+/** 设置 / 清除截止时刻（0 表示清除） */
+export async function setTaskDue(id: number, dueAt: number): Promise<void> {
+  if (isWailsRuntime()) {
+    await TodoSetDueAt(id, dueAt)
+    return
+  }
+  previewTodoService.setDue(id, dueAt)
+  emitLocalIfPreview()
+}
+
+/** 批量提交拖拽后的位置 */
+export async function reorderTasks(items: TodoReorderItem[]): Promise<void> {
+  if (isWailsRuntime()) {
+    await TodoReorder(items)
+    return
+  }
+  previewTodoService.reorder(items)
+  emitLocalIfPreview()
 }
 
 /** 拉取统计 */
@@ -67,8 +153,27 @@ export async function loadStats(): Promise<TodoStats> {
   return previewTodoService.stats()
 }
 
-/** 把扁平任务列表组装成树，并按创建时间倒序（最新在前） */
-export function buildTree(tasks: TodoTask[]): TodoTaskNode[] {
+function compareBy(sort: TodoSort): (a: TodoTaskNode, b: TodoTaskNode) => number {
+  switch (sort) {
+    case 'due':
+      return (a, b) => {
+        if (!a.dueAt && !b.dueAt) return b.createdAt - a.createdAt
+        if (!a.dueAt) return 1
+        if (!b.dueAt) return -1
+        return a.dueAt - b.dueAt
+      }
+    case 'created':
+      return (a, b) => b.createdAt - a.createdAt
+    case 'title':
+      return (a, b) => a.title.localeCompare(b.title, 'zh-CN')
+    default:
+      // 手动顺序：orderNo 越大越靠前；旧数据 orderNo 取创建时刻，天然最新在前
+      return (a, b) => b.orderNo - a.orderNo || b.createdAt - a.createdAt
+  }
+}
+
+/** 把扁平任务列表组装成树，并按指定方式排序 */
+export function buildTree(tasks: TodoTask[], sort: TodoSort = 'manual'): TodoTaskNode[] {
   const map = new Map<number, TodoTaskNode>()
   tasks.forEach((t) => map.set(t.id, { ...t, children: [] }))
 
@@ -82,10 +187,22 @@ export function buildTree(tasks: TodoTask[]): TodoTaskNode[] {
   })
 
   const sortRec = (arr: TodoTaskNode[]): void => {
-    // 按时间倒序：最新创建的任务排在最前
-    arr.sort((a, b) => b.createdAt - a.createdAt || b.orderNo - a.orderNo)
+    arr.sort(compareBy(sort))
     arr.forEach((n) => sortRec(n.children))
   }
   sortRec(roots)
   return roots
+}
+
+/** 把整棵树展平成后端 Reorder 接口需要的结构 */
+export function flattenReorderItems(roots: TodoTaskNode[]): TodoReorderItem[] {
+  const out: TodoReorderItem[] = []
+  const walk = (nodes: TodoTaskNode[]): void => {
+    for (const n of nodes) {
+      out.push({ id: n.id, parent_id: n.parentId, order_no: n.orderNo })
+      walk(n.children)
+    }
+  }
+  walk(roots)
+  return out
 }

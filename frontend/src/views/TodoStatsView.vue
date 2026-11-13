@@ -13,7 +13,7 @@ import { ElButton, ElIcon } from 'element-plus'
 import { Refresh, List, Checked, Loading, DataLine } from '@element-plus/icons-vue'
 import EChart from '@/components/workbench/EChart.vue'
 import type { EChartsCoreOption } from 'echarts/core'
-import { loadStats } from '@/api/todo'
+import { loadStats, subscribeTodoEvents } from '@/api/todo'
 import type { TodoStats } from '@/types/todo'
 
 const stats = ref<TodoStats | null>(null)
@@ -200,22 +200,21 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
   }
 })
 
-// 切回可见时刷新一次（内容区用 v-show 切换，组件不销毁）
-let timer: number | undefined
-function isVisible(): boolean {
-  return document.visibilityState !== 'hidden'
-}
-function loop(): void {
-  if (isVisible()) void refresh()
-  timer = window.setTimeout(loop, 15000)
+// 事件驱动刷新：后端任何 TODO 写操作都会广播 todo:updated，不再 15 秒轮询。
+// 窗口从托盘恢复（visibilitychange）时也补拉一次，避免隐藏期间漏掉的事件。
+let unsubscribe: (() => void) | undefined
+function onVisible(): void {
+  if (document.visibilityState !== 'hidden') void refresh()
 }
 
 onMounted(() => {
   void refresh()
-  timer = window.setTimeout(loop, 15000)
+  unsubscribe = subscribeTodoEvents({ onUpdated: () => void refresh() })
+  document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
-  if (timer) window.clearTimeout(timer)
+  unsubscribe?.()
+  document.removeEventListener('visibilitychange', onVisible)
 })
 </script>
 

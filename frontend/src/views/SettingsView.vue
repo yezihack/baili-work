@@ -23,11 +23,23 @@ import {
 } from '@/api/backend'
 import {
   AI_PROTOCOLS,
+  TASKBAR_METRICS,
   type AICandidate,
   type AIModelStatus,
   type AITestResult,
   type AppSettings,
+  type ResourceBarSettings,
 } from '@/types/settings'
+
+function defaultResourceBar(): ResourceBarSettings {
+  return {
+    showCpu: true,
+    showMemory: true,
+    showVram: true,
+    showMinimize: true,
+    taskbarMetric: '',
+  }
+}
 
 const loading = ref(false)
 const saving = ref(false)
@@ -46,7 +58,7 @@ const form = reactive<AppSettings>({
     candidates: [],
   },
   autoRefreshMinutes: 0,
-  snapshotPath: '',
+  resourceBar: defaultResourceBar(),
 })
 
 /** 各候选的限速冷却状态（后端进程内存，重启清空） */
@@ -153,7 +165,8 @@ async function load(): Promise<void> {
     // 旧配置迁移后至少有一个候选；全新安装时给一行空白方便直接填写
     if (form.ai.candidates.length === 0) form.ai.candidates.push(newCandidate())
     form.autoRefreshMinutes = s.autoRefreshMinutes
-    form.snapshotPath = s.snapshotPath
+    // 旧版本没有该段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
+    form.resourceBar = { ...defaultResourceBar(), ...(s.resourceBar ?? {}) }
     await refreshStatus()
   } catch (err) {
     ElMessage.error('读取设置失败：' + (err instanceof Error ? err.message : String(err)))
@@ -540,10 +553,54 @@ onMounted(load)
 
           <div class="mt-2 rounded-md border border-white/10 bg-shell-950 p-3 text-[11.5px] leading-relaxed text-slate-400">
             <div class="mb-1 font-medium text-slate-300">运行环境</div>
-            <div>快照路径：<span class="font-mono text-slate-300">{{ form.snapshotPath || '—' }}</span></div>
+            <div>榜单数据源：DuckDB 榜单库（snapshots / repo_profiles）</div>
             <div class="mt-1 text-slate-500">
               采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
               离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
+            </div>
+          </div>
+        </section>
+
+        <!-- 状态栏 / 任务栏 -->
+        <section class="wb-card p-5">
+          <h2 class="text-sm font-semibold text-slate-200">状态栏与任务栏</h2>
+          <p class="mt-1 text-xs text-slate-500">
+            选择底部状态栏常驻显示的实时资源数值（每 2 秒刷新，切换任意页面都可见），
+            并可指定一项占用率显示到 Windows 任务栏按钮的进度条上。
+          </p>
+
+          <div class="mt-4">
+            <div class="mb-2 text-xs text-slate-300">状态栏显示</div>
+            <div class="flex flex-wrap gap-x-6 gap-y-2">
+              <el-checkbox v-model="form.resourceBar.showCpu">CPU 占用（全部核心）</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showMemory">物理内存</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showVram">专用显存</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showMinimize">「最小化到托盘」按钮</el-checkbox>
+            </div>
+          </div>
+
+          <el-form label-position="top" class="mt-4">
+            <el-form-item label="任务栏进度条显示">
+              <el-select v-model="form.resourceBar.taskbarMetric" class="!w-64">
+                <el-option
+                  v-for="m in TASKBAR_METRICS"
+                  :key="m.value"
+                  :label="m.label"
+                  :value="m.value"
+                />
+              </el-select>
+            </el-form-item>
+          </el-form>
+
+          <div class="mt-2 rounded-md border border-white/10 bg-shell-950 p-3 text-[11.5px] leading-relaxed text-slate-400">
+            <div class="mb-1 font-medium text-slate-300">口径与行为</div>
+            <div>
+              三项数值与仪表盘卡片完全一致：CPU / 物理内存为当前软件汇总，专用显存取显卡全局读数；
+              进度条按占用率着色（≥70% 黄、≥85% 红）。
+            </div>
+            <div class="mt-1 text-slate-500">
+              点击状态栏的最小化按钮或窗口右上角 X 都会隐藏到系统托盘，托盘悬浮提示仍每 2 秒更新数值；
+              托盘菜单可恢复窗口或彻底退出。窗口隐藏期间任务栏按钮不可见，恢复后进度条立即重新出现。
             </div>
           </div>
         </section>

@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -166,5 +167,139 @@ func TestSetNoteAndLimit(t *testing.T) {
 	}
 	if err := svc.SetNote(task.ID, string(exact)); err != nil {
 		t.Fatalf("恰好 32K 备注应被接受: %v", err)
+	}
+}
+
+func findTask(list []Task, id int64) (Task, bool) {
+	for _, t := range list {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return Task{}, false
+}
+
+func TestDueAtTitleListOptionsAndReorder(t *testing.T) {
+	svc := newTestService(t)
+	now := time.Now().Unix()
+	due := now + 3600
+
+	a, err := svc.Add("任务 A", 0, due)
+	if err != nil {
+		t.Fatalf("add A: %v", err)
+	}
+	b, err := svc.Add("任务 B", 0)
+	if err != nil {
+		t.Fatalf("add B: %v", err)
+	}
+	if _, err := svc.Add("子任务", a.ID); err != nil {
+		t.Fatalf("add child: %v", err)
+	}
+	if a.DueAt != due {
+		t.Fatalf("Add 未带回截止日期: %+v", a)
+	}
+
+	list, _ := svc.List()
+	if got, ok := findTask(list, a.ID); !ok || got.DueAt != due {
+		t.Fatalf("查询未回读 due_at: %+v", got)
+	}
+
+	hits, _ := svc.List(ListOptions{Search: "任务 B"})
+	if len(hits) != 1 || hits[0].ID != b.ID {
+		t.Fatalf("搜索结果错误: %+v", hits)
+	}
+	hits, _ = svc.List(ListOptions{UndoneOnly: true, HasDue: true})
+	if len(hits) != 1 || hits[0].ID != a.ID {
+		t.Fatalf("仅未完成+有截止时间的过滤错误: %+v", hits)
+	}
+
+	if err := svc.SetTitle(a.ID, "任务 A（改名）"); err != nil {
+		t.Fatalf("set title: %v", err)
+	}
+	list, _ = svc.List()
+	if got, _ := findTask(list, a.ID); got.Title != "任务 A（改名）" {
+		t.Fatalf("重命名未生效: %+v", got)
+	}
+	if err := svc.SetTitle(a.ID, "   "); err == nil {
+		t.Fatal("空标题应被拒绝")
+	}
+
+	if err := svc.SetDueAt(b.ID, due+100); err != nil {
+		t.Fatalf("set due: %v", err)
+	}
+	list, _ = svc.List()
+	if got, _ := findTask(list, b.ID); got.DueAt != due+100 {
+		t.Fatalf("设置截止日期未生效: %+v", got)
+	}
+	if err := svc.SetDueAt(b.ID, 0); err != nil {
+		t.Fatalf("clear due: %v", err)
+	}
+
+	soon, _ := svc.DueSoon(now, 7200, 3600)
+	if len(soon) != 1 || soon[0].ID != a.ID {
+		t.Fatalf("临期任务查询错误: %+v", soon)
+	}
+	if err := svc.ToggleDone(a.ID); err != nil {
+		t.Fatalf("toggle done: %v", err)
+	}
+	soon, _ = svc.DueSoon(now, 7200, 3600)
+	if len(soon) != 0 {
+		t.Fatalf("已完成任务不应再提醒: %+v", soon)
+	}
+
+	// 把 A 挪到 B 下面、B 设为根；再试图把 B 挂到 A 下面应被环检测拒绝
+	if err := svc.Reorder([]ReorderItem{
+		{ID: a.ID, ParentID: b.ID, OrderNo: 20},
+		{ID: b.ID, ParentID: 0, OrderNo: 10},
+	}); err != nil {
+		t.Fatalf("reorder: %v", err)
+	}
+	list, _ = svc.List()
+	if got, _ := findTask(list, a.ID); got.ParentID != b.ID || got.OrderNo != 20 {
+		t.Fatalf("拖拽结果未落库: %+v", got)
+	}
+	if err := svc.Reorder([]ReorderItem{{ID: b.ID, ParentID: a.ID, OrderNo: 5}}); err == nil {
+		t.Fatal("形成循环引用的拖拽应被拒绝")
+	}
+}
+
+func TestMigrateLegacySchemaAddsDueAt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE todos (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		parent_id INTEGER NOT NULL DEFAULT 0,
+		title TEXT NOT NULL,
+		done INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		done_at INTEGER NOT NULL DEFAULT 0,
+		order_no INTEGER NOT NULL DEFAULT 0
+	)`); err != nil {
+		t.Fatalf("create legacy table: %v", err)
+	}
+	if _, err := db.Exec(
+		"INSERT INTO todos(parent_id,title,done,created_at,done_at,order_no) VALUES(0,'旧任务',0,?,0,?)",
+		time.Now().Unix(), time.Now().Unix(),
+	); err != nil {
+		t.Fatalf("insert legacy row: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	svc, err := New(path)
+	if err != nil {
+		t.Fatalf("迁移旧库失败: %v", err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	list, err := svc.List()
+	if err != nil {
+		t.Fatalf("迁移后查询失败: %v", err)
+	}
+	if len(list) != 1 || list[0].Title != "旧任务" || list[0].DueAt != 0 || list[0].Note != "" {
+		t.Fatalf("旧库数据/新列不符合预期: %+v", list)
 	}
 }

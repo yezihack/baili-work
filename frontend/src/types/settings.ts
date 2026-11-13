@@ -59,13 +59,42 @@ export interface AIModelStatus {
   reason: string
 }
 
+/**
+ * 状态栏 / 任务栏资源显示偏好（与 app.ResourceBarSettings 对应）。
+ * taskbarMetric：'' 不显示 | 'cpu' | 'memory' | 'vram'。
+ */
+export interface ResourceBarSettings {
+  showCpu: boolean
+  showMemory: boolean
+  showVram: boolean
+  /** 状态栏是否显示「最小化到托盘」按钮 */
+  showMinimize: boolean
+  taskbarMetric: string
+}
+
+/** 状态栏一次拉取的内容：实时数值 + 当前设置 + 原生能力可用性 */
+export interface ResourceOverview {
+  resources: import('./dashboard').DashboardResources
+  settings: ResourceBarSettings
+  taskbarAvailable: boolean
+  trayAvailable: boolean
+}
+
+/** 任务栏进度条可选项 */
+export const TASKBAR_METRICS = [
+  { label: '不显示', value: '' },
+  { label: 'CPU 占用', value: 'cpu' },
+  { label: '物理内存', value: 'memory' },
+  { label: '专用显存', value: 'vram' },
+] as const
+
 /** 设置页整体配置 */
 export interface AppSettings {
   ai: AISettings
   /** 榜单自动采集间隔（分钟），<=0 关闭 */
   autoRefreshMinutes: number
-  /** 快照文件路径 */
-  snapshotPath: string
+  /** 状态栏 / 任务栏资源显示偏好 */
+  resourceBar: ResourceBarSettings
 }
 
 /** 一次「更新数据」的结果（与 trendshift.UpdateResult 对应） */
