@@ -299,7 +299,54 @@ func TestMigrateLegacySchemaAddsDueAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("迁移后查询失败: %v", err)
 	}
-	if len(list) != 1 || list[0].Title != "旧任务" || list[0].DueAt != 0 || list[0].Note != "" {
+	if len(list) != 1 || list[0].Title != "旧任务" || list[0].DueAt != 0 || list[0].Note != "" || list[0].Priority != PriorityQi {
 		t.Fatalf("旧库数据/新列不符合预期: %+v", list)
+	}
+}
+
+func TestAddWithPriorityAndSetPriority(t *testing.T) {
+	svc := newTestService(t)
+
+	// 默认新增落在最低境界（练气期）
+	def, err := svc.Add("默认境界", 0)
+	if err != nil {
+		t.Fatalf("add default: %v", err)
+	}
+	if def.Priority != PriorityQi {
+		t.Fatalf("默认优先级应为 %d，实际 %d", PriorityQi, def.Priority)
+	}
+
+	high, err := svc.AddWithPriority("元婴任务", 0, PriorityYuanying, 0)
+	if err != nil {
+		t.Fatalf("add with priority: %v", err)
+	}
+	if high.Priority != PriorityYuanying {
+		t.Fatalf("优先级写入错误: %d", high.Priority)
+	}
+
+	// 越界值收敛为练气期，不应写脏数据
+	weird, err := svc.AddWithPriority("越界境界", 0, 99, 0)
+	if err != nil {
+		t.Fatalf("add out-of-range: %v", err)
+	}
+	if weird.Priority != PriorityQi {
+		t.Fatalf("越界优先级应收敛为 %d，实际 %d", PriorityQi, weird.Priority)
+	}
+
+	if err := svc.SetPriority(high.ID, PriorityJindan); err != nil {
+		t.Fatalf("set priority: %v", err)
+	}
+	list, err := svc.List()
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	for _, tk := range list {
+		if tk.ID == high.ID && tk.Priority != PriorityJindan {
+			t.Fatalf("优先级未持久化: %+v", tk)
+		}
+	}
+
+	if err := svc.SetPriority(999999, PriorityJindan); err == nil {
+		t.Fatal("对不存在的任务设置优先级应报错")
 	}
 }

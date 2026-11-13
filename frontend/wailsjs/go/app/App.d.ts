@@ -98,6 +98,8 @@ export function TestAllAICandidates(arg1:app.AppSettings):Promise<Array<app.AITe
 
 export function TodoAdd(arg1:string,arg2:number,arg3:number):Promise<todo.Task>;
 
+export function TodoAddWithPriority(arg1:string,arg2:number,arg3:number,arg4:number):Promise<todo.Task>;
+
 export function TodoDelete(arg1:number):Promise<void>;
 
 export function TodoList():Promise<Array<todo.Task>>;
@@ -109,6 +111,8 @@ export function TodoSearch(arg1:string,arg2:boolean):Promise<Array<todo.Task>>;
 export function TodoSetDueAt(arg1:number,arg2:number):Promise<void>;
 
 export function TodoSetNote(arg1:number,arg2:string):Promise<void>;
+
+export function TodoSetPriority(arg1:number,arg2:number):Promise<void>;
 
 export function TodoSetTitle(arg1:number,arg2:string):Promise<void>;
 

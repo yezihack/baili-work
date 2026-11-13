@@ -3,6 +3,12 @@
  * 字段名与后端 json tag 保持一致（camelCase），便于直接类型断言。
  */
 
+/**
+ * 优先级（境界）：数字越大越重要。
+ * 1 = 练气期（默认）/ 2 = 结丹期 / 3 = 元婴期
+ */
+export type TodoPriority = 1 | 2 | 3
+
 /** 单条任务（含子任务，通过 parentId 形成树） */
 export interface TodoTask {
   /** 任务 ID */
@@ -23,6 +29,8 @@ export interface TodoTask {
   note: string
   /** 截止时刻（unix 秒）；0 表示无截止日期 */
   dueAt: number
+  /** 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期 */
+  priority: TodoPriority
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */

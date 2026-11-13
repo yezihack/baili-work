@@ -5,6 +5,13 @@
 // 时间戳统一以「unix 秒」整型落库，避免不同 locale 下日期解析的歧义。
 package todo
 
+// 优先级（境界）取值。数字越大越高，用于「任务列表」看板的分列与配色。
+const (
+	PriorityQi       = 1 // 练气期（默认，最低）
+	PriorityJindan   = 2 // 结丹期
+	PriorityYuanying = 3 // 元婴期（最高）
+)
+
 // Task 单条待办。parent_id 为 0 表示根任务；子任务通过 parent_id 指向父任务形成树。
 type Task struct {
 	ID        int64  `json:"id"`
@@ -16,6 +23,7 @@ type Task struct {
 	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
 	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
 	DueAt     int64  `json:"dueAt"`     // 截止时刻（unix 秒）；0 表示无截止日期
+	Priority  int    `json:"priority"`  // 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期
 }
 
 // TaskNode 树形节点，前端递归渲染。
@@ -41,7 +49,7 @@ type Stats struct {
 	Total               int          `json:"total"`               // 任务总数（含子任务）
 	Done                int          `json:"done"`                // 已完成数
 	Unfinished          int          `json:"unfinished"`          // 未完成数
-	CompletedYesterday  int          `json:"completedYesterday"`   // 昨日完成
+	CompletedYesterday  int          `json:"completedYesterday"`  // 昨日完成
 	CompletedLast7Days  int          `json:"completedLast7Days"`  // 近 7 天完成
 	CreatedLast7Days    int          `json:"createdLast7Days"`    // 近 7 天新建
 	UnfinishedByAge     []AgeBucket  `json:"unfinishedByAge"`     // 未完成按挂起天数分桶

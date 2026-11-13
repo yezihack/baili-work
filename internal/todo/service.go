@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS todos (
     done_at    INTEGER NOT NULL DEFAULT 0,
     order_no   INTEGER NOT NULL DEFAULT 0,
     note       TEXT    NOT NULL DEFAULT '',
-    due_at     INTEGER NOT NULL DEFAULT 0
+    due_at     INTEGER NOT NULL DEFAULT 0,
+    priority   INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
@@ -70,10 +71,11 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
 	}
 	// 兼容旧库：逐列尝试追加，列已存在时忽略 SQLite 的 duplicate column 错误。
-	// 存量数据 due_at 保持 0（无截止日期），不影响原有行为。
+	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（练气期），不影响原有行为。
 	for _, migration := range []string{
 		"ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE todos ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE todos ADD COLUMN priority INTEGER NOT NULL DEFAULT 1",
 	} {
 		if _, err := db.Exec(migration); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column") {
@@ -97,10 +99,25 @@ func (s *Service) Close() error {
 }
 
 // Add 新增一条任务。parentID<=0 视为根任务；可选 dueAt 为截止时刻（unix 秒，<=0 表示无）。
+// 优先级默认「练气期」，需要指定境界请用 AddWithPriority。
 //
 // dueAt 用可变参数是为了保持既有调用点 svc.Add(title, parent) 不变，
 // 同时让「快速录入 + 自然语言解析」能一次把解析出的截止日期写入同一条记录。
 func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error) {
+	var due int64
+	if len(dueAt) > 0 {
+		due = dueAt[0]
+	}
+	return s.add(title, parentID, due, PriorityQi)
+}
+
+// AddWithPriority 新增一条任务并直接指定优先级（境界），供「任务列表」看板分列新增使用，
+// 避免「先建任务、再改优先级」产生两次写库与两次刷新。
+func (s *Service) AddWithPriority(title string, parentID, priority, dueAt int64) (Task, error) {
+	return s.add(title, parentID, dueAt, int64(normalizePriority(int(priority))))
+}
+
+func (s *Service) add(title string, parentID, due, priority int64) (Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
 		return Task{}, errors.New("任务标题不能为空")
@@ -111,17 +128,13 @@ func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error
 	if parentID < 0 {
 		parentID = 0
 	}
-	var due int64
-	if len(dueAt) > 0 {
-		due = dueAt[0]
-	}
 	if due < 0 {
 		due = 0
 	}
 	now := time.Now().Unix()
 	res, err := s.db.Exec(
-		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note, due_at) VALUES(?, ?, 0, ?, 0, ?, '', ?)",
-		parentID, title, now, now, due,
+		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note, due_at, priority) VALUES(?, ?, 0, ?, 0, ?, '', ?, ?)",
+		parentID, title, now, now, due, priority,
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("写入任务失败: %w", err)
@@ -140,6 +153,7 @@ func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error
 		OrderNo:   now,
 		Note:      "",
 		DueAt:     due,
+		Priority:  int(priority),
 	}, nil
 }
 
@@ -179,7 +193,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 		args = append(args, q.DueAfter)
 	}
 
-	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at FROM todos"
+	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority FROM todos"
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -195,7 +209,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
 		t.Done = done != 0
@@ -255,6 +269,28 @@ func (s *Service) SetDueAt(id int64, dueAt int64) error {
 		return fmt.Errorf("任务 %d 不存在", id)
 	}
 	return nil
+}
+
+// SetPriority 设置任务优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期。
+// 越界值按练气期处理，避免脏数据让看板丢卡片。
+func (s *Service) SetPriority(id int64, priority int) error {
+	p := normalizePriority(priority)
+	res, err := s.db.Exec("UPDATE todos SET priority = ? WHERE id = ?", p, id)
+	if err != nil {
+		return fmt.Errorf("更新优先级失败: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("任务 %d 不存在", id)
+	}
+	return nil
+}
+
+// normalizePriority 把任意整数收敛到 1..3；非法规格按默认境界（练气期）处理。
+func normalizePriority(p int) int {
+	if p < PriorityQi || p > PriorityYuanying {
+		return PriorityQi
+	}
+	return p
 }
 
 // Reorder 批量应用拖拽结果：一次事务内更新 parent_id 与 order_no。

@@ -42,6 +42,35 @@ func (a *App) TodoAdd(title string, parentID int64, dueAt int64) (todo.Task, err
 	return t, nil
 }
 
+// TodoAddWithPriority 新增一条 TODO 并直接指定优先级（境界 1..3），
+// 供「任务列表」看板在对应列内新增，避免建完再改产生两次刷新。
+func (a *App) TodoAddWithPriority(title string, parentID int64, priority int64, dueAt int64) (todo.Task, error) {
+	if a.todo == nil {
+		return todo.Task{}, errTodoUnavailable
+	}
+	t, err := a.todo.AddWithPriority(title, parentID, priority, dueAt)
+	if err != nil {
+		a.log.Warn().Err(err).Msg("新增 TODO 失败")
+		return todo.Task{}, err
+	}
+	a.log.Debug().Int64("id", t.ID).Int("priority", t.Priority).Msg("新增 TODO（指定境界）")
+	a.emitTodoUpdated()
+	return t, nil
+}
+
+// TodoSetPriority 设置任务优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期。
+func (a *App) TodoSetPriority(id int64, priority int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.SetPriority(id, int(priority)); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("更新 TODO 优先级失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
 // TodoList 返回全部任务（扁平列表），由前端组装成树。
 func (a *App) TodoList() ([]todo.Task, error) {
 	if a.todo == nil {

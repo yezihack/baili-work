@@ -6,12 +6,14 @@
  */
 import {
   TodoAdd,
+  TodoAddWithPriority as GoTodoAddWithPriority,
   TodoDelete,
   TodoList,
   TodoReorder,
   TodoSearch,
   TodoSetDueAt,
   TodoSetNote as GoTodoSetNote,
+  TodoSetPriority as GoTodoSetPriority,
   TodoSetTitle,
   TodoStats as GoTodoStats,
   TodoToggleDone,
@@ -20,6 +22,7 @@ import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import { previewTodoService } from '@/api/preview-todo'
 import type {
+  TodoPriority,
   TodoReorderItem,
   TodoReminder,
   TodoSort,
@@ -75,7 +78,7 @@ export async function searchTasks(keyword: string): Promise<TodoTask[]> {
   return previewTodoService.search(keyword)
 }
 
-/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期 */
+/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期（默认境界：练气期） */
 export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<TodoTask> {
   if (isWailsRuntime()) {
     return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask
@@ -83,6 +86,31 @@ export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<T
   const t = previewTodoService.add(title, parentId, dueAt)
   emitLocalIfPreview()
   return t
+}
+
+/** 在指定境界下新增任务（看板按列新增），一次写库，避免建完再改的二次刷新 */
+export async function addTaskWithPriority(
+  title: string,
+  priority: TodoPriority,
+  parentId = 0,
+  dueAt = 0,
+): Promise<TodoTask> {
+  if (isWailsRuntime()) {
+    return (await GoTodoAddWithPriority(title, parentId, priority, dueAt)) as unknown as TodoTask
+  }
+  const t = previewTodoService.addWithPriority(title, priority, parentId, dueAt)
+  emitLocalIfPreview()
+  return t
+}
+
+/** 设置任务优先级（境界） */
+export async function setTaskPriority(id: number, priority: TodoPriority): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoSetPriority(id, priority)
+    return
+  }
+  previewTodoService.setPriority(id, priority)
+  emitLocalIfPreview()
 }
 
 /** 切换完成状态（后端会级联子孙） */

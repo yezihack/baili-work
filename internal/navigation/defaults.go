@@ -40,6 +40,14 @@ func DefaultTree() []*Node {
 					Description: "新增任务与子任务，树形管理、级联完成，支持人性化相对时间。",
 				},
 				{
+					ID:          "page.todo.board",
+					Label:       "任务列表",
+					Icon:        "Tickets",
+					Kind:        KindPage,
+					ViewKey:     "todo-board",
+					Description: "按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。",
+				},
+				{
 					ID:          "page.todo.stats",
 					Label:       "统计",
 					Icon:        "DataLine",

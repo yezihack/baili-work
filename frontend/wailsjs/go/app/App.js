@@ -178,6 +178,10 @@ export function TodoAdd(arg1, arg2, arg3) {
   return window['go']['app']['App']['TodoAdd'](arg1, arg2, arg3);
 }
 
+export function TodoAddWithPriority(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['TodoAddWithPriority'](arg1, arg2, arg3, arg4);
+}
+
 export function TodoDelete(arg1) {
   return window['go']['app']['App']['TodoDelete'](arg1);
 }
@@ -200,6 +204,10 @@ export function TodoSetDueAt(arg1, arg2) {
 
 export function TodoSetNote(arg1, arg2) {
   return window['go']['app']['App']['TodoSetNote'](arg1, arg2);
+}
+
+export function TodoSetPriority(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetPriority'](arg1, arg2);
 }
 
 export function TodoSetTitle(arg1, arg2) {

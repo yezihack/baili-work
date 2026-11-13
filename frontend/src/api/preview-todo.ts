@@ -6,6 +6,7 @@
  * 让「事件驱动刷新」在浏览器里也有相同的行为。
  */
 import type {
+  TodoPriority,
   TodoTask,
   TodoStats,
   TodoAgeBucket,
@@ -32,28 +33,29 @@ function mk(
   ageDays: number,
   doneDaysAgo = 0,
   dueAt = 0,
+  priority: TodoPriority = 1,
 ): TodoTask {
   const createdAt = nowSec() - Math.floor(ageDays * DAY)
   const doneAt = done ? nowSec() - Math.floor(doneDaysAgo * DAY) : 0
-  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '', dueAt }
+  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '', dueAt, priority }
 }
 
 let seq = 1000
 let tasks: TodoTask[] = [
-  mk(1, 0, '完成 WorkBuddy TODO 模块', true, 6, 1),
-  mk(11, 1, '设计数据模型与 API', true, 6, 2),
-  mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5),
-  mk(13, 1, '实现前端视图与图表', true, 4, 0.5),
-  mk(2, 0, '准备周会演示', false, 2, 0, at(0, 18, 0)),
-  mk(21, 2, '整理功能截图', false, 1),
-  mk(22, 2, '写演讲稿', true, 1.2, 0.8),
-  mk(3, 0, '读书《设计心理学》', false, 22, 0, at(-1, 15, 0)),
-  mk(4, 0, '健身计划', false, 3, 0, at(2, 9, 0)),
-  mk(41, 4, '周一跑步 5km', true, 3, 2),
-  mk(42, 4, '周三力量训练', false, 2),
-  mk(5, 0, '修复登录页偶发白屏', false, 0.1, 0, at(0, 20, 30)),
-  mk(6, 0, '学习 Rust 异步', false, 11),
-  mk(7, 0, '整理桌面文件', true, 9, 7),
+  mk(1, 0, '完成 WorkBuddy TODO 模块', true, 6, 1, 0, 3),
+  mk(11, 1, '设计数据模型与 API', true, 6, 2, 0, 3),
+  mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5, 0, 3),
+  mk(13, 1, '实现前端视图与图表', true, 4, 0.5, 0, 3),
+  mk(2, 0, '准备周会演示', false, 2, 0, at(0, 18, 0), 3),
+  mk(21, 2, '整理功能截图', false, 1, 0, 0, 2),
+  mk(22, 2, '写演讲稿', true, 1.2, 0.8, 0, 2),
+  mk(3, 0, '读书《设计心理学》', false, 22, 0, at(-1, 15, 0), 2),
+  mk(4, 0, '健身计划', false, 3, 0, at(2, 9, 0), 1),
+  mk(41, 4, '周一跑步 5km', true, 3, 2, 0, 1),
+  mk(42, 4, '周三力量训练', false, 2, 0, 0, 1),
+  mk(5, 0, '修复登录页偶发白屏', false, 0.1, 0, at(0, 20, 30), 3),
+  mk(6, 0, '学习 Rust 异步', false, 11, 0, 0, 1),
+  mk(7, 0, '整理桌面文件', true, 9, 7, 0, 1),
 ]
 
 function computeStats(list: TodoTask[]): TodoStats {
@@ -164,6 +166,16 @@ export const previewTodoService = {
     const t = mk(id, parentId, title, false, 0, 0, dueAt)
     tasks.push(t)
     return { ...t }
+  },
+  addWithPriority(title: string, priority: TodoPriority, parentId = 0, dueAt = 0): TodoTask {
+    const id = ++seq
+    const t = mk(id, parentId, title, false, 0, 0, dueAt, priority)
+    tasks.push(t)
+    return { ...t }
+  },
+  setPriority(id: number, priority: TodoPriority): void {
+    const t = tasks.find((x) => x.id === id)
+    if (t) t.priority = priority
   },
   setTitle(id: number, title: string): void {
     const t = tasks.find((x) => x.id === id)

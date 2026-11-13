@@ -1611,6 +1611,7 @@ export namespace todo {
 	    orderNo: number;
 	    note: string;
 	    dueAt: number;
+	    priority: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -1627,6 +1628,7 @@ export namespace todo {
 	        this.orderNo = source["orderNo"];
 	        this.note = source["note"];
 	        this.dueAt = source["dueAt"];
+	        this.priority = source["priority"];
 	    }
 	}
 
