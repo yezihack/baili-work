@@ -29,7 +29,7 @@ withDefaults(defineProps<{ label?: string }>(), { label: '已收藏' })
   outline-offset: -5px;
   border-radius: 3px;
   background: rgba(239, 159, 39, 0.1);
-  color: #f5c775;
+  color: rgb(var(--ac-brand-400));
   font-size: 11px;
   line-height: 1.15;
   font-weight: 500;

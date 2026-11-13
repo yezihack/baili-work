@@ -14,8 +14,11 @@ import GpuChart from '@/components/workbench/GpuChart.vue'
 import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
+import { useChartColors } from '@/utils/chartColors'
 
 const POLL_MS = 1000
+
+const colors = useChartColors()
 
 const snapshot = ref<GpuSnapshot | null>(null)
 const error = ref('')
@@ -67,7 +70,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'gpu',
       title: 'GPU 使用率',
-      color: '#f5a524',
+      color: colors.value.brand,
       max: 100,
       maxLabel: '',
       valueText: `${cur.gpuPercent.toFixed(1)}%`,
@@ -77,7 +80,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'dedicated',
       title: '专用显存',
-      color: '#7dd3fc',
+      color: colors.value.sky,
       max: dev.dedicatedTotalBytes,
       maxLabel: dev.dedicatedTotalBytes > 0 ? `/ ${fmtBytes(dev.dedicatedTotalBytes)}` : '',
       valueText: fmtBytes(cur.dedicatedUsedBytes),
@@ -87,7 +90,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'shared',
       title: '共享显存',
-      color: '#67e8f9',
+      color: colors.value.cyan,
       max: dev.sharedTotalBytes,
       maxLabel: dev.sharedTotalBytes > 0 ? `/ ${fmtBytes(dev.sharedTotalBytes)}` : '',
       valueText: fmtBytes(cur.sharedUsedBytes),
@@ -97,7 +100,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'power',
       title: '功耗',
-      color: '#a78bfa',
+      color: colors.value.violet,
       max: cur.powerLimitW > 0 ? cur.powerLimitW : 0,
       maxLabel: cur.powerLimitW > 0 ? `/ ${cur.powerLimitW.toFixed(0)} W` : '',
       valueText: cur.powerW > 0 ? `${cur.powerW.toFixed(1)} W` : '—',
@@ -107,7 +110,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'temp',
       title: '温度',
-      color: '#fb7185',
+      color: colors.value.rose,
       max: 100,
       maxLabel: '/ 100 °C',
       valueText: cur.tempC > 0 ? `${cur.tempC.toFixed(0)} °C` : '—',
@@ -117,7 +120,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     {
       key: 'fan',
       title: '风扇转速',
-      color: '#34d399',
+      color: colors.value.emerald,
       max: 100,
       maxLabel: '/ 100 %',
       valueText: `${cur.fanPercent.toFixed(0)} %`,
@@ -432,7 +435,7 @@ onBeforeUnmount(() => {
                   <div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-c-fill">
                     <div
                       class="h-full rounded-full transition-[width] duration-500"
-                      :style="{ width: barWidth(row), background: '#f5a524' }"
+                      :style="{ width: barWidth(row), background: colors.brand }"
                     />
                   </div>
                   <span class="w-12 shrink-0 font-mono text-[12px] text-c-secondary">

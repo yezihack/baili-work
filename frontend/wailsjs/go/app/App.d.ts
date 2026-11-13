@@ -46,6 +46,8 @@ export function GetResourceOverview():Promise<app.ResourceOverview>;
 
 export function GetSettings():Promise<app.AppSettings>;
 
+export function GetTheme():Promise<string>;
+
 export function GetTrendCalendar(arg1:string):Promise<Array<trendshift.CalendarDay>>;
 
 export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
@@ -80,6 +82,8 @@ export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
 
 export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<processes.MonitorState>;
 
+export function SetTheme(arg1:string):Promise<void>;
+
 export function ShowMainWindow():Promise<void>;
 
 export function StopProcessMonitor():Promise<processes.MonitorState>;
@@ -113,7 +117,3 @@ export function TodoStats():Promise<todo.Stats>;
 export function TodoToggleDone(arg1:number):Promise<void>;
 
 export function UpdateTrendData():Promise<trendshift.UpdateResult>;
-
-export function GetTheme():Promise<string>;
-
-export function SetTheme(arg1:string):Promise<void>;

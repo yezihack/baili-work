@@ -12,6 +12,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElButton, ElIcon } from 'element-plus'
 import { Refresh, List, Checked, Loading, DataLine } from '@element-plus/icons-vue'
 import EChart from '@/components/workbench/EChart.vue'
+import { useChartColors, withAlpha } from '@/utils/chartColors'
 import type { EChartsCoreOption } from 'echarts/core'
 import { loadStats, subscribeTodoEvents } from '@/api/todo'
 import type { TodoStats } from '@/types/todo'
@@ -36,14 +37,16 @@ async function refresh(): Promise<void> {
 // 概览卡片
 // ---------------------------------------------------------------------------
 
+const colors = useChartColors()
+
 const summary = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { label: '总任务', value: s.total, color: '#c2ccd9', icon: List },
-    { label: '已完成', value: s.done, color: '#34d399', icon: Checked },
-    { label: '未完成', value: s.unfinished, color: '#fb7185', icon: Loading },
-    { label: '昨日完成', value: s.completedYesterday, color: '#f5a524', icon: DataLine },
+    { label: '总任务', value: s.total, color: colors.value.textSecondary, icon: List },
+    { label: '已完成', value: s.done, color: colors.value.emerald, icon: Checked },
+    { label: '未完成', value: s.unfinished, color: colors.value.rose, icon: Loading },
+    { label: '昨日完成', value: s.completedYesterday, color: colors.value.brand, icon: DataLine },
   ]
 })
 
@@ -66,20 +69,20 @@ const gaugeOption = computed<EChartsCoreOption | null>(() => {
         endAngle: -30,
         min: 0,
         max,
-        progress: { show: true, width: 14, itemStyle: { color: '#f5a524' } },
-        axisLine: { lineStyle: { width: 14, color: [[1, 'rgba(255,255,255,0.08)']] } },
+        progress: { show: true, width: 14, itemStyle: { color: colors.value.brand } },
+        axisLine: { lineStyle: { width: 14, color: [[1, colors.value.split]] } },
         axisTick: { show: false },
         splitLine: { show: false },
         axisLabel: { show: false },
         pointer: { show: false },
         anchor: { show: false },
-        title: { show: true, offsetCenter: [0, '36%'], color: '#9aa6b8', fontSize: 12 },
+        title: { show: true, offsetCenter: [0, '36%'], color: colors.value.label, fontSize: 12 },
         detail: {
           valueAnimation: true,
           offsetCenter: [0, '-4%'],
           fontSize: 38,
           fontWeight: 700,
-          color: '#f5a524',
+          color: colors.value.brand,
           formatter: '{value}',
         },
         data: [{ value: s.completedYesterday, name: '昨日完成' }],
@@ -95,22 +98,22 @@ const roseOption = computed<EChartsCoreOption | null>(() => {
   return {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'item', formatter: '{b}: {c} 个 ({d}%)' },
-    legend: { bottom: 0, textStyle: { color: '#9aa6b8', fontSize: 11 }, icon: 'circle' },
-    title: { text: '未完成 · 时间窗', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
+    legend: { bottom: 0, textStyle: { color: colors.value.label, fontSize: 11 }, icon: 'circle' },
+    title: { text: '未完成 · 时间窗', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     series: [
       {
         type: 'pie',
         roseType: 'area',
         radius: ['26%', '72%'],
         center: ['50%', '47%'],
-        itemStyle: { borderRadius: 6, borderColor: '#0c1018', borderWidth: 2 },
-        label: { color: '#c2ccd9', fontSize: 11, formatter: '{b}\n{c}' },
-        labelLine: { lineStyle: { color: 'rgba(255,255,255,0.2)' } },
+        itemStyle: { borderRadius: 6, borderColor: colors.value.surface, borderWidth: 2 },
+        label: { color: colors.value.textSecondary, fontSize: 11, formatter: '{b}\n{c}' },
+        labelLine: { lineStyle: { color: colors.value.splitStrong } },
         data: [
-          { name: '3天内', value: s.unfinishedWithin3d, itemStyle: { color: '#34d399' } },
-          { name: '一周内', value: s.unfinishedWithin7d, itemStyle: { color: '#56a0e8' } },
-          { name: '一月内', value: s.unfinishedWithin30d, itemStyle: { color: '#f5a524' } },
-          { name: '更早', value: earlier, itemStyle: { color: '#fb7185' } },
+          { name: '3天内', value: s.unfinishedWithin3d, itemStyle: { color: colors.value.emerald } },
+          { name: '一周内', value: s.unfinishedWithin7d, itemStyle: { color: colors.value.sky } },
+          { name: '一月内', value: s.unfinishedWithin30d, itemStyle: { color: colors.value.brand } },
+          { name: '更早', value: earlier, itemStyle: { color: colors.value.rose } },
         ],
       },
     ],
@@ -120,23 +123,23 @@ const roseOption = computed<EChartsCoreOption | null>(() => {
 const barOption = computed<EChartsCoreOption | null>(() => {
   if (!stats.value) return null
   const buckets = stats.value.unfinishedByAge
-  const colors = ['#34d399', '#56a0e8', '#f5a524', '#fb923c', '#fb7185']
+  const palette = [colors.value.emerald, colors.value.sky, colors.value.brand, colors.value.orange, colors.value.rose]
   return {
     backgroundColor: 'transparent',
     grid: { left: 4, right: 16, top: 34, bottom: 4, containLabel: true },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    title: { text: '未完成 · 按挂起天数', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
+    title: { text: '未完成 · 按挂起天数', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     xAxis: {
       type: 'category',
       data: buckets.map((b) => b.label),
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
+      axisLine: { lineStyle: { color: colors.value.axis } },
       axisTick: { show: false },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
+      axisLabel: { color: colors.value.label, fontSize: 11 },
     },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
+      splitLine: { lineStyle: { color: colors.value.split } },
+      axisLabel: { color: colors.value.label, fontSize: 11 },
     },
     series: [
       {
@@ -144,9 +147,9 @@ const barOption = computed<EChartsCoreOption | null>(() => {
         barWidth: '46%',
         data: buckets.map((b, i) => ({
           value: b.count,
-          itemStyle: { borderRadius: [5, 5, 0, 0], color: colors[i % colors.length] },
+          itemStyle: { borderRadius: [5, 5, 0, 0], color: palette[i % palette.length] },
         })),
-        label: { show: true, position: 'top', color: '#c2ccd9', fontSize: 11 },
+        label: { show: true, position: 'top', color: colors.value.textSecondary, fontSize: 11 },
       },
     ],
   }
@@ -159,19 +162,19 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
     backgroundColor: 'transparent',
     grid: { left: 4, right: 12, top: 34, bottom: 4, containLabel: true },
     tooltip: { trigger: 'axis' },
-    title: { text: '近 14 天 · 每日完成', left: 0, top: 0, textStyle: { color: '#c2ccd9', fontSize: 12, fontWeight: 600 } },
+    title: { text: '近 14 天 · 每日完成', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     xAxis: {
       type: 'category',
       data: d.map((x) => x.date),
       boundaryGap: false,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
+      axisLine: { lineStyle: { color: colors.value.axis } },
       axisTick: { show: false },
-      axisLabel: { color: '#9aa6b8', fontSize: 10 },
+      axisLabel: { color: colors.value.label, fontSize: 10 },
     },
     yAxis: {
       type: 'value',
-      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.06)' } },
-      axisLabel: { color: '#9aa6b8', fontSize: 11 },
+      splitLine: { lineStyle: { color: colors.value.split } },
+      axisLabel: { color: colors.value.label, fontSize: 11 },
     },
     series: [
       {
@@ -180,8 +183,8 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
         symbol: 'circle',
         symbolSize: 7,
         data: d.map((x) => x.count),
-        lineStyle: { width: 2.5, color: '#f5a524' },
-        itemStyle: { color: '#f5a524' },
+        lineStyle: { width: 2.5, color: colors.value.brand },
+        itemStyle: { color: colors.value.brand },
         areaStyle: {
           color: {
             type: 'linear',
@@ -190,8 +193,8 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: 'rgba(245,165,36,0.35)' },
-              { offset: 1, color: 'rgba(245,165,36,0.02)' },
+              { offset: 0, color: withAlpha(colors.value.brand, 0.35) },
+              { offset: 1, color: withAlpha(colors.value.brand, 0.02) },
             ],
           },
         },

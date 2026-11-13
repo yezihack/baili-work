@@ -10,18 +10,22 @@
  * 实现「暗 / 白 / 随系统」三态切换，且亮色值与原暗色值一一对应、互不串色。
  * ------------------------------------------------------------------------- */
 :root {
-  --c-bg: #eef1f6;
+  --c-bg: #f4f6f9;
   --c-surface: #ffffff;
-  --c-surface-2: #f6f8fb;
-  --c-surface-3: #eaeef4;
+  --c-surface-2: #f8fafc;
+  --c-surface-3: #eef1f6;
   --c-elevated: #ffffff;
-  --c-border: rgba(15, 23, 42, 0.12);
-  --c-border-soft: rgba(15, 23, 42, 0.08);
-  --c-border-strong: rgba(15, 23, 42, 0.2);
+  --c-border: rgba(15, 23, 42, 0.14);
+  --c-border-soft: rgba(15, 23, 42, 0.09);
+  --c-border-strong: rgba(15, 23, 42, 0.24);
   --c-text: #1e293b;
   --c-strong: #0f172a;
-  --c-secondary: #475569;
-  --c-muted: #64748b;
+  --c-secondary: #334155;
+  --c-text-secondary: #334155;
+  --c-danger: #dc2626;
+  --c-success: #16a34a;
+  --c-warning: #d97706;
+  --c-muted: #5b6b7e;
   --c-placeholder: #94a3b8;
   --c-divider: rgba(15, 23, 42, 0.12);
   --c-fill: rgba(15, 23, 42, 0.06);
@@ -30,6 +34,26 @@
   --c-app-grid: rgba(15, 23, 42, 0.05);
   --c-app-glow-warm: rgba(245, 165, 36, 0.06);
   --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+
+  /* 强调色（RGB 三元组，供 tailwind accentScale 使用）：
+     亮色取深一档，保证白底上的文字/描边对比度 */
+  --ac-brand-50: 124 45 18;
+  --ac-brand-100: 146 64 14;
+  --ac-brand-200: 161 98 7;
+  --ac-brand-300: 180 83 9;
+  --ac-brand-400: 217 119 6;
+  --ac-brand-500: 245 165 36;
+  --ac-amber-300: 180 83 9;
+  --ac-amber-400: 217 119 6;
+  --ac-amber-500: 245 158 11;
+  --ac-rose-300: 190 18 60;
+  --ac-rose-400: 225 29 72;
+  --ac-rose-500: 244 63 94;
+  --ac-emerald-300: 4 120 87;
+  --ac-emerald-400: 5 150 105;
+  --ac-emerald-500: 16 185 129;
+  --ac-sky-300: 3 105 161;
+  --ac-violet-300: 109 40 217;
 }
 
 html.dark {
@@ -44,6 +68,10 @@ html.dark {
   --c-text: #e2e8f0;
   --c-strong: #f1f5f9;
   --c-secondary: #cbd5e1;
+  --c-text-secondary: #c2ccd9;
+  --c-danger: #f0556b;
+  --c-success: #22c55e;
+  --c-warning: #f59e0b;
   --c-muted: #94a3b8;
   --c-placeholder: #64748b;
   --c-divider: rgba(255, 255, 255, 0.12);
@@ -53,6 +81,25 @@ html.dark {
   --c-app-grid: rgba(255, 255, 255, 0.022);
   --c-app-glow-warm: rgba(245, 165, 36, 0.06);
   --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+
+  /* 强调色：暗色还原原始亮彩值（为暗底优化的浅色调） */
+  --ac-brand-50: 254 243 226;
+  --ac-brand-100: 253 227 191;
+  --ac-brand-200: 251 206 142;
+  --ac-brand-300: 249 183 92;
+  --ac-brand-400: 247 168 58;
+  --ac-brand-500: 245 165 36;
+  --ac-amber-300: 252 211 77;
+  --ac-amber-400: 251 191 36;
+  --ac-amber-500: 245 158 11;
+  --ac-rose-300: 253 164 175;
+  --ac-rose-400: 251 113 133;
+  --ac-rose-500: 244 63 94;
+  --ac-emerald-300: 110 231 183;
+  --ac-emerald-400: 52 211 153;
+  --ac-emerald-500: 16 185 129;
+  --ac-sky-300: 125 211 252;
+  --ac-violet-300: 196 181 253;
 }
 
 @layer base {

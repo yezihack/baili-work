@@ -29,6 +29,7 @@ import {
   toggleTask,
 } from '@/api/todo'
 import { parseQuickAdd } from '@/utils/todo-nlp'
+import { useChartColors } from '@/utils/chartColors'
 import type {
   TodoBucket,
   TodoDragHint,
@@ -39,6 +40,7 @@ import type {
 } from '@/types/todo'
 
 const tasks = ref<TodoTaskNode[]>([])
+const colors = useChartColors()
 const newTitle = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -147,7 +149,7 @@ const progressOption = computed<EChartsCoreOption | null>(() => {
         label: { show: false },
         labelLine: { show: false },
         data: [
-          { value: s.done, itemStyle: { color: '#34d399' } },
+          { value: s.done, itemStyle: { color: colors.value.emerald } },
           {
             value: Math.max(0, s.total - s.done),
             itemStyle: { color: 'rgba(255,255,255,0.08)' },

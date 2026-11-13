@@ -358,17 +358,17 @@ onMounted(load)
           <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-c-border bg-c-bg p-4">
             <div class="relative h-[120px] w-[120px] shrink-0">
               <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
-                <circle cx="60" cy="60" :r="donutR" fill="none" stroke="#334155" :stroke-width="donutW" />
+                <circle cx="60" cy="60" :r="donutR" fill="none" stroke="var(--c-surface-3)" :stroke-width="donutW" />
                 <circle
                   v-if="configuredCount > 0"
                   cx="60" cy="60" :r="donutR" fill="none"
-                  stroke="#22c55e" :stroke-width="donutW" :stroke-dasharray="availDash"
+                  stroke="var(--c-success)" :stroke-width="donutW" :stroke-dasharray="availDash"
                   :stroke-linecap="availableCount === configuredCount ? 'butt' : 'round'"
                 />
                 <circle
                   v-if="configuredCount > 0 && availableCount < configuredCount"
                   cx="60" cy="60" :r="donutR" fill="none"
-                  stroke="#f59e0b" :stroke-width="donutW" :stroke-dasharray="unavailDash"
+                  stroke="var(--c-warning)" :stroke-width="donutW" :stroke-dasharray="unavailDash"
                   :stroke-dashoffset="availLen" stroke-linecap="round"
                 />
               </svg>

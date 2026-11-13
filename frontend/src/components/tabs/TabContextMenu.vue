@@ -160,33 +160,33 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   font-size: 13px;
   line-height: 1.4;
-  color: #c2ccd9;
+  color: var(--c-text);
   text-align: left;
   transition: background-color 0.12s ease;
 }
 
 .wb-context-menu__item:hover:not(.is-disabled) {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--c-hover);
 }
 
 .wb-context-menu__item.is-disabled {
-  color: #4a5568;
+  color: var(--c-placeholder);
   cursor: not-allowed;
 }
 
 .wb-context-menu__item.is-danger:not(.is-disabled) {
-  color: #f0556b;
+  color: var(--c-danger);
 }
 
 .wb-context-menu__item.is-danger:hover:not(.is-disabled) {
-  background: rgba(240, 85, 107, 0.12);
+  background: rgb(var(--ac-rose-500) / 0.12);
 }
 
 .wb-context-menu__icon {
   display: inline-flex;
   width: 14px;
   flex: 0 0 14px;
-  color: #5f6b7e;
+  color: var(--c-muted);
 }
 
 .wb-context-menu__item.is-danger .wb-context-menu__icon {
@@ -201,12 +201,12 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
-  color: #5f6b7e;
+  color: var(--c-muted);
 }
 
 .wb-context-menu__divider {
   height: 1px;
   margin: 4px 6px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--c-border-soft);
 }
 </style>

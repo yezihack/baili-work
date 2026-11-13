@@ -97,27 +97,27 @@ watch(
 :deep(.wb-nav-search .el-input__wrapper) {
   background-color: rgba(255, 255, 255, 0.04);
   box-shadow: none;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--c-border-soft);
 }
 
 :deep(.wb-nav-search .el-input__wrapper:hover),
 :deep(.wb-nav-search .el-input__wrapper.is-focus) {
-  border-color: rgba(245, 165, 36, 0.5);
+  border-color: rgb(var(--ac-brand-500) / 0.5);
 }
 
 :deep(.wb-nav-search .el-input__inner) {
-  color: #c2ccd9;
+  color: var(--c-text-secondary);
 }
 
 :deep(.wb-nav-search .el-input__prefix),
 :deep(.wb-nav-search .el-input__suffix) {
-  color: #5f6b7e;
+  color: var(--c-placeholder);
 }
 
 :deep(.el-tree) {
   background: transparent;
-  color: #c2ccd9;
-  --el-tree-node-hover-bg-color: rgba(255, 255, 255, 0.05);
+  color: var(--c-text-secondary);
+  --el-tree-node-hover-bg-color: var(--c-hover);
 }
 
 :deep(.el-tree-node__content) {
@@ -128,7 +128,7 @@ watch(
 }
 
 :deep(.el-tree-node__expand-icon) {
-  color: #5f6b7e;
+  color: var(--c-placeholder);
 }
 
 :deep(.el-tree-node__expand-icon.is-leaf) {
@@ -136,9 +136,9 @@ watch(
 }
 
 :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background: rgba(245, 165, 36, 0.14);
-  color: #ffffff;
-  box-shadow: inset 2px 0 0 0 #f5a524;
+  background: rgb(var(--ac-brand-500) / 0.14);
+  color: var(--c-strong);
+  box-shadow: inset 2px 0 0 0 rgb(var(--ac-brand-500));
 }
 
 :deep(.el-tree-node:focus > .el-tree-node__content) {

@@ -190,8 +190,8 @@ function onDragOver(key: string): void {
   height: 36px;
   flex: 0 0 auto;
   align-items: stretch;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  background: #0c1018;
+  border-bottom: 1px solid var(--c-border-soft);
+  background: var(--c-surface);
 }
 
 .wb-tabbar__list {
@@ -213,7 +213,7 @@ function onDragOver(key: string): void {
   flex: 0 0 auto;
   align-items: center;
   padding: 0 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 1px solid var(--c-border-soft);
 }
 
 .wb-tabbar__action {
@@ -222,19 +222,19 @@ function onDragOver(key: string): void {
   width: 24px;
   place-items: center;
   border-radius: 5px;
-  color: #9aa6b8;
+  color: var(--c-muted);
   transition:
     background-color 0.15s ease,
     color 0.15s ease;
 }
 
 .wb-tabbar__action:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  color: #f0556b;
+  background: var(--c-hover);
+  color: var(--c-danger);
 }
 
 .wb-tabbar__action:disabled {
-  color: #4a5568;
+  color: var(--c-placeholder);
   cursor: not-allowed;
 }
 </style>

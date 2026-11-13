@@ -74,6 +74,10 @@ export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
 }
 
+export function GetTheme() {
+  return window['go']['app']['App']['GetTheme']();
+}
+
 export function GetTrendCalendar(arg1) {
   return window['go']['app']['App']['GetTrendCalendar'](arg1);
 }
@@ -142,6 +146,10 @@ export function SetProcessMonitor(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetProcessMonitor'](arg1, arg2, arg3);
 }
 
+export function SetTheme(arg1) {
+  return window['go']['app']['App']['SetTheme'](arg1);
+}
+
 export function ShowMainWindow() {
   return window['go']['app']['App']['ShowMainWindow']();
 }
@@ -208,12 +216,4 @@ export function TodoToggleDone(arg1) {
 
 export function UpdateTrendData() {
   return window['go']['app']['App']['UpdateTrendData']();
-}
-
-export function GetTheme() {
-  return window['go']['app']['App']['GetTheme']();
-}
-
-export function SetTheme(arg1) {
-  return window['go']['app']['App']['SetTheme'](arg1);
 }

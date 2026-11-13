@@ -94,10 +94,10 @@ function onClose(event: MouseEvent): void {
   align-items: center;
   gap: 6px;
   padding: 0 8px 0 12px;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  border-right: 1px solid var(--c-border-soft);
   border-top: 2px solid transparent;
-  background: #0c1018;
-  color: #9aa6b8;
+  background: var(--c-surface);
+  color: var(--c-muted);
   font-size: 12.5px;
   cursor: default;
   transition:
@@ -106,13 +106,13 @@ function onClose(event: MouseEvent): void {
 }
 
 .wb-tab:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--c-fill-faint);
 }
 
 .wb-tab.is-active {
-  background: #111722;
-  border-top-color: #f5a524;
-  color: #f1f5f9;
+  background: var(--c-surface-2);
+  border-top-color: rgb(var(--ac-brand-500));
+  color: var(--c-strong);
   font-weight: 600;
 }
 
@@ -126,11 +126,11 @@ function onClose(event: MouseEvent): void {
 
 .wb-tab__icon {
   flex: 0 0 auto;
-  color: #5f6b7e;
+  color: var(--c-placeholder);
 }
 
 .wb-tab.is-active .wb-tab__icon {
-  color: #f7a83a;
+  color: rgb(var(--ac-brand-400));
 }
 
 .wb-tab__title {
@@ -143,7 +143,7 @@ function onClose(event: MouseEvent): void {
 
 .wb-tab__pin {
   flex: 0 0 auto;
-  color: #5f6b7e;
+  color: var(--c-placeholder);
 }
 
 .wb-tab__close {
@@ -153,7 +153,7 @@ function onClose(event: MouseEvent): void {
   flex: 0 0 16px;
   place-items: center;
   border-radius: 4px;
-  color: #5f6b7e;
+  color: var(--c-placeholder);
   opacity: 0;
   transition:
     opacity 0.15s ease,
@@ -166,7 +166,7 @@ function onClose(event: MouseEvent): void {
 }
 
 .wb-tab__close:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #f0556b;
+  background: var(--c-fill);
+  color: var(--c-danger);
 }
 </style>

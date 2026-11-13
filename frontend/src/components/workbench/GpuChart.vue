@@ -12,6 +12,9 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import type { GpuPoint } from '@/types/gpu'
+import { useChartColors } from '@/utils/chartColors'
+
+const colors = useChartColors()
 
 const props = defineProps<{
   /** 服务端返回的历史采样点（可能包含窗口之外的旧点） */
@@ -89,7 +92,7 @@ function draw(): void {
 
   // ---- 网格：4 条横线 + 每 10 秒一条竖线 ----
   ctx.lineWidth = 1
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.055)'
+  ctx.strokeStyle = colors.value.grid
   ctx.beginPath()
   for (let i = 0; i <= 4; i++) {
     const y = Math.round(PAD_TOP + (drawH * i) / 4) + 0.5
@@ -105,7 +108,7 @@ function draw(): void {
   ctx.stroke()
 
   // ---- 时间刻度 ----
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.55)'
+  ctx.fillStyle = colors.value.labelFaint
   ctx.font = '9px ui-sans-serif, system-ui, sans-serif'
   ctx.textBaseline = 'top'
   const labels: { x: number; text: string; align: CanvasTextAlign }[] = [
@@ -191,7 +194,7 @@ function draw(): void {
       ctx.beginPath()
       ctx.moveTo(x + 0.5, PAD_TOP)
       ctx.lineTo(x + 0.5, PAD_TOP + drawH)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+      ctx.strokeStyle = colors.value.gridStrong
       ctx.lineWidth = 1
       ctx.stroke()
     }
@@ -257,6 +260,8 @@ onBeforeUnmount(() => {
 
 watch(() => props.points, draw, { flush: 'post' })
 watch(() => [props.windowSec, props.max, props.color], draw, { flush: 'post' })
+// 主题切换后网格线 / 刻度文字颜色变了，需要重绘 canvas
+watch(() => colors.value, draw, { flush: 'post' })
 </script>
 
 <template>

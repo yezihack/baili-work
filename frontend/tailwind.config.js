@@ -1,4 +1,10 @@
 /** @type {import('tailwindcss').Config} */
+
+// 强调色走 CSS 变量（RGB 三元组 + <alpha-value>，透明度修饰符照常可用）：
+// 亮色主题在 index.css :root 里取深一档值保证白底对比度，暗色在 html.dark 还原原值。
+const accentScale = (prefix, shades) =>
+  Object.fromEntries(shades.map((s) => [s, `rgb(var(--ac-${prefix}-${s}) / <alpha-value>)`]))
+
 export default {
   content: ['./index.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
   darkMode: 'class',
@@ -7,17 +13,18 @@ export default {
       colors: {
         // 琥珀信号色（品牌强调色）：用于激活态 / 关键指标 / 焦点
         brand: {
-          50: '#fef3e2',
-          100: '#fde3bf',
-          200: '#fbce8e',
-          300: '#f9b75c',
-          400: '#f7a83a',
-          500: '#f5a524',
+          ...accentScale('brand', [50, 100, 200, 300, 400, 500]),
           600: '#db8c13',
           700: '#b3700f',
           800: '#8a560e',
           900: '#6d440d',
         },
+        // 亮底上需要加深显示的默认调色板色（仅覆盖组件实际用到的档位）
+        amber: accentScale('amber', [300, 400, 500]),
+        rose: accentScale('rose', [300, 400, 500]),
+        emerald: accentScale('emerald', [300, 400, 500]),
+        sky: accentScale('sky', [300]),
+        violet: accentScale('violet', [300]),
         // 深色外壳 / 面板（冷调炭灰，分层用）；仅作强调色保留，主题令牌统一走 c-*
         shell: {
           950: '#0a0d13',

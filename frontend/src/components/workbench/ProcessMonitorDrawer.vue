@@ -33,6 +33,7 @@ import type {
   ProcessMonitorPoint,
   ProcessMonitorState,
 } from '@/types/processes'
+import { useChartColors } from '@/utils/chartColors'
 
 const props = defineProps<{
   open: boolean
@@ -64,17 +65,11 @@ const WINDOW_OPTIONS = [
   { label: '6 小时', value: 21600 },
 ]
 
-const LABEL = '#94a3b8'
-const TEXT = '#e2e8f0'
-const SHELL = '#0f172a'
-const TOOLTIP = {
-  backgroundColor: '#0f172a',
-  borderColor: 'rgba(255,255,255,0.14)',
-  borderWidth: 1,
-  padding: [8, 10],
-  textStyle: { color: TEXT, fontSize: 11 },
-  extraCssText: 'box-shadow:0 10px 30px rgba(0,0,0,.55);border-radius:8px;',
-}
+const colors = useChartColors()
+const LABEL = computed(() => colors.value.label)
+const TEXT = computed(() => colors.value.text)
+const SHELL = computed(() => colors.value.surface)
+const TOOLTIP = computed(() => colors.value.tooltip)
 
 /** ECharts 按需注册后 option 是严格字面量联合类型，统一用断言收口 */
 type RawOption = Record<string, unknown>
@@ -192,7 +187,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
     {
       key: 'cpu',
       title: 'CPU 占用',
-      color: '#f5a524',
+      color: colors.value.brand,
       unit: 'pct',
       pick: (p) => (app ? p.cpuPercent : p.totalCpuPercent),
       fmt: fmtPct,
@@ -202,7 +197,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
     {
       key: 'mem',
       title: '物理内存（工作集）',
-      color: '#7dd3fc',
+      color: colors.value.sky,
       unit: 'bytes',
       pick: (p) => (app ? p.memoryBytes : p.totalMemoryBytes),
       fmt: fmtSize,
@@ -212,7 +207,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
     {
       key: 'vram',
       title: '专用显存',
-      color: '#a78bfa',
+      color: colors.value.violet,
       unit: 'bytes',
       pick: (p) => (app ? p.dedicatedUsedBytes : p.totalDedicatedBytes),
       fmt: fmtSize,
@@ -245,7 +240,7 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
       confine: true,
       axisPointer: {
         type: 'line',
-        lineStyle: { color: 'rgba(255,255,255,.42)', width: 1, type: 'dashed' },
+        lineStyle: { color: colors.value.splitStrong, width: 1, type: 'dashed' },
       },
       formatter: (raw: unknown) => {
         const arr = Array.isArray(raw) ? raw : [raw]
@@ -253,22 +248,22 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
         const ts = Number(first?.axisValue ?? first?.value?.[0] ?? end)
         const v = first?.value?.[1]
         const text = v === null || v === undefined ? '—（软件已退出）' : spec.fmt(Number(v))
-        return `<div style="line-height:1.7"><b style="color:${spec.color};font-size:12px">${text}</b><br/><span style="color:${LABEL};font-size:11px">${fmtDateTime(ts)}</span></div>`
+        return `<div style="line-height:1.7"><b style="color:${spec.color};font-size:12px">${text}</b><br/><span style="color:${LABEL.value};font-size:11px">${fmtDateTime(ts)}</span></div>`
       },
     },
     xAxis: {
       type: 'time',
       min: start,
       max: end,
-      axisLine: { lineStyle: { color: 'rgba(255,255,255,.14)' } },
+      axisLine: { lineStyle: { color: colors.value.axis } },
       axisTick: { show: false },
       axisLabel: {
-        color: LABEL,
+        color: LABEL.value,
         fontSize: 10,
         hideOverlap: true,
         formatter: (v: number) => fmtClock(v, windowSec.value <= 900),
       },
-      splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,.055)' } },
+      splitLine: { show: true, lineStyle: { color: colors.value.split } },
       splitNumber: 8,
     },
     yAxis: {
@@ -278,11 +273,11 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
-        color: LABEL,
+        color: LABEL.value,
         fontSize: 10,
         formatter: (v: number) => fmtAxisValue(v, spec.unit),
       },
-      splitLine: { show: true, lineStyle: { color: 'rgba(255,255,255,.055)' } },
+      splitLine: { show: true, lineStyle: { color: colors.value.split } },
     },
     series: [
       {
@@ -308,12 +303,12 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
         markPoint: {
           symbol: 'circle',
           symbolSize: 6,
-          itemStyle: { color: spec.color, borderColor: SHELL, borderWidth: 1 },
+          itemStyle: { color: spec.color, borderColor: SHELL.value, borderWidth: 1 },
           label: {
             show: true,
             position: 'top',
             distance: 6,
-            color: TEXT,
+            color: TEXT.value,
             fontSize: 10,
             formatter: () => spec.fmt(maxVal),
           },
@@ -634,7 +629,7 @@ onBeforeUnmount(() => {
             </div>
             <div
               class="mt-1 font-mono text-lg font-semibold"
-              :style="{ color: c.stopped ? '#64748b' : c.color }"
+              :style="{ color: c.stopped ? colors.other : c.color }"
             >
               {{ c.fmt(c.latest) }}
               <span v-if="c.capacityText" class="ml-1 text-xs font-normal text-c-placeholder">
@@ -707,7 +702,7 @@ onBeforeUnmount(() => {
 <style>
 /* el-drawer 挂到 body 后不带 scoped 属性，用独特类名做全局覆盖 */
 .wb-monitor-drawer.el-drawer {
-  background: #0b1220;
+  background: var(--c-surface);
 }
 .wb-monitor-drawer .el-drawer__body {
   padding: 0;

@@ -170,6 +170,7 @@ export namespace app {
 	    sidebarWidth: number;
 	    sidebarCollapsed: boolean;
 	    homeViewKey: string;
+	    theme: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new UIPreferences(source);
@@ -180,6 +181,7 @@ export namespace app {
 	        this.sidebarWidth = source["sidebarWidth"];
 	        this.sidebarCollapsed = source["sidebarCollapsed"];
 	        this.homeViewKey = source["homeViewKey"];
+	        this.theme = source["theme"];
 	    }
 	}
 	export class RuntimeInfo {

@@ -37,6 +37,7 @@ import type {
   ShareItem,
   TerminateResult,
 } from '@/types/processes'
+import { useChartColors } from '@/utils/chartColors'
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -46,23 +47,14 @@ const POLL_MS = 2000
 /** 每张全局饼图最多直接列出几个软件，其余合并成「其它软件」 */
 const TOP_N = 7
 
-const PALETTE = [
-  '#f5a524', '#7dd3fc', '#a78bfa', '#34d399', '#fb7185',
-  '#60a5fa', '#f472b6', '#4ade80',
-]
-const LABEL = '#94a3b8'
-const TEXT = '#e2e8f0'
-const SHELL = '#0f172a'
-const IDLE = '#2a3648'
-const OTHER = '#64748b'
-const TOOLTIP = {
-  backgroundColor: '#0f172a',
-  borderColor: 'rgba(255,255,255,0.14)',
-  borderWidth: 1,
-  padding: [8, 10],
-  textStyle: { color: TEXT, fontSize: 11 },
-  extraCssText: 'box-shadow:0 10px 30px rgba(0,0,0,.55);border-radius:8px;',
-}
+const colors = useChartColors()
+const PALETTE = computed(() => colors.value.palette)
+const LABEL = computed(() => colors.value.label)
+const TEXT = computed(() => colors.value.text)
+const SHELL = computed(() => colors.value.surface)
+const IDLE = computed(() => colors.value.idle)
+const OTHER = computed(() => colors.value.other)
+const TOOLTIP = computed(() => colors.value.tooltip)
 
 /** ECharts 按需注册后 series 是字面量联合类型，统一用断言收口 */
 type RawOption = Record<string, unknown>
@@ -188,9 +180,9 @@ const vramSlices = computed<ShareItem[]>(() => {
 })
 
 function sliceColor(name: string, index: number): string {
-  if (name === '空闲' || name === '可用显存') return IDLE
-  if (name === '其它软件') return OTHER
-  return PALETTE[index % PALETTE.length]
+  if (name === '空闲' || name === '可用显存') return IDLE.value
+  if (name === '其它软件') return OTHER.value
+  return PALETTE.value[index % PALETTE.value.length]
 }
 
 /** 全局分布环图：深色主题 + 右侧滚动图例 + 悬停显示数值与百分比 */
@@ -216,10 +208,10 @@ function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 7,
-      textStyle: { color: LABEL, fontSize: 10 },
-      pageIconColor: LABEL,
-      pageIconInactiveColor: '#475569',
-      pageTextStyle: { color: LABEL, fontSize: 10 },
+      textStyle: { color: LABEL.value, fontSize: 10 },
+      pageIconColor: LABEL.value,
+      pageIconInactiveColor: colors.value.textSecondary,
+      pageTextStyle: { color: LABEL.value, fontSize: 10 },
       formatter: (name: string) => shortName(name, 11),
     },
     series: [
@@ -229,13 +221,13 @@ function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption
         center: ['30%', '52%'],
         avoidLabelOverlap: true,
         minAngle: 2,
-        itemStyle: { borderColor: SHELL, borderWidth: 2 },
+        itemStyle: { borderColor: SHELL.value, borderWidth: 2 },
         label: { show: false },
         labelLine: { show: false },
         emphasis: {
           scale: true,
           scaleSize: 4,
-          label: { show: true, color: TEXT, fontSize: 11, formatter: '{b}\n{d}%' },
+          label: { show: true, color: TEXT.value, fontSize: 11, formatter: '{b}\n{d}%' },
         },
         data: items.map((it, i) => ({
           name: it.name,
@@ -265,13 +257,13 @@ function ringOption(share: number, valueText: string, color: string): EChartsCor
         text: fmtPct(pct),
         left: 'center',
         top: '36%',
-        textStyle: { color: TEXT, fontSize: 19, fontWeight: 600 },
+        textStyle: { color: TEXT.value, fontSize: 19, fontWeight: 600 },
       },
       {
         text: valueText,
         left: 'center',
         top: '57%',
-        textStyle: { color: LABEL, fontSize: 10, fontWeight: 400 },
+        textStyle: { color: LABEL.value, fontSize: 10, fontWeight: 400 },
       },
     ],
     tooltip: {
@@ -287,10 +279,10 @@ function ringOption(share: number, valueText: string, color: string): EChartsCor
         center: ['50%', '50%'],
         label: { show: false },
         labelLine: { show: false },
-        itemStyle: { borderColor: SHELL, borderWidth: 2 },
+        itemStyle: { borderColor: SHELL.value, borderWidth: 2 },
         data: [
           { value: pct, name: '该软件占用', itemStyle: { color } },
-          { value: Math.max(0, 100 - pct), name: '其余 / 空闲', itemStyle: { color: IDLE } },
+          { value: Math.max(0, 100 - pct), name: '其余 / 空闲', itemStyle: { color: IDLE.value } },
         ],
       },
     ],
@@ -301,9 +293,9 @@ const detailRings = computed(() => {
   const a = selected.value
   if (!a) return []
   return [
-    { key: 'cpu', title: 'CPU（占全部核心）', option: ringOption(a.cpuPercent, `${fmtPct(a.cpuPercent)} · ${host.value?.logicalCpus ?? 1} 核`, '#f5a524') },
-    { key: 'mem', title: '物理内存', option: ringOption(a.memoryPercent, fmtSize(a.memoryBytes), '#7dd3fc') },
-    { key: 'vram', title: '专用显存', option: ringOption(gpuReady.value ? a.vramPercent : 0, gpuReady.value ? fmtSize(a.dedicatedUsedBytes) : '不可用', '#a78bfa') },
+    { key: 'cpu', title: 'CPU（占全部核心）', option: ringOption(a.cpuPercent, `${fmtPct(a.cpuPercent)} · ${host.value?.logicalCpus ?? 1} 核`, colors.value.brand) },
+    { key: 'mem', title: '物理内存', option: ringOption(a.memoryPercent, fmtSize(a.memoryBytes), colors.value.sky) },
+    { key: 'vram', title: '专用显存', option: ringOption(gpuReady.value ? a.vramPercent : 0, gpuReady.value ? fmtSize(a.dedicatedUsedBytes) : '不可用', colors.value.violet) },
   ]
 })
 
@@ -355,9 +347,9 @@ async function confirmTerminate(row: ProcessApp): Promise<void> {
   const more = pids.length > 12 ? ` … 等共 ${pids.length} 个` : ''
   const html = [
     `<p style="margin:0 0 8px">确定要结束软件 <b>${escapeHtml(terminateLabel(row))}</b>（${escapeHtml(row.executable)}）吗？</p>`,
-    `<p style="margin:0 0 8px;color:#94a3b8">将强制终止该软件下 <b>${row.processCount}</b> 个同名进程，以及由它们派生的子进程（可能包含不同名的辅助进程）：</p>`,
+    `<p style="margin:0 0 8px;color:${colors.value.label}">将强制终止该软件下 <b>${row.processCount}</b> 个同名进程，以及由它们派生的子进程（可能包含不同名的辅助进程）：</p>`,
     `<p style="margin:0 0 8px;font-family:monospace">PID ${shown}${more}</p>`,
-    '<p style="margin:0;color:#f87171">此操作不可撤销，未保存的数据可能丢失。系统关键进程与工作台自身已禁止结束。</p>',
+    `<p style="margin:0;color:${colors.value.danger}">此操作不可撤销，未保存的数据可能丢失。系统关键进程与工作台自身已禁止结束。</p>`,
   ].join('')
 
   try {
@@ -1057,7 +1049,7 @@ onBeforeUnmount(() => {
 <style>
 /* el-drawer 挂到 body 后不带 scoped 属性，这里用独特类名做全局覆盖 */
 .wb-process-drawer.el-drawer {
-  background: #0b1220;
+  background: var(--c-surface);
 }
 .wb-process-drawer .el-drawer__body {
   padding: 0;

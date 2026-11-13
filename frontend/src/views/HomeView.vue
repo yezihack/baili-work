@@ -23,6 +23,7 @@ import type {
   DashboardSystem,
 } from '@/types/dashboard'
 import type { TabItem } from '@/types/tab'
+import { useChartColors } from '@/utils/chartColors'
 
 defineProps<{ tab?: TabItem }>()
 
@@ -32,23 +33,14 @@ defineProps<{ tab?: TabItem }>()
 
 const POLL_MS = 10_000
 
-const PALETTE = [
-  '#f5a524', '#7dd3fc', '#67e8f9', '#a78bfa', '#fb7185',
-  '#34d399', '#f9b75c', '#60a5fa', '#c084fc', '#f472b6',
-  '#4ade80', '#fbbf24',
-]
-const LABEL = '#94a3b8'
-const TEXT = '#e2e8f0'
-const AXIS = 'rgba(255,255,255,0.10)'
-const SPLIT = 'rgba(255,255,255,0.06)'
-const TOOLTIP = {
-  backgroundColor: '#161e2b',
-  borderColor: 'rgba(255,255,255,0.14)',
-  borderWidth: 1,
-  padding: [8, 10],
-  textStyle: { color: TEXT, fontSize: 11 },
-  extraCssText: 'box-shadow:0 10px 30px rgba(0,0,0,.55);border-radius:8px;',
-}
+// 图表配色随主题切换（canvas 读不到 CSS 变量，改用 JS 调色板）
+const colors = useChartColors()
+const PALETTE = computed(() => colors.value.palette)
+const LABEL = computed(() => colors.value.label)
+const TEXT = computed(() => colors.value.text)
+const AXIS = computed(() => colors.value.axis)
+const SPLIT = computed(() => colors.value.split)
+const TOOLTIP = computed(() => colors.value.tooltip)
 
 /** ECharts 的 series 是字面量联合类型，统一用断言收口，避免按需注册时的类型噪音 */
 type RawOption = Record<string, unknown>
@@ -131,11 +123,11 @@ function shiftDate(dateStr: string, days: number): string {
 function base(): EChartsCoreOption {
   return opt({
     animationDuration: 480,
-    textStyle: { fontFamily: 'Manrope, system-ui, sans-serif', color: TEXT },
+    textStyle: { fontFamily: 'Manrope, system-ui, sans-serif', color: TEXT.value },
     tooltip: {
-      ...TOOLTIP,
+      ...TOOLTIP.value,
       trigger: 'axis',
-      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(255,255,255,0.04)' } },
+      axisPointer: { type: 'shadow', shadowStyle: { color: colors.value.axisShadow } },
     },
   })
 }
@@ -144,9 +136,9 @@ function catXAxis(data: string[], rotate = 0, interval: number | 'auto' = 'auto'
   return {
     type: 'category',
     data,
-    axisLine: { lineStyle: { color: AXIS } },
+    axisLine: { lineStyle: { color: AXIS.value } },
     axisTick: { show: false },
-    axisLabel: { color: LABEL, fontSize: 10, rotate, interval, hideOverlap: true },
+    axisLabel: { color: LABEL.value, fontSize: 10, rotate, interval, hideOverlap: true },
     splitLine: { show: false },
   }
 }
@@ -155,9 +147,9 @@ function catYAxis(data: string[]) {
   return {
     type: 'category',
     data,
-    axisLine: { lineStyle: { color: AXIS } },
+    axisLine: { lineStyle: { color: AXIS.value } },
     axisTick: { show: false },
-    axisLabel: { color: LABEL, fontSize: 10, hideOverlap: true },
+    axisLabel: { color: LABEL.value, fontSize: 10, hideOverlap: true },
     splitLine: { show: false },
   }
 }
@@ -166,11 +158,11 @@ function valueAxis(name = '') {
   return {
     type: 'value',
     name,
-    nameTextStyle: { color: LABEL, fontSize: 10, padding: [0, 0, 0, 4] },
+    nameTextStyle: { color: LABEL.value, fontSize: 10, padding: [0, 0, 0, 4] },
     axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: LABEL, fontSize: 10 },
-    splitLine: { lineStyle: { color: SPLIT, type: 'dashed' } },
+    axisLabel: { color: LABEL.value, fontSize: 10 },
+    splitLine: { lineStyle: { color: SPLIT.value, type: 'dashed' } },
   }
 }
 
@@ -190,7 +182,7 @@ function hBarOption(items: DashboardCount[], unit = ''): EChartsCoreOption {
     xAxis: valueAxis(unit),
     yAxis: catYAxis(list.map((i) => shortText(i.name, 20))),
     tooltip: {
-      ...TOOLTIP,
+      ...TOOLTIP.value,
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       valueFormatter: (v: number) => `${fmtNum(v)}${unit}`,
@@ -200,10 +192,10 @@ function hBarOption(items: DashboardCount[], unit = ''): EChartsCoreOption {
       barMaxWidth: 14,
       data: list.map((i, k) => ({
         value: i.value,
-        itemStyle: { color: barGradient(PALETTE[k % PALETTE.length]), borderRadius: [0, 4, 4, 0] },
+        itemStyle: { color: barGradient(PALETTE.value[k % PALETTE.value.length]), borderRadius: [0, 4, 4, 0] },
       })),
       label: {
-        show: true, position: 'right', color: TEXT, fontSize: 10,
+        show: true, position: 'right', color: TEXT.value, fontSize: 10,
         formatter: (p: { value: number }) => `${fmtNum(p.value)}${unit}`,
       },
     }],
@@ -217,12 +209,12 @@ function vBarOption(items: DashboardCount[], rotate = 0): EChartsCoreOption {
     grid: { left: 8, right: 12, top: 24, bottom: 8, containLabel: true },
     xAxis: catXAxis(items.map((i) => i.name), rotate),
     yAxis: valueAxis(),
-    tooltip: { ...TOOLTIP, trigger: 'axis', axisPointer: { type: 'shadow' } },
+    tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'shadow' } },
     series: [{
       type: 'bar',
       barMaxWidth: 36,
       data: items.map((i, k) => {
-        const c = PALETTE[k % PALETTE.length]
+        const c = PALETTE.value[k % PALETTE.value.length]
         return {
           value: i.value,
           itemStyle: {
@@ -235,7 +227,7 @@ function vBarOption(items: DashboardCount[], rotate = 0): EChartsCoreOption {
         }
       }),
       label: {
-        show: true, position: 'top', color: TEXT, fontSize: 10,
+        show: true, position: 'top', color: TEXT.value, fontSize: 10,
         formatter: (p: { value: number }) => fmtNum(p.value),
       },
     }],
@@ -246,23 +238,23 @@ function vBarOption(items: DashboardCount[], rotate = 0): EChartsCoreOption {
 function donutOption(items: DashboardCount[], centerText: string, centerSub: string): EChartsCoreOption {
   return opt({
     ...(base() as unknown as RawOption),
-    color: PALETTE,
-    tooltip: { ...TOOLTIP, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    color: PALETTE.value,
+    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
     legend: {
       type: 'scroll', bottom: 0, left: 'center',
-      textStyle: { color: LABEL, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
+      textStyle: { color: LABEL.value, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
     },
     title: {
       text: centerText, subtext: centerSub, left: 'center', top: '36%',
-      textStyle: { color: TEXT, fontSize: 20, fontWeight: 700 },
-      subtextStyle: { color: LABEL, fontSize: 10 },
+      textStyle: { color: TEXT.value, fontSize: 20, fontWeight: 700 },
+      subtextStyle: { color: LABEL.value, fontSize: 10 },
     },
     series: [{
       type: 'pie', radius: ['50%', '72%'], center: ['50%', '46%'],
       avoidLabelOverlap: true,
-      itemStyle: { borderColor: '#0c1018', borderWidth: 2, borderRadius: 4 },
+      itemStyle: { borderColor: colors.value.surface, borderWidth: 2, borderRadius: 4 },
       label: { show: false },
-      emphasis: { label: { show: true, color: TEXT, fontSize: 11, formatter: '{b}\n{c} ({d}%)' } },
+      emphasis: { label: { show: true, color: TEXT.value, fontSize: 11, formatter: '{b}\n{c} ({d}%)' } },
       data: items.map((i) => ({ name: i.name, value: i.value })),
     }],
   })
@@ -272,18 +264,18 @@ function donutOption(items: DashboardCount[], centerText: string, centerSub: str
 function roseOption(items: DashboardCount[]): EChartsCoreOption {
   return opt({
     ...(base() as unknown as RawOption),
-    color: PALETTE,
-    tooltip: { ...TOOLTIP, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    color: PALETTE.value,
+    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: '{b}: {c} ({d}%)' },
     legend: {
       type: 'scroll', bottom: 0, left: 'center',
-      textStyle: { color: LABEL, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
+      textStyle: { color: LABEL.value, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
     },
     series: [{
       // area 模式让各扇区角度均分、半径按数值，避免小值被大值挤到看不见
       type: 'pie', radius: ['20%', '72%'], center: ['50%', '45%'], roseType: 'area',
-      itemStyle: { borderColor: '#0c1018', borderWidth: 2, borderRadius: 4 },
+      itemStyle: { borderColor: colors.value.surface, borderWidth: 2, borderRadius: 4 },
       label: { show: false },
-      emphasis: { label: { show: true, color: TEXT, fontSize: 11 } },
+      emphasis: { label: { show: true, color: TEXT.value, fontSize: 11 } },
       data: items.map((i) => ({ name: i.name, value: i.value })),
     }],
   })
@@ -296,18 +288,18 @@ function trendLineOption(items: DashboardCount[]): EChartsCoreOption {
     grid: { left: 8, right: 16, top: 22, bottom: 8, containLabel: true },
     xAxis: catXAxis(items.map((i) => i.name.slice(5)), 0, Math.max(0, Math.floor(items.length / 6))),
     yAxis: valueAxis('条目'),
-    tooltip: { ...TOOLTIP, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS } } },
+    tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS.value } } },
     series: [{
       type: 'line', smooth: true, showSymbol: false, symbolSize: 6,
       data: items.map((i) => i.value),
-      lineStyle: { color: '#f5a524', width: 2 },
-      itemStyle: { color: '#f5a524' },
+      lineStyle: { color: colors.value.brand, width: 2 },
+      itemStyle: { color: colors.value.brand },
       areaStyle: {
         color: {
           type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
           colorStops: [
-            { offset: 0, color: alpha('#f5a524', 0.34) },
-            { offset: 1, color: alpha('#f5a524', 0.01) },
+            { offset: 0, color: alpha(colors.value.brand, 0.34) },
+            { offset: 1, color: alpha(colors.value.brand, 0.01) },
           ],
         },
       },
@@ -337,29 +329,29 @@ function calendarOption(items: DashboardCount[]): EChartsCoreOption {
   return opt({
     ...(base() as unknown as RawOption),
     tooltip: {
-      ...TOOLTIP, trigger: 'item',
+      ...TOOLTIP.value, trigger: 'item',
       formatter: (p: { value: [string, number] }) => `${p.value[0]}<br/>上榜条目 <b>${fmtNum(p.value[1])}</b>`,
     },
     visualMap: {
       min: 0, max: maxV, calculable: false, orient: 'horizontal',
       left: 'center', bottom: 2, itemWidth: 9, itemHeight: 150,
-      textStyle: { color: LABEL, fontSize: 9 },
-      inRange: { color: ['#141b26', '#3d2c14', '#7c4a12', '#c47f16', '#f5a524', '#fde3bf'] },
+      textStyle: { color: LABEL.value, fontSize: 9 },
+      inRange: { color: [colors.value.heat[0], colors.value.heat[1], colors.value.heat[2], colors.value.heat[3], colors.value.brand, colors.value.heat[5]] },
     },
     calendar: {
       range: [start, end], cellSize: ['auto', 20],
       left: 36, right: 18, top: 26, bottom: 42,
-      itemStyle: { color: '#111722', borderColor: 'rgba(255,255,255,0.05)', borderWidth: 1 },
+      itemStyle: { color: colors.value.surface2, borderColor: colors.value.borderSoft, borderWidth: 1 },
       yearLabel: { show: false },
-      monthLabel: { color: LABEL, fontSize: 10, nameMap: 'cn' },
-      dayLabel: { color: LABEL, fontSize: 9, firstDay: 1, nameMap: 'cn' },
+      monthLabel: { color: LABEL.value, fontSize: 10, nameMap: 'cn' },
+      dayLabel: { color: LABEL.value, fontSize: 9, firstDay: 1, nameMap: 'cn' },
       splitLine: { show: false },
     },
     series: [{
       type: 'heatmap', coordinateSystem: 'calendar',
       data: cells,
-      itemStyle: { borderColor: '#0c1018', borderWidth: 1, borderRadius: 2 },
-      emphasis: { itemStyle: { borderColor: '#f5a524', borderWidth: 1 } },
+      itemStyle: { borderColor: colors.value.surface, borderWidth: 1, borderRadius: 2 },
+      emphasis: { itemStyle: { borderColor: colors.value.brand, borderWidth: 1 } },
     }],
   })
 }
@@ -368,24 +360,24 @@ function calendarOption(items: DashboardCount[]): EChartsCoreOption {
 function gaugeOption(v: number): EChartsCoreOption {
   return opt({
     ...(base() as unknown as RawOption),
-    tooltip: { ...TOOLTIP, trigger: 'item', formatter: 'GPU 使用率 {c}%' },
+    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: 'GPU 使用率 {c}%' },
     series: [{
       type: 'gauge', min: 0, max: 100, startAngle: 210, endAngle: -30,
       radius: '92%', center: ['50%', '56%'],
-      progress: { show: true, width: 12, roundCap: true, itemStyle: { color: '#f5a524' } },
+      progress: { show: true, width: 12, roundCap: true, itemStyle: { color: colors.value.brand } },
       axisLine: {
         roundCap: true,
-        lineStyle: { width: 12, color: [[0.35, '#34d399'], [0.75, '#f5a524'], [1, '#fb7185']] },
+        lineStyle: { width: 12, color: [[0.35, colors.value.emerald], [0.75, colors.value.brand], [1, colors.value.rose]] },
       },
-      pointer: { show: true, length: '58%', width: 4, itemStyle: { color: '#e2e8f0' } },
-      anchor: { show: true, size: 8, itemStyle: { color: '#e2e8f0' } },
+      pointer: { show: true, length: '58%', width: 4, itemStyle: { color: colors.value.text } },
+      anchor: { show: true, size: 8, itemStyle: { color: colors.value.text } },
       axisTick: { show: false },
-      splitLine: { distance: -18, length: 8, lineStyle: { color: 'rgba(255,255,255,0.28)', width: 1 } },
-      axisLabel: { distance: 16, color: LABEL, fontSize: 9 },
+      splitLine: { distance: -18, length: 8, lineStyle: { color: colors.value.splitStrong, width: 1 } },
+      axisLabel: { distance: 16, color: LABEL.value, fontSize: 9 },
       title: { show: false },
       detail: {
         valueAnimation: true, offsetCenter: [0, '42%'], fontSize: 24, fontWeight: 700,
-        color: '#f5a524', formatter: '{value}%',
+        color: colors.value.brand, formatter: '{value}%',
       },
       data: [{ value: Number(v.toFixed(1)) }],
     }],
@@ -400,7 +392,7 @@ function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
     ...(base() as unknown as RawOption),
     legend: {
       top: 0, right: 0, data: ['GPU 使用率', '专用显存'],
-      textStyle: { color: LABEL, fontSize: 10 }, itemWidth: 12, itemHeight: 8,
+      textStyle: { color: LABEL.value, fontSize: 10 }, itemWidth: 12, itemHeight: 8,
     },
     grid: { left: 8, right: 8, top: 30, bottom: 6, containLabel: true },
     xAxis: catXAxis(times, 0, Math.max(0, Math.floor(h.length / 6))),
@@ -408,18 +400,18 @@ function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
       { ...valueAxis('%'), min: 0, max: 100, position: 'left' },
       { ...valueAxis('MB'), position: 'right', splitLine: { show: false } },
     ],
-    tooltip: { ...TOOLTIP, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS } } },
+    tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS.value } } },
     series: [
       {
         name: 'GPU 使用率', type: 'line', smooth: true, showSymbol: false, yAxisIndex: 0,
         data: h.map((p) => p.gpuPercent),
-        lineStyle: { color: '#f5a524', width: 2 }, itemStyle: { color: '#f5a524' },
+        lineStyle: { color: colors.value.brand, width: 2 }, itemStyle: { color: colors.value.brand },
         areaStyle: {
           color: {
             type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
             colorStops: [
-              { offset: 0, color: alpha('#f5a524', 0.3) },
-              { offset: 1, color: alpha('#f5a524', 0.01) },
+              { offset: 0, color: alpha(colors.value.brand, 0.3) },
+              { offset: 1, color: alpha(colors.value.brand, 0.01) },
             ],
           },
         },
@@ -427,7 +419,7 @@ function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
       {
         name: '专用显存', type: 'line', smooth: true, showSymbol: false, yAxisIndex: 1,
         data: h.map((p) => Number(p.dedicatedMB.toFixed(0))),
-        lineStyle: { color: '#7dd3fc', width: 1.6 }, itemStyle: { color: '#7dd3fc' },
+        lineStyle: { color: colors.value.sky, width: 1.6 }, itemStyle: { color: colors.value.sky },
       },
     ],
   })
@@ -440,31 +432,31 @@ function memoryOption(g: DashboardGPU): EChartsCoreOption {
   return opt({
     ...(base() as unknown as RawOption),
     tooltip: {
-      ...TOOLTIP, trigger: 'item',
+      ...TOOLTIP.value, trigger: 'item',
       formatter: (p: { seriesName: string; name: string; value: number }) =>
         `${p.seriesName} · ${p.name}<br/>${fmtMB(p.value)}`,
     },
     legend: {
       bottom: 0, left: 'center', data: ['专用已用', '专用空闲', '共享已用'],
-      textStyle: { color: LABEL, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
+      textStyle: { color: LABEL.value, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
     },
     series: [
       {
         name: '专用显存', type: 'pie', radius: ['46%', '66%'], center: ['50%', '44%'],
         label: { show: false },
-        itemStyle: { borderColor: '#0c1018', borderWidth: 2 },
+        itemStyle: { borderColor: colors.value.surface, borderWidth: 2 },
         data: [
-          { name: '专用已用', value: Number(g.dedicatedUsedMB.toFixed(0)), itemStyle: { color: '#7dd3fc' } },
-          { name: '专用空闲', value: Number(free.toFixed(0)), itemStyle: { color: '#243044' } },
+          { name: '专用已用', value: Number(g.dedicatedUsedMB.toFixed(0)), itemStyle: { color: colors.value.sky } },
+          { name: '专用空闲', value: Number(free.toFixed(0)), itemStyle: { color: colors.value.idleDeep } },
         ],
       },
       {
         name: '共享显存', type: 'pie', radius: ['22%', '38%'], center: ['50%', '44%'],
         label: { show: false },
-        itemStyle: { borderColor: '#0c1018', borderWidth: 2 },
+        itemStyle: { borderColor: colors.value.surface, borderWidth: 2 },
         data: [
-          { name: '共享已用', value: Number(g.sharedUsedMB.toFixed(0)), itemStyle: { color: '#67e8f9' } },
-          { name: '共享未用', value: Number(sharedFree.toFixed(0)), itemStyle: { color: '#1c2533' } },
+          { name: '共享已用', value: Number(g.sharedUsedMB.toFixed(0)), itemStyle: { color: colors.value.cyan } },
+          { name: '共享未用', value: Number(sharedFree.toFixed(0)), itemStyle: { color: colors.value.idleSoft } },
         ],
       },
     ],
@@ -474,16 +466,16 @@ function memoryOption(g: DashboardGPU): EChartsCoreOption {
 /** 温度 / 功耗 / 风扇三联表；无传感器的指标整块隐藏 */
 function sensorOption(g: DashboardGPU): EChartsCoreOption | null {
   const defs: { name: string; value: number; max: number; color: string; unit: string }[] = []
-  if (g.hasTemp) defs.push({ name: '温度', value: g.tempC, max: 100, color: '#fb7185', unit: '°C' })
+  if (g.hasTemp) defs.push({ name: '温度', value: g.tempC, max: 100, color: colors.value.rose, unit: '°C' })
   if (g.hasPower) {
-    defs.push({ name: '功耗', value: g.powerW, max: Math.max(1, g.powerLimitW || 150), color: '#a78bfa', unit: 'W' })
+    defs.push({ name: '功耗', value: g.powerW, max: Math.max(1, g.powerLimitW || 150), color: colors.value.violet, unit: 'W' })
   }
-  if (g.hasFan) defs.push({ name: '风扇', value: g.fanPercent, max: 100, color: '#34d399', unit: '%' })
+  if (g.hasFan) defs.push({ name: '风扇', value: g.fanPercent, max: 100, color: colors.value.emerald, unit: '%' })
   if (defs.length === 0) return null
   const n = defs.length
   return opt({
     ...(base() as unknown as RawOption),
-    tooltip: { ...TOOLTIP, trigger: 'item', formatter: '{b}: {c}' },
+    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: '{b}: {c}' },
     series: defs.map((d, i) => ({
       type: 'gauge', min: 0, max: d.max,
       center: [`${((i + 0.5) * 100) / n}%`, '52%'], radius: n === 3 ? '56%' : '68%',
@@ -491,7 +483,7 @@ function sensorOption(g: DashboardGPU): EChartsCoreOption | null {
       progress: { show: true, width: 8, roundCap: true, itemStyle: { color: d.color } },
       axisLine: { roundCap: true, lineStyle: { width: 8, color: [[1, 'rgba(255,255,255,0.09)']] } },
       pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
-      title: { show: true, offsetCenter: [0, '76%'], color: LABEL, fontSize: 10 },
+      title: { show: true, offsetCenter: [0, '76%'], color: LABEL.value, fontSize: 10 },
       detail: {
         valueAnimation: true, offsetCenter: [0, '32%'], fontSize: 15, fontWeight: 700, color: d.color,
         formatter: (v: number) => `${v.toFixed(0)}${d.unit}`,
@@ -513,17 +505,17 @@ function filesOption(s: DashboardSystem): EChartsCoreOption {
     xAxis: valueAxis('MB'),
     yAxis: catYAxis(items.map((i) => i.name)),
     tooltip: {
-      ...TOOLTIP, trigger: 'axis', axisPointer: { type: 'shadow' },
+      ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'shadow' },
       valueFormatter: (v: number) => fmtMB(v),
     },
     series: [{
       type: 'bar', barMaxWidth: 14,
       data: items.map((i, k) => ({
         value: i.value,
-        itemStyle: { color: barGradient(PALETTE[k % PALETTE.length]), borderRadius: [0, 4, 4, 0] },
+        itemStyle: { color: barGradient(PALETTE.value[k % PALETTE.value.length]), borderRadius: [0, 4, 4, 0] },
       })),
       label: {
-        show: true, position: 'right', color: TEXT, fontSize: 10,
+        show: true, position: 'right', color: TEXT.value, fontSize: 10,
         formatter: (p: { value: number }) => fmtMB(p.value),
       },
     }],
@@ -634,30 +626,30 @@ const kpis = computed(() => {
   return [
     {
       label: '运行时长', value: fmtUptime(d.system.uptimeSec),
-      sub: d.system.startedAt ? `始于 ${d.system.startedAt.slice(5)}` : '—', color: '#f5a524',
+      sub: d.system.startedAt ? `始于 ${d.system.startedAt.slice(5)}` : '—', color: colors.value.brand,
     },
     {
       label: '榜单仓库', value: fmtNum(d.trend.totalRepos),
       sub: `${d.trend.snapshotDays} 天快照 · DuckDB`,
-      color: '#7dd3fc',
+      color: colors.value.sky,
     },
     {
       label: '监听端口', value: fmtNum(d.ports.uniquePorts),
-      sub: `${d.ports.total} 条记录 · ${d.ports.processes} 个进程`, color: '#67e8f9',
+      sub: `${d.ports.total} 条记录 · ${d.ports.processes} 个进程`, color: colors.value.cyan,
     },
     {
       label: 'GPU 使用率',
       value: d.gpu.available ? `${d.gpu.gpuPercent.toFixed(1)}%` : 'N/A',
       sub: d.gpu.available ? shortText(d.gpu.deviceName, 18) : shortText(d.gpu.message || '不可用', 18),
-      color: '#a78bfa',
+      color: colors.value.violet,
     },
     {
       label: '今日新增', value: fmtNum(d.trend.newCount),
-      sub: `中文解读 ${fmtNum(d.trend.profiledZh)} / ${fmtNum(d.trend.totalRepos)}`, color: '#34d399',
+      sub: `中文解读 ${fmtNum(d.trend.profiledZh)} / ${fmtNum(d.trend.totalRepos)}`, color: colors.value.emerald,
     },
     {
       label: '协程 / 堆内存', value: fmtNum(d.system.goroutines),
-      sub: `堆 ${d.system.heapAllocMB.toFixed(1)} MB · ${d.system.pages} 页`, color: '#fb7185',
+      sub: `堆 ${d.system.heapAllocMB.toFixed(1)} MB · ${d.system.pages} 页`, color: colors.value.rose,
     },
   ]
 })
