@@ -13,6 +13,8 @@ type Taskbar struct{}
 func NewTaskbar() (*Taskbar, error) { return nil, ErrUnsupported }
 func (t *Taskbar) Set(float64)      {}
 func (t *Taskbar) Clear()           {}
+func (t *Taskbar) SetBadge(string)  {}
+func (t *Taskbar) ClearBadge()      {}
 
 func FindMainWindow() (uintptr, error) { return 0, ErrUnsupported }
 

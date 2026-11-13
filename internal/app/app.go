@@ -87,6 +87,11 @@ type App struct {
 	resourceDone    chan struct{}
 	taskbarMu       sync.Mutex
 	taskbar         *winui.Taskbar
+	// windowTitle 记录最近一次写进窗口标题的字符串：任务栏按钮在不合并模式下
+	// 直接显示窗口标题，2 秒刷新一次时只有内容真的变了才调 SetWindowText，
+	// 否则会让任务栏按钮无谓重绘。
+	titleMu     sync.Mutex
+	windowTitle string
 }
 
 // New 创建应用实例。

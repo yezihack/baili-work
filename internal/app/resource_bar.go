@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"strings"
 	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -115,24 +116,29 @@ func (a *App) setResourceBarSettings(s ResourceBarSettings) {
 
 // applyResourceBarSettings 让设置变更立刻体现在任务栏上，不必等下一轮采样。
 func (a *App) applyResourceBarSettings(s ResourceBarSettings) {
-	a.taskbarMu.Lock()
-	tb := a.taskbar
-	a.taskbarMu.Unlock()
-	if tb == nil {
-		return
-	}
-	if s.TaskbarMetric == MetricNone {
-		tb.Clear()
-		return
-	}
 	a.resourceCacheMu.RLock()
 	r := a.resourceCache
 	a.resourceCacheMu.RUnlock()
-	if p, ok := metricPercent(r, s.TaskbarMetric); ok {
-		tb.Set(p)
-	} else {
-		tb.Clear()
+	a.taskbarMu.Lock()
+	tb := a.taskbar
+	a.taskbarMu.Unlock()
+
+	if s.TaskbarMetric == MetricNone {
+		if tb != nil {
+			tb.Clear()
+			tb.ClearBadge()
+		}
+		a.syncWindowTitle("")
+		return
 	}
+	if tb != nil {
+		if p, ok := metricPercent(r, s.TaskbarMetric); ok {
+			tb.Set(p)
+		} else {
+			tb.Clear()
+		}
+	}
+	a.applyTaskbarLabel(r, s.TaskbarMetric)
 }
 
 // ---------------------------------------------------------------------------
@@ -158,9 +164,12 @@ func (a *App) stopResourceBar() {
 	a.taskbarMu.Lock()
 	if a.taskbar != nil {
 		a.taskbar.Clear()
+		a.taskbar.ClearBadge()
 		a.taskbar = nil
 	}
 	a.taskbarMu.Unlock()
+	// 退出/停止采样后把任务栏按钮文字还原成应用名，不留「M 8.0G 22%」这类残影。
+	a.syncWindowTitle("")
 }
 
 func (a *App) resourceBarLoop(stop <-chan struct{}, done chan<- struct{}) {
@@ -196,8 +205,104 @@ func (a *App) sampleResources() {
 			tb.Clear()
 		}
 	}
+	a.applyTaskbarLabel(r, cfg.TaskbarMetric)
 	// 托盘由 cli 层常驻启动；SetTooltip 在托盘未就绪时会暂存，不会丢数值。
 	tray.SetTooltip(formatResourceTooltip(r))
+}
+
+// taskbarLabel 生成任务栏按钮上的文字：
+//   - title 片段 = 单字母缩写 + 已用数值 + 百分比（CPU 无用量，只有缩写与百分比）；
+//   - badge = 图标右下角叠加角标的内容，只放百分比（角标实际只有约半个图标大）。
+//
+// 用户在设置里选了「不显示」或该指标当前不可用时返回空串。
+func taskbarLabel(r DashboardResources, metric string) (title, badge string) {
+	switch metric {
+	case MetricCPU:
+		if !r.Available || r.Warming {
+			return "", ""
+		}
+		p := clampPercent(r.CPUPercent)
+		return fmt.Sprintf("C %.0f%%", p), fmt.Sprintf("%.0f%%", p)
+	case MetricMem:
+		if !r.Available || r.TotalMemoryBytes == 0 {
+			return "", ""
+		}
+		p := clampPercent(r.MemoryPercent)
+		return fmt.Sprintf("M %s %.0f%%", fmtUsedGB(r.MemoryBytes), p), fmt.Sprintf("%.0f%%", p)
+	case MetricVRAM:
+		if !r.GpuAvailable || r.DedicatedTotalBytes == 0 {
+			return "", ""
+		}
+		p := clampPercent(r.VramPercent)
+		return fmt.Sprintf("G %s %.0f%%", fmtUsedGB(r.DedicatedUsedBytes), p), fmt.Sprintf("%.0f%%", p)
+	default:
+		return "", ""
+	}
+}
+
+// applyTaskbarLabel 把标题片段与角标同步到任务栏按钮上。
+func (a *App) applyTaskbarLabel(r DashboardResources, metric string) {
+	label, badge := taskbarLabel(r, metric)
+	a.syncWindowTitle(label)
+	a.taskbarMu.Lock()
+	tb := a.taskbar
+	a.taskbarMu.Unlock()
+	if tb == nil {
+		return
+	}
+	if badge == "" {
+		tb.ClearBadge()
+		return
+	}
+	tb.SetBadge(badge)
+}
+
+// syncWindowTitle 把「数值 · 应用名」写进窗口标题。
+//
+// Windows 10「任务栏按钮不合并」时，按钮上的文字就是窗口标题，因此这是把数值
+// 放到任务栏进度条旁的唯一官方途径（任务栏图标的文字层由 explorer 绘制，无法自绘）。
+// suffix 为空时恢复成应用名本身。内容没变不重复调用，避免任务栏无谓重绘。
+func (a *App) syncWindowTitle(suffix string) {
+	if a.ctx == nil {
+		return
+	}
+	base := "百里觅码工作台"
+	if a.cfg != nil {
+		if t := strings.TrimSpace(a.cfg.App.Title); t != "" {
+			base = t
+		}
+	}
+	title := base
+	if suffix != "" {
+		title = suffix + " · " + base
+	}
+	a.titleMu.Lock()
+	same := a.windowTitle == title
+	a.windowTitle = title
+	a.titleMu.Unlock()
+	if same {
+		return
+	}
+	wailsruntime.WindowSetTitle(a.ctx, title)
+}
+
+// clampPercent 把百分比夹到 0–100，避免浮点抖动出现负数或 101%。
+func clampPercent(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+// fmtUsedGB 统一保留一位小数：任务栏标题宽度变化越小，按钮抖动越不明显。
+func fmtUsedGB(b uint64) string {
+	if b == 0 {
+		return "0G"
+	}
+	return fmt.Sprintf("%.1fG", float64(b)/(1024*1024*1024))
 }
 
 // ensureTaskbar 延迟初始化：OnStartup 时主窗口可能还没显示，失败就下一轮再试。

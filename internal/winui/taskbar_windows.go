@@ -4,6 +4,7 @@ package winui
 
 import (
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -30,24 +31,36 @@ const (
 	tbpfPaused     = 0x8 // 黄
 )
 
-// taskbarVtbl 是 ITaskbarList3 的前 11 个方法（IUnknown 3 + ITaskbarList 5
-// + ITaskbarList2 1 + SetProgressValue/SetProgressState）。后面的方法用不到，
-// 结构体只需覆盖到要调用的那一项即可。
+// taskbarVtbl 是 ITaskbarList3 的方法表（IUnknown 3 + ITaskbarList 5 +
+// ITaskbarList2 1 + ITaskbarList3 12）。只声明到 SetOverlayIcon 为止，
+// 后续方法（缩略图工具栏等）用不到。
 type taskbarVtbl struct {
-	QueryInterface, AddRef, Release                      uintptr
-	HrInit, AddTab, DeleteTab, ActivateTab, SetActiveAlt uintptr
-	MarkFullscreenWindow                                 uintptr
-	SetProgressValue, SetProgressState                   uintptr
+	QueryInterface, AddRef, Release                       uintptr
+	HrInit, AddTab, DeleteTab, ActivateTab, SetActiveAlt  uintptr
+	MarkFullscreenWindow                                  uintptr
+	SetProgressValue, SetProgressState                    uintptr
+	RegisterTab, UnregisterTab, SetTabOrder, SetTabActive uintptr
+	ThumbBarAddButtons, ThumbBarUpdateButtons             uintptr
+	ThumbBarSetImageList                                  uintptr
+	SetOverlayIcon                                        uintptr
 }
 
 type taskbarList3 struct{ vtbl *taskbarVtbl }
 
-// Taskbar 在应用主窗口的任务栏按钮上绘制占比进度条。
+// Taskbar 在应用主窗口的任务栏按钮上绘制占比进度条与叠加角标。
 //
 // 每次 Set 都在当前 OS 线程重新 CoCreateInstance：ITaskbarList3 由 explorer
 // 实现为 apartment-threaded，缓存接口指针跨 Go goroutine（线程会迁移）调用不稳妥。
 // 2 秒一次创建 COM 对象的开销可以忽略，换来的是线程模型上的绝对安全。
-type Taskbar struct{ hwnd uintptr }
+type Taskbar struct {
+	hwnd uintptr
+
+	// badge* 缓存上一次的角标：文字没变就不重建 HICON（重建会让任务栏重绘闪一下），
+	// 旧的 HICON 保留到新的设置成功之后再销毁，避免系统短暂持有已释放的句柄。
+	badgeMu   sync.Mutex
+	badgeText string
+	badgeIcon uintptr
+}
 
 func NewTaskbar() (*Taskbar, error) {
 	hwnd, err := FindMainWindow()
@@ -97,7 +110,68 @@ func (t *Taskbar) Clear() {
 	})
 }
 
-func (t *Taskbar) withTaskbar(fn func(*taskbarList3)) {
+// SetBadge 在任务栏图标右下角叠加一枚半透明胶囊角标（如 "51%"）。
+//
+// 任务栏按钮的文字与进度条都由 explorer 绘制，系统只开放了这一个可自绘的
+// 图层；角标实际尺寸约为主图标的一半，因此只能承载百分比这类极短文本。
+// 文字为空等价于 ClearBadge。
+func (t *Taskbar) SetBadge(text string) {
+	if t == nil {
+		return
+	}
+	if text == "" {
+		t.ClearBadge()
+		return
+	}
+	t.badgeMu.Lock()
+	defer t.badgeMu.Unlock()
+	if t.badgeText == text && t.badgeIcon != 0 {
+		return
+	}
+	icon, err := drawBadgeIcon(text)
+	if err != nil || icon == 0 {
+		return
+	}
+	desc, _ := windows.UTF16PtrFromString("资源占用")
+	ok := t.withTaskbar(func(obj *taskbarList3) {
+		syscall.SyscallN(obj.vtbl.SetOverlayIcon,
+			uintptr(unsafe.Pointer(obj)), t.hwnd, icon, uintptr(unsafe.Pointer(desc)))
+	})
+	if !ok {
+		destroyIcon(icon)
+		return
+	}
+	old := t.badgeIcon
+	t.badgeIcon = icon
+	t.badgeText = text
+	if old != 0 {
+		destroyIcon(old)
+	}
+}
+
+// ClearBadge 移除叠加角标。
+func (t *Taskbar) ClearBadge() {
+	if t == nil {
+		return
+	}
+	t.badgeMu.Lock()
+	defer t.badgeMu.Unlock()
+	if t.badgeIcon == 0 && t.badgeText == "" {
+		return
+	}
+	t.withTaskbar(func(obj *taskbarList3) {
+		syscall.SyscallN(obj.vtbl.SetOverlayIcon,
+			uintptr(unsafe.Pointer(obj)), t.hwnd, 0, 0)
+	})
+	if t.badgeIcon != 0 {
+		destroyIcon(t.badgeIcon)
+	}
+	t.badgeIcon = 0
+	t.badgeText = ""
+}
+
+// withTaskbar 返回是否成功拿到 ITaskbarList3 并执行了 fn。
+func (t *Taskbar) withTaskbar(fn func(*taskbarList3)) bool {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if coInitialize() {
@@ -105,10 +179,11 @@ func (t *Taskbar) withTaskbar(fn func(*taskbarList3)) {
 	}
 	var raw unsafe.Pointer
 	if hr := coCreateInstance(&clsidTaskbarList, &iidTaskbarList3, &raw); hr != 0 || raw == nil {
-		return
+		return false
 	}
 	obj := (*taskbarList3)(raw)
 	defer syscall.SyscallN(obj.vtbl.Release, uintptr(unsafe.Pointer(obj)))
 	syscall.SyscallN(obj.vtbl.HrInit, uintptr(unsafe.Pointer(obj)))
 	fn(obj)
+	return true
 }
