@@ -29,7 +29,6 @@
 
 ### 榜单配置 (trendshift)
 - `autoRefreshMinutes`: 自动刷新间隔（分钟）
-- `snapshotPath`: 快照文件路径（JSON 兜底）
 - `duckdbPath`: 榜单 DuckDB 路径（已废弃，请使用 db.duckdbPath）
 
 ### AI 配置 (ai)
@@ -137,11 +136,11 @@ https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz
 7. `C:\ProgramData\mingw64\mingw64\bin`
 8. `C:\mingw64\bin`
 
-### Stub 构建
-如果未检测到 C 工具链或 DuckDB 库，会退化为 stub 构建：
-- 榜单更新仅使用 JSON 快照
-- 历史数据和名次对比功能不完整
-- 不影响其他功能
+### 未启用 DuckDB（CGO）时的行为
+榜单数据完全依赖 DuckDB。如果构建时未加 `-tags duckdb`（或运行时缺少 `duckdb.dll`），
+应用启动阶段就会因榜单库不可用而**直接退出**，并在日志中给出明确提示（详见
+`%LOCALAPPDATA%\workbench\logs\crash.log`）。因此必须通过下方 C 工具链配置正常启用 DuckDB，
+stub 构建不再作为可运行的回退路径。
 
 ## 目录结构
 
@@ -151,8 +150,7 @@ work-platform/
 │   └── config.yaml          # 配置文件
 ├── data/                    # 数据目录（自动创建）
 │   ├── workbench.db         # SQLite 数据库
-│   ├── trendshift.duckdb    # DuckDB 数据库
-│   └── trendshift.snapshot.json  # 榜单快照
+│   └── trendshift.duckdb    # DuckDB 数据库
 ├── build/
 │   └── bin/                 # 构建产物
 │       ├── workbench.exe

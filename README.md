@@ -260,22 +260,23 @@ wails generate module
 ### 数据链路
 
 ```
-Agent 侧采集脚本（Python）
-  抓 trendshift.io → 写 DuckDB（真相源）→ 导出 JSON 快照
-                                            │
-                                            ▼
-Go 侧 internal/trendshift
-  用 bytedance/sonic 解析 JSON → 经 app 层暴露 API
-                                            │
-                                            ▼
+Go 侧内部采集器 internal/collector
+  抓 trendshift.io 六榜 → 写 DuckDB（唯一真相源）
+                            │
+                            ▼
+Go 侧 internal/trendshift（直读 DuckDB）
+  经 app 层暴露 API
+                            │
+                            ▼
 前端 TrendListView.vue
   六个榜单共用同一组件，靠 viewKey 区分数据源
 ```
 
 采集由应用内置的 Go 采集器（`internal/collector`）完成，抓取 trendshift.io 六个榜写入
-DuckDB，应用通过 `internal/duckdb` 直读；无 CGO 构建时自动回退到 JSON 快照。
-榜单库默认落在 `./data/trendshift.duckdb`，JSON 兜底快照默认 `./data/trendshift.snapshot.json`，
-均可通过 `config.yaml` 或环境变量覆盖（详见 `configs/config.example.yaml`）。
+DuckDB，应用通过 `internal/duckdb` 直读。DuckDB 是榜单数据的**唯一真相源**，不再有 JSON 快照
+文件与兜底读取路径；未启用 CGO（即未用 `-tags duckdb` 构建）时，应用启动即因榜单库不可用而退出。
+榜单库默认落在 `./data/trendshift.duckdb`，可通过 `config.yaml` 或环境变量覆盖
+（详见 `configs/config.example.yaml`）。
 
 ### 列表字段
 
@@ -299,14 +300,14 @@ DuckDB，应用通过 `internal/duckdb` 直读；无 CGO 构建时自动回退�
 
 顶栏显示「数据截至 X 月 X 日」与时效标签。超过 1 天未更新会标黄提示。
 
-「重新读取」按钮**只重读本地 JSON，不触发网络抓取** —— 采集由 Agent 侧定时任务负责。
+「重读本地」按钮**只重读本地 DuckDB，不触发网络抓取** —— 采集由「更新数据」或定时任务负责。
 
 ### 相关配置
 
 ```yaml
 trendshift:
-  # 快照 JSON 路径，留空用内置默认值 ./data/trendshift.snapshot.json
-  snapshotPath: ""
+  # 自动采集间隔（分钟）。>0 时后台按此间隔抓取榜单；默认 0 关闭，需手动「更新数据」。
+  autoRefreshMinutes: 0
 db:
   # 统一 SQLite 库，留空用 ./data/workbench.db
   sqlitePath: ""

@@ -282,7 +282,7 @@ async function onUpdate(): Promise<void> {
   }
 }
 
-/** 仅重新读取本地快照（不做采集） */
+/** 仅重新读取本地数据库（DuckDB），不做采集 */
 async function onRefresh(): Promise<void> {
   refreshing.value = true
   try {

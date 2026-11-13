@@ -3,10 +3,10 @@
 ## 为什么需要
 
 榜单数据存在 DuckDB 里，而 DuckDB 的 Go 绑定是 **CGO** 依赖（见 `internal/duckdb/duckdb_cgo.go`）。
-没有 C 编译器时，`wails dev` 会退化为 stub 构建：
+没有 C 编译器（无法用 `-tags duckdb` 构建）时，应用启动会因 DuckDB 榜单库不可用而**直接退出**：
 
-- 榜单更新只能走 **JSON 快照模式**，历史天数与名次对比不完整；
-- 界面会提示「未启用 DuckDB（CGO 未开启）」。
+- 不再有 JSON 快照兜底，榜单数据完全依赖 DuckDB；
+- 必须按下方方案 A / B 配置 C 工具链与 DuckDB 库才能正常启动。
 
 ## 两种链接方式
 

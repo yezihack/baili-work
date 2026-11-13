@@ -12,7 +12,6 @@
 # 数据文件统一放在 ./data 目录（应用启动时自动创建）：
 #   data/workbench.db                统一 SQLite 库（AI 设置/密钥、日记本、TODO、收藏）
 #   data/trendshift.duckdb          榜单 / 分析库（DuckDB，引擎不同，单独文件）
-#   data/trendshift.snapshot.json   JSON 兜底快照
 # 注意：桌面应用双击启动时 cwd 为 exe 所在目录（build/bin），相对路径会落在那里；
 # 若要让数据文件固定落在某处，请在此显式给出绝对路径。
 #
@@ -58,15 +57,8 @@ ui:
   homeViewKey: home
 
 trendshift:
-  # TrendShift 榜单快照 JSON 路径（兜底读取路径）。
-  #
-  # 采集由应用内置的 Go 采集器完成（无需外部 Python 环境）：
-  # 抓取 trendshift.io 六个榜 → 写入 DuckDB → 应用直读 DuckDB。
-  # 本文件仅在 DuckDB 不可用时作为兜底数据源。
-  #
-  # 留空 ⇒ 默认 ./data/trendshift.snapshot.json（相对当前工作目录）；
-  # 也可用环境变量 TRENDSHIFT_SNAPSHOT 覆盖。
-  snapshotPath: ""
+  # 榜单数据统一存放在 DuckDB（见 db.duckdbPath），是榜单/画像的唯一真相源；
+  # 不再有 JSON 快照文件或兜底读取路径，未启用 CGO（DuckDB）时应用启动即退出。
   # 自动采集间隔（分钟）。>0 时应用启动后按此间隔后台抓取榜单并更新；
   # <=0（默认）表示关闭自动更新，只能手动点「更新数据」。
   autoRefreshMinutes: 0
