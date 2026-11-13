@@ -56,6 +56,13 @@ export interface TodoReminder {
 /** 分区：按根任务的截止时刻划分 */
 export type TodoBucket = 'all' | 'today' | 'soon' | 'overdue' | 'none'
 
+/** 分区筛选标签项（供 TodoFilterTabs 渲染） */
+export interface TodoFilterTab {
+  key: string
+  label: string
+  count: number
+}
+
 /** 排序方式；manual 才允许拖拽改序 */
 export type TodoSort = 'manual' | 'due' | 'created' | 'title'
 

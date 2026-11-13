@@ -2,19 +2,24 @@
 /**
  * 递归任务节点：自身引用自身渲染子任务，形成树。
  *
- * 每个节点展示：自定义勾选框、标题（双击可改名）、截止时刻（可编辑 / 清除）、
- * 逾期高亮、人性化创建时间、可折叠的备注预览；操作区有「编辑备注」
- * 「加子任务」（内联输入框）与「删除」。
+ * 展示：优先级色条 + 勾选框 + 标题 + 标签 chip + 截止倒计时 + 时间/子项元信息，
+ * 悬停才浮出操作区（备注 / 加子任务 / 删除），保持列表静态时干净。
  *
- * 手动排序模式下节点可拖拽：按落点在节点高度的上 / 中 / 下三段，
- * 分别表示「插到前面」「成为子任务」「插到后面」，事件统一上抛给 TodoView。
+ * 交互：
+ *   - 勾选：对勾描边由短到长「画」出来，同时标题划线与位置一起过渡；
+ *   - 拖拽：落点按节点高度上 / 中 / 下三段，分别表示插到前面 / 成为子任务 /
+ *     插到后面；前两者画一条会展开的细指示线，中间态给虚线框 + 文字角标。
+ *
+ * 事件一律上抛给 TodoView，节点自身不碰数据。
  */
 import { computed, ref } from 'vue'
 import { ElIcon } from 'element-plus'
-import { Check, Plus, Delete, ArrowRight, EditPen, Memo, Calendar, Close } from '@element-plus/icons-vue'
+import { ArrowRight, Calendar, Close, Delete, EditPen, Memo, Plus } from '@element-plus/icons-vue'
 import type { TodoDragHint, TodoDropPosition, TodoTaskNode } from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
+import { priorityMeta } from '@/utils/todo-priority'
+import { splitTags } from '@/utils/todo-tags'
 
 const MAX_NOTE = 32 * 1024
 const NOTE_PREVIEW_LIMIT = 240
@@ -22,9 +27,13 @@ const NOTE_PREVIEW_LIMIT = 240
 const props = defineProps<{
   node: TodoTaskNode
   depth: number
+  /** 同级序号，用于列表入场错峰 */
+  index: number
   draggableEnabled: boolean
   draggingId: number | null
   dropHint: TodoDragHint | null
+  /** 刚刚被勾选完成的任务 id，用于落进「已完成」时闪一下 */
+  highlight?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -34,6 +43,7 @@ const emit = defineEmits<{
   (e: 'note', payload: { id: number; note: string }): void
   (e: 'title', payload: { id: number; title: string }): void
   (e: 'due', payload: { id: number; dueAt: number }): void
+  (e: 'tag', tag: string): void
   (e: 'drag-start', id: number): void
   (e: 'drag-hint', payload: TodoDragHint): void
   (e: 'drag-drop', payload: TodoDragHint): void
@@ -50,6 +60,12 @@ const editingTitle = ref(false)
 const titleDraft = ref('')
 const editingDue = ref(false)
 const dueDraft = ref<Date | null>(null)
+const pulse = ref(false)
+
+/** 标题里的 #标签 拆出来单独渲染成 chip，标题只留正文 */
+const parsedTitle = computed(() => splitTags(props.node.title))
+const tags = computed(() => parsedTitle.value.tags)
+const meta = computed(() => priorityMeta(props.node.priority))
 
 const noteCount = computed(() => Array.from(noteDraft.value).length)
 const noteTooLong = computed(() => noteCount.value > MAX_NOTE)
@@ -86,8 +102,11 @@ const hintPosition = computed<TodoDropPosition | null>(() =>
   props.dropHint?.id === props.node.id ? props.dropHint.position : null,
 )
 const isDragging = computed(() => props.draggingId === props.node.id)
+const isHighlighted = computed(() => props.highlight != null && props.highlight === props.node.id)
 
 function onToggle(): void {
+  pulse.value = true
+  window.setTimeout(() => (pulse.value = false), 420)
   emit('toggle', props.node.id)
 }
 
@@ -220,14 +239,14 @@ function onDragEnd(): void {
 </script>
 
 <template>
-  <div class="todo-node">
+  <div class="todo-node" :data-todo-id="node.id" :style="{ '--i': index }">
     <div
-      class="group relative flex items-start gap-2.5 rounded-lg px-2.5 py-2 transition-colors"
+      class="todo-row group"
       :class="[
-        node.done ? 'opacity-55' : '',
-        isDragging ? 'opacity-35' : '',
-        draggableEnabled && !node.done ? 'cursor-grab' : '',
-        hintPosition === 'inside' ? 'bg-brand-400/15 ring-1 ring-inset ring-brand-400/50' : 'hover:bg-c-fill-faint',
+        node.done ? 'is-done' : '',
+        isDragging ? 'is-dragging' : '',
+        isHighlighted ? 'is-just-done' : '',
+        draggableEnabled && !node.done ? 'cursor-grab active:cursor-grabbing' : '',
       ]"
       :draggable="draggableEnabled && !node.done"
       @dragstart.stop="onDragStart"
@@ -235,56 +254,75 @@ function onDragEnd(): void {
       @drop.stop="onDrop"
       @dragend.stop="onDragEnd"
     >
-      <span
-        v-if="hintPosition === 'before'"
-        class="pointer-events-none absolute -top-px left-2 right-2 h-0.5 rounded bg-brand-400"
-      />
-      <span
-        v-if="hintPosition === 'after'"
-        class="pointer-events-none absolute -bottom-px left-2 right-2 h-0.5 rounded bg-brand-400"
-      />
+      <!-- 优先级色条：静态极淡，悬停才实 -->
+      <span class="todo-rail" :class="meta.bar" aria-hidden="true" />
+
+      <!-- 三段落点：上 / 下 -> 细指示线 -->
+      <span v-if="hintPosition === 'before'" class="todo-dropline todo-dropline--top" aria-hidden="true" />
+      <span v-if="hintPosition === 'after'" class="todo-dropline todo-dropline--bottom" aria-hidden="true" />
+
+      <!-- 中段 -> 虚线框 + 角标 -->
+      <div v-if="hintPosition === 'inside'" class="todo-dropzone" aria-hidden="true">
+        <span class="todo-dropzone__label">成为子任务</span>
+      </div>
 
       <!-- 勾选框 -->
       <button
         type="button"
-        class="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-all duration-200"
-        :class="
-          node.done
-            ? 'border-emerald-400/70 bg-emerald-400/90 text-shell-950 shadow-[0_0_10px_-2px_rgba(52,211,153,0.6)]'
-            : 'border-c-border-strong text-transparent hover:border-brand-400/70 hover:bg-brand-400/10'
-        "
+        class="todo-check"
+        :class="[node.done ? 'is-done' : '', pulse ? 'is-pulse' : '']"
         :aria-pressed="node.done"
         :title="node.done ? '标记为未完成' : '标记为完成'"
         @click="onToggle"
       >
-        <el-icon v-if="node.done" :size="13"><Check /></el-icon>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3.7 8.4 6.4 11.1 12.3 4.9"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
       </button>
 
       <!-- 主体 -->
       <div class="min-w-0 flex-1">
-        <div class="flex items-baseline gap-2">
-          <el-input
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <input
             v-if="editingTitle"
             v-model="titleDraft"
-            size="small"
-            class="max-w-[420px]"
+            type="text"
             maxlength="500"
-            @keyup.enter="submitTitle"
-            @keyup.esc="cancelTitle"
+            class="todo-title-input"
+            @keydown.enter.prevent="submitTitle"
+            @keydown.esc="cancelTitle"
             @blur="submitTitle"
           />
           <span
             v-else
-            class="break-words text-[13.5px] leading-snug"
-            :class="node.done ? 'text-c-muted line-through decoration-c-muted' : 'text-c-strong'"
+            class="todo-title"
+            :class="node.done ? 'is-done' : ''"
             title="双击可改名"
             @dblclick="startEditTitle"
           >
-            {{ node.title }}
+            {{ parsedTitle.clean || node.title }}
           </span>
+
+          <span
+            v-if="node.priority >= 2"
+            class="hidden shrink-0 items-center gap-1 rounded-full bg-c-fill-faint px-1.5 py-px text-[10px] sm:inline-flex"
+            :class="meta.text"
+            :title="`${meta.label} · ${meta.hint}`"
+          >
+            <span class="h-1 w-1 rounded-full" :class="meta.dot" />
+            {{ meta.label }}
+          </span>
+
           <span
             v-if="countdown"
-            class="shrink-0 rounded-full px-1.5 py-px text-[10.5px]"
+            class="shrink-0 rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums"
             :class="countdownClass"
             :title="`截止 ${dueLabel}`"
           >
@@ -292,14 +330,21 @@ function onDragEnd(): void {
           </span>
         </div>
 
-        <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-c-placeholder">
-          <span>{{ relativeTime(node.createdAt) }}</span>
-          <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
-            完成于 {{ relativeTime(node.doneAt) }}
-          </span>
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-c-placeholder">
+          <button
+            v-for="tag in tags"
+            :key="tag"
+            type="button"
+            class="todo-tag"
+            :title="`按标签筛选 #${tag}`"
+            @click.stop="emit('tag', tag)"
+          >
+            #{{ tag }}
+          </button>
+
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors hover:bg-c-fill-faint"
+            class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors duration-150 hover:bg-c-fill"
             :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
             :title="node.dueAt ? `截止 ${dueLabel} · 点击修改` : '点击设置截止日期'"
             @click="startEditDue"
@@ -307,16 +352,18 @@ function onDragEnd(): void {
             <el-icon :size="11"><Calendar /></el-icon>
             {{ node.dueAt ? dueLabel : '设截止' }}
           </button>
-          <span
-            v-if="node.children.length"
-            class="rounded-full bg-c-fill-faint px-1.5 py-px text-[10.5px] text-c-muted"
-          >
+
+          <span>{{ relativeTime(node.createdAt) }}</span>
+          <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
+            完成于 {{ relativeTime(node.doneAt) }}
+          </span>
+          <span v-if="node.children.length" class="font-mono">
             {{ node.children.length }} 子项
           </span>
         </div>
 
         <!-- 截止日期编辑 -->
-        <div v-if="editingDue" class="mt-2 flex flex-wrap items-center gap-2">
+        <div v-if="editingDue" class="todo-editor">
           <el-date-picker
             v-model="dueDraft"
             type="datetime"
@@ -325,26 +372,26 @@ function onDragEnd(): void {
             :clearable="false"
             format="MM-DD HH:mm"
           />
-          <el-button size="small" type="primary" @click="submitDue">保存</el-button>
-          <el-button v-if="node.dueAt" size="small" @click="clearDue">清除</el-button>
-          <el-button size="small" text @click="editingDue = false">
-            <el-icon :size="13"><Close /></el-icon>
-          </el-button>
-          <span class="text-[11px] text-c-placeholder">只选日期默认 9:00</span>
+          <button type="button" class="todo-btn is-primary" @click="submitDue">保存</button>
+          <button v-if="node.dueAt" type="button" class="todo-btn" @click="clearDue">清除</button>
+          <button type="button" class="todo-btn is-ghost" title="关闭" @click="editingDue = false">
+            <el-icon :size="12"><Close /></el-icon>
+          </button>
+          <span class="text-[10.5px] text-c-placeholder">只选日期默认 9:00</span>
         </div>
 
         <!-- 内联加子任务 -->
-        <div v-if="adding" class="mt-2 flex items-center gap-2">
-          <el-icon class="shrink-0 text-c-placeholder" :size="14"><ArrowRight /></el-icon>
-          <el-input
+        <div v-if="adding" class="todo-editor">
+          <el-icon class="shrink-0 text-c-placeholder" :size="12"><ArrowRight /></el-icon>
+          <input
             v-model="subTitle"
-            size="small"
+            type="text"
             placeholder="子任务标题，回车添加"
-            class="flex-1"
-            @keyup.enter="submitSub"
-            @blur="cancelSub"
+            class="todo-inline-input"
+            @keydown.enter.prevent="submitSub"
+            @keydown.esc="cancelSub"
           />
-          <el-button size="small" type="primary" @click="submitSub">添加</el-button>
+          <button type="button" class="todo-btn is-primary" @click="submitSub">添加</button>
         </div>
 
         <!-- 备注预览（长文默认折叠） -->
@@ -352,7 +399,7 @@ function onDragEnd(): void {
           v-if="!editingNote && node.note"
           class="mt-1.5 flex items-start gap-1.5 rounded-md bg-c-fill-faint px-2 py-1.5 text-[12px] text-c-muted"
         >
-          <el-icon class="mt-px shrink-0 text-brand-300/80" :size="13"><Memo /></el-icon>
+          <el-icon class="mt-px shrink-0 text-brand-300/80" :size="12"><Memo /></el-icon>
           <div class="min-w-0 flex-1">
             <span class="whitespace-pre-wrap break-words leading-snug">{{ notePreview }}</span>
             <button
@@ -368,77 +415,470 @@ function onDragEnd(): void {
 
         <!-- 内联编辑备注 -->
         <div v-if="editingNote" class="mt-2 space-y-1.5">
-          <el-input
+          <textarea
             v-model="noteDraft"
-            type="textarea"
-            :rows="3"
-            resize="vertical"
+            rows="3"
+            class="todo-textarea"
             placeholder="写点备注…（最多 32K 字）"
           />
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px]" :class="noteTooLong ? 'text-rose-400' : 'text-c-placeholder'">
+            <span class="text-[10.5px]" :class="noteTooLong ? 'text-rose-400' : 'text-c-placeholder'">
               {{ noteCount }} / {{ MAX_NOTE }} 字<span v-if="noteTooLong"> · 已超限</span>
             </span>
-            <div class="flex items-center gap-2">
-              <el-button size="small" @click="cancelNote">取消</el-button>
-              <el-button size="small" type="primary" :disabled="noteTooLong" @click="submitNote">
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="todo-btn" @click="cancelNote">取消</button>
+              <button
+                type="button"
+                class="todo-btn is-primary"
+                :disabled="noteTooLong"
+                @click="submitNote"
+              >
                 保存
-              </el-button>
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 操作 -->
-      <div
-        class="flex shrink-0 items-center gap-1 self-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
-      >
-        <el-button
-          text
-          size="small"
-          class="!px-1.5"
-          :class="node.note ? '!text-brand-300' : ''"
+      <!-- 操作区：悬停 / 聚焦时才浮出 -->
+      <div class="todo-actions">
+        <button
+          type="button"
+          class="todo-icon"
+          :class="node.note ? 'text-brand-300' : ''"
           :title="node.note ? '编辑备注' : '添加备注'"
           @click="startEditNote"
         >
-          <el-icon :size="15"><EditPen /></el-icon>
-        </el-button>
-        <el-button text size="small" class="!px-1.5" title="添加子任务" @click="startAdd">
-          <el-icon :size="15"><Plus /></el-icon>
-        </el-button>
-        <el-button
-          text
-          size="small"
-          class="!px-1.5 !text-rose-300/80 hover:!text-rose-300"
+          <el-icon :size="14"><EditPen /></el-icon>
+        </button>
+        <button type="button" class="todo-icon" title="添加子任务" @click="startAdd">
+          <el-icon :size="14"><Plus /></el-icon>
+        </button>
+        <button
+          type="button"
+          class="todo-icon is-danger"
           title="删除任务及其子任务"
           @click="onRemove"
         >
-          <el-icon :size="15"><Delete /></el-icon>
-        </el-button>
+          <el-icon :size="14"><Delete /></el-icon>
+        </button>
       </div>
     </div>
 
     <!-- 子孙（递归） -->
-    <div v-if="node.children.length" class="ml-[14px] border-l border-c-border-soft pl-1">
+    <TransitionGroup
+      v-if="node.children.length"
+      name="todo"
+      tag="div"
+      class="todo-children"
+    >
       <TodoNode
-        v-for="child in node.children"
+        v-for="(child, ci) in node.children"
         :key="child.id"
         :node="child"
+        :index="ci"
         :depth="depth + 1"
         :draggable-enabled="draggableEnabled"
         :dragging-id="draggingId"
         :drop-hint="dropHint"
+        :highlight="highlight"
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
         @remove="(id) => emit('remove', id)"
         @note="(p) => emit('note', p)"
         @title="(p) => emit('title', p)"
         @due="(p) => emit('due', p)"
+        @tag="(t) => emit('tag', t)"
         @drag-start="(id) => emit('drag-start', id)"
         @drag-hint="(p) => emit('drag-hint', p)"
         @drag-drop="(p) => emit('drag-drop', p)"
         @drag-end="() => emit('drag-end')"
       />
-    </div>
+    </TransitionGroup>
   </div>
 </template>
+
+<!-- 非 scoped：递归子节点与 TransitionGroup 的过渡类都要命中，统一用 todo- 前缀隔离 -->
+<style>
+/* ----- 行 ----- */
+.todo-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 7px;
+  padding: 7px 10px 7px 12px;
+  transition:
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-row:hover {
+  background: var(--c-surface-2);
+  box-shadow:
+    inset 0 0 0 1px var(--c-border),
+    0 0 22px -16px rgb(var(--ac-brand-400) / 0.9);
+}
+.todo-row.is-dragging {
+  opacity: 0.38;
+}
+.todo-row.is-dragging:hover {
+  box-shadow: none;
+}
+
+/* ----- 优先级色条 ----- */
+.todo-rail {
+  position: absolute;
+  left: 1px;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 99px;
+  opacity: 0.26;
+  transition: opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-row:hover .todo-rail {
+  opacity: 1;
+}
+
+/* ----- 拖拽落点 ----- */
+.todo-dropline {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 99px;
+  background: rgb(var(--ac-brand-400));
+  transform-origin: left center;
+  animation: todo-dropline-in 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.todo-dropline::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: inherit;
+  transform: translate(-50%, -50%);
+}
+.todo-dropline--top {
+  top: -1px;
+}
+.todo-dropline--bottom {
+  bottom: -1px;
+}
+@keyframes todo-dropline-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.todo-dropzone {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  border: 1px dashed rgb(var(--ac-brand-400) / 0.65);
+  background: rgb(var(--ac-brand-400) / 0.07);
+  pointer-events: none;
+  animation: todo-fade-in 120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.todo-dropzone__label {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 4px;
+  background: rgb(var(--ac-brand-400));
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 500;
+  color: #1a1206;
+}
+@keyframes todo-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ----- 勾选框：对勾描边动画 ----- */
+.todo-check {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  height: 17px;
+  width: 17px;
+  border-radius: 5px;
+  border: 1px solid var(--c-border-strong);
+  color: transparent;
+  transition:
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 120ms linear;
+}
+.todo-check svg {
+  height: 12px;
+  width: 12px;
+}
+.todo-check svg path {
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+  transition: stroke-dashoffset 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-check:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.7);
+  background: rgb(var(--ac-brand-400) / 0.08);
+}
+.todo-check.is-done {
+  border-color: rgb(var(--ac-emerald-400) / 0.75);
+  background: rgb(var(--ac-emerald-400) / 0.92);
+  color: #04150f;
+  box-shadow: 0 0 12px -4px rgb(var(--ac-emerald-400) / 0.7);
+}
+.todo-check.is-done svg path {
+  stroke-dashoffset: 0;
+}
+.todo-check.is-pulse::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 9px;
+  border: 1px solid rgb(var(--ac-emerald-400) / 0.55);
+  animation: todo-check-pulse 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes todo-check-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+/* ----- 标题：划线由左向右长出 ----- */
+.todo-title {
+  position: relative;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--c-strong);
+  word-break: break-word;
+  transition: color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-title::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 55%;
+  height: 1px;
+  width: 0;
+  background: currentColor;
+  opacity: 0.7;
+  transition: width 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-title.is-done {
+  color: var(--c-muted);
+}
+.todo-title.is-done::after {
+  width: 100%;
+}
+
+.todo-title-input {
+  min-width: 0;
+  flex: 1;
+  max-width: 460px;
+  border-radius: 5px;
+  border: 1px solid rgb(var(--ac-brand-400) / 0.5);
+  background: var(--c-surface-2);
+  padding: 2px 6px;
+  font-size: 13.5px;
+  color: var(--c-strong);
+  outline: none;
+}
+
+.todo-tag {
+  border-radius: 999px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  line-height: 16px;
+  background: rgb(var(--ac-sky-300) / 0.1);
+  color: rgb(var(--ac-sky-300));
+  transition: background-color 140ms ease;
+}
+.todo-tag:hover {
+  background: rgb(var(--ac-sky-300) / 0.2);
+}
+
+/* ----- 操作区 ----- */
+.todo-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  opacity: 0;
+  transform: translateX(4px);
+  transition:
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-row:hover .todo-actions,
+.todo-row:focus-within .todo-actions {
+  opacity: 1;
+  transform: none;
+}
+.todo-icon {
+  display: flex;
+  height: 22px;
+  width: 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.todo-icon:hover {
+  background: var(--c-fill);
+  color: var(--c-strong);
+}
+.todo-icon.is-danger:hover {
+  background: rgb(var(--ac-rose-400) / 0.14);
+  color: rgb(var(--ac-rose-300));
+}
+
+/* ----- 内联编辑器 ----- */
+.todo-editor {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.todo-inline-input {
+  min-width: 0;
+  flex: 1;
+  border-radius: 5px;
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  padding: 3px 7px;
+  font-size: 12px;
+  color: var(--c-strong);
+  outline: none;
+}
+.todo-inline-input:focus {
+  border-color: rgb(var(--ac-brand-400) / 0.6);
+}
+.todo-textarea {
+  width: 100%;
+  resize: vertical;
+  border-radius: 6px;
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--c-strong);
+  outline: none;
+}
+.todo-textarea:focus {
+  border-color: rgb(var(--ac-brand-400) / 0.6);
+}
+.todo-btn {
+  border-radius: 5px;
+  border: 1px solid var(--c-border);
+  padding: 2px 9px;
+  font-size: 11.5px;
+  color: var(--c-secondary);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.todo-btn:hover {
+  background: var(--c-fill);
+}
+.todo-btn.is-primary {
+  border-color: rgb(var(--ac-brand-400) / 0.55);
+  background: rgb(var(--ac-brand-400) / 0.95);
+  color: #1a1206;
+}
+.todo-btn.is-primary:hover {
+  background: rgb(var(--ac-brand-400));
+}
+.todo-btn.is-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.todo-btn.is-ghost {
+  border-color: transparent;
+  color: var(--c-placeholder);
+}
+
+/* ----- 子节点缩进 ----- */
+.todo-children {
+  position: relative;
+  margin-left: 19px;
+  padding-left: 6px;
+  border-left: 1px solid var(--c-border-soft);
+}
+
+/* ----- 完成落位高亮 ----- */
+.todo-row.is-just-done {
+  animation: todo-just-done 1600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes todo-just-done {
+  0% {
+    background: rgb(var(--ac-emerald-400) / 0.14);
+    box-shadow: inset 0 0 0 1px rgb(var(--ac-emerald-400) / 0.45);
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
+  }
+}
+
+/* ----- 列表进出 / 回流 ----- */
+/* 离场行走绝对定位（保留静态位置），兄弟节点立刻腾出空间并由 .todo-move 补间，
+   否则要等 120ms 离场结束后整列「跳」一下 */
+.todo-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-move {
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-enter-active {
+  transition:
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.todo-leave-to {
+  opacity: 0;
+  transform: scale(0.985);
+}
+</style>

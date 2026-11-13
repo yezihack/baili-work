@@ -1,20 +1,55 @@
 /**
  * 快速录入的自然语言解析（纯前端规则，不依赖 AI，浏览器预览模式同样可用）。
  *
- * 本次范围只解析「日期 + 时间」，产出一个 unix 秒的 dueAt 交给后端落库。
- * #标签 / !优先级 / 每周 等本次没有对应字段，原样保留在标题里，
- * 等以后做了标签、优先级、重复任务再接，不会悄悄丢用户输入。
+ * 解析三类片段，解析成功就从标题里摘掉，交给后端对应字段落库：
+ *   - 日期 / 时间 → unix 秒 dueAt（只给日期默认 9:00，与「提前 10 分钟提醒」配套）
+ *   - #标签      → 标签数组（随标题一起存，见 utils/todo-tags）
+ *   - !优先级    → 1 练气期 / 2 结丹期 / 3 元婴期（!、!!、!!! 或 !低/!中/!高、!1..!3）
  *
- * 只给日期不给时刻时默认当天 9:00（与到点提醒的「提前 10 分钟」配套）。
+ * 解析不出来的内容一律原样留在标题里，不会悄悄丢用户输入。
  */
+import type { TodoPriority } from '@/types/todo'
+
+import { extractTags, stripTags } from '@/utils/todo-tags'
 
 export interface ParsedQuickAdd {
-  /** 去掉日期时间片段后的标题 */
+  /** 去掉日期时间 / 标签 / 优先级片段后的标题 */
   title: string
   /** 截止时刻（unix 秒）；0 表示没解析出日期或时间 */
   dueAt: number
   /** 给输入框下方看的解析预览，如「明天 15:00」 */
   hint: string
+  /** 解析出的标签（不含 #） */
+  tags: string[]
+  /** 解析出的优先级；null 表示没说，由调用方决定默认值 */
+  priority: TodoPriority | null
+}
+
+/** 优先级记号的字面量映射：! 越多越高，也支持中文与数字写法 */
+const PRIORITY_TOKENS: Record<string, TodoPriority> = {
+  '!': 1,
+  '!!': 2,
+  '!!!': 3,
+  '!低': 1,
+  '!中': 2,
+  '!高': 3,
+  '!1': 1,
+  '!2': 2,
+  '!3': 3,
+}
+
+interface PriorityMatch {
+  level: TodoPriority
+  raw: string
+}
+
+/** 只认「独立成词」的感叹号记号，避免吃掉「完成!」这种正常标点 */
+function extractPriority(text: string): PriorityMatch | null {
+  const m = /(^|\s)(!{1,3}|!\s?(?:低|中|高|[1-3]))(?=\s|$)/u.exec(text)
+  if (!m) return null
+  const token = m[2].replace(/\s+/g, '')
+  const level = PRIORITY_TOKENS[token]
+  return level ? { level, raw: m[2] } : null
 }
 
 interface TimeMatch {
@@ -181,6 +216,13 @@ function buildDue(
 /** 解析快速录入文本；解析失败的部分原样留在标题里。 */
 export function parseQuickAdd(input: string, now: Date = new Date()): ParsedQuickAdd {
   let text = input.trim()
+
+  const priorityMatch = extractPriority(text)
+  if (priorityMatch) text = text.replace(priorityMatch.raw, ' ')
+
+  const tags = extractTags(text)
+  if (tags.length) text = stripTags(text)
+
   const time = extractTime(text)
   if (time) text = text.replace(time.raw, ' ')
   const date = extractDate(text)
@@ -188,12 +230,18 @@ export function parseQuickAdd(input: string, now: Date = new Date()): ParsedQuic
 
   const due = buildDue(now, date, time)
   const title = text.replace(/\s+/g, ' ').trim()
-  if (!due) {
-    return { title, dueAt: 0, hint: '' }
+  const base: ParsedQuickAdd = {
+    title,
+    dueAt: 0,
+    hint: '',
+    tags,
+    priority: priorityMatch?.level ?? null,
   }
+  if (!due) return base
+
   const dayLabel = date?.label ?? (time ? '下一个该时刻' : '')
   return {
-    title,
+    ...base,
     dueAt: Math.floor(due.getTime() / 1000),
     hint: `${dayLabel} ${pad(due.getHours())}:${pad(due.getMinutes())}`.trim(),
   }

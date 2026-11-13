@@ -2,20 +2,26 @@
 /**
  * TODO · 新增页。
  *
- * 快速录入框支持自然语言日期（「明天下午3点交周报」→ 自动带上截止时刻）；
- * 列表可按「今天 / 即将 / 逾期 / 无日期」分区、搜索、排序，手动排序模式下
- * 还能拖拽改序与改父节点。统计在独立的「统计」页。
+ * 版面自上而下三层，越往下越「重」（表面亮度逐层抬升）：
+ *   1. 顶部状态条：完成率环 + 三个会滚动的计数，只读，不抢注意力；
+ *   2. 快速录入条：自然语言（日期 / #标签 / !优先级）边打边解析；
+ *   3. 任务面板：分区标签、搜索、排序、标签筛选、树形列表与已完成折叠区。
  *
- * 写操作由 Go 侧广播 todo:updated，本页与统计页据此刷新，不再 15 秒轮询。
+ * 动效一律由用户动作触发（切分区、勾选、拖拽、提交），不做常驻自播动画；
+ * 列表入场错峰只在「切换分区 / 排序 / 标签」这类主动操作后发生一次。
+ *
+ * 写操作由 Go 侧广播 todo:updated，本页与统计页据此刷新，不再轮询。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Refresh, List, ArrowRight, Search } from '@element-plus/icons-vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowRight, List, Refresh, Search } from '@element-plus/icons-vue'
+import TodoComposer from '@/components/todo/TodoComposer.vue'
+import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
-import EChart from '@/components/workbench/EChart.vue'
-import type { EChartsCoreOption } from 'echarts/core'
+import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
 import {
   addTask,
+  addTaskWithPriority,
   buildTree,
   deleteTask,
   flattenReorderItems,
@@ -28,11 +34,13 @@ import {
   subscribeTodoEvents,
   toggleTask,
 } from '@/api/todo'
-import { parseQuickAdd } from '@/utils/todo-nlp'
-import { useChartColors } from '@/utils/chartColors'
+import { useCountUp } from '@/utils/animate'
+import { hasTag, splitTags } from '@/utils/todo-tags'
 import type {
   TodoBucket,
   TodoDragHint,
+  TodoFilterTab,
+  TodoPriority,
   TodoReminder,
   TodoSort,
   TodoTask,
@@ -40,8 +48,6 @@ import type {
 } from '@/types/todo'
 
 const tasks = ref<TodoTaskNode[]>([])
-const colors = useChartColors()
-const newTitle = ref('')
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
@@ -49,11 +55,21 @@ const showDone = ref(false)
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
 const sortBy = ref<TodoSort>('manual')
+const tagFilter = ref<string | null>(null)
 const matchedIds = ref<Set<number> | null>(null)
 const reminder = ref<TodoReminder | null>(null)
 
 const draggingId = ref<number | null>(null)
 const dropHint = ref<TodoDragHint | null>(null)
+const justDoneId = ref<number | null>(null)
+const doneFlash = ref(false)
+
+/** 列表入场错峰开关：只在主动切换筛选后打开一小会儿 */
+const staggering = ref(false)
+
+const searchEl = ref<HTMLInputElement | null>(null)
+const listEl = ref<HTMLElement | null>(null)
+const composerEl = ref<InstanceType<typeof TodoComposer> | null>(null)
 
 const buckets: Array<{ key: TodoBucket; label: string }> = [
   { key: 'all', label: '全部' },
@@ -63,8 +79,16 @@ const buckets: Array<{ key: TodoBucket; label: string }> = [
   { key: 'none', label: '无日期' },
 ]
 
-const quickParsed = computed(() => parseQuickAdd(newTitle.value))
-const draggableEnabled = computed(() => sortBy.value === 'manual' && matchedIds.value === null)
+const sortOptions: Array<{ value: TodoSort; label: string }> = [
+  { value: 'manual', label: '手动排序' },
+  { value: 'due', label: '按截止' },
+  { value: 'created', label: '按创建' },
+  { value: 'title', label: '按标题' },
+]
+
+const draggableEnabled = computed(
+  () => sortBy.value === 'manual' && matchedIds.value === null && tagFilter.value === null,
+)
 
 function pruneDone(node: TodoTaskNode): TodoTaskNode {
   return { ...node, children: node.children.filter((c) => !c.done).map(pruneDone) }
@@ -88,24 +112,68 @@ function filterTree(nodes: TodoTaskNode[], ids: Set<number>): TodoTaskNode[] {
   return walk(nodes)
 }
 
+/** 标签筛选同样保留祖先链，保证树不断层 */
+function filterByTag(nodes: TodoTaskNode[], tag: string): TodoTaskNode[] {
+  const keep = (n: TodoTaskNode): boolean => hasTag(n.title, tag) || n.children.some(keep)
+  const walk = (arr: TodoTaskNode[]): TodoTaskNode[] =>
+    arr
+      .filter(keep)
+      .map((n) => ({ ...n, children: hasTag(n.title, tag) ? n.children : walk(n.children) }))
+  return walk(nodes)
+}
+
 const pruned = computed(() => tasks.value.filter((n) => !n.done).map(pruneDone))
-const activeTasks = computed(() => {
+
+/** 搜索 / 标签筛选后的全集（分区计数也基于它，保证数字和列表一致） */
+const baseTasks = computed(() => {
   let list = pruned.value
   if (matchedIds.value) list = filterTree(list, matchedIds.value)
-  if (bucket.value !== 'all') list = list.filter((n) => bucketOf(n) === bucket.value)
+  if (tagFilter.value) list = filterByTag(list, tagFilter.value)
   return list
 })
-const doneTasks = computed(() => tasks.value.filter((n) => n.done))
+
+const activeTasks = computed(() =>
+  bucket.value === 'all' ? baseTasks.value : baseTasks.value.filter((n) => bucketOf(n) === bucket.value),
+)
+
+const doneTasks = computed(() => {
+  let list = tasks.value.filter((n) => n.done)
+  if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
+  if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
+  return list
+})
+
 const bucketCounts = computed(() => {
   const counts: Record<TodoBucket, number> = { all: 0, today: 0, soon: 0, overdue: 0, none: 0 }
-  counts.all = pruned.value.length
-  pruned.value.forEach((n) => counts[bucketOf(n)]++)
+  counts.all = baseTasks.value.length
+  baseTasks.value.forEach((n) => counts[bucketOf(n)]++)
   return counts
 })
 
+const tabDefs = computed<TodoFilterTab[]>(() =>
+  buckets.map((b) => ({ key: b.key, label: b.label, count: bucketCounts.value[b.key] })),
+)
+
+/** 未完成任务里出现过的标签，按出现次数排序 */
+const allTags = computed(() => {
+  const map = new Map<string, { tag: string; count: number }>()
+  const walk = (nodes: TodoTaskNode[]): void => {
+    for (const n of nodes) {
+      splitTags(n.title).tags.forEach((tag) => {
+        const key = tag.toLowerCase()
+        const hit = map.get(key)
+        if (hit) hit.count++
+        else map.set(key, { tag, count: 1 })
+      })
+      walk(n.children)
+    }
+  }
+  walk(pruned.value)
+  return [...map.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+})
+
 // ---------------------------------------------------------------------------
-// 顶部状态概览：未完成 / 今日待办（含逾期）/ 已完成 + 完成率环形图。
-// 直接基于已加载的 tasks（事件驱动刷新），不额外请求后端。
+// 顶部状态：未完成 / 今日待办（含逾期）/ 已完成 + 完成率环
 // ---------------------------------------------------------------------------
 function dueTodayOrOverdue(t: TodoTask): boolean {
   if (!t.dueAt) return false
@@ -136,30 +204,19 @@ const status = computed(() => {
   return { total, done, unfinished, today, rate }
 })
 
-const progressOption = computed<EChartsCoreOption | null>(() => {
-  const s = status.value
-  return {
-    backgroundColor: 'transparent',
-    series: [
-      {
-        type: 'pie',
-        radius: ['68%', '92%'],
-        center: ['50%', '50%'],
-        silent: true,
-        label: { show: false },
-        labelLine: { show: false },
-        data: [
-          { value: s.done, itemStyle: { color: colors.value.emerald } },
-          {
-            value: Math.max(0, s.total - s.done),
-            itemStyle: { color: 'rgba(255,255,255,0.08)' },
-          },
-        ],
-      },
-    ],
-  }
-})
+const unfinishedShown = useCountUp(computed(() => status.value.unfinished))
+const todayShown = useCountUp(computed(() => status.value.today))
+const doneShown = useCountUp(computed(() => status.value.done))
 
+const stats = computed(() => [
+  { key: 'unfinished', label: '未完成', value: unfinishedShown.value, cls: 'text-c-strong' },
+  { key: 'today', label: '今日', value: todayShown.value, cls: 'text-amber-300' },
+  { key: 'done', label: '已完成', value: doneShown.value, cls: 'text-emerald-300' },
+])
+
+// ---------------------------------------------------------------------------
+// 数据
+// ---------------------------------------------------------------------------
 async function refresh(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -172,13 +229,11 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function addRoot(): Promise<void> {
-  const parsed = parseQuickAdd(newTitle.value)
-  if (!parsed.title) return
+async function onAdd(payload: { title: string; dueAt: number; priority: TodoPriority }): Promise<void> {
   try {
-    await addTask(parsed.title, 0, parsed.dueAt)
-    newTitle.value = ''
+    await addTaskWithPriority(payload.title, payload.priority, 0, payload.dueAt)
     await refresh()
+    if (bucket.value !== 'all') bucket.value = 'all'
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '新增失败')
   }
@@ -193,10 +248,40 @@ async function onAddSub(payload: { parentId: number; title: string }): Promise<v
   }
 }
 
+function findNode(nodes: TodoTaskNode[], id: number): TodoTaskNode | null {
+  for (const n of nodes) {
+    if (n.id === id) return n
+    const found = findNode(n.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+/** 勾选完成后把任务「送」进已完成区：展开分组、闪一下行、计数滚动，并滚到可见处 */
+function markJustDone(id: number): void {
+  justDoneId.value = id
+  showDone.value = true
+  doneFlash.value = true
+  window.setTimeout(() => (doneFlash.value = false), 900)
+  window.setTimeout(() => {
+    if (justDoneId.value === id) justDoneId.value = null
+  }, 1700)
+  void nextTick(() => {
+    window.setTimeout(() => {
+      listEl.value
+        ?.querySelector<HTMLElement>(`[data-todo-id="${id}"]`)
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }, 200)
+  })
+}
+
 async function onToggle(id: number): Promise<void> {
+  const node = findNode(tasks.value, id)
+  const becomingDone = Boolean(node && !node.done)
   try {
     await toggleTask(id)
     await refresh()
+    if (becomingDone) markJustDone(id)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '操作失败')
   }
@@ -248,8 +333,12 @@ async function onDue(payload: { id: number; dueAt: number }): Promise<void> {
   }
 }
 
+function onTag(tag: string): void {
+  tagFilter.value = tagFilter.value === tag ? null : tag
+}
+
 // ---------------------------------------------------------------------------
-// 搜索（后端带条件查询，前端保留匹配节点及其祖先链，保证树不断层）
+// 搜索（后端带条件查询，前端保留匹配节点及其祖先链）
 // ---------------------------------------------------------------------------
 let searchTimer: number | undefined
 watch(keyword, (value) => {
@@ -269,6 +358,21 @@ watch(keyword, (value) => {
   }, 250)
 })
 
+// ---------------------------------------------------------------------------
+// 入场错峰：切换分区 / 排序 / 标签后，让列表「刷」一次错峰淡入
+// ---------------------------------------------------------------------------
+let staggerTimer: number | undefined
+function kickStagger(): void {
+  if (staggerTimer) window.clearTimeout(staggerTimer)
+  justDoneId.value = null
+  staggering.value = false
+  staggerTimer = window.setTimeout(() => {
+    staggering.value = true
+    staggerTimer = window.setTimeout(() => (staggering.value = false), 640)
+  }, 20)
+}
+
+watch([bucket, sortBy, tagFilter], () => kickStagger())
 watch(sortBy, () => void refresh())
 
 // ---------------------------------------------------------------------------
@@ -276,15 +380,6 @@ watch(sortBy, () => void refresh())
 // ---------------------------------------------------------------------------
 function cloneNode(n: TodoTaskNode): TodoTaskNode {
   return { ...n, children: n.children.map(cloneNode) }
-}
-
-function findNode(nodes: TodoTaskNode[], id: number): TodoTaskNode | null {
-  for (const n of nodes) {
-    if (n.id === id) return n
-    const found = findNode(n.children, id)
-    if (found) return found
-  }
-  return null
 }
 
 function containsId(node: TodoTaskNode, id: number): boolean {
@@ -365,7 +460,7 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 事件驱动刷新 + 到点提醒
+// 事件驱动刷新 + 到点提醒 + 快捷键
 // ---------------------------------------------------------------------------
 function onRemind(payload: TodoReminder): void {
   reminder.value = payload
@@ -377,248 +472,305 @@ function onRemind(payload: TodoReminder): void {
 }
 
 let unsubscribe: (() => void) | undefined
+
 function onVisible(): void {
   if (document.visibilityState !== 'hidden') void refresh()
 }
 
-onMounted(() => {
-  void refresh()
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+}
+
+/** 「/」聚焦搜索、「n」聚焦新增，键盘党不用摸鼠标 */
+function onHotkey(e: KeyboardEvent): void {
+  if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
+  if (e.key === '/') {
+    e.preventDefault()
+    searchEl.value?.focus()
+  } else if (e.key === 'n') {
+    e.preventDefault()
+    composerEl.value?.focus()
+  }
+}
+
+onMounted(async () => {
+  await refresh()
+  kickStagger()
   unsubscribe = subscribeTodoEvents({
     onUpdated: () => void refresh(),
     onRemind,
   })
   document.addEventListener('visibilitychange', onVisible)
+  document.addEventListener('keydown', onHotkey)
 })
+
 onBeforeUnmount(() => {
   unsubscribe?.()
   document.removeEventListener('visibilitychange', onVisible)
+  document.removeEventListener('keydown', onHotkey)
   if (searchTimer) window.clearTimeout(searchTimer)
+  if (staggerTimer) window.clearTimeout(staggerTimer)
 })
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
-      <div class="flex items-center justify-between gap-3">
-        <div>
-          <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">新增</h1>
-          <p class="mt-0.5 text-[11px] text-c-placeholder">
-            自然语言快速录入 · 按日期分区 · 手动排序可拖拽 · 到点提醒
-          </p>
+    <!-- 状态条 -->
+    <header
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft px-6 py-2.5"
+    >
+      <div class="min-w-0">
+        <div class="flex items-baseline gap-2">
+          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">新增任务</h1>
+          <span class="truncate text-[11px] text-c-placeholder">
+            自然语言录入 · 按日期分区 · 手动拖拽 · 到点提醒
+          </span>
         </div>
-        <el-button size="small" :loading="loading" @click="refresh">
-          <el-icon class="mr-1"><Refresh /></el-icon>
-          刷新
-        </el-button>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-3">
+        <div class="flex items-center gap-2.5">
+          <TodoProgressRing :value="status.rate" :size="34" />
+          <div class="flex items-center">
+            <div
+              v-for="item in stats"
+              :key="item.key"
+              class="border-l border-c-border-soft px-3 first:border-l-0 first:pl-0"
+            >
+              <div class="font-mono text-[14px] font-semibold leading-none tabular-nums" :class="item.cls">
+                {{ item.value }}
+              </div>
+              <div class="mt-1 text-[10px] text-c-placeholder">{{ item.label }}</div>
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="todo-header-btn"
+          :class="loading ? 'is-busy' : ''"
+          title="刷新"
+          @click="refresh"
+        >
+          <el-icon :size="13"><Refresh /></el-icon>
+        </button>
       </div>
     </header>
 
     <el-alert v-if="error" type="error" :closable="false" :title="error" class="m-4 mb-0" />
 
-    <div
-      v-if="reminder"
-      class="mx-6 mt-3 flex shrink-0 items-center justify-between gap-3 rounded-lg border border-brand-400/30 bg-brand-400/10 px-4 py-2 text-[12px] text-brand-100"
-    >
-      <span>
-        <strong class="font-medium">待办提醒：</strong>
-        {{ reminder.overdue ? '已逾期' : '即将到期' }} · {{ reminder.title }}
-      </span>
-      <div class="flex items-center gap-2">
-        <button
-          type="button"
-          class="rounded px-2 py-0.5 text-[11px] hover:bg-c-fill"
-          @click="bucket = reminder?.overdue ? 'overdue' : 'today'"
-        >
-          查看
-        </button>
-        <button
-          type="button"
-          class="rounded px-2 py-0.5 text-[11px] hover:bg-c-fill"
-          @click="reminder = null"
-        >
-          关闭
-        </button>
-      </div>
-    </div>
-
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
-      <div class="mx-auto flex min-h-0 w-full max-w-[880px] flex-1 flex-col gap-4">
-        <!-- 状态概览：未完成 / 今日待办 / 已完成 + 完成率环形图 -->
-        <div class="wb-panel flex shrink-0 items-center gap-4 px-5 py-4">
-          <div class="grid flex-1 grid-cols-3 gap-3">
-            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
-              <div class="font-mono text-2xl font-semibold leading-none text-rose-300">{{ status.unfinished }}</div>
-              <div class="mt-1.5 text-[11px] text-c-muted">未完成</div>
-            </div>
-            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
-              <div class="font-mono text-2xl font-semibold leading-none text-amber-300">{{ status.today }}</div>
-              <div class="mt-1.5 text-[11px] text-c-muted">今日待办 · 含逾期</div>
-            </div>
-            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
-              <div class="font-mono text-2xl font-semibold leading-none text-emerald-300">{{ status.done }}</div>
-              <div class="mt-1.5 text-[11px] text-c-muted">已完成</div>
-            </div>
-          </div>
-          <div class="relative h-[88px] w-[88px] shrink-0">
-            <EChart v-if="progressOption" :option="progressOption" class="h-full w-full" />
-            <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-              <div class="font-mono text-lg font-bold leading-none text-c-strong">{{ status.rate }}%</div>
-              <div class="mt-0.5 text-[10px] text-c-placeholder">完成率</div>
-            </div>
-          </div>
-        </div>
-
+      <div class="mx-auto flex min-h-0 w-full max-w-[920px] flex-1 flex-col gap-3">
         <!-- 快速录入 -->
-        <div class="wb-panel relative shrink-0 overflow-hidden px-5 py-5">
-          <div
-            class="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-brand-500/20 blur-3xl"
-          />
-          <p class="wb-label mb-2">新增任务</p>
-          <div class="flex items-center gap-2.5">
-            <el-input
-              v-model="newTitle"
-              size="large"
-              placeholder="如：明天下午3点交周报 #工作，回车即可添加…"
-              class="todo-add-input flex-1"
-              @keyup.enter="addRoot"
+        <TodoComposer ref="composerEl" :busy="loading" @submit="onAdd" />
+
+        <!-- 提醒条 -->
+        <div
+          v-if="reminder"
+          class="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-brand-400/25 bg-brand-400/[0.07] px-3 py-1.5 text-[11.5px] text-brand-200"
+        >
+          <span class="min-w-0 truncate">
+            <span class="font-medium">待办提醒 ·</span>
+            {{ reminder.overdue ? '已逾期' : '即将到期' }} · {{ reminder.title }}
+          </span>
+          <div class="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              class="rounded px-1.5 py-0.5 transition-colors hover:bg-c-fill"
+              @click="bucket = reminder?.overdue ? 'overdue' : 'today'"
             >
-              <template #prefix>
-                <el-icon class="text-c-placeholder"><Plus /></el-icon>
-              </template>
-            </el-input>
-            <el-button type="primary" size="large" :disabled="!quickParsed.title" @click="addRoot">
-              添加
-            </el-button>
+              查看
+            </button>
+            <button
+              type="button"
+              class="rounded px-1.5 py-0.5 transition-colors hover:bg-c-fill"
+              @click="reminder = null"
+            >
+              关闭
+            </button>
           </div>
-          <p class="mt-2 text-[11px] text-c-placeholder">
-            <span v-if="quickParsed.hint" class="text-brand-300/90">
-              识别到截止：{{ quickParsed.hint }} · 保存为「{{ quickParsed.title }}」
-            </span>
-            <span v-else>
-              支持「明天 / 下周三 / 11月20日 / 下午3点」等日期时间；标签与优先级暂原样保留
-            </span>
-          </p>
         </div>
 
-        <!-- 任务列表 -->
-        <div class="wb-panel flex min-h-0 flex-1 flex-col">
-          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-c-border-soft px-4 py-2.5">
-            <h2 class="wb-section-title">任务列表</h2>
-            <span class="text-[11px] text-c-placeholder">{{ tasks.length }} 个根任务</span>
-          </div>
-
+        <!-- 任务面板 -->
+        <div class="wb-panel flex min-h-0 flex-1 flex-col overflow-hidden">
           <!-- 工具条 -->
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
-            <el-input
-              v-model="keyword"
-              size="small"
-              clearable
-              placeholder="搜索标题 / 备注"
-              class="w-[190px]"
-            >
-              <template #prefix>
-                <el-icon class="text-c-placeholder"><Search /></el-icon>
-              </template>
-            </el-input>
-            <div class="flex flex-wrap items-center gap-1">
-              <button
-                v-for="b in buckets"
-                :key="b.key"
-                type="button"
-                class="rounded-md px-2 py-1 text-[11px] transition-colors"
-                :class="
-                  bucket === b.key
-                    ? 'bg-brand-400/15 text-brand-200'
-                    : 'text-c-placeholder hover:bg-c-fill-faint hover:text-c-secondary'
-                "
-                @click="bucket = b.key"
-              >
-                {{ b.label }} <span class="opacity-70">{{ bucketCounts[b.key] }}</span>
-              </button>
+          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-3 py-2">
+            <TodoFilterTabs
+              :model-value="bucket"
+              :tabs="tabDefs"
+              @update:model-value="(v) => (bucket = v as TodoBucket)"
+            />
+
+            <div class="ml-auto flex items-center gap-2">
+              <label class="todo-search">
+                <el-icon :size="11" class="shrink-0 text-c-placeholder"><Search /></el-icon>
+                <input
+                  ref="searchEl"
+                  v-model="keyword"
+                  type="text"
+                  spellcheck="false"
+                  placeholder="搜索标题 / 备注"
+                  class="min-w-0 flex-1 bg-transparent text-[11.5px] text-c-strong outline-none placeholder:text-c-placeholder"
+                  @keydown.esc="keyword = ''"
+                />
+                <kbd v-if="!keyword" class="todo-kbd">/</kbd>
+              </label>
+
+              <div class="relative">
+                <select v-model="sortBy" class="todo-select" title="排序方式">
+                  <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">
+                    {{ opt.label }}
+                  </option>
+                </select>
+                <span class="todo-select__arrow">▾</span>
+              </div>
             </div>
-            <el-select v-model="sortBy" size="small" class="w-[122px]">
-              <el-option label="手动排序" value="manual" />
-              <el-option label="按截止日期" value="due" />
-              <el-option label="按创建时间" value="created" />
-              <el-option label="按标题" value="title" />
-            </el-select>
           </div>
 
-          <div class="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
-            <div v-if="loading && tasks.length === 0" class="py-10 text-center text-sm text-c-placeholder">
+          <!-- 标签筛选 -->
+          <div
+            v-if="allTags.length"
+            class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-c-border-soft px-3 py-1.5"
+          >
+            <span class="text-[10px] uppercase tracking-[0.1em] text-c-placeholder">标签</span>
+            <button
+              v-for="item in allTags"
+              :key="item.tag"
+              type="button"
+              class="todo-filter-tag"
+              :class="tagFilter === item.tag ? 'is-on' : ''"
+              @click="onTag(item.tag)"
+            >
+              #{{ item.tag }}
+              <span class="font-mono text-[9.5px] opacity-55">{{ item.count }}</span>
+            </button>
+            <button
+              v-if="tagFilter"
+              type="button"
+              class="ml-0.5 text-[10.5px] text-brand-300 transition-colors hover:text-brand-200"
+              @click="tagFilter = null"
+            >
+              清除筛选
+            </button>
+          </div>
+
+          <!-- 列表 -->
+          <div
+            ref="listEl"
+            class="min-h-0 flex-1 overflow-y-auto px-2 py-2"
+            :class="{ 'is-stagger': staggering }"
+          >
+            <div
+              v-if="loading && tasks.length === 0"
+              class="py-12 text-center text-[12px] text-c-placeholder"
+            >
               加载中…
             </div>
-            <div v-else-if="tasks.length === 0" class="flex flex-col items-center gap-2 py-14 text-center">
-              <el-icon :size="30" class="text-c-placeholder"><List /></el-icon>
-              <p class="text-sm text-c-muted">还没有任务，先在上方添加一条吧</p>
-            </div>
-            <div v-else class="space-y-0.5">
-              <div v-if="activeTasks.length === 0" class="py-10 text-center text-sm text-c-placeholder">
-                🎉 当前筛选下没有待办
-              </div>
-              <TodoNode
-                v-for="node in activeTasks"
-                :key="node.id"
-                :node="node"
-                :depth="0"
-                :draggable-enabled="draggableEnabled"
-                :dragging-id="draggingId"
-                :drop-hint="dropHint"
-                @toggle="onToggle"
-                @add="onAddSub"
-                @remove="onRemove"
-                @note="onNote"
-                @title="onTitle"
-                @due="onDue"
-                @drag-start="(id) => (draggingId = id)"
-                @drag-hint="(h) => (dropHint = h)"
-                @drag-drop="onDragDrop"
-                @drag-end="draggingId = null; dropHint = null"
-              />
+
+            <div v-else-if="tasks.length === 0" class="todo-empty">
+              <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
+              <p class="text-[12.5px] text-c-muted">还没有任务</p>
+              <p class="text-[11px] text-c-placeholder">
+                在上方输入「明天下午3点交周报 #工作 !高」，回车即可添加
+              </p>
             </div>
 
-            <!-- 已完成（默认折叠） -->
-            <div v-if="doneTasks.length" class="mt-1.5 border-t border-c-border-soft pt-1.5">
-              <button
-                type="button"
-                class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-c-placeholder transition-colors hover:text-c-secondary"
-                @click="showDone = !showDone"
+            <template v-else>
+              <div
+                v-if="activeTasks.length === 0"
+                class="py-12 text-center text-[12px] text-c-placeholder"
               >
-                <el-icon
-                  :size="12"
-                  class="transition-transform duration-200"
-                  :class="showDone ? 'rotate-90' : ''"
-                >
-                  <ArrowRight />
-                </el-icon>
-                已完成（{{ doneTasks.length }}）
-              </button>
-              <div v-if="showDone" class="space-y-0.5 opacity-70">
+                {{ bucket === 'all' ? '当前筛选下没有待办' : '这个分区没有待办' }}
+              </div>
+
+              <TransitionGroup name="todo" tag="div" class="todo-list space-y-[2px]">
                 <TodoNode
-                  v-for="node in doneTasks"
+                  v-for="(node, i) in activeTasks"
                   :key="node.id"
                   :node="node"
+                  :index="i"
                   :depth="0"
-                  :draggable-enabled="false"
-                  :dragging-id="null"
-                  :drop-hint="null"
+                  :draggable-enabled="draggableEnabled"
+                  :dragging-id="draggingId"
+                  :drop-hint="dropHint"
+                  :highlight="justDoneId"
                   @toggle="onToggle"
                   @add="onAddSub"
                   @remove="onRemove"
                   @note="onNote"
                   @title="onTitle"
                   @due="onDue"
+                  @tag="onTag"
+                  @drag-start="(id) => (draggingId = id)"
+                  @drag-hint="(h) => (dropHint = h)"
+                  @drag-drop="onDragDrop"
+                  @drag-end="draggingId = null; dropHint = null"
                 />
+              </TransitionGroup>
+
+              <!-- 已完成（默认折叠，完成一条会自动展开） -->
+              <div v-if="doneTasks.length" class="mt-2 border-t border-c-border-soft pt-1.5">
+                <button
+                  type="button"
+                  class="todo-done-toggle"
+                  :class="doneFlash ? 'is-flash' : ''"
+                  title="仅列出已完成的根任务，子任务随父任务折叠"
+                  @click="showDone = !showDone"
+                >
+                  <el-icon
+                    :size="11"
+                    class="transition-transform duration-200"
+                    :class="showDone ? 'rotate-90' : ''"
+                  >
+                    <ArrowRight />
+                  </el-icon>
+                  已完成
+                  <span class="font-mono text-[10px] tabular-nums">{{ doneTasks.length }}</span>
+                </button>
+
+                <TransitionGroup
+                  v-if="showDone"
+                  name="todo"
+                  tag="div"
+                  class="todo-list mt-1 space-y-[2px] opacity-75"
+                >
+                  <TodoNode
+                    v-for="(node, i) in doneTasks"
+                    :key="node.id"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="false"
+                    :dragging-id="null"
+                    :drop-hint="null"
+                    :highlight="justDoneId"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @tag="onTag"
+                  />
+                </TransitionGroup>
               </div>
-            </div>
+            </template>
           </div>
-          <div class="shrink-0 border-t border-c-border-soft px-4 py-1.5 text-[10.5px] text-c-placeholder">
-            {{
-              draggableEnabled
-                ? '拖动任务到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'
-                : '切换到「手动排序」并清空搜索后可拖拽改序'
-            }}
+
+          <!-- 底部提示 -->
+          <div
+            class="flex shrink-0 items-center justify-between gap-2 border-t border-c-border-soft px-3 py-1.5 text-[10.5px] text-c-placeholder"
+          >
+            <span class="truncate">
+              {{
+                draggableEnabled
+                  ? '拖动到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'
+                  : '切到「手动排序」并清空搜索与标签筛选后可拖拽'
+              }}
+            </span>
+            <span class="shrink-0 font-mono">{{ tasks.length }} 根 · {{ status.total }} 项</span>
           </div>
         </div>
       </div>
@@ -627,14 +779,170 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.todo-add-input :deep(.el-input__wrapper) {
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  transition: box-shadow 0.2s ease;
+/* 离场行是绝对定位的，容器需要建立定位上下文 */
+.todo-list {
+  position: relative;
 }
-.todo-add-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow:
-    inset 0 0 0 1px rgba(245, 165, 36, 0.6),
-    0 0 0 3px rgba(245, 165, 36, 0.12);
+
+.todo-header-btn {
+  display: flex;
+  height: 24px;
+  width: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.todo-header-btn:hover {
+  border-color: var(--c-border-strong);
+  background: var(--c-fill-faint);
+  color: var(--c-strong);
+}
+.todo-header-btn.is-busy :deep(.el-icon) {
+  animation: todo-spin 900ms linear infinite;
+}
+@keyframes todo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.todo-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 172px;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 2px 6px;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.todo-search:focus-within {
+  border-color: rgb(var(--ac-brand-400) / 0.45);
+  background: var(--c-surface-2);
+}
+.todo-kbd {
+  flex-shrink: 0;
+  border-radius: 3px;
+  border: 1px solid var(--c-border-soft);
+  padding: 0 3px;
+  font-family: var(--wb-mono, monospace);
+  font-size: 9.5px;
+  line-height: 13px;
+  color: var(--c-placeholder);
+}
+
+.todo-select {
+  appearance: none;
+  cursor: pointer;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 3px 18px 3px 8px;
+  font-size: 11px;
+  color: var(--c-secondary);
+  outline: none;
+  transition: border-color 150ms ease;
+}
+.todo-select:hover {
+  border-color: var(--c-border-strong);
+}
+.todo-select__arrow {
+  pointer-events: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  color: var(--c-placeholder);
+}
+
+.todo-filter-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 0 7px;
+  font-size: 10.5px;
+  line-height: 17px;
+  color: rgb(var(--ac-sky-300));
+  background: rgb(var(--ac-sky-300) / 0.1);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.todo-filter-tag:hover {
+  background: rgb(var(--ac-sky-300) / 0.18);
+}
+.todo-filter-tag.is-on {
+  border-color: rgb(var(--ac-sky-300) / 0.55);
+  background: rgb(var(--ac-sky-300) / 0.24);
+}
+
+.todo-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 28px 6px;
+  padding: 34px 12px;
+  border-radius: 10px;
+  border: 1px dashed var(--c-border);
+  text-align: center;
+}
+
+.todo-done-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 10.5px;
+  color: var(--c-placeholder);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
+}
+.todo-done-toggle:hover {
+  background: var(--c-fill-faint);
+  color: var(--c-secondary);
+}
+.todo-done-toggle.is-flash {
+  animation: todo-done-flash 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes todo-done-flash {
+  0% {
+    background: rgb(var(--ac-emerald-400) / 0.18);
+    color: rgb(var(--ac-emerald-300));
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+/* 入场错峰：只在主动切换筛选后短暂生效，行数再多也只错峰前 20 行 */
+.is-stagger :deep(.todo-row) {
+  animation: todo-row-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+@keyframes todo-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>
