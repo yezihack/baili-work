@@ -110,8 +110,9 @@ async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
         repo_url: item.repo_url || `https://github.com/${repo}`,
         language: item.language,
         description: item.description,
-        description_zh: item.description_zh,
-        problem_solved_zh: item.problem_solved_zh,
+        // 后端 Item 对这两列加了 omitempty，无解读时字段会缺失，补空串避免绑定拿到 undefined
+        description_zh: item.description_zh || '',
+        problem_solved_zh: item.problem_solved_zh || '',
         tags: item.tags ?? [],
         stars: item.stars,
         forks: item.forks,

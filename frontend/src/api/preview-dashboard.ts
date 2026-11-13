@@ -81,9 +81,8 @@ export function previewDashboard(): Dashboard {
       pages: 13,
       files: [
         { name: 'SQLite 配置库', path: 'C:\\Users\\demo\\workbench.db', bytes: 48 * 1024, modifiedAt: '2026-11-05 15:41:02', exists: true },
-        { name: 'DuckDB 榜单库', path: 'G:\\data\\trendshift.duckdb', bytes: 38 * 1024 * 1024, modifiedAt: '2026-11-05 15:38:20', exists: true },
-        { name: '榜单 JSON 快照', path: 'G:\\data\\out\\trendshift.snapshot.json', bytes: 2.4 * 1024 * 1024, modifiedAt: '2026-11-05 15:38:20', exists: true },
-        { name: '中文解读缓存', path: 'G:\\data\\out\\interpretations.json', bytes: 186 * 1024, modifiedAt: '2026-11-05 14:12:08', exists: true },
+        { name: 'DuckDB 榜单库（含中文解读）', path: 'G:\\data\\trendshift.duckdb', bytes: 38 * 1024 * 1024, modifiedAt: '2026-11-05 15:38:20', exists: true },
+        { name: '榜单 JSON 快照（不含中文解读）', path: 'G:\\data\\out\\trendshift.snapshot.json', bytes: 2.4 * 1024 * 1024, modifiedAt: '2026-11-05 15:38:20', exists: true },
         { name: '运行日志', path: 'C:\\Users\\demo\\AppData\\Local\\workbench\\logs\\workbench.log', bytes: 734 * 1024, modifiedAt: '2026-11-05 15:42:10', exists: true },
       ],
     },

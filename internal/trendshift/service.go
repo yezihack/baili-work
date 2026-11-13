@@ -3,9 +3,11 @@
 // 数据链路分工（重要）：
 //
 //	采集           → internal/collector 抓 trendshift.io，写入 DuckDB（真相源）
-//	中文解读       → internal/ai 生成，写入 DuckDB 的 repo_profiles
-//	导出快照       → 本包把内存模型导出为 trendshift.snapshot.json（兼容路径）
-//	读取 + 展示    → 本包经 app 层暴露给前端
+//	中文解读       → internal/ai 生成，唯一持久化在 DuckDB 的 repo_profiles，
+//	               与仓库名同一行（repo 为主键）；不再写任何 JSON 文件
+//	导出快照       → 本包把内存模型导出为 trendshift.snapshot.json（兼容路径，
+//	               不含中文解读两列，只是无 DuckDB 构建时的榜单数据兜底）
+//	读取 + 展示    → 本包经 app 层暴露给前端，解读经 repo_profiles LEFT JOIN 带入
 //
 // 读取侧有两条等价路径，产出同构的内存模型供 List/Meta/Detail 复用：
 //
@@ -49,10 +51,12 @@ type Item struct {
 	Score       int64  `json:"score"`
 	Language    string `json:"language"`
 
-	// 描述：Description 为英文原文，另外两个是中文解读
+	// 描述：Description 为英文原文，另外两个是中文解读。
+	// 中文解读只在 DuckDB 的 repo_profiles 持久化；omitempty 让导出的公开快照
+	// 不带这两列（导出时会先把值清空），避免再产生一份文件副本。
 	Description     string   `json:"description"`
-	DescriptionZh   string   `json:"description_zh"`
-	ProblemSolvedZh string   `json:"problem_solved_zh"`
+	DescriptionZh   string   `json:"description_zh,omitempty"`
+	ProblemSolvedZh string   `json:"problem_solved_zh,omitempty"`
 	Tags            []string `json:"tags"`
 	PeriodLabel     string   `json:"period_label"`
 	RepoCreatedAt   string   `json:"repo_created_at"`
@@ -124,10 +128,6 @@ type Snapshot struct {
 // 界面通过 Refresh 主动触发重载（对应文件被脚本重新生成后）。
 type Service struct {
 	jsonPath string
-	// interpPath 中文解读缓存文件路径（与快照同目录）。
-	// 由 app 内置 AI「补全解读」功能写入，独立于导出的 JSON 快照，
-	// 避免与采集流程产出的快照互相覆盖。
-	interpPath string
 
 	// duckdbDB DuckDB 分析/榜单库连接（P2 新增）。为 nil 时整体回退到 JSON 快照。
 	// 读取顺序：DuckDB 优先（库存在且有数据），失败/未配置时回退 JSON。
@@ -137,11 +137,13 @@ type Service struct {
 	// 抽出成字段是为了让单测能注入假采集器（不依赖网络）。
 	fetcher func(ctx context.Context, onProgress func(src string, count int, err error)) []collector.SourceResult
 
-	mu      sync.RWMutex
-	snap    *Snapshot
-	byID    map[string]*Board // source -> board
-	load    error             // 最近一次加载错误，供前端提示
-	interps map[string]ZhInterp
+	mu   sync.RWMutex
+	snap *Snapshot
+	byID map[string]*Board // source -> board
+	load error             // 最近一次加载错误，供前端提示
+
+	// migration 启动时的历史解读迁移结果，仅在构造期间写入，供 cli 打日志。
+	migration string
 }
 
 // 默认快照路径，与数据库文件一样统一放在 ./data 目录下。
@@ -171,109 +173,48 @@ func New(jsonPath string, duckDB *duckdb.DB) *Service {
 		jsonPath: jsonPath,
 		duckdbDB: duckDB,
 		byID:     map[string]*Board{},
-		interps:  map[string]ZhInterp{},
 	}
-	s.interpPath = filepath.Join(filepath.Dir(jsonPath), "trendshift.interpretations.json")
-	s.loadInterps()
 	_ = s.loadOnce()
+	// 把历史 JSON 副本里的解读迁回 repo_profiles，成功后清掉文件。
+	// 全程 best-effort：DuckDB 不可用时保留文件，等下次启动重试。
+	s.migrateLegacyInterpretations()
 	return s
 }
 
 // ---------------------------------------------------------------------------
-// 中文解读缓存（app 内置 AI 补全，落盘到快照同目录）
+// 中文解读读取（唯一来源：DuckDB repo_profiles）
 // ---------------------------------------------------------------------------
 
-// ZhInterp 单个仓库的中文解读缓存。
+// ZhInterp 单个仓库的中文解读，来自 repo_profiles 的 description_zh /
+// problem_solved_zh 两列（与 repo 同一行）。
 type ZhInterp struct {
 	DescriptionZh   string `json:"description_zh"`
 	ProblemSolvedZh string `json:"problem_solved_zh"`
 }
 
-// loadInterps 尝试从磁盘加载解读缓存；文件缺失/损坏都不算错误（缓存是尽力而为）。
-func (s *Service) loadInterps() {
-	data, err := os.ReadFile(s.interpPath)
-	if err != nil {
-		return
-	}
-	m := map[string]ZhInterp{}
-	if err := sonic.Unmarshal(data, &m); err != nil {
-		return
-	}
-	s.interps = m
-}
-
-// persistInterps 把解读缓存写回磁盘（尽力而为，失败不影响内存态）。
-func (s *Service) persistInterps() {
-	data, err := sonic.Marshal(s.interps)
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(s.interpPath, data, 0o644)
-}
-
-// SetInterpretation 写入一条中文解读缓存并落盘。
-// 供 app 层在 AI 生成成功后调用；下次快照重载后仍可通过 Overlay 生效。
-func (s *Service) SetInterpretation(repo, descZh, problemZh string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.interps[strings.TrimSpace(repo)] = ZhInterp{
-		DescriptionZh:   descZh,
-		ProblemSolvedZh: problemZh,
-	}
-	s.persistInterps()
-}
-
-// InterpPath 返回解读缓存文件路径（前端可展示）。
-func (s *Service) InterpPath() string { return s.interpPath }
-
 // Interpretation 返回某仓库已生成的中文解读，供「收藏」等榜单之外的视图复用。
 //
-// 查找顺序：进程内解读缓存（落盘于 trendshift.interpretations.json，JSON 回退路径也有效）
-// → DuckDB 的 repo_profiles（跨进程持久化的真相源）。两处都没有时 ok=false，
-// 由调用方保留自己的原有值。DuckDB 不可用或查询失败一律静默降级，绝不打断主流程。
+// repo_profiles 是唯一真相源；DuckDB 不可用或查询失败时返回 ok=false，
+// 由调用方保留自己的原有值。绝不回退到任何 JSON 文件。
 func (s *Service) Interpretation(repo string) (ZhInterp, bool) {
-	repo = strings.TrimSpace(repo)
+	return s.profileZH(strings.TrimSpace(repo))
+}
+
+// profileZH 直查 repo_profiles，不持有 s.mu —— Detail() 在持读锁时也要复用它，
+// 嵌套取读锁在「有写锁等待」时会死锁，所以这里刻意不加锁。
+func (s *Service) profileZH(repo string) (ZhInterp, bool) {
 	if repo == "" {
 		return ZhInterp{}, false
 	}
-	s.mu.RLock()
-	c := s.interps[repo]
-	s.mu.RUnlock()
-	if c.DescriptionZh != "" && c.ProblemSolvedZh != "" {
-		return c, true
+	conn := s.duckDBConn()
+	if conn == nil {
+		return ZhInterp{}, false
 	}
-	if conn := s.duckDBConn(); conn != nil {
-		desc, problem, ok, err := duckdb.GetProfileZH(conn, repo)
-		if err == nil && ok {
-			if c.DescriptionZh == "" {
-				c.DescriptionZh = desc
-			}
-			if c.ProblemSolvedZh == "" {
-				c.ProblemSolvedZh = problem
-			}
-		}
+	desc, problem, ok, err := duckdb.GetProfileZH(conn, repo)
+	if err != nil || !ok {
+		return ZhInterp{}, false
 	}
-	return c, c.DescriptionZh != "" || c.ProblemSolvedZh != ""
-}
-
-// overlayInterp 把缓存中的中文解读补到缺失条目上（值拷贝，安全）。
-func overlayInterp(items []Item, interps map[string]ZhInterp) {
-	for i := range items {
-		it := &items[i]
-		if it.DescriptionZh != "" && it.ProblemSolvedZh != "" {
-			continue
-		}
-		c, ok := interps[it.Repo]
-		if !ok {
-			continue
-		}
-		if it.DescriptionZh == "" {
-			it.DescriptionZh = c.DescriptionZh
-		}
-		if it.ProblemSolvedZh == "" {
-			it.ProblemSolvedZh = c.ProblemSolvedZh
-		}
-	}
+	return ZhInterp{DescriptionZh: desc, ProblemSolvedZh: problem}, true
 }
 
 // SnapshotPath 返回当前使用的快照文件路径。
@@ -687,7 +628,6 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 	}
 
 	sortItems(items, opt.SortBy, opt.Order)
-	overlayInterp(items, s.interps)
 
 	return &ListResult{
 		Source:       board.Source,
@@ -781,13 +721,15 @@ func (s *Service) Detail(repo string) (*RepoDetail, error) {
 	if detail == nil {
 		return nil, fmt.Errorf("未找到仓库 %q 的数据", repo)
 	}
-	// 缺中文解读时用缓存补上
-	if c, ok := s.interps[detail.Repo]; ok {
-		if detail.DescriptionZh == "" {
-			detail.DescriptionZh = c.DescriptionZh
-		}
-		if detail.ProblemSolvedZh == "" {
-			detail.ProblemSolvedZh = c.ProblemSolvedZh
+	// 缺中文解读时从 repo_profiles 补上（唯一真相源，JSON 快照已不带这两列）。
+	if detail.DescriptionZh == "" || detail.ProblemSolvedZh == "" {
+		if c, ok := s.profileZH(detail.Repo); ok {
+			if detail.DescriptionZh == "" {
+				detail.DescriptionZh = c.DescriptionZh
+			}
+			if detail.ProblemSolvedZh == "" {
+				detail.ProblemSolvedZh = c.ProblemSolvedZh
+			}
 		}
 	}
 	sort.Slice(detail.Records, func(i, j int) bool {

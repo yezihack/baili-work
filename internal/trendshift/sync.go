@@ -375,11 +375,17 @@ func (s *Service) PendingProfiles(limit int) ([]duckdb.PendingProfile, error) {
 	return duckdb.PendingProfiles(conn, limit)
 }
 
-// SetProfileZH 把单个仓库的中文解读写回 repo_profiles 表。
+// ProfileZHReady 报告中文解读能否持久化（是否已连上 DuckDB 的 repo_profiles）。
+//
+// app 层在调用 AI 之前先检查它：默认构建（无 CGO）没有 DuckDB，
+// 与其白跑一次模型再丢掉结果，不如直接给出可理解的错误。
+func (s *Service) ProfileZHReady() bool { return s.duckDBConn() != nil }
+
+// SetProfileZH 把单个仓库的中文解读写回 repo_profiles 表（唯一真相源）。
 func (s *Service) SetProfileZH(repo, descriptionZH, problemSolvedZH string) error {
 	conn := s.duckDBConn()
 	if conn == nil {
-		return fmt.Errorf("未连接 DuckDB，无法写入中文解读")
+		return fmt.Errorf("未连接 DuckDB，无法保存中文解读（请用 -tags duckdb 构建或检查 DuckDB 库路径）")
 	}
 	return duckdb.SetProfileZH(conn, repo, descriptionZH, problemSolvedZH, time.Now())
 }

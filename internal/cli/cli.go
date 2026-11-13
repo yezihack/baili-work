@@ -140,6 +140,9 @@ func run(_ context.Context, f *flags) error {
 	}
 
 	trendSvc := trendshift.New(cfg.TrendShift.SnapshotPath, duckDB)
+	if status := trendSvc.InterpMigrationStatus(); status != "" {
+		logger.Info().Msg("中文解读存储迁移：" + status)
+	}
 	// 本模块自带分组节点，挂到根（parentID 为空）；若只想挂到已有分组，
 	// 把 parentID 换成目标分组 ID、并改为传 trendshift.PageNodes() 即可。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {

@@ -215,31 +215,57 @@ func PendingProfiles(conn *sql.DB, limit int) ([]PendingProfile, error) {
 	return out, nil
 }
 
-// SetProfileZH 写入单个仓库的中文解读。
+// SetProfileZH 写入单个仓库的中文解读（已存在则覆盖，不存在则新建画像）。
 //
 // 只更新解读两列与 profile_updated_at，不动其余字段（避免覆盖并发写入的原文）。
+// 仓库还没进 repo_profiles（例如刚上榜、尚未跑过 RefreshProfiles）时按 repo
+// 新建一行，repo_url 用 GitHub 地址兜底：中文解读只在这里持久化，不能因为
+// 维度表缺行就把刚生成的解读丢掉。
 //
-// 仓库不在 repo_profiles 里时返回明确错误——静默 0 行会让调用方误以为写入成功
-// （Python 版 write_profiles.py 会显式报告「跳过 N 条（库中无此仓库）」）。
+// 用事务内的 SELECT + UPDATE/INSERT 而不是 UPSERT，DuckDB 与 SQLite（单测）
+// 都能跑，也不依赖 RowsAffected 的实现差异。
 func SetProfileZH(conn *sql.DB, repo, descriptionZH, problemSolvedZH string, updatedAt time.Time) error {
 	if conn == nil {
 		return errors.New("SetProfileZH: 连接为空")
 	}
-	res, err := conn.Exec(`
-		UPDATE repo_profiles
-		SET description_zh = ?, problem_solved_zh = ?, profile_updated_at = ?
-		WHERE repo = ?`,
-		descriptionZH, problemSolvedZH, updatedAt.Format("2006-01-02 15:04:05"), repo)
-	if err != nil {
-		return fmt.Errorf("写入仓库 %s 的中文解读失败: %w", repo, err)
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return errors.New("SetProfileZH: 仓库名为空")
 	}
-	affected, err := res.RowsAffected()
+
+	tx, err := conn.Begin()
 	if err != nil {
-		// 拿不到影响行数不算失败（部分驱动不支持），但也不静默吞掉——按成功处理。
-		return nil
+		return fmt.Errorf("开启解读写入事务失败: %w", err)
 	}
-	if affected == 0 {
-		return fmt.Errorf("仓库 %s 不在 repo_profiles 中，无法写入中文解读", repo)
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	err = tx.QueryRow(`SELECT 1 FROM repo_profiles WHERE repo = ?`, repo).Scan(&exists)
+	stamp := updatedAt.Format("2006-01-02 15:04:05")
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = tx.Exec(`
+			INSERT INTO repo_profiles
+				(repo, repo_url, description_zh, problem_solved_zh, profile_updated_at)
+			VALUES (?, ?, ?, ?, ?)`,
+			repo, "https://github.com/"+repo, descriptionZH, problemSolvedZH, stamp)
+		if err != nil {
+			return fmt.Errorf("新建仓库 %s 的画像并写入解读失败: %w", repo, err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("查询仓库 %s 的画像失败: %w", repo, err)
+	} else {
+		_, err = tx.Exec(`
+			UPDATE repo_profiles
+			SET description_zh = ?, problem_solved_zh = ?, profile_updated_at = ?
+			WHERE repo = ?`,
+			descriptionZH, problemSolvedZH, stamp, repo)
+		if err != nil {
+			return fmt.Errorf("写入仓库 %s 的中文解读失败: %w", repo, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交解读写入事务失败: %w", err)
 	}
 	return nil
 }
@@ -265,4 +291,121 @@ func GetProfileZH(conn *sql.DB, repo string) (descriptionZH, problemSolvedZH str
 		return "", "", false, fmt.Errorf("读取仓库 %s 的中文解读失败: %w", repo, err)
 	}
 	return desc.String, problem.String, desc.String != "" || problem.String != "", nil
+}
+
+// ---------------------------------------------------------------------------
+// 解读回填（一次性迁移：历史 JSON 副本 → repo_profiles）
+// ---------------------------------------------------------------------------
+
+// ProfileZH 一条中文解读。Repo 为 owner/name，对应 repo_profiles 的主键。
+type ProfileZH struct {
+	Repo            string
+	DescriptionZH   string
+	ProblemSolvedZH string
+}
+
+// BackfillStats 回填统计。
+type BackfillStats struct {
+	// Inserted 新建画像的仓库数（原库里没有该 repo）。
+	Inserted int
+	// Filled 补上了空解读列的仓库数。
+	Filled int
+	// Skipped 已有非空解读、保持不动的仓库数。
+	Skipped int
+}
+
+// BackfillProfiles 把历史 JSON 副本里的中文解读合并回 repo_profiles。
+//
+// 语义是「只补空、不覆盖」：数据库是真相源，已有解读的行保持原值，
+// 只把空列用传入值补齐；仓库不存在时按 repo 新建一行画像，repo_url
+// 用 GitHub 地址兜底。整批在一个事务里完成，中途失败整体回滚。
+//
+// 刻意用 SELECT + UPDATE/INSERT 而不是 UPSERT：DuckDB 与 SQLite（单测用）
+// 的冲突更新语法有差异，这套标准 SQL 两边都能跑，也便于精确统计补了哪些行。
+func BackfillProfiles(conn *sql.DB, rows []ProfileZH, updatedAt time.Time) (BackfillStats, error) {
+	var out BackfillStats
+	if conn == nil {
+		return out, errors.New("BackfillProfiles: 连接为空")
+	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+
+	tx, err := conn.Begin()
+	if err != nil {
+		return out, fmt.Errorf("开启解读回填事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	query, err := tx.Prepare(`
+		SELECT COALESCE(description_zh, ''), COALESCE(problem_solved_zh, '')
+		FROM repo_profiles WHERE repo = ?`)
+	if err != nil {
+		return out, fmt.Errorf("准备解读查询失败: %w", err)
+	}
+	defer query.Close()
+
+	update, err := tx.Prepare(`
+		UPDATE repo_profiles
+		SET description_zh = ?, problem_solved_zh = ?, profile_updated_at = ?
+		WHERE repo = ?`)
+	if err != nil {
+		return out, fmt.Errorf("准备解读更新语句失败: %w", err)
+	}
+	defer update.Close()
+
+	insert, err := tx.Prepare(`
+		INSERT INTO repo_profiles
+			(repo, repo_url, description_zh, problem_solved_zh, profile_updated_at)
+		VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return out, fmt.Errorf("准备画像插入语句失败: %w", err)
+	}
+	defer insert.Close()
+
+	stamp := updatedAt.Format("2006-01-02 15:04:05")
+	for _, row := range rows {
+		repo := strings.TrimSpace(row.Repo)
+		descZH := strings.TrimSpace(row.DescriptionZH)
+		problemZH := strings.TrimSpace(row.ProblemSolvedZH)
+		if repo == "" || (descZH == "" && problemZH == "") {
+			continue
+		}
+
+		var desc, problem string
+		err := query.QueryRow(repo).Scan(&desc, &problem)
+		if errors.Is(err, sql.ErrNoRows) {
+			url := "https://github.com/" + repo
+			if _, err := insert.Exec(repo, url, descZH, problemZH, stamp); err != nil {
+				return out, fmt.Errorf("新建仓库 %s 的画像失败: %w", repo, err)
+			}
+			out.Inserted++
+			continue
+		}
+		if err != nil {
+			return out, fmt.Errorf("查询仓库 %s 的解读失败: %w", repo, err)
+		}
+
+		// 按列补空，绝不覆盖数据库里已有的解读。
+		newDesc, newProblem := desc, problem
+		if newDesc == "" {
+			newDesc = descZH
+		}
+		if newProblem == "" {
+			newProblem = problemZH
+		}
+		if newDesc == desc && newProblem == problem {
+			out.Skipped++
+			continue
+		}
+		if _, err := update.Exec(newDesc, newProblem, stamp, repo); err != nil {
+			return out, fmt.Errorf("补齐仓库 %s 的解读失败: %w", repo, err)
+		}
+		out.Filled++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return out, fmt.Errorf("提交解读回填事务失败: %w", err)
+	}
+	return out, nil
 }
