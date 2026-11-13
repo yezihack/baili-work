@@ -84,7 +84,7 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
               ? 'bg-c-fill text-c-strong'
               : 'text-c-muted hover:text-c-strong'
           "
-          @click="themeStore.setMode(opt.value)"
+          @click="themeStore.setMode(opt.value, $event)"
         >
           <el-icon :size="15"><component :is="opt.icon" /></el-icon>
         </button>

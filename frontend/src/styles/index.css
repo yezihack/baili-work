@@ -267,3 +267,54 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* ---------------------------------------------------------------------------
+ * 主题切换「斜扫」过渡（配合 utils/theme-wipe.ts）
+ *   old = 切换前的整页快照，new = 切换后的整页快照。
+ *   关掉浏览器默认的交叉淡入，改为让 new 用一个三角形从页面角以 45° 斜边
+ *   铺满全屏——被裁掉的部分露出底下旧主题的快照。
+ *   几何参数由 JS 注入到 :root 的 --wipe-* 变量；不支持 View Transitions
+ *   或用户开启「减弱动态效果」时，下面整段规则不参与渲染，主题瞬切。
+ * ------------------------------------------------------------------------- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 0;
+}
+
+::view-transition-new(root) {
+  z-index: 1;
+  animation: theme-wipe var(--wipe-ms, 620ms) cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+@keyframes theme-wipe {
+  from {
+    /* 三点重合在起点角：零面积，旧主题完整可见 */
+    clip-path: polygon(
+      var(--wipe-x, 0px) var(--wipe-y, 0px),
+      var(--wipe-x, 0px) var(--wipe-y, 0px),
+      var(--wipe-x, 0px) var(--wipe-y, 0px)
+    );
+  }
+
+  to {
+    /* 两条腿各展开 W+H，斜边正好越过对角顶点 */
+    clip-path: polygon(
+      var(--wipe-x, 0px) var(--wipe-y, 0px),
+      calc(var(--wipe-x, 0px) + var(--wipe-ax, 100vmax))
+        calc(var(--wipe-y, 0px) + var(--wipe-ay, 0px)),
+      calc(var(--wipe-x, 0px) + var(--wipe-bx, 0px))
+        calc(var(--wipe-y, 0px) + var(--wipe-by, 100vmax))
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}

@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { GetTheme, SetTheme } from '@/api/backend'
+import { wipeTheme, type ThemeOrigin } from '@/utils/theme-wipe'
 
 /** 主题模式：暗 / 白 / 随系统 */
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -49,31 +50,56 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   /** 把当前状态同步到 DOM 与原生窗口 */
-  async function apply(): Promise<void> {
-    const r = resolved.value
-    applyDOM(r)
+  function apply(origin?: ThemeOrigin): void {
     cacheMode(mode.value)
+    commitDom(origin)
+    void syncNativeWindow()
+  }
+
+  /**
+   * 落 <html>.dark 类。
+   * 明暗真的转变时才走「斜扫」过渡；只是从「暗」切到「随系统(暗)」这类
+   * 视觉上没变化的情况直接落类，免得白扫一遍全屏。
+   */
+  function commitDom(origin?: ThemeOrigin): void {
+    const next = resolved.value
+    const wasDark = document.documentElement.classList.contains('dark')
+    if ((next === 'dark') === wasDark) {
+      applyDOM(next)
+      return
+    }
+    wipeTheme(() => applyDOM(next), origin)
+  }
+
+  /** 同步原生窗口的标题栏明暗（后端解析 system；预览/无后端时静默失败） */
+  async function syncNativeWindow(): Promise<void> {
     try {
-      // 后端解析 system 并切换原生窗口；预览/无后端时静默失败
       await SetTheme(mode.value)
     } catch {
       /* ignore */
     }
   }
 
-  /** 切换主题模式（暗 / 白 / 随系统） */
-  function setMode(m: ThemeMode): void {
+  /**
+   * 切换主题模式（暗 / 白 / 随系统）
+   * @param origin 斜扫起点来源（点击事件/按钮元素），缺省按右上角算
+   */
+  function setMode(m: ThemeMode, origin?: ThemeOrigin): void {
     if (!VALID.includes(m)) return
+    // 重复点同一个按钮：不重扫全屏，只补一次原生窗口同步
+    if (mode.value === m) {
+      void syncNativeWindow()
+      return
+    }
     mode.value = m
-    void apply()
+    apply(origin)
   }
 
   function onSystemChange(e: MediaQueryListEvent): void {
     systemDark.value = e.matches
     // 仅 system 模式下实时跟随系统；用户手动选了暗/白则不被动摇
     if (mode.value === 'system') {
-      applyDOM(resolved.value)
-      void apply()
+      apply()
     }
   }
 
@@ -110,11 +136,7 @@ export const useThemeStore = defineStore('theme', () => {
     mql.addEventListener('change', onSystemChange)
 
     // 窗口创建后确保原生标题栏主题生效（前端比 Go Startup 更晚，作为兜底）
-    try {
-      await SetTheme(mode.value)
-    } catch {
-      /* ignore */
-    }
+    await syncNativeWindow()
   }
 
   function dispose(): void {
