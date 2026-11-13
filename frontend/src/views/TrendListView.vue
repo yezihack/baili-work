@@ -10,7 +10,7 @@
  *   - 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（点击更新）；
  *   - 后台自动采集完成时会收到 trend:updated 事件并自动刷新（自身更新）；
  *   - 每条仓库的「AI 解读」：用系统浏览器打开 zread.ai 上该仓库的解读页（外链，不依赖本地模型）；
- *   - 「收藏」：新增成功时从星标按钮处爆开一簇花瓣；
+ *   - 「收藏」：新增成功时从星标按钮处爆开一簇花瓣，卡片左上角贴上「已收藏」胶带条；
  *   - 「历史日历」：按日期查看任意一天有快照的榜单，日历对有数据的日期着色区分。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -40,6 +40,7 @@ import {
   type TrendMeta,
 } from '@/types/trendshift'
 import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
+import FavTape from '@/components/workbench/FavTape.vue'
 import { burstPetals, petalOrigin } from '@/utils/petals'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
@@ -700,8 +701,11 @@ onUnmounted(() => {
         <article
           v-for="item in items"
           :key="`${item.repo}-${item.rank}`"
-          class="wb-card p-3.5 transition hover:border-brand-500/40"
+          class="wb-card relative overflow-hidden p-3.5 transition hover:border-brand-500/40"
         >
+          <!-- 已收藏：左上角斜 45° 胶带贴条 -->
+          <FavTape v-if="isFav(item.repo)" />
+
           <div class="flex items-start gap-3">
             <!-- 名次 -->
             <div
