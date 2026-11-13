@@ -220,6 +220,46 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class DashboardResources {
+	    available: boolean;
+	    message: string;
+	    warming: boolean;
+	    generatedAt: string;
+	    cpuPercent: number;
+	    logicalCpus: number;
+	    appCount: number;
+	    processCount: number;
+	    memoryBytes: number;
+	    totalMemoryBytes: number;
+	    memoryPercent: number;
+	    gpuAvailable: boolean;
+	    dedicatedUsedBytes: number;
+	    dedicatedTotalBytes: number;
+	    vramPercent: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardResources(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.warming = source["warming"];
+	        this.generatedAt = source["generatedAt"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.logicalCpus = source["logicalCpus"];
+	        this.appCount = source["appCount"];
+	        this.processCount = source["processCount"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.memoryPercent = source["memoryPercent"];
+	        this.gpuAvailable = source["gpuAvailable"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.vramPercent = source["vramPercent"];
+	    }
+	}
 	export class DashboardGPUPoint {
 	    time: number;
 	    gpuPercent: number;
@@ -576,6 +616,7 @@ export namespace app {
 	    trend: DashboardTrend;
 	    ports: DashboardPorts;
 	    gpu: DashboardGPU;
+	    resources: DashboardResources;
 	    warnings: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -589,6 +630,7 @@ export namespace app {
 	        this.trend = this.convertValues(source["trend"], DashboardTrend);
 	        this.ports = this.convertValues(source["ports"], DashboardPorts);
 	        this.gpu = this.convertValues(source["gpu"], DashboardGPU);
+	        this.resources = this.convertValues(source["resources"], DashboardResources);
 	        this.warnings = source["warnings"];
 	    }
 	
@@ -610,6 +652,7 @@ export namespace app {
 		    return a;
 		}
 	}
+	
 	
 	
 	
@@ -1564,8 +1607,8 @@ export namespace trendshift {
 	    score: number;
 	    language: string;
 	    description: string;
-	    description_zh: string;
-	    problem_solved_zh: string;
+	    description_zh?: string;
+	    problem_solved_zh?: string;
 	    tags: string[];
 	    period_label: string;
 	    repo_created_at: string;

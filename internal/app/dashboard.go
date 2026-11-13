@@ -27,12 +27,13 @@ const bytesPerMB = 1024 * 1024
 
 // Dashboard 仪表盘一次拉取的全部数据。
 type Dashboard struct {
-	GeneratedAt string          `json:"generatedAt"`
-	System      DashboardSystem `json:"system"`
-	Trend       DashboardTrend  `json:"trend"`
-	Ports       DashboardPorts  `json:"ports"`
-	GPU         DashboardGPU    `json:"gpu"`
-	Warnings    []string        `json:"warnings"`
+	GeneratedAt string             `json:"generatedAt"`
+	System      DashboardSystem    `json:"system"`
+	Trend       DashboardTrend     `json:"trend"`
+	Ports       DashboardPorts     `json:"ports"`
+	GPU         DashboardGPU       `json:"gpu"`
+	Resources   DashboardResources `json:"resources"`
+	Warnings    []string           `json:"warnings"`
 }
 
 // DashboardCount 通用的「名称 -> 数值」条目，供柱状/饼图直接使用。
@@ -87,26 +88,26 @@ type DashboardRepo struct {
 
 // DashboardTrend 榜单统计。
 type DashboardTrend struct {
-	Available    bool              `json:"available"`
-	Mode         string            `json:"mode"` // duckdb / json
-	LoadError    string            `json:"loadError"`
-	TotalRepos   int               `json:"totalRepos"`
-	TotalRows    int               `json:"totalRows"`
-	SnapshotDays int               `json:"snapshotDays"`
-	LatestDate   string            `json:"latestDate"`
-	OldestDate   string            `json:"oldestDate"`
-	GeneratedAt  string            `json:"generatedAt"`
-	StaleDays    int               `json:"staleDays"`
-	IsStale      bool              `json:"isStale"`
-	ProfiledZh   int               `json:"profiledZh"`
-	NewCount     int               `json:"newCount"`
-	Boards       []DashboardBoard  `json:"boards"`
-	Languages    []DashboardCount  `json:"languages"`
-	StarBuckets  []DashboardCount  `json:"starBuckets"`
-	Licenses     []DashboardCount  `json:"licenses"`
-	Tags         []DashboardCount  `json:"tags"`
-	Daily        []DashboardCount  `json:"daily"`
-	TopRepos     []DashboardRepo   `json:"topRepos"`
+	Available    bool             `json:"available"`
+	Mode         string           `json:"mode"` // duckdb / json
+	LoadError    string           `json:"loadError"`
+	TotalRepos   int              `json:"totalRepos"`
+	TotalRows    int              `json:"totalRows"`
+	SnapshotDays int              `json:"snapshotDays"`
+	LatestDate   string           `json:"latestDate"`
+	OldestDate   string           `json:"oldestDate"`
+	GeneratedAt  string           `json:"generatedAt"`
+	StaleDays    int              `json:"staleDays"`
+	IsStale      bool             `json:"isStale"`
+	ProfiledZh   int              `json:"profiledZh"`
+	NewCount     int              `json:"newCount"`
+	Boards       []DashboardBoard `json:"boards"`
+	Languages    []DashboardCount `json:"languages"`
+	StarBuckets  []DashboardCount `json:"starBuckets"`
+	Licenses     []DashboardCount `json:"licenses"`
+	Tags         []DashboardCount `json:"tags"`
+	Daily        []DashboardCount `json:"daily"`
+	TopRepos     []DashboardRepo  `json:"topRepos"`
 }
 
 // DashboardPorts 监听端口统计。
@@ -171,7 +172,30 @@ type DashboardGPU struct {
 	Processes        []DashboardCount    `json:"processes"`
 }
 
-// GetDashboard 一次返回系统运行、榜单、端口、GPU 的聚合统计。
+// DashboardResources 整机资源概览，与「进程资源」页顶部三张汇总卡同口径。
+//
+// CPU / 内存是当前枚举到的所有软件之和（CPU 以全部逻辑核为分母，内存是工作集）；
+// 专用显存取 GPU Adapter Memory 的全局读数，分母是显卡专用显存总量。
+// GPU 不可用时 Available 仍可能为 true，此时 GpuAvailable=false，前端显存卡须显示「—」。
+type DashboardResources struct {
+	Available           bool    `json:"available"`
+	Message             string  `json:"message"`
+	Warming             bool    `json:"warming"`
+	GeneratedAt         string  `json:"generatedAt"`
+	CPUPercent          float64 `json:"cpuPercent"`
+	LogicalCpus         int     `json:"logicalCpus"`
+	AppCount            int     `json:"appCount"`
+	ProcessCount        int     `json:"processCount"`
+	MemoryBytes         uint64  `json:"memoryBytes"`
+	TotalMemoryBytes    uint64  `json:"totalMemoryBytes"`
+	MemoryPercent       float64 `json:"memoryPercent"`
+	GpuAvailable        bool    `json:"gpuAvailable"`
+	DedicatedUsedBytes  uint64  `json:"dedicatedUsedBytes"`
+	DedicatedTotalBytes uint64  `json:"dedicatedTotalBytes"`
+	VramPercent         float64 `json:"vramPercent"`
+}
+
+// GetDashboard 一次返回系统运行、榜单、端口、GPU 与整机资源的聚合统计。
 //
 // 前端按固定间隔轮询即可；本方法内部不缓存，各领域包自己有节流/内存快照。
 func (a *App) GetDashboard() Dashboard {
@@ -181,6 +205,7 @@ func (a *App) GetDashboard() Dashboard {
 		Trend:       a.dashboardTrend(),
 		Ports:       a.dashboardPorts(),
 		GPU:         a.dashboardGPU(),
+		Resources:   a.dashboardResources(),
 	}
 	d.Warnings = []string{}
 	if !d.Trend.Available {
@@ -193,6 +218,9 @@ func (a *App) GetDashboard() Dashboard {
 	}
 	if !d.GPU.Available {
 		d.Warnings = append(d.Warnings, "GPU 统计不可用："+firstNonEmpty(d.GPU.Message, "未检测到可用计数器"))
+	}
+	if !d.Resources.Available {
+		d.Warnings = append(d.Warnings, "整机资源不可用："+firstNonEmpty(d.Resources.Message, "进程采集服务未初始化"))
 	}
 	return d
 }
@@ -248,9 +276,8 @@ func (a *App) dashboardSystem() DashboardSystem {
 func (a *App) dashboardFiles() []DashboardFile {
 	paths := []struct{ name, path string }{
 		{"统一 SQLite 库", a.cfg.ResolveSQLitePath()},
-		{"DuckDB 榜单库", a.cfg.ResolveDuckDBPath()},
-		{"榜单 JSON 快照", a.ts.SnapshotPath()},
-		{"中文解读缓存", a.ts.InterpPath()},
+		{"DuckDB 榜单库（含中文解读）", a.cfg.ResolveDuckDBPath()},
+		{"榜单 JSON 快照（不含中文解读）", a.ts.SnapshotPath()},
 		{"运行日志", logging.DefaultLogFile()},
 	}
 	out := make([]DashboardFile, 0, len(paths))
@@ -574,5 +601,43 @@ func (a *App) dashboardGPU() DashboardGPU {
 		procs = procs[:8]
 	}
 	out.Processes = procs
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// 整机资源
+// ---------------------------------------------------------------------------
+
+// dashboardResources 复用「进程资源」页的同一份快照，只取 Totals / Host。
+//
+// 刻意不调用 GetProcessSnapshot()：那个方法会给每行补中文标注并把仍缺标注的
+// 映像名推进 AI 补全队列，仪表盘每 10 秒轮询一次会无谓地触发后台 AI 请求。
+// Service.Snapshot 自带 900ms 节流与 CPU 差值基线，两个页面共用一份状态；
+// 前端只在页面可见时轮询，同一时刻只有一个页面在采集，不会互相抢基线。
+func (a *App) dashboardResources() DashboardResources {
+	out := DashboardResources{GeneratedAt: time.Now().Format("2006-01-02 15:04:05")}
+	if a.procs == nil {
+		out.Message = "进程采集服务未初始化"
+		return out
+	}
+
+	snap := a.procs.Snapshot(a.processGPUContext())
+	out.Available = snap.Available
+	out.Message = snap.Message
+	out.Warming = snap.Warming
+	if snap.GeneratedAt != "" {
+		out.GeneratedAt = snap.GeneratedAt
+	}
+	out.CPUPercent = snap.Totals.CPUPercent
+	out.LogicalCpus = snap.Host.LogicalCPUs
+	out.AppCount = snap.Totals.AppCount
+	out.ProcessCount = snap.Totals.ProcessCount
+	out.MemoryBytes = snap.Totals.MemoryBytes
+	out.TotalMemoryBytes = snap.Host.TotalMemoryBytes
+	out.MemoryPercent = snap.Totals.MemoryPercent
+	out.GpuAvailable = snap.Host.GpuAvailable
+	out.DedicatedUsedBytes = snap.Totals.DedicatedUsedBytes
+	out.DedicatedTotalBytes = snap.Host.DedicatedTotalBytes
+	out.VramPercent = snap.Totals.VramPercent
 	return out
 }

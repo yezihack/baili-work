@@ -57,6 +57,7 @@ export function previewDashboard(): Dashboard {
   const daily = makeDaily()
   const history = makeHistory()
   const last = history[history.length - 1]
+  const GB = 1024 ** 3
 
   return {
     generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
@@ -167,6 +168,24 @@ export function previewDashboard(): Dashboard {
       sampledAt: new Date(last.time).toLocaleString('zh-CN', { hour12: false }),
       history,
       processes: [n('llama.exe', 4120), n('workbench.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
+    },
+    // 与「进程资源」页顶部汇总卡同口径的样例值（CPU 10.1% / 14.74 GB / 1.85 GB）
+    resources: {
+      available: true,
+      message: '',
+      warming: false,
+      generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
+      cpuPercent: 10.1,
+      logicalCpus: 16,
+      appCount: 42,
+      processCount: 128,
+      memoryBytes: 14.74 * GB,
+      totalMemoryBytes: 63.85 * GB,
+      memoryPercent: 23.1,
+      gpuAvailable: true,
+      dedicatedUsedBytes: 1.85 * GB,
+      dedicatedTotalBytes: 16 * GB,
+      vramPercent: 11.6,
     },
   }
 }

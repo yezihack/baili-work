@@ -2,8 +2,8 @@
 /**
  * 系统仪表盘（原「概览 / 工作台首页」）。
  *
- * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU。
- * 四个模块各自降级（available / message / warnings），任一模块采集失败
+ * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU、整机资源。
+ * 五个模块各自降级（available / message / warnings），任一模块采集失败
  * 只让对应卡片显示占位，不会让整页白屏。
  *
  * 轮询纪律与 GPU 监控页一致：内容区用 v-show 切换选项卡，组件不销毁，
@@ -19,6 +19,7 @@ import type {
   Dashboard,
   DashboardCount,
   DashboardGPU,
+  DashboardResources,
   DashboardSystem,
 } from '@/types/dashboard'
 import type { TabItem } from '@/types/tab'
@@ -76,6 +77,23 @@ function fmtMB(mb: number): string {
   if (!Number.isFinite(mb)) return '—'
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`
   return `${mb.toFixed(1)} MB`
+}
+
+/** 资源卡的百分比与条宽：与「进程资源」页同口径，条宽按 100% 绝对比例 */
+function fmtPct(v: number): string {
+  return `${Number(v ?? 0).toFixed(1)}%`
+}
+
+function barWidth(v: number): string {
+  return `${Math.max(0, Math.min(100, Number(v ?? 0))).toFixed(1)}%`
+}
+
+/** 拆成数值 + 单位，让资源卡的大数字与单位有字号层次 */
+function sizeParts(bytes: number): { num: string; unit: string } {
+  if (!Number.isFinite(bytes) || bytes <= 0) return { num: '—', unit: '' }
+  if (bytes >= 1024 ** 3) return { num: (bytes / 1024 ** 3).toFixed(2), unit: 'GB' }
+  if (bytes >= 1024 ** 2) return { num: (bytes / 1024 ** 2).toFixed(0), unit: 'MB' }
+  return { num: (bytes / 1024).toFixed(0), unit: 'KB' }
 }
 
 function fmtUptime(sec: number): string {
@@ -575,6 +593,38 @@ onBeforeUnmount(() => {
 })
 
 // ---------------------------------------------------------------------------
+// 整机资源概览（与「进程资源」页顶部汇总卡同口径）
+// ---------------------------------------------------------------------------
+
+const EMPTY_RESOURCES: DashboardResources = {
+  available: false,
+  message: '',
+  warming: false,
+  generatedAt: '',
+  cpuPercent: 0,
+  logicalCpus: 0,
+  appCount: 0,
+  processCount: 0,
+  memoryBytes: 0,
+  totalMemoryBytes: 0,
+  memoryPercent: 0,
+  gpuAvailable: false,
+  dedicatedUsedBytes: 0,
+  dedicatedTotalBytes: 0,
+  vramPercent: 0,
+}
+
+/** 兼容旧后端 / 预览数据缺字段：给一份全不可用的默认值，卡片显示「—」 */
+const res = computed<DashboardResources>(() => data.value?.resources ?? EMPTY_RESOURCES)
+const resReady = computed(() => res.value.available)
+/** 显存必须同时有 GPU 计数器和总量上限，否则显示「—」，不拿 0 冒充读数 */
+const vramReady = computed(
+  () => resReady.value && res.value.gpuAvailable && res.value.dedicatedTotalBytes > 0,
+)
+const memParts = computed(() => sizeParts(res.value.memoryBytes))
+const vramParts = computed(() => sizeParts(res.value.dedicatedUsedBytes))
+
+// ---------------------------------------------------------------------------
 // 顶部 KPI
 // ---------------------------------------------------------------------------
 
@@ -808,7 +858,7 @@ const warnings = computed<string[]>(() => {
           <p class="wb-eyebrow mb-1">System Dashboard</p>
           <h1 class="text-base font-semibold text-slate-100">系统运行仪表盘</h1>
           <p class="mt-1 text-xs text-slate-400">
-            聚合榜单 · 监听端口 · GPU · 应用运行状态
+            聚合榜单 · 监听端口 · GPU · 整机资源 · 应用运行状态
             <span class="mx-1.5 text-slate-600">|</span>
             更新于 <span class="font-mono text-slate-300">{{ data?.generatedAt || '—' }}</span>
           </p>
@@ -860,6 +910,81 @@ const warnings = computed<string[]>(() => {
               {{ k.value }}
             </div>
             <div class="mt-1 truncate text-[10.5px] text-slate-500" :title="k.sub">{{ k.sub }}</div>
+          </div>
+        </section>
+
+        <!-- 整机资源概览：与「进程资源」页顶部三张汇总卡同口径 -->
+        <section class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div class="wb-panel px-4 py-3">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[11px] tracking-wide text-slate-400">CPU 占用（全部核心）</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+                采集不可用
+              </span>
+              <span v-else-if="res.warming" class="shrink-0 text-[10px] text-slate-500">
+                正在建立 CPU 基线
+              </span>
+            </div>
+            <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
+              {{ resReady && !res.warming ? fmtPct(res.cpuPercent) : '—' }}
+            </div>
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
+                :style="{ width: resReady && !res.warming ? barWidth(res.cpuPercent) : '0%' }"
+              />
+            </div>
+          </div>
+
+          <div class="wb-panel px-4 py-3">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[11px] tracking-wide text-slate-400">物理内存</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+                采集不可用
+              </span>
+            </div>
+            <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
+              <template v-if="resReady">
+                {{ memParts.num }}<span class="ml-1 text-xs font-normal">{{ memParts.unit }}</span>
+                <span class="ml-1 text-xs font-normal text-slate-500">
+                  / {{ res.totalMemoryBytes > 0 ? fmtSize(res.totalMemoryBytes) : '—' }}
+                </span>
+              </template>
+              <template v-else>—</template>
+            </div>
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                class="h-full rounded-full bg-sky-300 transition-[width] duration-500"
+                :style="{ width: resReady ? barWidth(res.memoryPercent) : '0%' }"
+              />
+            </div>
+          </div>
+
+          <div class="wb-panel px-4 py-3">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[11px] tracking-wide text-slate-400">专用显存</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+                采集不可用
+              </span>
+              <span v-else-if="!vramReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+                GPU 计数器不可用
+              </span>
+            </div>
+            <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
+              <template v-if="vramReady">
+                {{ vramParts.num }}<span class="ml-1 text-xs font-normal">{{ vramParts.unit }}</span>
+                <span class="ml-1 text-xs font-normal text-slate-500">
+                  / {{ fmtSize(res.dedicatedTotalBytes) }}
+                </span>
+              </template>
+              <template v-else>—</template>
+            </div>
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+              <div
+                class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
+                :style="{ width: vramReady ? barWidth(res.vramPercent) : '0%' }"
+              />
+            </div>
           </div>
         </section>
 

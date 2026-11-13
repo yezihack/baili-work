@@ -137,6 +137,32 @@ export interface DashboardGPU {
   processes: DashboardCount[]
 }
 
+/**
+ * 整机资源概览，与「进程资源」页顶部三张汇总卡同口径。
+ *
+ * CPU / 内存是当前枚举到的所有软件之和（CPU 以全部逻辑核为分母，内存是工作集）；
+ * 专用显存取 GPU Adapter Memory 的全局读数。gpuAvailable=false 或
+ * dedicatedTotalBytes=0 时显存卡必须显示「—」，不要拿 0 冒充读数。
+ * warming=true 表示正在建立 CPU 采样基线，本轮 cpuPercent 不可用。
+ */
+export interface DashboardResources {
+  available: boolean
+  message: string
+  warming: boolean
+  generatedAt: string
+  cpuPercent: number
+  logicalCpus: number
+  appCount: number
+  processCount: number
+  memoryBytes: number
+  totalMemoryBytes: number
+  memoryPercent: number
+  gpuAvailable: boolean
+  dedicatedUsedBytes: number
+  dedicatedTotalBytes: number
+  vramPercent: number
+}
+
 /** 一次拉取的全部仪表盘数据 */
 export interface Dashboard {
   generatedAt: string
@@ -144,5 +170,6 @@ export interface Dashboard {
   trend: DashboardTrend
   ports: DashboardPorts
   gpu: DashboardGPU
+  resources: DashboardResources
   warnings: string[]
 }
