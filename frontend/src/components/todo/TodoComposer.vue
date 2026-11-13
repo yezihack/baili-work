@@ -10,7 +10,7 @@
  *
  * 视觉：常驻 1px 细边，聚焦时只把边染成品牌色 + 极淡内发光，不加阴影。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElIcon } from 'element-plus'
 import { Clock } from '@element-plus/icons-vue'
 import { parseQuickAdd } from '@/utils/todo-nlp'
@@ -26,6 +26,9 @@ const emit = defineEmits<{
 const text = ref('')
 const inputEl = ref<HTMLInputElement | null>(null)
 const override = ref<TodoPriority | null>(null)
+/** 提交后 320ms 的确认反馈：录入条底边扫过一条品牌色细线 */
+const sending = ref(false)
+let sendTimer: number | undefined
 
 const parsed = computed(() => parseQuickAdd(text.value))
 const priority = computed<TodoPriority>(() => override.value ?? parsed.value.priority ?? DEFAULT_PRIORITY)
@@ -49,7 +52,17 @@ function submit(): void {
   text.value = ''
   override.value = null
   inputEl.value?.focus()
+
+  // 提交是这一页最高频的动作：用一条扫过底边的细线作为「收到了」的回执，
+  // 不弹 toast、不占布局；连按 ⏎ 时只重播这一下。
+  sending.value = true
+  if (sendTimer) window.clearTimeout(sendTimer)
+  sendTimer = window.setTimeout(() => (sending.value = false), 340)
 }
+
+onBeforeUnmount(() => {
+  if (sendTimer) window.clearTimeout(sendTimer)
+})
 
 function focus(): void {
   inputEl.value?.focus()
@@ -61,6 +74,7 @@ defineExpose({ focus })
 <template>
   <div
     class="todo-composer group/composer relative shrink-0 overflow-hidden rounded-xl border border-c-border-soft bg-c-surface-2 transition-[border-color,box-shadow] duration-150 focus-within:border-brand-400/45 focus-within:ring-1 focus-within:ring-brand-400/20"
+    :class="sending ? 'is-sending' : ''"
   >
     <div
       class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-brand-500/[0.12] blur-3xl opacity-0 transition-opacity duration-200 group-focus-within/composer:opacity-100"
@@ -134,6 +148,47 @@ defineExpose({ focus })
 </template>
 
 <style scoped>
+/* 提交回执：底边一条品牌色细线扫过去，只动 transform / opacity */
+.todo-composer::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--ac-brand-400) / 0.85),
+    transparent
+  );
+  opacity: 0;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+.todo-composer.is-sending::after {
+  animation: composer-send 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes composer-send {
+  0% {
+    opacity: 0.9;
+    transform: scaleX(0);
+  }
+  55% {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .todo-composer.is-sending::after {
+    animation: none;
+  }
+}
+
 .todo-chip {
   display: inline-flex;
   align-items: center;

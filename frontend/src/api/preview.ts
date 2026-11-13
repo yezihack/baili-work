@@ -39,6 +39,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '新增任务与子任务，树形管理、级联完成，支持人性化相对时间。',
       },
       {
+        id: 'page.todo.board',
+        label: '任务列表',
+        icon: 'Tickets',
+        kind: 'page',
+        viewKey: 'todo-board',
+        description: '按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。',
+      },
+      {
         id: 'page.todo.stats',
         label: '统计',
         icon: 'DataLine',

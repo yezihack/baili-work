@@ -317,4 +317,15 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   ::view-transition-new(root) {
     animation: none;
   }
+
+  /* 全局兜底：系统开启「减弱动态效果」时，微交互动画与过渡统一压到瞬时，
+     只保留状态变化本身，不做位移/缩放/漂移。 */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -11,7 +11,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Check, Close, Refresh, Tickets, Timer } from '@element-plus/icons-vue'
+import { Close, Refresh, Tickets, Timer } from '@element-plus/icons-vue'
 import {
   addTaskWithPriority,
   buildTree,
@@ -291,8 +291,8 @@ onBeforeUnmount(() => {
         <section
           v-for="col in columns"
           :key="col.meta.value"
-          class="wb-panel flex min-h-0 flex-col overflow-hidden transition-shadow"
-          :class="dragOverPriority === col.meta.value ? 'ring-1 ring-inset ring-brand-400/50' : ''"
+          class="board-col wb-panel flex min-h-0 flex-col overflow-hidden"
+          :class="dragOverPriority === col.meta.value ? 'is-drop' : ''"
           @dragover.prevent="dragOverPriority = col.meta.value"
           @dragleave="dragOverPriority = null"
           @drop.prevent="onDrop(col.meta.value)"
@@ -307,102 +307,116 @@ onBeforeUnmount(() => {
             <span class="rounded bg-c-fill-faint px-1.5 py-0.5 text-[10px] font-medium" :class="col.meta.text">
               {{ col.meta.rank }}
             </span>
-            <span class="ml-auto font-mono text-[11px] text-c-muted">
+            <!-- key 随计数变化：数量一变就重挂一次，触发一次短闪，提示「这一档变了」 -->
+            <span
+              :key="col.unfinished"
+              class="col-count ml-auto font-mono text-[11px] text-c-muted"
+            >
               {{ col.unfinished }}
               <span v-if="col.cards.length !== col.unfinished" class="opacity-60">/ {{ col.cards.length }}</span>
             </span>
           </header>
 
           <!-- 卡片列 -->
-          <div class="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 py-2.5">
-            <article
-              v-for="card in col.cards"
-              :key="card.node.id"
-              class="group relative cursor-grab overflow-hidden rounded-lg border px-3 py-2.5 pl-3.5 transition-colors active:cursor-grabbing"
-              :class="[
-                col.meta.card,
-                col.meta.cardHover,
-                card.node.done ? 'opacity-55' : '',
-                draggingId === card.node.id ? 'opacity-40' : '',
-              ]"
-              draggable="true"
-              @dragstart="onDragStart(card.node.id, $event)"
-              @dragend="onDragEnd"
-            >
-              <span class="absolute inset-y-0 left-0 w-[3px]" :class="col.meta.bar" />
+          <div class="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5">
+            <TransitionGroup name="bc" tag="div" class="board-list space-y-2">
+              <article
+                v-for="card in col.cards"
+                :key="card.node.id"
+                class="board-card group relative cursor-grab overflow-hidden rounded-lg border px-3 py-2.5 pl-3.5 active:cursor-grabbing"
+                :class="[
+                  col.meta.card,
+                  col.meta.cardHover,
+                  card.node.done ? 'opacity-55' : '',
+                  draggingId === card.node.id ? 'is-dragging' : '',
+                ]"
+                draggable="true"
+                @dragstart="onDragStart(card.node.id, $event)"
+                @dragend="onDragEnd"
+              >
+                <span class="absolute inset-y-0 left-0 w-[3px]" :class="col.meta.bar" />
 
-              <div class="flex items-start gap-2">
-                <button
-                  type="button"
-                  class="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  :class="
-                    card.node.done
-                      ? 'border-emerald-300/60 bg-emerald-300/20 text-emerald-300'
-                      : 'border-c-border-strong text-transparent hover:border-emerald-300/60 hover:text-emerald-300/70'
-                  "
-                  :title="card.node.done ? '标记为未完成' : '标记完成'"
-                  @click="onToggle(card.node.id)"
-                >
-                  <el-icon :size="10"><Check /></el-icon>
-                </button>
-
-                <p
-                  class="min-w-0 flex-1 break-words text-[12.5px] leading-snug"
-                  :class="card.node.done ? 'text-c-placeholder line-through' : 'text-c-text'"
-                  :title="card.node.note || card.node.title"
-                >
-                  {{ card.node.title }}
-                </p>
-
-                <button
-                  type="button"
-                  class="shrink-0 rounded p-0.5 text-c-placeholder opacity-0 transition-opacity hover:bg-c-fill hover:text-rose-300 group-hover:opacity-100"
-                  title="删除任务"
-                  @click="onRemove(card.node.id)"
-                >
-                  <el-icon :size="11"><Close /></el-icon>
-                </button>
-              </div>
-
-              <div class="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
-                <span
-                  v-if="card.badge"
-                  class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
-                  :class="card.badge.cls"
-                  :title="card.badge.tip"
-                >
-                  <el-icon :size="9"><Timer /></el-icon>
-                  {{ card.badge.text }}
-                </span>
-                <span
-                  v-if="card.total"
-                  class="rounded px-1.5 py-0.5 text-[10px]"
-                  :class="card.done === card.total ? 'bg-emerald-300/[0.12] text-emerald-300' : 'bg-c-fill text-c-muted'"
-                >
-                  子任务 {{ card.done }}/{{ card.total }}
-                </span>
-                <span class="text-[10px] text-c-placeholder">{{ relativeTime(card.node.createdAt) }}</span>
-
-                <!-- 三色点：就地切境界 -->
-                <div class="ml-auto flex items-center gap-1">
+                <div class="flex items-start gap-2">
                   <button
-                    v-for="p in TODO_PRIORITIES"
-                    :key="p.value"
                     type="button"
-                    class="h-2.5 w-2.5 rounded-full transition-transform hover:scale-125"
-                    :class="[p.dot, p.value === col.meta.value ? 'scale-125 opacity-100' : 'opacity-30']"
-                    :title="`设为${p.label}`"
-                    @click="onChangePriority(card.node.id, p.value)"
-                  />
-                </div>
-              </div>
-            </article>
+                    class="mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
+                    :class="
+                      card.node.done
+                        ? 'border-emerald-300/60 bg-emerald-300/20 text-emerald-300'
+                        : 'border-c-border-strong text-transparent hover:border-emerald-300/60 hover:text-emerald-300/70'
+                    "
+                    :title="card.node.done ? '标记为未完成' : '标记完成'"
+                    @click="onToggle(card.node.id)"
+                  >
+                    <!-- 对勾用 stroke 描出来（与新增页同一个语言），不是整块换图标 -->
+                    <svg viewBox="0 0 16 16" class="h-[10px] w-[10px]" fill="none" aria-hidden="true">
+                      <path
+                        d="M3.6 8.4 6.4 11.2 12.4 4.8"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="board-check"
+                        :class="card.node.done ? 'is-on' : ''"
+                      />
+                    </svg>
+                  </button>
 
-            <div
-              v-if="col.cards.length === 0"
-              class="flex flex-col items-center gap-1.5 py-10 text-center"
-            >
-              <el-icon :size="20" class="text-c-placeholder"><Tickets /></el-icon>
+                  <p
+                    class="min-w-0 flex-1 break-words text-[12.5px] leading-snug"
+                    :class="card.node.done ? 'text-c-placeholder line-through' : 'text-c-text'"
+                    :title="card.node.note || card.node.title"
+                  >
+                    {{ card.node.title }}
+                  </p>
+
+                  <button
+                    type="button"
+                    class="shrink-0 rounded p-0.5 text-c-placeholder opacity-0 transition-opacity hover:bg-c-fill hover:text-rose-300 group-hover:opacity-100"
+                    title="删除任务"
+                    @click="onRemove(card.node.id)"
+                  >
+                    <el-icon :size="11"><Close /></el-icon>
+                  </button>
+                </div>
+
+                <div class="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
+                  <span
+                    v-if="card.badge"
+                    class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                    :class="card.badge.cls"
+                    :title="card.badge.tip"
+                  >
+                    <el-icon :size="9"><Timer /></el-icon>
+                    {{ card.badge.text }}
+                  </span>
+                  <span
+                    v-if="card.total"
+                    class="rounded px-1.5 py-0.5 text-[10px]"
+                    :class="card.done === card.total ? 'bg-emerald-300/[0.12] text-emerald-300' : 'bg-c-fill text-c-muted'"
+                  >
+                    子任务 {{ card.done }}/{{ card.total }}
+                  </span>
+                  <span class="text-[10px] text-c-placeholder">{{ relativeTime(card.node.createdAt) }}</span>
+
+                  <!-- 三色点：就地切境界 -->
+                  <div class="ml-auto flex items-center gap-1">
+                    <button
+                      v-for="p in TODO_PRIORITIES"
+                      :key="p.value"
+                      type="button"
+                      class="h-2.5 w-2.5 rounded-full transition-transform hover:scale-125"
+                      :class="[p.dot, p.value === col.meta.value ? 'scale-125 opacity-100' : 'opacity-30']"
+                      :title="`设为${p.label}`"
+                      @click="onChangePriority(card.node.id, p.value)"
+                    />
+                  </div>
+                </div>
+              </article>
+            </TransitionGroup>
+
+            <div v-if="col.cards.length === 0" class="board-empty">
+              <el-icon :size="18" class="text-c-placeholder"><Tickets /></el-icon>
               <p class="text-[11px] text-c-placeholder">这一境界还没有任务</p>
             </div>
           </div>
@@ -427,5 +441,131 @@ onBeforeUnmount(() => {
 :deep(.el-input__wrapper) {
   background: var(--c-fill-faint);
   box-shadow: inset 0 0 0 1px var(--c-border-soft);
+}
+
+/* ---------------------------------------------------------------------------
+ * 看板微交互：统一 160–180ms / cubic-bezier(.16,1,.3,1)，只动 transform 与
+ * opacity；拖拽中的落点用 inset 阴影提示，不产生布局位移。
+ * ------------------------------------------------------------------------- */
+
+/* 列：拖拽悬停时整列泛一层极淡品牌色 + 内描边 */
+.board-col {
+  transition:
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.board-col.is-drop {
+  background-color: rgb(var(--ac-brand-400) / 0.045);
+  box-shadow: inset 0 0 0 1px rgb(var(--ac-brand-400) / 0.32);
+}
+.board-col.is-drop .board-empty {
+  border-color: rgb(var(--ac-brand-400) / 0.4);
+}
+
+/* 卡片：悬停轻抬 1px；被拖起时缩一点并淡下去，明确「它正在被搬走」 */
+.board-card {
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.board-card:hover {
+  transform: translateY(-1px);
+}
+.board-card.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.985);
+}
+
+/* 对勾描边（与新增页同一个语言） */
+.board-check {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  transition: stroke-dashoffset 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.board-check.is-on {
+  stroke-dashoffset: 0;
+}
+
+/* 列头计数变化时闪一下，提示「这一档动了」 */
+.col-count {
+  border-radius: 4px;
+  padding: 0 3px;
+  margin-right: -3px;
+  animation: col-count-flash 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes col-count-flash {
+  from {
+    background: var(--c-fill);
+    color: var(--c-strong);
+  }
+  to {
+    background: transparent;
+  }
+}
+
+/* 空列占位：与新增页的空态同一套虚线框语言，出现时淡入 */
+.board-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 2px;
+  padding: 26px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--c-border);
+  text-align: center;
+  animation: board-empty-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes board-empty-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* 卡片进出场：离开的卡片脱离文档流（否则整列先塌一下再回流） */
+.board-list {
+  position: relative;
+}
+.bc-enter-from,
+.bc-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.99);
+}
+.bc-enter-active {
+  transition:
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bc-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition:
+    opacity 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bc-move {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card,
+  .board-empty,
+  .col-count {
+    animation: none;
+  }
+  .board-card:hover,
+  .board-card.is-dragging {
+    transform: none;
+  }
+  .bc-enter-active,
+  .bc-leave-active,
+  .bc-move {
+    transition: none;
+  }
 }
 </style>

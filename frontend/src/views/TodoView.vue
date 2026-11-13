@@ -711,7 +711,7 @@ onBeforeUnmount(() => {
               </TransitionGroup>
 
               <!-- 已完成（默认折叠，完成一条会自动展开） -->
-              <div v-if="doneTasks.length" class="mt-2 border-t border-c-border-soft pt-1.5">
+              <div v-if="doneTasks.length" class="mt-2 border-t border-dashed border-c-border pt-1.5">
                 <button
                   type="button"
                   class="todo-done-toggle"
@@ -727,7 +727,13 @@ onBeforeUnmount(() => {
                     <ArrowRight />
                   </el-icon>
                   已完成
-                  <span class="font-mono text-[10px] tabular-nums">{{ doneTasks.length }}</span>
+                  <!-- key 随计数变化重挂一次，完成一条时数字闪一下 -->
+                  <span
+                    :key="doneTasks.length"
+                    class="done-count font-mono text-[10px] tabular-nums"
+                  >
+                    {{ doneTasks.length }}
+                  </span>
                 </button>
 
                 <TransitionGroup
@@ -926,6 +932,23 @@ onBeforeUnmount(() => {
     color: rgb(var(--ac-emerald-300));
   }
   100% {
+    background: transparent;
+  }
+}
+
+/* 已完成计数：数量变化时闪一下，配合上方的分组展开动画说明「它去哪了」 */
+.done-count {
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-right: -3px;
+  animation: todo-count-flash 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes todo-count-flash {
+  from {
+    background: var(--c-fill);
+    color: var(--c-strong);
+  }
+  to {
     background: transparent;
   }
 }

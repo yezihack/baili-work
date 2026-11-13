@@ -15,6 +15,7 @@ import EChart from '@/components/workbench/EChart.vue'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 import type { EChartsCoreOption } from 'echarts/core'
 import { loadStats, subscribeTodoEvents } from '@/api/todo'
+import { useCountUp } from '@/utils/animate'
 import type { TodoStats } from '@/types/todo'
 
 const stats = ref<TodoStats | null>(null)
@@ -39,16 +40,28 @@ async function refresh(): Promise<void> {
 
 const colors = useChartColors()
 
+/**
+ * 计数滚动：数字只在「值真的变了」时翻滚（切页回来 / 勾完任务刷新），
+ * 不做常驻自播；缓动与列表、环保持一致，避免页内出现第二套动效语言。
+ */
+const totalShown = useCountUp(computed(() => stats.value?.total ?? 0))
+const doneShown = useCountUp(computed(() => stats.value?.done ?? 0))
+const unfinishedShown = useCountUp(computed(() => stats.value?.unfinished ?? 0))
+const yesterdayShown = useCountUp(computed(() => stats.value?.completedYesterday ?? 0))
+
 const summary = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { label: '总任务', value: s.total, color: colors.value.textSecondary, icon: List },
-    { label: '已完成', value: s.done, color: colors.value.emerald, icon: Checked },
-    { label: '未完成', value: s.unfinished, color: colors.value.rose, icon: Loading },
-    { label: '昨日完成', value: s.completedYesterday, color: colors.value.brand, icon: DataLine },
+    { label: '总任务', value: totalShown.value, color: colors.value.textSecondary, icon: List },
+    { label: '已完成', value: doneShown.value, color: colors.value.emerald, icon: Checked },
+    { label: '未完成', value: unfinishedShown.value, color: colors.value.rose, icon: Loading },
+    { label: '昨日完成', value: yesterdayShown.value, color: colors.value.brand, icon: DataLine },
   ]
 })
+
+/** 首屏还没拿到数据时先用骨架占位，避免「暂无数据」闪一下再跳成图表 */
+const showSkeleton = computed(() => !stats.value && loading.value)
 
 // ---------------------------------------------------------------------------
 // 图表
@@ -99,7 +112,6 @@ const roseOption = computed<EChartsCoreOption | null>(() => {
     backgroundColor: 'transparent',
     tooltip: { trigger: 'item', formatter: '{b}: {c} 个 ({d}%)' },
     legend: { bottom: 0, textStyle: { color: colors.value.label, fontSize: 11 }, icon: 'circle' },
-    title: { text: '未完成 · 时间窗', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     series: [
       {
         type: 'pie',
@@ -126,9 +138,8 @@ const barOption = computed<EChartsCoreOption | null>(() => {
   const palette = [colors.value.emerald, colors.value.sky, colors.value.brand, colors.value.orange, colors.value.rose]
   return {
     backgroundColor: 'transparent',
-    grid: { left: 4, right: 16, top: 34, bottom: 4, containLabel: true },
+    grid: { left: 4, right: 16, top: 12, bottom: 4, containLabel: true },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    title: { text: '未完成 · 按挂起天数', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     xAxis: {
       type: 'category',
       data: buckets.map((b) => b.label),
@@ -138,6 +149,8 @@ const barOption = computed<EChartsCoreOption | null>(() => {
     },
     yAxis: {
       type: 'value',
+      // 计数是整数，别让 ECharts 拉出 1.5 / 2.5 这种刻度
+      minInterval: 1,
       splitLine: { lineStyle: { color: colors.value.split } },
       axisLabel: { color: colors.value.label, fontSize: 11 },
     },
@@ -160,9 +173,8 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
   const d = stats.value.dailyCompleted
   return {
     backgroundColor: 'transparent',
-    grid: { left: 4, right: 12, top: 34, bottom: 4, containLabel: true },
+    grid: { left: 4, right: 12, top: 12, bottom: 4, containLabel: true },
     tooltip: { trigger: 'axis' },
-    title: { text: '近 14 天 · 每日完成', left: 0, top: 0, textStyle: { color: colors.value.textSecondary, fontSize: 12, fontWeight: 600 } },
     xAxis: {
       type: 'category',
       data: d.map((x) => x.date),
@@ -173,6 +185,8 @@ const lineOption = computed<EChartsCoreOption | null>(() => {
     },
     yAxis: {
       type: 'value',
+      // 计数是整数，别让 ECharts 拉出 1.5 / 2.5 这种刻度
+      minInterval: 1,
       splitLine: { lineStyle: { color: colors.value.split } },
       axisLabel: { color: colors.value.label, fontSize: 11 },
     },
@@ -244,56 +258,183 @@ onBeforeUnmount(() => {
 
     <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
       <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-4">
-        <!-- 概览卡片 -->
+        <!-- 概览卡片：数字滚动 + 顶部细线在悬停时展开 -->
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div
-            v-for="card in summary"
-            :key="card.label"
-            class="wb-panel flex items-center gap-3 px-4 py-3.5"
-          >
+          <template v-if="showSkeleton">
             <div
-              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-              :style="{ background: card.color + '1f', color: card.color }"
+              v-for="i in 4"
+              :key="`sk-${i}`"
+              class="wb-panel h-[70px] animate-pulse bg-c-fill-faint"
+            />
+          </template>
+          <template v-else>
+            <div
+              v-for="(card, i) in summary"
+              :key="card.label"
+              class="stat-card wb-panel relative flex items-center gap-3 overflow-hidden px-4 py-3.5"
+              :style="{ '--i': i }"
             >
-              <el-icon :size="19"><component :is="card.icon" /></el-icon>
-            </div>
-            <div class="min-w-0">
-              <div class="font-mono text-2xl font-semibold leading-none" :style="{ color: card.color }">
-                {{ card.value }}
+              <span class="stat-card__rule" :style="{ background: card.color }" />
+              <div
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
+                :style="{ background: card.color + '1f', color: card.color }"
+              >
+                <el-icon :size="19"><component :is="card.icon" /></el-icon>
               </div>
-              <div class="mt-1 text-[11px] text-c-muted">{{ card.label }}</div>
+              <div class="min-w-0">
+                <div
+                  class="font-mono text-2xl font-semibold leading-none tabular-nums"
+                  :style="{ color: card.color }"
+                >
+                  {{ card.value }}
+                </div>
+                <div class="mt-1 text-[11px] text-c-muted">{{ card.label }}</div>
+              </div>
             </div>
-          </div>
+          </template>
         </div>
 
-        <!-- 图表 -->
+        <!-- 图表：标题提到 DOM 里，图表本身只负责画数据（不再随缩放抖动） -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <div class="wb-panel flex min-h-[300px] flex-col p-4">
-            <EChart v-if="gaugeOption" :option="gaugeOption" class="h-[270px] w-full" />
-            <div v-else class="flex h-[270px] items-center justify-center text-sm text-c-placeholder">
-              暂无数据
+          <section
+            class="chart-panel wb-panel flex min-h-[300px] flex-col"
+            :style="{ '--i': 0 }"
+          >
+            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
+              <h2 class="text-[12px] font-semibold text-c-secondary">昨日完成</h2>
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.brand }" />
+            </header>
+            <div class="min-h-0 flex-1 pb-1">
+              <EChart v-if="gaugeOption" :option="gaugeOption" />
+              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
+              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
+                暂无数据
+              </div>
             </div>
-          </div>
-          <div class="wb-panel flex min-h-[300px] flex-col p-4">
-            <EChart v-if="roseOption" :option="roseOption" class="h-[270px] w-full" />
-            <div v-else class="flex h-[270px] items-center justify-center text-sm text-c-placeholder">
-              暂无数据
+          </section>
+
+          <section
+            class="chart-panel wb-panel flex min-h-[300px] flex-col"
+            :style="{ '--i': 1 }"
+          >
+            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
+              <h2 class="text-[12px] font-semibold text-c-secondary">未完成 · 时间窗</h2>
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.sky }" />
+            </header>
+            <div class="min-h-0 flex-1 pb-1">
+              <EChart v-if="roseOption" :option="roseOption" />
+              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
+              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
+                暂无数据
+              </div>
             </div>
-          </div>
-          <div class="wb-panel flex min-h-[280px] flex-col p-4 xl:col-span-2">
-            <EChart v-if="barOption" :option="barOption" class="h-[250px] w-full" />
-            <div v-else class="flex h-[250px] items-center justify-center text-sm text-c-placeholder">
-              暂无数据
+          </section>
+
+          <section
+            class="chart-panel wb-panel flex min-h-[280px] flex-col xl:col-span-2"
+            :style="{ '--i': 2 }"
+          >
+            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
+              <h2 class="text-[12px] font-semibold text-c-secondary">未完成 · 按挂起天数</h2>
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.orange }" />
+            </header>
+            <div class="min-h-0 flex-1 px-1 pb-2">
+              <EChart v-if="barOption" :option="barOption" />
+              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
+              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
+                暂无数据
+              </div>
             </div>
-          </div>
-          <div class="wb-panel flex min-h-[280px] flex-col p-4 xl:col-span-2">
-            <EChart v-if="lineOption" :option="lineOption" class="h-[250px] w-full" />
-            <div v-else class="flex h-[250px] items-center justify-center text-sm text-c-placeholder">
-              暂无数据
+          </section>
+
+          <section
+            class="chart-panel wb-panel flex min-h-[280px] flex-col xl:col-span-2"
+            :style="{ '--i': 3 }"
+          >
+            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
+              <h2 class="text-[12px] font-semibold text-c-secondary">近 14 天 · 每日完成</h2>
+              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.brand }" />
+            </header>
+            <div class="min-h-0 flex-1 px-1 pb-2">
+              <EChart v-if="lineOption" :option="lineOption" />
+              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
+              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
+                暂无数据
+              </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+/* 入场：卡片与面板各错峰 40ms，只播一次（backwards 填充，播完不占用 transform，
+   否则会盖掉悬停的位移） */
+.stat-card {
+  animation: stat-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.stat-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--c-border);
+}
+
+/* 顶部 1px 主题线：默认只露 35%，悬停拉满 —— 用 scaleX 不动布局 */
+.stat-card__rule {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 0;
+  height: 1px;
+  opacity: 0.5;
+  transform: scaleX(0.35);
+  transform-origin: left center;
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.stat-card:hover .stat-card__rule {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.chart-panel {
+  animation: stat-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(120ms + var(--i, 0) * 40ms);
+}
+
+@keyframes stat-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.chart-skeleton {
+  margin: 12px 16px 16px;
+  border-radius: 8px;
+  background: var(--c-fill-faint);
+  animation: stat-pulse 1400ms ease-in-out infinite;
+}
+@keyframes stat-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat-card,
+  .chart-panel,
+  .chart-skeleton {
+    animation: none;
+  }
+  .stat-card:hover {
+    transform: none;
+  }
+}
+</style>
