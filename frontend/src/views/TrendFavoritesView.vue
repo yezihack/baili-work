@@ -123,11 +123,11 @@ onMounted(() => {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <!-- 顶部：标题 + 搜索 + 刷新 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-4">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <h1 class="text-base font-semibold text-slate-100">收藏</h1>
-          <p class="mt-1 text-xs text-slate-400">
+          <h1 class="text-base font-semibold text-c-strong">收藏</h1>
+          <p class="mt-1 text-xs text-c-muted">
             从任意榜单一键收藏的仓库，数据保存在本机，不随榜单更新而丢失。
           </p>
         </div>
@@ -192,9 +192,9 @@ onMounted(() => {
                   {{ f.language }}
                 </el-tag>
 
-                <span class="text-xs text-slate-400">
+                <span class="text-xs text-c-muted">
                   总星标
-                  <span class="font-mono font-medium text-slate-200">{{ fmt(f.stars) }}</span>
+                  <span class="font-mono font-medium text-c-text">{{ fmt(f.stars) }}</span>
                 </span>
 
                 <!-- 已收藏：标题行末尾的方形印章，参与布局、不遮挡仓库名 -->
@@ -202,16 +202,16 @@ onMounted(() => {
               </div>
 
               <!-- 地址 -->
-              <div class="mt-1.5 flex items-center gap-1 text-xs text-slate-500">
+              <div class="mt-1.5 flex items-center gap-1 text-xs text-c-placeholder">
                 <el-icon class="shrink-0"><Link /></el-icon>
                 <span class="truncate">{{ f.repo_url || ('https://github.com/' + f.repo) }}</span>
               </div>
 
               <!-- 详细：中文/英文简介 -->
-              <p v-if="f.description_zh" class="mt-2 text-[13px] leading-relaxed text-slate-300">
+              <p v-if="f.description_zh" class="mt-2 text-[13px] leading-relaxed text-c-secondary">
                 {{ f.description_zh }}
               </p>
-              <p v-else-if="f.description" class="mt-2 text-[13px] leading-relaxed text-slate-500">
+              <p v-else-if="f.description" class="mt-2 text-[13px] leading-relaxed text-c-placeholder">
                 {{ f.description }}
               </p>
 
@@ -221,7 +221,7 @@ onMounted(() => {
                 class="mt-2 rounded-md border-l-2 border-brand-500/40 bg-brand-500/10 px-2.5 py-1.5"
               >
                 <span class="text-[11px] font-medium text-brand-300">解决了什么</span>
-                <p class="mt-0.5 text-[12.5px] leading-relaxed text-slate-300">
+                <p class="mt-0.5 text-[12.5px] leading-relaxed text-c-secondary">
                   {{ f.problem_solved_zh }}
                 </p>
               </div>
@@ -237,16 +237,16 @@ onMounted(() => {
                 >
                   {{ tag }}
                 </el-tag>
-                <span v-if="f.forks" class="text-[11px] text-slate-500">
+                <span v-if="f.forks" class="text-[11px] text-c-placeholder">
                   Fork {{ fmt(f.forks) }}
                 </span>
-                <span class="ml-auto text-[11px] text-slate-500">
+                <span class="ml-auto text-[11px] text-c-placeholder">
                   收藏于 {{ fmtDate(f.created_at) }}
                 </span>
               </div>
 
               <!-- 备注：可编辑 -->
-              <div class="mt-2 border-t border-white/[0.06] pt-2">
+              <div class="mt-2 border-t border-c-border-soft pt-2">
                 <div v-if="editingRepo === f.repo" class="flex flex-col gap-2">
                   <el-input
                     v-model="draftNote"
@@ -263,8 +263,8 @@ onMounted(() => {
                   </div>
                 </div>
                 <div v-else class="flex items-start justify-between gap-3">
-                  <p class="min-w-0 flex-1 text-[12px] leading-relaxed text-slate-400">
-                    <span class="text-[11px] font-medium text-slate-500">备注：</span>
+                  <p class="min-w-0 flex-1 text-[12px] leading-relaxed text-c-muted">
+                    <span class="text-[11px] font-medium text-c-placeholder">备注：</span>
                     {{ f.note || '（暂无备注）' }}
                   </p>
                   <el-button size="small" text type="primary" class="shrink-0" @click="startEdit(f)">编辑</el-button>

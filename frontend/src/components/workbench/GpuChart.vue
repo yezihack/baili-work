@@ -270,7 +270,7 @@ watch(() => [props.windowSec, props.max, props.color], draw, { flush: 'post' })
     <!-- 悬停提示：用 DOM 而不是在 canvas 里画，文字清晰且能自动避让边界 -->
     <div
       v-show="hoverVisible"
-      class="pointer-events-none absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-white/10 bg-shell-950/95 px-1.5 py-0.5 font-mono text-[10.5px] text-slate-200 shadow-lg"
+      class="pointer-events-none absolute top-0 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-c-border bg-c-bg px-1.5 py-0.5 font-mono text-[10.5px] text-c-text shadow-lg"
       :style="{ left: `${hoverX}px` }"
     >
       {{ hoverText }}

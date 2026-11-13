@@ -18,7 +18,7 @@ export default {
           800: '#8a560e',
           900: '#6d440d',
         },
-        // 深色外壳 / 面板（冷调炭灰，分层用）
+        // 深色外壳 / 面板（冷调炭灰，分层用）；仅作强调色保留，主题令牌统一走 c-*
         shell: {
           950: '#0a0d13',
           900: '#0c1018',
@@ -26,6 +26,27 @@ export default {
           800: '#161e2b',
           700: '#1c2533',
           600: '#243044',
+        },
+        // 主题语义令牌：映射 index.css 中的 CSS 变量，明暗双调色板由 :root / html.dark 注入。
+        // 全站界面一律使用 c-*，不再写死 bg-shell-* / text-slate-* / border-white-*。
+        c: {
+          bg: 'var(--c-bg)',
+          surface: 'var(--c-surface)',
+          'surface-2': 'var(--c-surface-2)',
+          'surface-3': 'var(--c-surface-3)',
+          elevated: 'var(--c-elevated)',
+          border: 'var(--c-border)',
+          'border-soft': 'var(--c-border-soft)',
+          'border-strong': 'var(--c-border-strong)',
+          text: 'var(--c-text)',
+          strong: 'var(--c-strong)',
+          secondary: 'var(--c-secondary)',
+          muted: 'var(--c-muted)',
+          placeholder: 'var(--c-placeholder)',
+          divider: 'var(--c-divider)',
+          fill: 'var(--c-fill)',
+          'fill-faint': 'var(--c-fill-faint)',
+          hover: 'var(--c-hover)',
         },
       },
       fontFamily: {

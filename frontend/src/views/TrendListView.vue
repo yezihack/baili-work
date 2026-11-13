@@ -426,7 +426,7 @@ function rankChangeClass(item: TrendItem): string {
   if (item.is_new || !item.prev_rank) return 'text-brand-300 bg-brand-500/15 border-brand-500/30'
   if (item.rank_change > 0) return 'text-rose-400 bg-rose-500/10 border-rose-500/30'
   if (item.rank_change < 0) return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
-  return 'text-slate-400 bg-white/5 border-white/10'
+  return 'text-c-muted bg-c-fill-faint border-c-border'
 }
 
 /** 千分位 */
@@ -526,21 +526,21 @@ onUnmounted(() => {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <!-- 顶部：榜单标题 + 时效 + 筛选 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-4">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="text-base font-semibold text-slate-100">
+            <h1 class="text-base font-semibold text-c-strong">
               {{ result?.label || activeBoard?.label || '榜单' }}
             </h1>
             <el-tag v-if="newCount > 0" size="small" type="warning" effect="plain">
               {{ newCount }} 个新上榜
             </el-tag>
           </div>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
               查看
-              <span class="font-medium" :class="isHistoricalView ? 'text-amber-300' : 'text-slate-300'">
+              <span class="font-medium" :class="isHistoricalView ? 'text-amber-300' : 'text-c-secondary'">
                 {{ viewingDate || meta?.latest_date || '—' }}
               </span>
             </span>
@@ -621,7 +621,7 @@ onUnmounted(() => {
 
         <el-checkbox v-model="onlyNew" size="small">只看首次上榜</el-checkbox>
 
-        <span class="ml-auto text-xs text-slate-500">
+        <span class="ml-auto text-xs text-c-placeholder">
           共 {{ result?.total ?? 0 }} 条
         </span>
       </div>
@@ -651,7 +651,7 @@ onUnmounted(() => {
         </div>
         <pre
           v-if="updateLogs.length"
-          class="mt-2 max-h-32 overflow-auto rounded-md border border-white/10 bg-shell-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-400 whitespace-pre-wrap"
+          class="mt-2 max-h-32 overflow-auto rounded-md border border-c-border bg-c-bg p-2.5 font-mono text-[11px] leading-relaxed text-c-muted whitespace-pre-wrap"
         >{{ updateLogs.slice(-30).join('\n') }}</pre>
       </div>
 
@@ -664,7 +664,7 @@ onUnmounted(() => {
           </span>
           <el-button size="small" text type="danger" @click="batchStopFlag = true">停止</el-button>
         </div>
-        <p class="mt-1.5 text-[11px] text-slate-500">
+        <p class="mt-1.5 text-[11px] text-c-placeholder">
           正在逐个调用 AI 生成中文解读（每条几秒到几十秒，取决于模型速度），生成结果会缓存到本地、刷新不丢。
         </p>
       </div>
@@ -674,8 +674,8 @@ onUnmounted(() => {
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="text-xs font-medium text-rose-300">AI 补全解读失败</div>
-            <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-slate-400">{{ batchError }}</pre>
-            <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+            <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-c-muted">{{ batchError }}</pre>
+            <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
               常见原因：AI 服务地址未启动或端口写错、API Key 无效、模型只输出思考过程没有正文、请求超时。
               请到「系统管理 → 设置」用「测试连接」验证后重试。
             </p>
@@ -708,7 +708,7 @@ onUnmounted(() => {
             <!-- 名次 -->
             <div
               class="grid h-9 w-9 shrink-0 place-items-center rounded-md text-sm font-semibold"
-              :class="item.rank <= 3 ? 'bg-brand-500 text-shell-950' : 'bg-white/5 text-slate-300'"
+              :class="item.rank <= 3 ? 'bg-brand-500 text-shell-950' : 'bg-c-fill-faint text-c-secondary'"
             >
               {{ item.rank }}
             </div>
@@ -737,14 +737,14 @@ onUnmounted(() => {
                   {{ item.language }}
                 </el-tag>
 
-                <span v-if="item.period_label" class="text-[11px] text-slate-500">
+                <span v-if="item.period_label" class="text-[11px] text-c-placeholder">
                   {{ item.period_label }}
                 </span>
 
                 <el-button
                   size="small"
                   text
-                  :class="isFav(item.repo) ? '!text-amber-400' : '!text-slate-500 hover:!text-amber-300'"
+                  :class="isFav(item.repo) ? '!text-amber-400' : '!text-c-placeholder hover:!text-amber-300'"
                   :title="isFav(item.repo) ? '取消收藏' : '收藏'"
                   @click="toggleFav(item, $event)"
                 >
@@ -767,10 +767,10 @@ onUnmounted(() => {
               </div>
 
               <!-- 数值行 -->
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-c-muted">
                 <span>
                   总星标
-                  <span class="font-mono font-medium text-slate-200">{{ fmt(item.stars) }}</span>
+                  <span class="font-mono font-medium text-c-text">{{ fmt(item.stars) }}</span>
                 </span>
                 <span>
                   本榜涨星
@@ -778,15 +778,15 @@ onUnmounted(() => {
                 </span>
                 <span v-if="item.forks">
                   Fork
-                  <span class="font-mono text-slate-300">{{ fmt(item.forks) }}</span>
+                  <span class="font-mono text-c-secondary">{{ fmt(item.forks) }}</span>
                 </span>
                 <span v-if="item.score">
                   Score
-                  <span class="font-mono text-slate-300">{{ fmt(item.score) }}</span>
+                  <span class="font-mono text-c-secondary">{{ fmt(item.score) }}</span>
                 </span>
                 <span v-if="item.contributors">
                   贡献者
-                  <span class="font-mono text-slate-300">{{ item.contributors }}</span>
+                  <span class="font-mono text-c-secondary">{{ item.contributors }}</span>
                 </span>
                 <span v-if="item.license_name">
                   {{ item.license_name }}
@@ -794,10 +794,10 @@ onUnmounted(() => {
               </div>
 
               <!-- 中文解读 -->
-              <p v-if="item.description_zh" class="mt-2 text-[13px] leading-relaxed text-slate-300">
+              <p v-if="item.description_zh" class="mt-2 text-[13px] leading-relaxed text-c-secondary">
                 {{ item.description_zh }}
               </p>
-              <p v-else-if="item.description" class="mt-2 text-[13px] leading-relaxed text-slate-500">
+              <p v-else-if="item.description" class="mt-2 text-[13px] leading-relaxed text-c-placeholder">
                 {{ item.description }}
               </p>
 
@@ -807,7 +807,7 @@ onUnmounted(() => {
                 class="mt-2 rounded-md border-l-2 border-brand-500/40 bg-brand-500/10 px-2.5 py-1.5"
               >
                 <span class="text-[11px] font-medium text-brand-300">解决了什么</span>
-                <p class="mt-0.5 text-[12.5px] leading-relaxed text-slate-300">
+                <p class="mt-0.5 text-[12.5px] leading-relaxed text-c-secondary">
                   {{ item.problem_solved_zh }}
                 </p>
               </div>
@@ -824,7 +824,7 @@ onUnmounted(() => {
                   {{ tag }}
                 </el-tag>
 
-                <span class="ml-auto text-[11px] text-slate-500">
+                <span class="ml-auto text-[11px] text-c-placeholder">
                   <template v-if="item.times_listed > 1">
                     累计上榜 {{ item.times_listed }} 次 · 上次 {{ item.last_seen_date }}
                   </template>
@@ -845,7 +845,7 @@ onUnmounted(() => {
       align-center
       class="wb-dialog"
     >
-      <p class="mb-3 text-xs leading-relaxed text-slate-400">
+      <p class="mb-3 text-xs leading-relaxed text-c-muted">
         点选日历上有榜单的日期，即可查看当天「{{ result?.label || activeBoard?.label || '榜单' }}」的完整排名；
         灰色日期没有快照，不能选择。可翻月查看更早的记录。
       </p>
@@ -893,11 +893,11 @@ onUnmounted(() => {
         />
         <p v-if="updateResult.error" class="mt-2 text-xs text-rose-400">{{ updateResult.error }}</p>
         <div class="mt-3">
-          <div class="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+          <div class="mb-1 text-[11px] font-medium uppercase tracking-wide text-c-placeholder">
             采集脚本输出
           </div>
           <pre
-            class="max-h-64 overflow-auto rounded-md border border-white/10 bg-shell-950 p-3 font-mono text-[11.5px] leading-relaxed text-slate-300 whitespace-pre-wrap"
+            class="max-h-64 overflow-auto rounded-md border border-c-border bg-c-bg p-3 font-mono text-[11.5px] leading-relaxed text-c-secondary whitespace-pre-wrap"
           >{{ updateResult.output || '（无输出）' }}</pre>
         </div>
       </div>

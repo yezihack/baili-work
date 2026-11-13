@@ -53,6 +53,8 @@ import {
   AddFavorite,
   RemoveFavorite,
   SetFavoriteNote,
+  GetTheme as GetThemeRaw,
+  SetTheme as SetThemeRaw,
 } from '../../wailsjs/go/app/App'
 
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -523,5 +525,19 @@ export async function removeFavorite(repo: string): Promise<void> {
 /** 更新某收藏的用户备注 */
 export async function setFavoriteNote(repo: string, note: string): Promise<void> {
   await SetFavoriteNote(repo, note)
+}
+
+// ---------------------------------------------------------------------------
+// 主题（暗 / 白 / 随系统）
+// ---------------------------------------------------------------------------
+
+/** 读取已持久化的主题模式：'dark' | 'light' | 'system' */
+export async function GetTheme(): Promise<string> {
+  return (await GetThemeRaw()) as string
+}
+
+/** 切换并持久化主题模式，同时令原生窗口标题栏/边框跟随 */
+export async function SetTheme(theme: string): Promise<void> {
+  await SetThemeRaw(theme)
 }
 

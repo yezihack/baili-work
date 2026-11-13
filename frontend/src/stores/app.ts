@@ -24,6 +24,7 @@ export const useAppStore = defineStore('app', () => {
     sidebarWidth: 248,
     sidebarCollapsed: false,
     homeViewKey: 'home',
+    theme: 'system',
   })
 
   const sidebarCollapsed = ref(false)

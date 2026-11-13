@@ -15,3 +15,7 @@ func (t *Taskbar) Set(float64)      {}
 func (t *Taskbar) Clear()           {}
 
 func FindMainWindow() (uintptr, error) { return 0, ErrUnsupported }
+
+// 非 Windows 平台的 no-op：保持与 windows 实现一致的签名。
+func SetWindowThemeMode(dark bool) error { return nil }
+func SystemPrefersDark() bool            { return false }

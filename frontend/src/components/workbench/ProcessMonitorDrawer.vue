@@ -580,11 +580,11 @@ onBeforeUnmount(() => {
     class="wb-monitor-drawer"
   >
     <div class="flex h-full min-h-0 flex-col">
-      <header class="shrink-0 border-b border-white/[0.08] px-6 py-4">
+      <header class="shrink-0 border-b border-c-border-soft px-6 py-4">
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <h2 class="truncate text-lg font-semibold text-slate-100">
+              <h2 class="truncate text-lg font-semibold text-c-strong">
                 资源监听 · {{ appName || appKey }}
               </h2>
               <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
@@ -592,7 +592,7 @@ onBeforeUnmount(() => {
               </el-tag>
               <el-tag v-if="appStopped" size="small" effect="light" type="warning">软件已退出</el-tag>
             </div>
-            <p class="mt-1 text-xs text-slate-500">
+            <p class="mt-1 text-xs text-c-placeholder">
               每 {{ intervalLabel }} 采样 · 有效区间 {{ windowLabel }} ·
               {{ points.length }} 个点 · 最近 {{ lastSampleText }}
               <span v-if="state?.message"> · {{ state.message }}</span>
@@ -603,16 +603,16 @@ onBeforeUnmount(() => {
       </header>
 
       <!-- 采样设置 -->
-      <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.06] px-6 py-3">
-        <span class="text-[11px] text-slate-400">采样间隔</span>
+      <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-c-border-soft px-6 py-3">
+        <span class="text-[11px] text-c-muted">采样间隔</span>
         <el-select v-model="intervalMs" size="small" class="!w-28">
           <el-option v-for="o in INTERVAL_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-slate-400">有效区间</span>
+        <span class="text-[11px] text-c-muted">有效区间</span>
         <el-select v-model="windowSec" size="small" class="!w-32">
           <el-option v-for="o in WINDOW_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-slate-400">监控对象</span>
+        <span class="text-[11px] text-c-muted">监控对象</span>
         <el-radio-group v-model="scope" size="small">
           <el-radio-button value="app">本软件</el-radio-button>
           <el-radio-button value="host">整机汇总</el-radio-button>
@@ -629,7 +629,7 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <section v-for="c in cards" :key="c.key" class="wb-panel px-4 py-3">
             <div class="flex items-center justify-between gap-2">
-              <div class="text-[11px] tracking-wide text-slate-400">{{ c.title }}</div>
+              <div class="text-[11px] tracking-wide text-c-muted">{{ c.title }}</div>
               <el-tag v-if="c.stopped" size="small" effect="plain" type="info">软件已退出</el-tag>
             </div>
             <div
@@ -637,11 +637,11 @@ onBeforeUnmount(() => {
               :style="{ color: c.stopped ? '#64748b' : c.color }"
             >
               {{ c.fmt(c.latest) }}
-              <span v-if="c.capacityText" class="ml-1 text-xs font-normal text-slate-500">
+              <span v-if="c.capacityText" class="ml-1 text-xs font-normal text-c-placeholder">
                 {{ c.capacityText }}
               </span>
             </div>
-            <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-c-fill">
               <div
                 class="h-full rounded-full transition-[width] duration-500"
                 :style="{
@@ -651,16 +651,16 @@ onBeforeUnmount(() => {
                 }"
               />
             </div>
-            <div class="mt-1.5 flex items-baseline justify-between gap-2 text-[10.5px] text-slate-500">
-              <span>区间峰值 <span class="font-mono text-slate-300">{{ c.fmt(c.max) }}</span></span>
-              <span class="shrink-0 font-mono text-slate-400">{{ c.usageText }}</span>
+            <div class="mt-1.5 flex items-baseline justify-between gap-2 text-[10.5px] text-c-placeholder">
+              <span>区间峰值 <span class="font-mono text-c-secondary">{{ c.fmt(c.max) }}</span></span>
+              <span class="shrink-0 font-mono text-c-muted">{{ c.usageText }}</span>
             </div>
           </section>
         </div>
 
         <div class="mb-2 mt-5 flex items-baseline justify-between">
           <h3 class="wb-section-title">变化趋势</h3>
-          <span class="text-[10.5px] text-slate-500">
+          <span class="text-[10.5px] text-c-placeholder">
             悬停折线查看「数值 + 时间」 · 峰值已标注 · 单位互不相同故分图展示
           </span>
         </div>
@@ -673,8 +673,8 @@ onBeforeUnmount(() => {
             style="height: 196px"
           >
             <div class="flex shrink-0 items-baseline justify-between">
-              <span class="text-[11px] font-medium text-slate-400">{{ c.title }}</span>
-              <span class="text-[10.5px] text-slate-500">
+              <span class="text-[11px] font-medium text-c-muted">{{ c.title }}</span>
+              <span class="text-[10.5px] text-c-placeholder">
                 {{ scope === 'app' ? '本软件' : '整机' }} · 峰值
                 <span class="font-mono" :style="{ color: c.color }">{{ c.fmt(c.max) }}</span>
               </span>
@@ -685,14 +685,14 @@ onBeforeUnmount(() => {
                 :option="c.option"
                 merge
               />
-              <div v-else class="flex h-full items-center justify-center text-xs text-slate-500">
+              <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
                 {{ c.key === 'vram' && !gpuReady ? 'GPU 计数器不可用，无法监听专用显存' : '等待采样数据…' }}
               </div>
             </div>
           </section>
         </div>
 
-        <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-slate-600">
+        <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-c-placeholder">
           采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉只暂停采样，
           历史按软件保留到退出应用，重新打开或切回来都能接着看。
           CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器；「/ 总量」与占比分别以

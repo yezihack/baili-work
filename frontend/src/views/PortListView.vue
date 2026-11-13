@@ -135,11 +135,11 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <!-- 顶部：汇总 + 筛选 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-4">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="text-base font-semibold text-slate-100">本机监听端口</h1>
+            <h1 class="text-base font-semibold text-c-strong">本机监听端口</h1>
             <el-tag v-if="summary && summary.exposed > 0" size="small" type="danger" effect="light">
               {{ summary.exposed }} 个对外暴露
             </el-tag>
@@ -147,10 +147,10 @@ onBeforeUnmount(() => {
               无对外暴露
             </el-tag>
           </div>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
               采集于
-              <span class="font-medium text-slate-300">{{ scannedAtText }}</span>
+              <span class="font-medium text-c-secondary">{{ scannedAtText }}</span>
               <template v-if="summary">（耗时 {{ summary.elapsedMs }} ms）</template>
             </span>
             <span v-if="summary">
@@ -192,7 +192,7 @@ onBeforeUnmount(() => {
           <el-option v-for="opt in scopeOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
 
-        <span class="ml-auto text-xs text-slate-500">
+        <span class="ml-auto text-xs text-c-placeholder">
           显示 {{ filtered.length }} / {{ entries.length }} 条
         </span>
       </div>
@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
             <template #default="{ row }">
               <span
                 class="font-mono text-[13px]"
-                :class="row.scope === SCOPE_ALL ? 'font-semibold text-rose-400' : 'text-slate-200'"
+                :class="row.scope === SCOPE_ALL ? 'font-semibold text-rose-400' : 'text-c-text'"
               >
                 {{ row.port }}
               </span>
@@ -252,8 +252,8 @@ onBeforeUnmount(() => {
           <el-table-column prop="address" label="监听地址" min-width="170">
             <template #default="{ row }">
               <div class="flex items-center gap-1.5">
-                <span class="font-mono text-[12.5px] text-slate-300">{{ row.address }}</span>
-                <span class="shrink-0 text-[10.5px] text-slate-500">{{ row.family }}</span>
+                <span class="font-mono text-[12.5px] text-c-secondary">{{ row.address }}</span>
+                <span class="shrink-0 text-[10.5px] text-c-placeholder">{{ row.family }}</span>
               </div>
             </template>
           </el-table-column>
@@ -268,22 +268,22 @@ onBeforeUnmount(() => {
 
           <el-table-column prop="process" label="进程" min-width="150" sortable>
             <template #default="{ row }">
-              <span class="text-[12.5px] text-slate-200">{{ processText(row) }}</span>
+              <span class="text-[12.5px] text-c-text">{{ processText(row) }}</span>
             </template>
           </el-table-column>
 
           <el-table-column prop="pid" label="PID" width="86" sortable>
             <template #default="{ row }">
-              <span class="font-mono text-[12.5px] text-slate-400">{{ row.pid }}</span>
+              <span class="font-mono text-[12.5px] text-c-muted">{{ row.pid }}</span>
             </template>
           </el-table-column>
 
           <el-table-column label="可执行文件路径" min-width="300">
             <template #default="{ row }">
-              <span v-if="row.path" class="font-mono text-[11.5px] break-all text-slate-300">
+              <span v-if="row.path" class="font-mono text-[11.5px] break-all text-c-secondary">
                 {{ row.path }}
               </span>
-              <span v-else class="text-[11.5px] text-slate-500">
+              <span v-else class="text-[11.5px] text-c-placeholder">
                 受限（系统进程或权限不足）
               </span>
             </template>

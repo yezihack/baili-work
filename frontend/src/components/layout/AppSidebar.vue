@@ -32,7 +32,7 @@ watch(
 
 <template>
   <aside
-    class="no-select flex shrink-0 flex-col border-r border-white/[0.07] bg-shell-900 transition-[width] duration-200"
+    class="no-select flex shrink-0 flex-col border-r border-c-border-soft bg-c-surface transition-[width] duration-200"
     :style="widthStyle"
   >
     <!-- 搜索 -->
@@ -73,7 +73,7 @@ watch(
         >
           <button
             type="button"
-            class="grid h-9 w-9 place-items-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white"
+            class="grid h-9 w-9 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
             @click="group.children?.[0] && onSelect(group.children[0])"
           >
             <el-icon :size="17"><component :is="group.icon || 'Grid'" /></el-icon>
@@ -84,7 +84,7 @@ watch(
 
     <div
       v-if="!appStore.sidebarCollapsed"
-      class="shrink-0 border-t border-white/[0.07] px-3 py-2 text-[10px] leading-relaxed text-slate-500"
+      class="shrink-0 border-t border-c-border-soft px-3 py-2 text-[10px] leading-relaxed text-c-placeholder"
     >
       右键选项卡可批量关闭 · Ctrl+W 关闭当前
     </div>

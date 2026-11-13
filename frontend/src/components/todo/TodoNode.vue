@@ -220,7 +220,7 @@ function onDragEnd(): void {
         node.done ? 'opacity-55' : '',
         isDragging ? 'opacity-35' : '',
         draggableEnabled && !node.done ? 'cursor-grab' : '',
-        hintPosition === 'inside' ? 'bg-brand-400/15 ring-1 ring-inset ring-brand-400/50' : 'hover:bg-white/[0.03]',
+        hintPosition === 'inside' ? 'bg-brand-400/15 ring-1 ring-inset ring-brand-400/50' : 'hover:bg-c-fill-faint',
       ]"
       :draggable="draggableEnabled && !node.done"
       @dragstart.stop="onDragStart"
@@ -244,7 +244,7 @@ function onDragEnd(): void {
         :class="
           node.done
             ? 'border-emerald-400/70 bg-emerald-400/90 text-shell-950 shadow-[0_0_10px_-2px_rgba(52,211,153,0.6)]'
-            : 'border-white/20 text-transparent hover:border-brand-400/70 hover:bg-brand-400/10'
+            : 'border-c-border-strong text-transparent hover:border-brand-400/70 hover:bg-brand-400/10'
         "
         :aria-pressed="node.done"
         :title="node.done ? '标记为未完成' : '标记为完成'"
@@ -269,7 +269,7 @@ function onDragEnd(): void {
           <span
             v-else
             class="break-words text-[13.5px] leading-snug"
-            :class="node.done ? 'text-slate-400 line-through decoration-white/20' : 'text-slate-100'"
+            :class="node.done ? 'text-c-muted line-through decoration-c-muted' : 'text-c-strong'"
             title="双击可改名"
             @dblclick="startEditTitle"
           >
@@ -283,14 +283,14 @@ function onDragEnd(): void {
           </span>
         </div>
 
-        <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+        <div class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-c-placeholder">
           <span>{{ relativeTime(node.createdAt) }}</span>
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
             完成于 {{ relativeTime(node.doneAt) }}
           </span>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors hover:bg-white/[0.06]"
+            class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors hover:bg-c-fill-faint"
             :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
             :title="node.dueAt ? '点击修改截止日期' : '点击设置截止日期'"
             @click="startEditDue"
@@ -300,7 +300,7 @@ function onDragEnd(): void {
           </button>
           <span
             v-if="node.children.length"
-            class="rounded-full bg-white/[0.05] px-1.5 py-px text-[10.5px] text-slate-400"
+            class="rounded-full bg-c-fill-faint px-1.5 py-px text-[10.5px] text-c-muted"
           >
             {{ node.children.length }} 子项
           </span>
@@ -321,12 +321,12 @@ function onDragEnd(): void {
           <el-button size="small" text @click="editingDue = false">
             <el-icon :size="13"><Close /></el-icon>
           </el-button>
-          <span class="text-[11px] text-slate-500">只选日期默认 9:00</span>
+          <span class="text-[11px] text-c-placeholder">只选日期默认 9:00</span>
         </div>
 
         <!-- 内联加子任务 -->
         <div v-if="adding" class="mt-2 flex items-center gap-2">
-          <el-icon class="shrink-0 text-slate-500" :size="14"><ArrowRight /></el-icon>
+          <el-icon class="shrink-0 text-c-placeholder" :size="14"><ArrowRight /></el-icon>
           <el-input
             v-model="subTitle"
             size="small"
@@ -341,7 +341,7 @@ function onDragEnd(): void {
         <!-- 备注预览（长文默认折叠） -->
         <div
           v-if="!editingNote && node.note"
-          class="mt-1.5 flex items-start gap-1.5 rounded-md bg-white/[0.03] px-2 py-1.5 text-[12px] text-slate-400"
+          class="mt-1.5 flex items-start gap-1.5 rounded-md bg-c-fill-faint px-2 py-1.5 text-[12px] text-c-muted"
         >
           <el-icon class="mt-px shrink-0 text-brand-300/80" :size="13"><Memo /></el-icon>
           <div class="min-w-0 flex-1">
@@ -367,7 +367,7 @@ function onDragEnd(): void {
             placeholder="写点备注…（最多 32K 字）"
           />
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px]" :class="noteTooLong ? 'text-rose-400' : 'text-slate-500'">
+            <span class="text-[11px]" :class="noteTooLong ? 'text-rose-400' : 'text-c-placeholder'">
               {{ noteCount }} / {{ MAX_NOTE }} 字<span v-if="noteTooLong"> · 已超限</span>
             </span>
             <div class="flex items-center gap-2">
@@ -410,7 +410,7 @@ function onDragEnd(): void {
     </div>
 
     <!-- 子孙（递归） -->
-    <div v-if="node.children.length" class="ml-[14px] border-l border-white/[0.06] pl-1">
+    <div v-if="node.children.length" class="ml-[14px] border-l border-c-border-soft pl-1">
       <TodoNode
         v-for="child in node.children"
         :key="child.id"

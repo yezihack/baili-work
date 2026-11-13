@@ -46,6 +46,8 @@ type UI struct {
 	SidebarCollapsed bool `mapstructure:"sidebarCollapsed"`
 	// HomeViewKey 首页选项卡对应的视图键
 	HomeViewKey string `mapstructure:"homeViewKey"`
+	// Theme 界面主题模式；可选 "dark" / "light" / "system"（随系统），默认 system
+	Theme string `mapstructure:"theme"`
 }
 
 // TrendShift 榜单数据源配置。
@@ -138,6 +140,7 @@ func Default() *Config {
 			SidebarWidth:     248,
 			SidebarCollapsed: false,
 			HomeViewKey:      "home",
+			Theme:            "system",
 		},
 		TrendShift: TrendShift{
 			AutoRefreshMinutes: 0,

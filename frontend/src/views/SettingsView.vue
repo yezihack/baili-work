@@ -335,8 +335,8 @@ onMounted(load)
 <template>
   <div class="h-full min-h-0 overflow-auto">
     <div class="mx-auto max-w-3xl px-6 py-6">
-      <h1 class="text-lg font-semibold text-slate-100">基础设置</h1>
-      <p class="mt-1 text-xs text-slate-400">
+      <h1 class="text-lg font-semibold text-c-strong">基础设置</h1>
+      <p class="mt-1 text-xs text-c-muted">
         配置 AI 大模型接入与 GitHub 榜单自动更新。AI 配置（含每档密钥）加密后存入本机 SQLite，其他设置写入本地配置文件。
       </p>
 
@@ -346,16 +346,16 @@ onMounted(load)
         <!-- AI 接入 -->
         <section class="wb-card p-5">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-slate-200">AI 大模型接入</h2>
+            <h2 class="text-sm font-semibold text-c-text">AI 大模型接入</h2>
             <el-switch v-model="form.ai.enabled" />
           </div>
-          <p class="mt-1 text-xs text-slate-500">
+          <p class="mt-1 text-xs text-c-placeholder">
             开启后可使用榜单的「批量补全解读」，调用你配置的服务生成中文解说并缓存到本地。
             单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
           </p>
 
           <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
-          <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-white/10 bg-shell-950 p-4">
+          <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-c-border bg-c-bg p-4">
             <div class="relative h-[120px] w-[120px] shrink-0">
               <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
                 <circle cx="60" cy="60" :r="donutR" fill="none" stroke="#334155" :stroke-width="donutW" />
@@ -373,19 +373,19 @@ onMounted(load)
                 />
               </svg>
               <div class="absolute inset-0 flex flex-col items-center justify-center">
-                <span class="text-lg font-semibold text-slate-100">{{ availableCount }}/{{ configuredCount }}</span>
-                <span class="text-[10px] text-slate-400">可用</span>
+                <span class="text-lg font-semibold text-c-strong">{{ availableCount }}/{{ configuredCount }}</span>
+                <span class="text-[10px] text-c-muted">可用</span>
               </div>
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-                <div><span class="text-slate-400">接入模型：</span><span class="font-medium text-slate-200">{{ configuredCount }} 个</span></div>
-                <div><span class="text-slate-400">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
+                <div><span class="text-c-muted">接入模型：</span><span class="font-medium text-c-text">{{ configuredCount }} 个</span></div>
+                <div><span class="text-c-muted">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
                 <div v-if="configuredCount - availableCount > 0">
-                  <span class="text-slate-400">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
+                  <span class="text-c-muted">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
                 </div>
               </div>
-              <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+              <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
                 「可用」按限速冷却状态实时统计（无需联网）；点右侧按钮可主动验证每个模型的真实连通性。
               </p>
               <div class="mt-3">
@@ -407,7 +407,7 @@ onMounted(load)
                 <div class="flex flex-wrap items-center gap-2">
                   <el-button size="small" :loading="clearing" @click="onClearCooldowns">清除冷却</el-button>
                   <el-button size="small" text @click="refreshStatus">刷新</el-button>
-                  <span class="text-xs text-slate-500">
+                  <span class="text-xs text-c-placeholder">
                     {{ cooldownCount > 0 ? `${cooldownCount} 个模型冷却中` : '全部可用' }}
                   </span>
                 </div>
@@ -420,12 +420,12 @@ onMounted(load)
             <div
               v-for="(c, i) in form.ai.candidates"
               :key="i"
-              class="rounded-md border border-white/10 bg-shell-950 p-3"
+              class="rounded-md border border-c-border bg-c-bg p-3"
             >
               <div class="mb-2 flex items-center justify-between gap-2">
                 <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="shrink-0 text-xs font-medium text-slate-300">候选 {{ i + 1 }}</span>
-                  <span class="max-w-[180px] truncate font-mono text-[11px] text-slate-500">
+                  <span class="shrink-0 text-xs font-medium text-c-secondary">候选 {{ i + 1 }}</span>
+                  <span class="max-w-[180px] truncate font-mono text-[11px] text-c-placeholder">
                     {{ c.name || c.model || '未命名' }}
                   </span>
                   <el-tag v-if="isCooling(i)" size="small" type="warning" effect="dark">
@@ -501,11 +501,11 @@ onMounted(load)
 
           <div class="mt-3 flex flex-wrap items-center gap-3">
             <el-button size="small" @click="addCandidate">+ 添加模型</el-button>
-            <span class="text-xs text-slate-500">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
+            <span class="text-xs text-c-placeholder">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
           </div>
 
-          <p class="mt-2 text-[11px] leading-relaxed text-slate-500">
-            说明：OpenRouter 免费额度（50 次/UTC 日、20 次/分钟）是<b class="text-slate-400">整个账号共享</b>的，
+          <p class="mt-2 text-[11px] leading-relaxed text-c-placeholder">
+            说明：OpenRouter 免费额度（50 次/UTC 日、20 次/分钟）是<b class="text-c-muted">整个账号共享</b>的，
             同一个 Key 下换任何 <code>:free</code> 模型都不会重置计数。要真正绕过日限，请把不同账号或供应商
             （如另一个 OpenRouter Key、Gemini、本地 llama.cpp）分别加为候选；服务端返回的
             <code>X-RateLimit-Reset</code> 会决定该候选暂停到何时，账号级日限会一次性冷却同一 Key 下的所有模型。
@@ -513,11 +513,11 @@ onMounted(load)
           </p>
 
           <!-- 批量补全中文解读 -->
-          <div class="mt-4 rounded-md border border-white/10 bg-shell-950 p-3">
+          <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
             <div class="flex items-center justify-between gap-3">
               <div class="min-w-0">
-                <div class="text-xs font-medium text-slate-300">批量补全中文解读</div>
-                <div class="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">
+                <div class="text-xs font-medium text-c-secondary">批量补全中文解读</div>
+                <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
                   为库中尚无中文解读的仓库批量生成「介绍 / 解决了什么」，写入本地数据库与解读缓存。
                 </div>
               </div>
@@ -533,8 +533,8 @@ onMounted(load)
 
         <!-- 榜单自动更新 -->
         <section class="wb-card p-5">
-          <h2 class="text-sm font-semibold text-slate-200">GitHub 榜单自动更新</h2>
-          <p class="mt-1 text-xs text-slate-500">
+          <h2 class="text-sm font-semibold text-c-text">GitHub 榜单自动更新</h2>
+          <p class="mt-1 text-xs text-c-placeholder">
             开启后，应用会按间隔在后台自动抓取榜单并写入本地数据库（「自身更新」）；也可在榜单页手动点「更新数据」。
           </p>
 
@@ -551,10 +551,10 @@ onMounted(load)
             </el-form-item>
           </el-form>
 
-          <div class="mt-2 rounded-md border border-white/10 bg-shell-950 p-3 text-[11.5px] leading-relaxed text-slate-400">
-            <div class="mb-1 font-medium text-slate-300">运行环境</div>
+          <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
+            <div class="mb-1 font-medium text-c-secondary">运行环境</div>
             <div>榜单数据源：DuckDB 榜单库（snapshots / repo_profiles）</div>
-            <div class="mt-1 text-slate-500">
+            <div class="mt-1 text-c-placeholder">
               采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
               离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
             </div>
@@ -563,14 +563,14 @@ onMounted(load)
 
         <!-- 状态栏 / 任务栏 -->
         <section class="wb-card p-5">
-          <h2 class="text-sm font-semibold text-slate-200">状态栏与任务栏</h2>
-          <p class="mt-1 text-xs text-slate-500">
+          <h2 class="text-sm font-semibold text-c-text">状态栏与任务栏</h2>
+          <p class="mt-1 text-xs text-c-placeholder">
             选择底部状态栏常驻显示的实时资源数值（每 2 秒刷新，切换任意页面都可见），
             并可指定一项占用率显示到 Windows 任务栏按钮的进度条上。
           </p>
 
           <div class="mt-4">
-            <div class="mb-2 text-xs text-slate-300">状态栏显示</div>
+            <div class="mb-2 text-xs text-c-secondary">状态栏显示</div>
             <div class="flex flex-wrap gap-x-6 gap-y-2">
               <el-checkbox v-model="form.resourceBar.showCpu">CPU 占用（全部核心）</el-checkbox>
               <el-checkbox v-model="form.resourceBar.showMemory">物理内存</el-checkbox>
@@ -592,13 +592,13 @@ onMounted(load)
             </el-form-item>
           </el-form>
 
-          <div class="mt-2 rounded-md border border-white/10 bg-shell-950 p-3 text-[11.5px] leading-relaxed text-slate-400">
-            <div class="mb-1 font-medium text-slate-300">口径与行为</div>
+          <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
+            <div class="mb-1 font-medium text-c-secondary">口径与行为</div>
             <div>
               三项数值与仪表盘卡片完全一致：CPU / 物理内存为当前软件汇总，专用显存取显卡全局读数；
               进度条按占用率着色（≥70% 黄、≥85% 红）。
             </div>
-            <div class="mt-1 text-slate-500">
+            <div class="mt-1 text-c-placeholder">
               点击状态栏的最小化按钮或窗口右上角 X 都会隐藏到系统托盘，托盘悬浮提示仍每 2 秒更新数值；
               托盘菜单可恢复窗口或彻底退出。窗口隐藏期间任务栏按钮不可见，恢复后进度条立即重新出现。
             </div>
@@ -609,7 +609,7 @@ onMounted(load)
         <div class="flex items-center gap-3">
           <el-button type="primary" :loading="saving" @click="onSave">保存设置</el-button>
           <el-button @click="load">重置</el-button>
-          <span class="text-xs text-slate-500">
+          <span class="text-xs text-c-placeholder">
             各档 API Key 已加密存入本机 SQLite，不会以明文写入配置文件。
           </span>
         </div>

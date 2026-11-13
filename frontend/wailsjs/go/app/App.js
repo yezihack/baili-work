@@ -209,3 +209,11 @@ export function TodoToggleDone(arg1) {
 export function UpdateTrendData() {
   return window['go']['app']['App']['UpdateTrendData']();
 }
+
+export function GetTheme() {
+  return window['go']['app']['App']['GetTheme']();
+}
+
+export function SetTheme(arg1) {
+  return window['go']['app']['App']['SetTheme'](arg1);
+}

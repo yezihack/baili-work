@@ -113,3 +113,7 @@ export function TodoStats():Promise<todo.Stats>;
 export function TodoToggleDone(arg1:number):Promise<void>;
 
 export function UpdateTrendData():Promise<trendshift.UpdateResult>;
+
+export function GetTheme():Promise<string>;
+
+export function SetTheme(arg1:string):Promise<void>;

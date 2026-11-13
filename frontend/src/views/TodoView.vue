@@ -12,6 +12,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElButton, ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, List, ArrowRight, Search } from '@element-plus/icons-vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
+import EChart from '@/components/workbench/EChart.vue'
+import type { EChartsCoreOption } from 'echarts/core'
 import {
   addTask,
   buildTree,
@@ -32,6 +34,7 @@ import type {
   TodoDragHint,
   TodoReminder,
   TodoSort,
+  TodoTask,
   TodoTaskNode,
 } from '@/types/todo'
 
@@ -96,6 +99,63 @@ const bucketCounts = computed(() => {
   counts.all = pruned.value.length
   pruned.value.forEach((n) => counts[bucketOf(n)]++)
   return counts
+})
+
+// ---------------------------------------------------------------------------
+// 顶部状态概览：未完成 / 今日待办（含逾期）/ 已完成 + 完成率环形图。
+// 直接基于已加载的 tasks（事件驱动刷新），不额外请求后端。
+// ---------------------------------------------------------------------------
+function dueTodayOrOverdue(t: TodoTask): boolean {
+  if (!t.dueAt) return false
+  const now = Date.now()
+  if (t.dueAt * 1000 < now) return true
+  const end = new Date()
+  end.setHours(23, 59, 59, 999)
+  return t.dueAt * 1000 <= end.getTime()
+}
+
+const flatTasks = computed<TodoTask[]>(() => {
+  const out: TodoTask[] = []
+  const walk = (n: TodoTaskNode): void => {
+    out.push(n)
+    n.children.forEach(walk)
+  }
+  tasks.value.forEach(walk)
+  return out
+})
+
+const status = computed(() => {
+  const all = flatTasks.value
+  const total = all.length
+  const done = all.filter((t) => t.done).length
+  const unfinished = total - done
+  const today = all.filter((t) => !t.done && dueTodayOrOverdue(t)).length
+  const rate = total ? Math.round((done / total) * 100) : 0
+  return { total, done, unfinished, today, rate }
+})
+
+const progressOption = computed<EChartsCoreOption | null>(() => {
+  const s = status.value
+  return {
+    backgroundColor: 'transparent',
+    series: [
+      {
+        type: 'pie',
+        radius: ['68%', '92%'],
+        center: ['50%', '50%'],
+        silent: true,
+        label: { show: false },
+        labelLine: { show: false },
+        data: [
+          { value: s.done, itemStyle: { color: '#34d399' } },
+          {
+            value: Math.max(0, s.total - s.done),
+            itemStyle: { color: 'rgba(255,255,255,0.08)' },
+          },
+        ],
+      },
+    ],
+  }
 })
 
 async function refresh(): Promise<void> {
@@ -336,12 +396,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex items-center justify-between gap-3">
         <div>
           <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-slate-100">新增</h1>
-          <p class="mt-0.5 text-[11px] text-slate-500">
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">新增</h1>
+          <p class="mt-0.5 text-[11px] text-c-placeholder">
             自然语言快速录入 · 按日期分区 · 手动排序可拖拽 · 到点提醒
           </p>
         </div>
@@ -365,14 +425,14 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="rounded px-2 py-0.5 text-[11px] hover:bg-white/10"
+          class="rounded px-2 py-0.5 text-[11px] hover:bg-c-fill"
           @click="bucket = reminder?.overdue ? 'overdue' : 'today'"
         >
           查看
         </button>
         <button
           type="button"
-          class="rounded px-2 py-0.5 text-[11px] hover:bg-white/10"
+          class="rounded px-2 py-0.5 text-[11px] hover:bg-c-fill"
           @click="reminder = null"
         >
           关闭
@@ -382,6 +442,31 @@ onBeforeUnmount(() => {
 
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
       <div class="mx-auto flex min-h-0 w-full max-w-[880px] flex-1 flex-col gap-4">
+        <!-- 状态概览：未完成 / 今日待办 / 已完成 + 完成率环形图 -->
+        <div class="wb-panel flex shrink-0 items-center gap-4 px-5 py-4">
+          <div class="grid flex-1 grid-cols-3 gap-3">
+            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
+              <div class="font-mono text-2xl font-semibold leading-none text-rose-300">{{ status.unfinished }}</div>
+              <div class="mt-1.5 text-[11px] text-c-muted">未完成</div>
+            </div>
+            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
+              <div class="font-mono text-2xl font-semibold leading-none text-amber-300">{{ status.today }}</div>
+              <div class="mt-1.5 text-[11px] text-c-muted">今日待办 · 含逾期</div>
+            </div>
+            <div class="flex flex-col items-center justify-center rounded-lg bg-c-fill-faint py-3">
+              <div class="font-mono text-2xl font-semibold leading-none text-emerald-300">{{ status.done }}</div>
+              <div class="mt-1.5 text-[11px] text-c-muted">已完成</div>
+            </div>
+          </div>
+          <div class="relative h-[88px] w-[88px] shrink-0">
+            <EChart v-if="progressOption" :option="progressOption" class="h-full w-full" />
+            <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <div class="font-mono text-lg font-bold leading-none text-c-strong">{{ status.rate }}%</div>
+              <div class="mt-0.5 text-[10px] text-c-placeholder">完成率</div>
+            </div>
+          </div>
+        </div>
+
         <!-- 快速录入 -->
         <div class="wb-panel relative shrink-0 overflow-hidden px-5 py-5">
           <div
@@ -397,14 +482,14 @@ onBeforeUnmount(() => {
               @keyup.enter="addRoot"
             >
               <template #prefix>
-                <el-icon class="text-slate-500"><Plus /></el-icon>
+                <el-icon class="text-c-placeholder"><Plus /></el-icon>
               </template>
             </el-input>
             <el-button type="primary" size="large" :disabled="!quickParsed.title" @click="addRoot">
               添加
             </el-button>
           </div>
-          <p class="mt-2 text-[11px] text-slate-500">
+          <p class="mt-2 text-[11px] text-c-placeholder">
             <span v-if="quickParsed.hint" class="text-brand-300/90">
               识别到截止：{{ quickParsed.hint }} · 保存为「{{ quickParsed.title }}」
             </span>
@@ -416,13 +501,13 @@ onBeforeUnmount(() => {
 
         <!-- 任务列表 -->
         <div class="wb-panel flex min-h-0 flex-1 flex-col">
-          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-4 py-2.5">
+          <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-c-border-soft px-4 py-2.5">
             <h2 class="wb-section-title">任务列表</h2>
-            <span class="text-[11px] text-slate-500">{{ tasks.length }} 个根任务</span>
+            <span class="text-[11px] text-c-placeholder">{{ tasks.length }} 个根任务</span>
           </div>
 
           <!-- 工具条 -->
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
             <el-input
               v-model="keyword"
               size="small"
@@ -431,7 +516,7 @@ onBeforeUnmount(() => {
               class="w-[190px]"
             >
               <template #prefix>
-                <el-icon class="text-slate-500"><Search /></el-icon>
+                <el-icon class="text-c-placeholder"><Search /></el-icon>
               </template>
             </el-input>
             <div class="flex flex-wrap items-center gap-1">
@@ -443,7 +528,7 @@ onBeforeUnmount(() => {
                 :class="
                   bucket === b.key
                     ? 'bg-brand-400/15 text-brand-200'
-                    : 'text-slate-500 hover:bg-white/[0.05] hover:text-slate-300'
+                    : 'text-c-placeholder hover:bg-c-fill-faint hover:text-c-secondary'
                 "
                 @click="bucket = b.key"
               >
@@ -459,15 +544,15 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="min-h-0 flex-1 overflow-y-auto px-2.5 py-2">
-            <div v-if="loading && tasks.length === 0" class="py-10 text-center text-sm text-slate-500">
+            <div v-if="loading && tasks.length === 0" class="py-10 text-center text-sm text-c-placeholder">
               加载中…
             </div>
             <div v-else-if="tasks.length === 0" class="flex flex-col items-center gap-2 py-14 text-center">
-              <el-icon :size="30" class="text-slate-600"><List /></el-icon>
-              <p class="text-sm text-slate-400">还没有任务，先在上方添加一条吧</p>
+              <el-icon :size="30" class="text-c-placeholder"><List /></el-icon>
+              <p class="text-sm text-c-muted">还没有任务，先在上方添加一条吧</p>
             </div>
             <div v-else class="space-y-0.5">
-              <div v-if="activeTasks.length === 0" class="py-10 text-center text-sm text-slate-500">
+              <div v-if="activeTasks.length === 0" class="py-10 text-center text-sm text-c-placeholder">
                 🎉 当前筛选下没有待办
               </div>
               <TodoNode
@@ -492,10 +577,10 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 已完成（默认折叠） -->
-            <div v-if="doneTasks.length" class="mt-1.5 border-t border-white/[0.06] pt-1.5">
+            <div v-if="doneTasks.length" class="mt-1.5 border-t border-c-border-soft pt-1.5">
               <button
                 type="button"
-                class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-500 transition-colors hover:text-slate-300"
+                class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] text-c-placeholder transition-colors hover:text-c-secondary"
                 @click="showDone = !showDone"
               >
                 <el-icon
@@ -526,7 +611,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
-          <div class="shrink-0 border-t border-white/[0.05] px-4 py-1.5 text-[10.5px] text-slate-600">
+          <div class="shrink-0 border-t border-c-border-soft px-4 py-1.5 text-[10.5px] text-c-placeholder">
             {{
               draggableEnabled
                 ? '拖动任务到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'

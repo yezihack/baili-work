@@ -300,11 +300,11 @@ onBeforeUnmount(() => {
 <template>
   <div ref="rootRef" class="flex h-full min-h-0 flex-col">
     <!-- 顶部：显卡信息 + 采样状态 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="truncate text-base font-semibold text-slate-100">
+            <h1 class="truncate text-base font-semibold text-c-strong">
               {{ device?.name || 'GPU 监控' }}
             </h1>
             <el-tag v-if="device?.vendor" size="small" effect="plain" type="info">
@@ -312,9 +312,9 @@ onBeforeUnmount(() => {
             </el-tag>
             <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
           </div>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
-              采样于 <span class="font-medium text-slate-300">{{ sampledAtText }}</span>
+              采样于 <span class="font-medium text-c-secondary">{{ sampledAtText }}</span>
               <template v-if="snapshot && snapshot.elapsedMs > 0">
                 （耗时 {{ snapshot.elapsedMs }} ms）
               </template>
@@ -355,12 +355,12 @@ onBeforeUnmount(() => {
           class="wb-panel flex min-h-0 flex-col px-3 pb-1 pt-2.5"
         >
           <div class="flex shrink-0 items-baseline justify-between gap-2">
-            <span class="text-[11.5px] font-medium tracking-wide text-slate-400">
+            <span class="text-[11.5px] font-medium tracking-wide text-c-muted">
               {{ spec.title }}
             </span>
             <span class="truncate font-mono text-[12.5px] font-semibold" :style="{ color: spec.color }">
               {{ spec.valueText }}
-              <span v-if="spec.maxLabel" class="ml-0.5 text-[10.5px] font-normal text-slate-500">
+              <span v-if="spec.maxLabel" class="ml-0.5 text-[10.5px] font-normal text-c-placeholder">
                 {{ spec.maxLabel }}
               </span>
             </span>
@@ -378,15 +378,15 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <div v-else class="wb-panel flex h-40 items-center justify-center text-sm text-slate-500">
+      <div v-else class="wb-panel flex h-40 items-center justify-center text-sm text-c-placeholder">
         正在等待第一帧 GPU 数据…
       </div>
 
       <!-- 进程占用 -->
       <section class="wb-panel flex min-h-[240px] flex-1 flex-col">
-        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
           <h2 class="wb-section-title">占用 GPU 的程序</h2>
-          <span class="text-[11px] text-slate-500">
+          <span class="text-[11px] text-c-placeholder">
             {{ filteredProcesses.length }} / {{ processes.length }} 个
           </span>
 
@@ -416,26 +416,26 @@ onBeforeUnmount(() => {
           >
             <el-table-column prop="name" label="进程" min-width="190" sortable>
               <template #default="{ row }">
-                <span class="text-[12.5px] text-slate-200">{{ row.name }}</span>
+                <span class="text-[12.5px] text-c-text">{{ row.name }}</span>
               </template>
             </el-table-column>
 
             <el-table-column prop="pid" label="PID" width="90" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-400">{{ row.pid }}</span>
+                <span class="font-mono text-[12px] text-c-muted">{{ row.pid }}</span>
               </template>
             </el-table-column>
 
             <el-table-column prop="gpuPercent" label="GPU 使用率" width="180" sortable>
               <template #default="{ row }">
                 <div class="flex items-center gap-2">
-                  <div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-c-fill">
                     <div
                       class="h-full rounded-full transition-[width] duration-500"
                       :style="{ width: barWidth(row), background: '#f5a524' }"
                     />
                   </div>
-                  <span class="w-12 shrink-0 font-mono text-[12px] text-slate-300">
+                  <span class="w-12 shrink-0 font-mono text-[12px] text-c-secondary">
                     {{ row.gpuPercent.toFixed(1) }}%
                   </span>
                 </div>
@@ -452,7 +452,7 @@ onBeforeUnmount(() => {
 
             <el-table-column prop="sharedUsedBytes" label="共享显存" width="130" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-400">
+                <span class="font-mono text-[12px] text-c-muted">
                   {{ fmtBytes(row.sharedUsedBytes) }}
                 </span>
               </template>

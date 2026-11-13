@@ -2,6 +2,59 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---------------------------------------------------------------------------
+ * 主题语义令牌（明暗双调色板）
+ *  :root        = 亮色（默认，无 .dark 类时生效）
+ *  html.dark    = 暗色（由主题 store 在 <html> 上切换 .dark 类触发）
+ * 全部界面颜色都引用这些变量，配合 tailwind.config.js 的 c-* 颜色映射，
+ * 实现「暗 / 白 / 随系统」三态切换，且亮色值与原暗色值一一对应、互不串色。
+ * ------------------------------------------------------------------------- */
+:root {
+  --c-bg: #eef1f6;
+  --c-surface: #ffffff;
+  --c-surface-2: #f6f8fb;
+  --c-surface-3: #eaeef4;
+  --c-elevated: #ffffff;
+  --c-border: rgba(15, 23, 42, 0.12);
+  --c-border-soft: rgba(15, 23, 42, 0.08);
+  --c-border-strong: rgba(15, 23, 42, 0.2);
+  --c-text: #1e293b;
+  --c-strong: #0f172a;
+  --c-secondary: #475569;
+  --c-muted: #64748b;
+  --c-placeholder: #94a3b8;
+  --c-divider: rgba(15, 23, 42, 0.12);
+  --c-fill: rgba(15, 23, 42, 0.06);
+  --c-fill-faint: rgba(15, 23, 42, 0.04);
+  --c-hover: rgba(15, 23, 42, 0.06);
+  --c-app-grid: rgba(15, 23, 42, 0.05);
+  --c-app-glow-warm: rgba(245, 165, 36, 0.06);
+  --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+}
+
+html.dark {
+  --c-bg: #0a0d13;
+  --c-surface: #0c1018;
+  --c-surface-2: #111722;
+  --c-surface-3: #161e2b;
+  --c-elevated: #1c2533;
+  --c-border: rgba(255, 255, 255, 0.1);
+  --c-border-soft: rgba(255, 255, 255, 0.07);
+  --c-border-strong: rgba(255, 255, 255, 0.18);
+  --c-text: #e2e8f0;
+  --c-strong: #f1f5f9;
+  --c-secondary: #cbd5e1;
+  --c-muted: #94a3b8;
+  --c-placeholder: #64748b;
+  --c-divider: rgba(255, 255, 255, 0.12);
+  --c-fill: rgba(255, 255, 255, 0.1);
+  --c-fill-faint: rgba(255, 255, 255, 0.05);
+  --c-hover: rgba(255, 255, 255, 0.1);
+  --c-app-grid: rgba(255, 255, 255, 0.022);
+  --c-app-glow-warm: rgba(245, 165, 36, 0.06);
+  --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+}
+
 @layer base {
   html,
   body,
@@ -10,7 +63,7 @@
   }
 
   body {
-    @apply overflow-hidden bg-shell-950 font-sans text-slate-200 antialiased;
+    @apply overflow-hidden bg-c-bg font-sans text-c-text antialiased;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
@@ -22,11 +75,43 @@
 }
 
 /* ---------------------------------------------------------------------------
- * Element Plus 暗色主题对齐
+ * Element Plus 主题对齐
  * 启用官方 dark 变体（html.dark）后，把主色与表面/边框/文字变量收敛到本项目
- * 的「冷调炭灰 + 琥珀信号」调色板，使 el-table / el-input / el-select /
- * el-button / el-tag / el-alert 等组件与自定义界面浑然一体。
+ * 的「冷调表面 + 琥珀信号」调色板；亮色（:root）同样收敛，使 el-* 组件在全
+ * 主题下都与自定义界面浑然一体。
  * ------------------------------------------------------------------------- */
+:root {
+  --el-color-primary: #f5a524;
+  --el-color-primary-light-3: #f7b13f;
+  --el-color-primary-light-5: #fab955;
+  --el-color-primary-light-7: #fccb80;
+  --el-color-primary-light-8: #fddca0;
+  --el-color-primary-light-9: #fdf3e3;
+  --el-color-primary-dark-2: #d98c12;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #eef1f6;
+  --el-bg-color-overlay: #ffffff;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color: #f0f2f7;
+  --el-fill-color-light: #f4f6fa;
+  --el-fill-color-lighter: #f8fafc;
+  --el-fill-color-extra-light: #fbfcfe;
+
+  --el-border-color: rgba(15, 23, 42, 0.12);
+  --el-border-color-light: rgba(15, 23, 42, 0.1);
+  --el-border-color-lighter: rgba(15, 23, 42, 0.08);
+  --el-border-color-extra-light: rgba(15, 23, 42, 0.06);
+
+  --el-text-color-primary: #1e293b;
+  --el-text-color-regular: #334155;
+  --el-text-color-secondary: #64748b;
+  --el-text-color-placeholder: #94a3b8;
+  --el-text-color-disabled: #cbd5e1;
+
+  --el-mask-color: rgba(255, 255, 255, 0.8);
+}
+
 html.dark {
   --el-color-primary: #f5a524;
   --el-color-primary-light-3: #f7b13f;
@@ -60,7 +145,7 @@ html.dark {
 }
 
 /* ---------------------------------------------------------------------------
- * 滚动条：暗色、细、悬浮加亮
+ * 滚动条：随主题切换（亮色深灰 / 暗色浅白），细、悬浮加亮
  * ------------------------------------------------------------------------- */
 ::-webkit-scrollbar {
   width: 9px;
@@ -68,14 +153,14 @@ html.dark {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(15, 23, 42, 0.18);
   border: 2px solid transparent;
   background-clip: padding-box;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(15, 23, 42, 0.3);
   background-clip: padding-box;
 }
 
@@ -83,24 +168,32 @@ html.dark {
   background: transparent;
 }
 
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
 /* ---------------------------------------------------------------------------
  * 组件级工具类
  * ------------------------------------------------------------------------- */
 @layer components {
   .wb-card {
-    @apply rounded-xl border border-white/10 bg-shell-850 shadow-card;
+    @apply rounded-xl border border-c-border bg-c-surface-2 shadow-card;
   }
 
   .wb-panel {
-    @apply rounded-xl border border-white/[0.06] bg-shell-900;
+    @apply rounded-xl border border-c-border-soft bg-c-surface;
   }
 
   .wb-section-title {
-    @apply font-display text-[13px] font-semibold tracking-wide text-slate-100;
+    @apply font-display text-[13px] font-semibold tracking-wide text-c-strong;
   }
 
   .wb-label {
-    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-slate-400;
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-c-muted;
   }
 
   .wb-eyebrow {
@@ -110,14 +203,15 @@ html.dark {
 
 /* ---------------------------------------------------------------------------
  * 氛围背景：极淡栅格 + 暖/冷两束辉光，制造仪表台纵深感（用于内容区）
+ * 颜色全部取自主题变量，明暗自动适配。
  * ------------------------------------------------------------------------- */
 .wb-app-bg {
-  background-color: #0a0d13;
+  background-color: var(--c-bg);
   background-image:
-    radial-gradient(1100px 560px at 10% -10%, rgba(245, 165, 36, 0.06), transparent 60%),
-    radial-gradient(900px 520px at 102% -4%, rgba(86, 160, 232, 0.05), transparent 55%),
-    linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    radial-gradient(1100px 560px at 10% -10%, var(--c-app-glow-warm), transparent 60%),
+    radial-gradient(900px 520px at 102% -4%, var(--c-app-glow-cool), transparent 55%),
+    linear-gradient(var(--c-app-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--c-app-grid) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 30px 30px, 30px 30px;
 }
 

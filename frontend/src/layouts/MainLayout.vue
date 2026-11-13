@@ -36,7 +36,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="flex h-full w-full flex-col overflow-hidden bg-slate-100">
+  <div class="flex h-full w-full flex-col overflow-hidden bg-c-bg">
     <AppHeader />
 
     <div class="flex min-h-0 flex-1">

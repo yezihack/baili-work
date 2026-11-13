@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
 
 <template>
   <footer
-    class="no-select flex h-6 shrink-0 items-center justify-between border-t border-white/[0.07] bg-shell-900 px-3 text-[11px] text-slate-400"
+    class="no-select flex h-6 shrink-0 items-center justify-between border-t border-c-border-soft bg-c-surface px-3 text-[11px] text-c-muted"
   >
     <div class="flex min-w-0 items-center gap-3">
       <span class="flex shrink-0 items-center gap-1.5">
@@ -148,27 +148,27 @@ onBeforeUnmount(() => {
         />
         {{ appStore.previewMode ? '浏览器预览模式' : 'Go 后端已连接' }}
       </span>
-      <span class="hidden text-white/10 sm:inline">|</span>
+      <span class="hidden text-c-divider sm:inline">|</span>
       <span class="hidden truncate sm:inline">当前视图：{{ activeTitle }}</span>
-      <span class="hidden text-white/10 lg:inline">|</span>
+      <span class="hidden text-c-divider lg:inline">|</span>
       <span class="hidden shrink-0 lg:inline">已打开 {{ tabsStore.tabs.length }} 个选项卡</span>
     </div>
 
     <div class="flex shrink-0 items-center gap-2.5">
       <template v-if="overview">
         <span v-if="settings.showCpu" class="whitespace-nowrap font-mono">
-          <span class="text-slate-500">CPU</span>
+          <span class="text-c-placeholder">CPU</span>
           <span class="ml-1 font-semibold text-amber-400">{{ cpuText }}</span>
         </span>
         <span v-if="settings.showMemory" class="whitespace-nowrap font-mono">
-          <span class="text-slate-500">内存</span>
+          <span class="text-c-placeholder">内存</span>
           <span class="ml-1 font-semibold text-sky-300">{{ memText }}</span>
         </span>
         <span v-if="settings.showVram" class="whitespace-nowrap font-mono">
-          <span class="text-slate-500">显存</span>
+          <span class="text-c-placeholder">显存</span>
           <span class="ml-1 font-semibold text-violet-300">{{ vramText }}</span>
         </span>
-        <span v-if="hasValues" class="text-white/10">|</span>
+        <span v-if="hasValues" class="text-c-divider">|</span>
       </template>
 
       <el-tooltip
@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
       >
         <button
           type="button"
-          class="grid h-4 w-4 place-items-center rounded text-slate-400 transition hover:bg-white/10 hover:text-slate-100"
+          class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
           aria-label="最小化到系统托盘"
           @click="onMinimize"
         >
@@ -187,14 +187,14 @@ onBeforeUnmount(() => {
         </button>
       </el-tooltip>
 
-      <span class="hidden text-white/10 xl:inline">|</span>
+      <span class="hidden text-c-divider xl:inline">|</span>
       <span class="hidden xl:inline">导航：{{ navStore.groupCount }} 组 / {{ navStore.pageCount }} 页</span>
-      <span class="hidden text-white/10 xl:inline">|</span>
+      <span class="hidden text-c-divider xl:inline">|</span>
       <span class="hidden xl:inline">Go {{ appStore.runtime.go }}</span>
-      <span class="hidden text-white/10 xl:inline">|</span>
+      <span class="hidden text-c-divider xl:inline">|</span>
       <span class="hidden xl:inline">{{ appStore.runtime.platform }}</span>
-      <span class="hidden text-white/10 xl:inline">|</span>
-      <span class="font-mono text-slate-300">v{{ appStore.runtime.version }}</span>
+      <span class="hidden text-c-divider xl:inline">|</span>
+      <span class="font-mono text-c-secondary">v{{ appStore.runtime.version }}</span>
     </div>
   </footer>
 </template>

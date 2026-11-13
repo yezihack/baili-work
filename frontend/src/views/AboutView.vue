@@ -24,26 +24,26 @@ const rows = [
 <template>
   <div class="mx-auto max-w-3xl px-8 py-7">
     <header class="mb-5">
-      <h1 class="font-display text-lg font-semibold text-slate-100">关于</h1>
-      <p class="mt-1 text-xs text-slate-400">
+      <h1 class="font-display text-lg font-semibold text-c-strong">关于</h1>
+      <p class="mt-1 text-xs text-c-muted">
         以下信息由 Go 侧 internal/version 与 internal/app 提供，用于验证前后端通道已打通。
       </p>
     </header>
 
-    <div class="overflow-hidden rounded-lg border border-white/10">
+    <div class="overflow-hidden rounded-lg border border-c-border">
       <table class="w-full border-collapse text-sm">
         <tbody>
           <tr
             v-for="(row, index) in rows"
             :key="row.label"
-            :class="index % 2 === 0 ? 'bg-shell-850' : 'bg-shell-900'"
+            :class="index % 2 === 0 ? 'bg-c-surface-2' : 'bg-c-surface'"
           >
             <th
-              class="w-40 border-b border-white/[0.06] px-4 py-2.5 text-left text-xs font-medium text-slate-400"
+              class="w-40 border-b border-c-border-soft px-4 py-2.5 text-left text-xs font-medium text-c-muted"
             >
               {{ row.label }}
             </th>
-            <td class="border-b border-white/[0.06] px-4 py-2.5 font-mono text-xs text-slate-200">
+            <td class="border-b border-c-border-soft px-4 py-2.5 font-mono text-xs text-c-text">
               {{ row.value() }}
             </td>
           </tr>

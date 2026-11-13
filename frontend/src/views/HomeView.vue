@@ -852,15 +852,15 @@ const warnings = computed<string[]>(() => {
 <template>
   <div ref="rootRef" class="flex h-full min-h-0 flex-col">
     <!-- 顶栏 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="wb-eyebrow mb-1">System Dashboard</p>
-          <h1 class="text-base font-semibold text-slate-100">系统运行仪表盘</h1>
-          <p class="mt-1 text-xs text-slate-400">
+          <h1 class="text-base font-semibold text-c-strong">系统运行仪表盘</h1>
+          <p class="mt-1 text-xs text-c-muted">
             聚合榜单 · 监听端口 · GPU · 整机资源 · 应用运行状态
-            <span class="mx-1.5 text-slate-600">|</span>
-            更新于 <span class="font-mono text-slate-300">{{ data?.generatedAt || '—' }}</span>
+            <span class="mx-1.5 text-c-placeholder">|</span>
+            更新于 <span class="font-mono text-c-secondary">{{ data?.generatedAt || '—' }}</span>
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-3">
@@ -888,7 +888,7 @@ const warnings = computed<string[]>(() => {
 
       <div
         v-if="!data"
-        class="wb-panel flex h-64 items-center justify-center text-sm text-slate-500"
+        class="wb-panel flex h-64 items-center justify-center text-sm text-c-placeholder"
       >
         {{ loading ? '正在加载仪表盘数据…' : '暂无数据，点击右上角「刷新」重试' }}
       </div>
@@ -909,7 +909,7 @@ const warnings = computed<string[]>(() => {
             <div class="mt-1.5 font-mono text-xl font-semibold" :style="{ color: k.color }">
               {{ k.value }}
             </div>
-            <div class="mt-1 truncate text-[10.5px] text-slate-500" :title="k.sub">{{ k.sub }}</div>
+            <div class="mt-1 truncate text-[10.5px] text-c-placeholder" :title="k.sub">{{ k.sub }}</div>
           </div>
         </section>
 
@@ -917,18 +917,18 @@ const warnings = computed<string[]>(() => {
         <section class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
           <div class="wb-panel px-4 py-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-slate-400">CPU 占用（全部核心）</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+              <span class="text-[11px] tracking-wide text-c-muted">CPU 占用（全部核心）</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
                 采集不可用
               </span>
-              <span v-else-if="res.warming" class="shrink-0 text-[10px] text-slate-500">
+              <span v-else-if="res.warming" class="shrink-0 text-[10px] text-c-placeholder">
                 正在建立 CPU 基线
               </span>
             </div>
             <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
               {{ resReady && !res.warming ? fmtPct(res.cpuPercent) : '—' }}
             </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
               <div
                 class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
                 :style="{ width: resReady && !res.warming ? barWidth(res.cpuPercent) : '0%' }"
@@ -938,21 +938,21 @@ const warnings = computed<string[]>(() => {
 
           <div class="wb-panel px-4 py-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-slate-400">物理内存</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+              <span class="text-[11px] tracking-wide text-c-muted">物理内存</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
                 采集不可用
               </span>
             </div>
             <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
               <template v-if="resReady">
                 {{ memParts.num }}<span class="ml-1 text-xs font-normal">{{ memParts.unit }}</span>
-                <span class="ml-1 text-xs font-normal text-slate-500">
+                <span class="ml-1 text-xs font-normal text-c-placeholder">
                   / {{ res.totalMemoryBytes > 0 ? fmtSize(res.totalMemoryBytes) : '—' }}
                 </span>
               </template>
               <template v-else>—</template>
             </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
               <div
                 class="h-full rounded-full bg-sky-300 transition-[width] duration-500"
                 :style="{ width: resReady ? barWidth(res.memoryPercent) : '0%' }"
@@ -962,24 +962,24 @@ const warnings = computed<string[]>(() => {
 
           <div class="wb-panel px-4 py-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-slate-400">专用显存</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+              <span class="text-[11px] tracking-wide text-c-muted">专用显存</span>
+              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
                 采集不可用
               </span>
-              <span v-else-if="!vramReady" class="shrink-0 text-[10px] text-slate-500" :title="res.message">
+              <span v-else-if="!vramReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
                 GPU 计数器不可用
               </span>
             </div>
             <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
               <template v-if="vramReady">
                 {{ vramParts.num }}<span class="ml-1 text-xs font-normal">{{ vramParts.unit }}</span>
-                <span class="ml-1 text-xs font-normal text-slate-500">
+                <span class="ml-1 text-xs font-normal text-c-placeholder">
                   / {{ fmtSize(res.dedicatedTotalBytes) }}
                 </span>
               </template>
               <template v-else>—</template>
             </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
               <div
                 class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
                 :style="{ width: vramReady ? barWidth(res.vramPercent) : '0%' }"
@@ -989,7 +989,7 @@ const warnings = computed<string[]>(() => {
         </section>
 
         <!-- 分区切换 -->
-        <div class="mt-4 flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-shell-900 p-1">
+        <div class="mt-4 flex flex-wrap items-center gap-1 rounded-lg border border-c-border-soft bg-c-surface p-1">
           <button
             v-for="t in tabs"
             :key="t.key"
@@ -997,14 +997,14 @@ const warnings = computed<string[]>(() => {
             :class="
               activeTab === t.key
                 ? 'bg-brand-500/15 text-brand-300 ring-1 ring-inset ring-brand-500/25'
-                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+                : 'text-c-muted hover:bg-c-fill-faint hover:text-c-text'
             "
             @click="activeTab = t.key"
           >
             <el-icon class="mr-1.5"><component :is="t.icon" /></el-icon>
             {{ t.label }}
           </button>
-          <span class="ml-auto pr-2 text-[10.5px] text-slate-500">
+          <span class="ml-auto pr-2 text-[10.5px] text-c-placeholder">
             {{ activeCards.length }} 张图表
           </span>
         </div>
@@ -1019,11 +1019,11 @@ const warnings = computed<string[]>(() => {
           >
             <div class="flex shrink-0 items-baseline justify-between gap-2 px-1">
               <h3 class="wb-section-title">{{ c.title }}</h3>
-              <span v-if="c.hint" class="truncate text-[10.5px] text-slate-500">{{ c.hint }}</span>
+              <span v-if="c.hint" class="truncate text-[10.5px] text-c-placeholder">{{ c.hint }}</span>
             </div>
             <div class="mt-1" :style="{ height: `${c.height}px` }">
               <EChart v-if="c.option" :option="c.option" />
-              <div v-else class="flex h-full items-center justify-center text-xs text-slate-500">
+              <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
                 {{ c.empty }}
               </div>
             </div>
@@ -1037,10 +1037,10 @@ const warnings = computed<string[]>(() => {
             <div
               v-for="row in systemRows"
               :key="row.label"
-              class="flex items-baseline justify-between gap-3 border-b border-white/[0.05] pb-1.5"
+              class="flex items-baseline justify-between gap-3 border-b border-c-border-soft pb-1.5"
             >
-              <dt class="shrink-0 text-slate-400">{{ row.label }}</dt>
-              <dd class="truncate text-right font-mono text-[11.5px] text-slate-200" :title="row.value">
+              <dt class="shrink-0 text-c-muted">{{ row.label }}</dt>
+              <dd class="truncate text-right font-mono text-[11.5px] text-c-text" :title="row.value">
                 {{ row.value }}
               </dd>
             </div>
@@ -1052,11 +1052,11 @@ const warnings = computed<string[]>(() => {
               <div
                 v-for="f in data.system.files"
                 :key="f.path"
-                class="flex items-center justify-between gap-3 rounded-md bg-white/[0.03] px-2.5 py-1.5"
+                class="flex items-center justify-between gap-3 rounded-md bg-c-fill-faint px-2.5 py-1.5"
               >
                 <div class="min-w-0">
-                  <div class="text-[11.5px] text-slate-200">{{ f.name }}</div>
-                  <div class="truncate font-mono text-[10px] text-slate-500" :title="f.path">
+                  <div class="text-[11.5px] text-c-text">{{ f.name }}</div>
+                  <div class="truncate font-mono text-[10px] text-c-placeholder" :title="f.path">
                     {{ f.path }}
                   </div>
                 </div>
@@ -1064,7 +1064,7 @@ const warnings = computed<string[]>(() => {
                   <div class="font-mono text-[11px] text-sky-300/90">
                     {{ f.exists ? fmtSize(f.bytes) : '缺失' }}
                   </div>
-                  <div v-if="f.exists" class="text-[10px] text-slate-500">
+                  <div v-if="f.exists" class="text-[10px] text-c-placeholder">
                     {{ f.modifiedAt.slice(5) }}
                   </div>
                 </div>

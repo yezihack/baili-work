@@ -45,6 +45,8 @@ export interface UIPreferences {
   sidebarWidth: number
   sidebarCollapsed: boolean
   homeViewKey: string
+  /** 主题模式：'dark' | 'light' | 'system' */
+  theme: string
 }
 
 /** 启动引导数据（对应 internal/app.Bootstrap） */

@@ -148,6 +148,10 @@ func (a *App) Startup(ctx context.Context) {
 	// 状态栏实时数值 + 任务栏进度条 + 托盘提示：统一由 Go 侧后台采样驱动，
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
 	a.startResourceBar()
+
+	// 应用已持久化的主题（含原生窗口标题栏/边框明暗）；窗口创建后由 Wails 调用本回调，
+	// 此时 FindMainWindow 可定位到主窗口。前端 init 会再次调用以兜底窗口就绪时序。
+	a.SetTheme(a.GetTheme())
 }
 
 // Shutdown Wails 退出回调。
@@ -223,6 +227,7 @@ type UIPreferences struct {
 	SidebarWidth     int    `json:"sidebarWidth"`
 	SidebarCollapsed bool   `json:"sidebarCollapsed"`
 	HomeViewKey      string `json:"homeViewKey"`
+	Theme            string `json:"theme"`
 }
 
 // Bootstrap 启动引导数据，一次性返回前端初始化所需的全部内容。
@@ -249,6 +254,7 @@ func (a *App) GetBootstrap() Bootstrap {
 			SidebarWidth:     a.cfg.UI.SidebarWidth,
 			SidebarCollapsed: a.cfg.UI.SidebarCollapsed,
 			HomeViewKey:      a.cfg.UI.HomeViewKey,
+			Theme:            a.GetTheme(),
 		},
 		Menu: a.nav.Tree(),
 	}
@@ -257,6 +263,45 @@ func (a *App) GetBootstrap() Bootstrap {
 // GetMenuTree 返回导航树。
 func (a *App) GetMenuTree() []*navigation.Node {
 	return a.nav.Tree()
+}
+
+// GetTheme 返回当前持久化的界面主题模式（"dark" / "light" / "system"）。
+//
+// 优先读 SQLite settings 表；库未就绪或尚未设置时回退到配置文件默认值（system）。
+func (a *App) GetTheme() string {
+	if a.store != nil {
+		if v, ok, err := a.store.GetSetting(store.SettingTheme); err == nil && ok && v != "" {
+			return v
+		}
+	}
+	return a.cfg.UI.Theme
+}
+
+// SetTheme 切换界面主题模式并持久化，同时令原生窗口（标题栏/边框）跟随。
+//
+// theme 仅接受 "dark" / "light" / "system"；其它值按 system 处理。
+// system 模式下的实际明暗由 Go 侧读取系统偏好解析（前端也会实时跟随并再次调用本方法）。
+func (a *App) SetTheme(theme string) error {
+	switch theme {
+	case "dark", "light", "system":
+		// 合法值
+	default:
+		theme = "system"
+	}
+	if a.store != nil {
+		if err := a.store.PutSetting(store.SettingTheme, theme); err != nil {
+			a.log.Warn().Err(err).Msg("持久化主题模式失败")
+		}
+	}
+
+	dark := theme == "dark"
+	if theme == "system" {
+		dark = winui.SystemPrefersDark()
+	}
+	if err := winui.SetWindowThemeMode(dark); err != nil {
+		a.log.Warn().Bool("dark", dark).Err(err).Msg("应用原生窗口主题失败")
+	}
+	return nil
 }
 
 // DescribePage 返回指定视图的页面描述，供前端创建选项卡使用。

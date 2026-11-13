@@ -112,7 +112,7 @@ function handleNodeClick(data: MenuNode, node: TreeNodeCtx): void {
         </span>
         <span
           v-if="data.kind === 'page'"
-          class="h-1.5 w-1.5 shrink-0 rounded-full bg-white/15"
+          class="h-1.5 w-1.5 shrink-0 rounded-full bg-c-fill"
         />
       </div>
     </template>

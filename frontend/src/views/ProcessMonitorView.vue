@@ -570,11 +570,11 @@ onBeforeUnmount(() => {
 <template>
   <div ref="rootRef" class="flex h-full min-h-0 flex-col">
     <!-- 顶部：主机信息 + 采样状态 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="truncate text-base font-semibold text-slate-100">进程资源</h1>
+            <h1 class="truncate text-base font-semibold text-c-strong">进程资源</h1>
             <el-tag size="small" effect="plain" type="info">
               {{ host?.logicalCpus ?? '—' }} 逻辑核
             </el-tag>
@@ -583,8 +583,8 @@ onBeforeUnmount(() => {
               CPU 基线建立中
             </el-tag>
           </div>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
-            <span>采样于 <span class="font-medium text-slate-300">{{ sampledAtText }}</span></span>
+          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
+            <span>采样于 <span class="font-medium text-c-secondary">{{ sampledAtText }}</span></span>
             <span v-if="snapshot && snapshot.elapsedMs > 0">· 耗时 {{ snapshot.elapsedMs }} ms</span>
             <span>· {{ host?.gpuName || '未识别显卡' }}</span>
             <span v-if="gpuReady">· 专用显存 {{ fmtSize(host?.dedicatedTotalBytes ?? 0) }}</span>
@@ -619,47 +619,47 @@ onBeforeUnmount(() => {
       <!-- 概览卡 -->
       <div class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-slate-400">正在运行的软件</div>
-          <div class="mt-1 font-mono text-xl font-semibold text-slate-100">
+          <div class="text-[11px] tracking-wide text-c-muted">正在运行的软件</div>
+          <div class="mt-1 font-mono text-xl font-semibold text-c-strong">
             {{ totals?.appCount ?? '—' }}
-            <span class="ml-1 text-xs font-normal text-slate-500">
+            <span class="ml-1 text-xs font-normal text-c-placeholder">
               / {{ totals?.processCount ?? '—' }} 个进程
             </span>
           </div>
-          <div class="mt-1 text-[11px] text-slate-500">按映像名同名合并</div>
+          <div class="mt-1 text-[11px] text-c-placeholder">按映像名同名合并</div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-slate-400">CPU 占用（全部核心）</div>
+          <div class="text-[11px] tracking-wide text-c-muted">CPU 占用（全部核心）</div>
           <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
             {{ totals ? fmtPct(totals.cpuPercent) : '—' }}
           </div>
-          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
             <div class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
               :style="{ width: barWidth(totals?.cpuPercent ?? 0) }" />
           </div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-slate-400">物理内存</div>
+          <div class="text-[11px] tracking-wide text-c-muted">物理内存</div>
           <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
             {{ totals ? fmtSize(totals.memoryBytes) : '—' }}
-            <span class="ml-1 text-xs font-normal text-slate-500">
+            <span class="ml-1 text-xs font-normal text-c-placeholder">
               / {{ fmtSize(host?.totalMemoryBytes ?? 0) }}
             </span>
           </div>
-          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
             <div class="h-full rounded-full bg-sky-300 transition-[width] duration-500"
               :style="{ width: barWidth(totals?.memoryPercent ?? 0) }" />
           </div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-slate-400">专用显存</div>
+          <div class="text-[11px] tracking-wide text-c-muted">专用显存</div>
           <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
             {{ gpuReady ? fmtSize(totals?.dedicatedUsedBytes ?? 0) : '—' }}
-            <span v-if="gpuReady" class="ml-1 text-xs font-normal text-slate-500">
+            <span v-if="gpuReady" class="ml-1 text-xs font-normal text-c-placeholder">
               / {{ fmtSize(host?.dedicatedTotalBytes ?? 0) }}
             </span>
           </div>
-          <div class="mt-1 h-1 overflow-hidden rounded-full bg-white/[0.08]">
+          <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
             <div class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
               :style="{ width: gpuReady ? barWidth(totals?.vramPercent ?? 0) : '0%' }" />
           </div>
@@ -671,7 +671,7 @@ onBeforeUnmount(() => {
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
             <h2 class="wb-section-title">CPU 占用分布</h2>
-            <span class="text-[10.5px] text-slate-500">占全部 {{ host?.logicalCpus ?? '—' }} 核</span>
+            <span class="text-[10.5px] text-c-placeholder">占全部 {{ host?.logicalCpus ?? '—' }} 核</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart :option="cpuPieOption" />
@@ -680,7 +680,7 @@ onBeforeUnmount(() => {
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
             <h2 class="wb-section-title">内存占用分布</h2>
-            <span class="text-[10.5px] text-slate-500">工作集 · 含空闲</span>
+            <span class="text-[10.5px] text-c-placeholder">工作集 · 含空闲</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart :option="memPieOption" />
@@ -689,11 +689,11 @@ onBeforeUnmount(() => {
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
             <h2 class="wb-section-title">显存占用分布</h2>
-            <span class="text-[10.5px] text-slate-500">专用显存 · 含可用</span>
+            <span class="text-[10.5px] text-c-placeholder">专用显存 · 含可用</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart v-if="vramPieOption" :option="vramPieOption" />
-            <div v-else class="flex h-full items-center justify-center text-xs text-slate-500">
+            <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
               GPU 计数器不可用或拿不到显存上限
             </div>
           </div>
@@ -702,9 +702,9 @@ onBeforeUnmount(() => {
 
       <!-- 软件占用表 -->
       <section class="wb-panel flex min-h-[260px] flex-1 flex-col">
-        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-white/[0.06] px-4 py-2.5">
+        <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
           <h2 class="wb-section-title">软件占用明细</h2>
-          <span class="text-[11px] text-slate-500">
+          <span class="text-[11px] text-c-placeholder">
             {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，点「监听」跟踪趋势，点「结束」终止该软件及其子进程
           </span>
           <div class="ml-auto flex items-center gap-2">
@@ -727,15 +727,15 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 中文标注解析状态：内置字典优先，AI 只补漏；未配置 AI 时明确说明留白原因 -->
-        <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-white/[0.06] px-4 py-1.5 text-[10.5px]">
-          <span class="shrink-0 font-medium text-slate-400">中文标注</span>
+        <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-c-border-soft px-4 py-1.5 text-[10.5px]">
+          <span class="shrink-0 font-medium text-c-muted">中文标注</span>
           <span
             class="min-w-0 truncate"
-            :class="nameStatus?.aiEnabled ? 'text-emerald-400/90' : 'text-slate-500'"
+            :class="nameStatus?.aiEnabled ? 'text-emerald-400/90' : 'text-c-placeholder'"
           >
             {{ nameStatus?.message || '正在读取标注状态…' }}
           </span>
-          <span class="ml-auto shrink-0 text-slate-600">
+          <span class="ml-auto shrink-0 text-c-placeholder">
             内置 {{ nameStatus?.builtinCount ?? '—' }} 项 · AI 已补 {{ nameStatus?.cachedCount ?? '—' }} 项 · 待补 {{ nameStatus?.pendingCount ?? '—' }} 项
           </span>
         </div>
@@ -756,7 +756,7 @@ onBeforeUnmount(() => {
               <template #default="{ row }">
                 <div class="leading-tight">
                   <div class="flex min-w-0 items-center gap-1.5">
-                    <span class="shrink-0 text-[12.5px] text-slate-200">{{ row.name }}</span>
+                    <span class="shrink-0 text-[12.5px] text-c-text">{{ row.name }}</span>
                     <!-- 中文标注：内置字典 / 本地缓存 / AI 补全；查不到就不显示，不写占位符 -->
                     <span
                       v-if="row.nameZh"
@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
                       type="success"
                     >监听中</el-tag>
                   </div>
-                  <div class="mt-0.5 truncate text-[10.5px] text-slate-500">
+                  <div class="mt-0.5 truncate text-[10.5px] text-c-placeholder">
                     {{ row.nameEn ? `${row.nameEn} · ` : '' }}{{ row.executable }} · {{ row.processCount }} 个进程
                   </div>
                 </div>
@@ -780,11 +780,11 @@ onBeforeUnmount(() => {
             <el-table-column prop="cpuPercent" label="CPU" width="150" sortable>
               <template #default="{ row }">
                 <div class="flex items-center gap-2">
-                  <div class="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div class="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-c-fill">
                     <div class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
                       :style="{ width: barWidth(row.cpuPercent) }" />
                   </div>
-                  <span class="w-12 shrink-0 font-mono text-[12px] text-slate-300">
+                  <span class="w-12 shrink-0 font-mono text-[12px] text-c-secondary">
                     {{ fmtPct(row.cpuPercent) }}
                   </span>
                 </div>
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
               <template #default="{ row }">
                 <div class="leading-tight">
                   <div class="font-mono text-[12px] text-sky-300/90">{{ fmtSize(row.memoryBytes) }}</div>
-                  <div class="text-[10.5px] text-slate-500">占整机 {{ fmtPct(row.memoryPercent) }}</div>
+                  <div class="text-[10.5px] text-c-placeholder">占整机 {{ fmtPct(row.memoryPercent) }}</div>
                 </div>
               </template>
             </el-table-column>
@@ -811,19 +811,19 @@ onBeforeUnmount(() => {
             <el-table-column prop="vramPercent" label="显存占用率" width="160" sortable>
               <template #default="{ row }">
                 <div v-if="gpuReady" class="flex items-center gap-2">
-                  <div class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-c-fill">
                     <div class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
                       :style="{ width: barWidth(row.vramPercent) }" />
                   </div>
-                  <span class="font-mono text-[12px] text-slate-300">{{ fmtPct(row.vramPercent) }}</span>
+                  <span class="font-mono text-[12px] text-c-secondary">{{ fmtPct(row.vramPercent) }}</span>
                 </div>
-                <span v-else class="text-[12px] text-slate-600">—</span>
+                <span v-else class="text-[12px] text-c-placeholder">—</span>
               </template>
             </el-table-column>
 
             <el-table-column prop="gpuPercent" label="GPU 使用率" width="112" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-400">
+                <span class="font-mono text-[12px] text-c-muted">
                   {{ gpuReady || host?.gpuAvailable ? fmtPct(row.gpuPercent) : '—' }}
                 </span>
               </template>
@@ -831,7 +831,7 @@ onBeforeUnmount(() => {
 
             <el-table-column prop="threadCount" label="线程" width="82" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-500">{{ row.threadCount }}</span>
+                <span class="font-mono text-[12px] text-c-placeholder">{{ row.threadCount }}</span>
               </template>
             </el-table-column>
 
@@ -869,7 +869,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <p class="shrink-0 pb-1 text-[10.5px] leading-relaxed text-slate-600">
+      <p class="shrink-0 pb-1 text-[10.5px] leading-relaxed text-c-placeholder">
         口径：CPU 为两次采样的 CPU 时间差 ÷ 墙钟时间 ÷ 逻辑核数（同任务管理器）；
         内存为工作集；显存占用率 = 该软件专用显存 ÷ 显卡专用显存总量，与使用 GPU 算力的「GPU 使用率」是两回事。
         中文标注优先取内置字典，查不到的在配置 AI 后由模型批量补全并缓存到本地；未配置 AI 时留空。
@@ -887,11 +887,11 @@ onBeforeUnmount(() => {
       class="wb-process-drawer"
     >
       <div v-if="selected" class="flex h-full min-h-0 flex-col">
-        <header class="shrink-0 border-b border-white/[0.08] px-6 py-4">
+        <header class="shrink-0 border-b border-c-border-soft px-6 py-4">
           <div class="flex items-start justify-between gap-4">
             <div class="min-w-0">
               <div class="flex min-w-0 items-center gap-2">
-                <h2 class="shrink-0 text-lg font-semibold text-slate-100">{{ selected.name }}</h2>
+                <h2 class="shrink-0 text-lg font-semibold text-c-strong">{{ selected.name }}</h2>
                 <el-tag v-if="selected.nameZh" size="small" effect="light" type="success">
                   【{{ selected.nameZh }}】
                 </el-tag>
@@ -899,7 +899,7 @@ onBeforeUnmount(() => {
                   {{ selected.processCount }} 个进程
                 </el-tag>
               </div>
-              <p class="mt-1 truncate text-xs text-slate-500" :title="selected.processes[0]?.executablePath">
+              <p class="mt-1 truncate text-xs text-c-placeholder" :title="selected.processes[0]?.executablePath">
                 {{ selected.nameEn ? `${selected.nameEn} · ` : '' }}{{ selected.executable }} ·
                 {{ selected.processes[0]?.executablePath || '路径不可读' }}
               </p>
@@ -932,25 +932,25 @@ onBeforeUnmount(() => {
           <!-- 四项关键数值 -->
           <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-slate-400">CPU 占用</div>
+              <div class="text-[11px] text-c-muted">CPU 占用</div>
               <div class="mt-1 font-mono text-lg font-semibold text-amber-400">
                 {{ fmtPct(selected.cpuPercent) }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-slate-400">内存（工作集）</div>
+              <div class="text-[11px] text-c-muted">内存（工作集）</div>
               <div class="mt-1 font-mono text-lg font-semibold text-sky-300">
                 {{ fmtSize(selected.memoryBytes) }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-slate-400">专用显存</div>
+              <div class="text-[11px] text-c-muted">专用显存</div>
               <div class="mt-1 font-mono text-lg font-semibold text-violet-300">
                 {{ gpuReady ? fmtSize(selected.dedicatedUsedBytes) : '—' }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-slate-400">GPU 使用率</div>
+              <div class="text-[11px] text-c-muted">GPU 使用率</div>
               <div class="mt-1 font-mono text-lg font-semibold text-emerald-300">
                 {{ host?.gpuAvailable ? fmtPct(selected.gpuPercent) : '—' }}
               </div>
@@ -965,7 +965,7 @@ onBeforeUnmount(() => {
               :key="r.key"
               class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5"
             >
-              <span class="shrink-0 text-[11px] font-medium text-slate-400">{{ r.title }}</span>
+              <span class="shrink-0 text-[11px] font-medium text-c-muted">{{ r.title }}</span>
               <div class="min-h-0 flex-1"><EChart :option="r.option" /></div>
             </section>
           </div>
@@ -973,14 +973,14 @@ onBeforeUnmount(() => {
           <!-- 各 PID 明细 -->
           <div class="mb-2 mt-5 flex items-baseline justify-between">
             <h3 class="wb-section-title">进程明细</h3>
-            <span class="text-[10.5px] text-slate-500">
+            <span class="text-[10.5px] text-c-placeholder">
               共 {{ detailProcesses.length }} 个 PID · 数据随页面轮询实时更新
             </span>
           </div>
           <el-table :data="detailProcesses" size="small" stripe border empty-text="无进程明细">
             <el-table-column prop="pid" label="PID" width="86" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-400">{{ row.pid }}</span>
+                <span class="font-mono text-[12px] text-c-muted">{{ row.pid }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="cpuPercent" label="CPU" width="96" sortable>
@@ -995,7 +995,7 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column prop="privateBytes" label="私有提交" width="106" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-400">{{ fmtSize(row.privateBytes) }}</span>
+                <span class="font-mono text-[12px] text-c-muted">{{ fmtSize(row.privateBytes) }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="106" sortable>
@@ -1007,7 +1007,7 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column prop="sharedUsedBytes" label="共享显存" width="106" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-500">
+                <span class="font-mono text-[12px] text-c-placeholder">
                   {{ gpuReady ? fmtSize(row.sharedUsedBytes) : '—' }}
                 </span>
               </template>
@@ -1019,25 +1019,25 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column prop="threadCount" label="线程" width="76" sortable>
               <template #default="{ row }">
-                <span class="font-mono text-[12px] text-slate-500">{{ row.threadCount }}</span>
+                <span class="font-mono text-[12px] text-c-placeholder">{{ row.threadCount }}</span>
               </template>
             </el-table-column>
             <el-table-column prop="startedAt" label="启动时间" width="146">
               <template #default="{ row }">
-                <span class="font-mono text-[11px] text-slate-500">{{ row.startedAt || '—' }}</span>
+                <span class="font-mono text-[11px] text-c-placeholder">{{ row.startedAt || '—' }}</span>
               </template>
             </el-table-column>
             <el-table-column label="状态" min-width="90">
               <template #default="{ row }">
                 <el-tag v-if="row.restricted" size="small" effect="plain" type="warning">受限</el-tag>
-                <span v-else class="text-[11px] text-slate-600">正常</span>
+                <span v-else class="text-[11px] text-c-placeholder">正常</span>
               </template>
             </el-table-column>
           </el-table>
         </div>
       </div>
 
-      <div v-else class="flex h-full items-center justify-center text-sm text-slate-500">
+      <div v-else class="flex h-full items-center justify-center text-sm text-c-placeholder">
         该软件已退出运行，请关闭抽屉后重新选择。
       </div>
     </el-drawer>

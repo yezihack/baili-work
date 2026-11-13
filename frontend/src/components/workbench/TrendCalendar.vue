@@ -157,7 +157,7 @@ function goLatestMonth(): void {
 /** 有榜单的日期用品牌琥珀色分级，无数据的日期用暗灰且不可点击 */
 function cellClass(c: Cell): string {
   if (c.blank) return 'border-transparent'
-  if (!c.hasData) return 'border-white/[0.04] bg-white/[0.02] text-slate-600 cursor-not-allowed'
+  if (!c.hasData) return 'border-c-border-soft bg-c-fill-faint text-c-placeholder cursor-not-allowed'
   if (c.level === 3) {
     return 'bg-brand-500/40 border-brand-400/60 text-brand-50 cursor-pointer hover:bg-brand-500/50'
   }
@@ -181,7 +181,7 @@ function onPick(c: Cell): void {
         <el-button size="small" text aria-label="上个月" @click="shiftMonth(-1)">
           <el-icon><ArrowLeft /></el-icon>
         </el-button>
-        <span class="min-w-[112px] text-center text-sm font-semibold text-slate-200">
+        <span class="min-w-[112px] text-center text-sm font-semibold text-c-text">
           {{ monthLabel }}
         </span>
         <el-button size="small" text aria-label="下个月" @click="shiftMonth(1)">
@@ -189,7 +189,7 @@ function onPick(c: Cell): void {
         </el-button>
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-[11px] text-slate-500">
+        <span class="text-[11px] text-c-placeholder">
           共 {{ days.length }} 天有榜单 · 本月 {{ monthCount }} 天
         </span>
         <el-button size="small" text type="primary" @click="goLatestMonth">回到最新月</el-button>
@@ -201,7 +201,7 @@ function onPick(c: Cell): void {
       <div
         v-for="w in weekLabels"
         :key="w"
-        class="py-1 text-center text-[11px] font-medium text-slate-500"
+        class="py-1 text-center text-[11px] font-medium text-c-placeholder"
       >
         {{ w }}
       </div>
@@ -217,7 +217,7 @@ function onPick(c: Cell): void {
         :class="[
           cellClass(c),
           c.isSelected ? 'ring-2 ring-brand-300 border-brand-300' : '',
-          c.isToday && !c.isSelected ? 'outline outline-1 outline-dashed outline-slate-500/70' : '',
+          c.isToday && !c.isSelected ? 'outline outline-1 outline-dashed outline-c-muted' : '',
         ]"
         :disabled="c.blank || !c.hasData"
         :title="c.blank ? '' : c.hasData ? `${c.date} · ${c.count} 条榜单（点击查看）` : `${c.date} · 无榜单`"
@@ -232,13 +232,13 @@ function onPick(c: Cell): void {
     </div>
 
     <!-- 图例 -->
-    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-500">
+    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-c-placeholder">
       <span class="flex items-center gap-1.5">
         <i class="h-3 w-3 rounded border border-brand-500/50 bg-brand-500/30" />
         有榜单（颜色越深，当天条目越多）
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="h-3 w-3 rounded border border-white/10 bg-white/[0.02]" />
+        <i class="h-3 w-3 rounded border border-c-border bg-c-fill-faint" />
         无数据，不可选
       </span>
       <span class="flex items-center gap-1.5">

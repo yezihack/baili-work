@@ -221,12 +221,12 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <!-- 顶栏 -->
-    <header class="shrink-0 border-b border-white/[0.07] bg-shell-900 px-6 py-3.5">
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex items-center justify-between gap-3">
         <div>
           <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-slate-100">统计</h1>
-          <p class="mt-0.5 text-[11px] text-slate-500">
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">统计</h1>
+          <p class="mt-0.5 text-[11px] text-c-placeholder">
             昨日完成、未完成挂起时长分布与近 14 天完成趋势。
           </p>
         </div>
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
               <div class="font-mono text-2xl font-semibold leading-none" :style="{ color: card.color }">
                 {{ card.value }}
               </div>
-              <div class="mt-1 text-[11px] text-slate-400">{{ card.label }}</div>
+              <div class="mt-1 text-[11px] text-c-muted">{{ card.label }}</div>
             </div>
           </div>
         </div>
@@ -267,25 +267,25 @@ onBeforeUnmount(() => {
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <div class="wb-panel flex min-h-[300px] flex-col p-4">
             <EChart v-if="gaugeOption" :option="gaugeOption" class="h-[270px] w-full" />
-            <div v-else class="flex h-[270px] items-center justify-center text-sm text-slate-500">
+            <div v-else class="flex h-[270px] items-center justify-center text-sm text-c-placeholder">
               暂无数据
             </div>
           </div>
           <div class="wb-panel flex min-h-[300px] flex-col p-4">
             <EChart v-if="roseOption" :option="roseOption" class="h-[270px] w-full" />
-            <div v-else class="flex h-[270px] items-center justify-center text-sm text-slate-500">
+            <div v-else class="flex h-[270px] items-center justify-center text-sm text-c-placeholder">
               暂无数据
             </div>
           </div>
           <div class="wb-panel flex min-h-[280px] flex-col p-4 xl:col-span-2">
             <EChart v-if="barOption" :option="barOption" class="h-[250px] w-full" />
-            <div v-else class="flex h-[250px] items-center justify-center text-sm text-slate-500">
+            <div v-else class="flex h-[250px] items-center justify-center text-sm text-c-placeholder">
               暂无数据
             </div>
           </div>
           <div class="wb-panel flex min-h-[280px] flex-col p-4 xl:col-span-2">
             <EChart v-if="lineOption" :option="lineOption" class="h-[250px] w-full" />
-            <div v-else class="flex h-[250px] items-center justify-center text-sm text-slate-500">
+            <div v-else class="flex h-[250px] items-center justify-center text-sm text-c-placeholder">
               暂无数据
             </div>
           </div>

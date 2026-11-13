@@ -19,6 +19,7 @@ import { logger } from '@/api/backend'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
+import { useThemeStore } from '@/stores/theme'
 
 const app = createApp(App)
 
@@ -38,6 +39,10 @@ Object.entries(ElementPlusIconsVue).forEach(([name, component]) => {
 async function bootstrap(): Promise<void> {
   const appStore = useAppStore()
   await appStore.bootstrap()
+
+  // 主题须在挂载前初始化：按缓存/系统落 DOM，并从后端校正持久化主题、挂系统监听
+  const themeStore = useThemeStore()
+  await themeStore.init()
 
   const navStore = useNavigationStore()
   const tabsStore = useTabsStore()

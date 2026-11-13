@@ -62,6 +62,8 @@ const (
 	SettingAI = "ai"
 	// SettingResourceBar 存放状态栏 / 任务栏资源显示偏好（JSON）。
 	SettingResourceBar = "resourceBar"
+	// SettingTheme 存放界面主题模式（"dark" / "light" / "system"）。
+	SettingTheme = "theme"
 	// SecretAIKey 存放旧版「单档」AI API Key（加密）的 secrets 主键。
 	// 多候选配置改用 SecretAIKeys；此键仅作为升级后读取旧数据的兼容来源。
 	SecretAIKey = "ai.apiKey"
