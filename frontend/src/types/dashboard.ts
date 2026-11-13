@@ -11,6 +11,20 @@ export interface DashboardCount {
   value: number
 }
 
+/**
+ * KPI 卡片的数值补间描述。
+ *
+ * 仪表盘读数大多是「数字 + 单位」的混排字符串（2时3分 / 50.5% / 1,842），
+ * 直接对字符串补间没有意义，所以拆成「原始数值 + 格式化函数」两步：
+ * 补间作用在数字上，展示交给 format。补间本身按两位小数推进，
+ * 所以整数读数要在 format 里自己取整（Math.round / Math.floor），
+ * 否则滚动过程中会漏出小数尾巴。
+ */
+export interface DashboardKpiRoll {
+  to: number
+  format: (n: number) => string
+}
+
 /** 本地数据文件体积与修改时间 */
 export interface DashboardFile {
   name: string

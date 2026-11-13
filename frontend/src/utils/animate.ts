@@ -12,12 +12,19 @@ function easeOutQuart(t: number): number {
   return 1 - Math.pow(1 - t, 4)
 }
 
+/** 按精度收敛，精度 0 时取整（仪表盘的百分比 / GB 需要保留小数） */
+function quantize(v: number, precision: number): number {
+  if (precision <= 0) return Math.round(v)
+  return Number(v.toFixed(precision))
+}
+
 /**
  * 跟随 source 的变化做补间，返回用于展示的 ref。
  * @param source 目标值
  * @param duration 过渡时长（ms），建议 320–480
+ * @param precision 小数位数，0 表示取整
  */
-export function useCountUp(source: Ref<number>, duration = 420): Ref<number> {
+export function useCountUp(source: Ref<number>, duration = 420, precision = 0): Ref<number> {
   const shown = ref(source.value)
   let raf = 0
   let settle = 0
@@ -42,7 +49,7 @@ export function useCountUp(source: Ref<number>, duration = 420): Ref<number> {
         shown.value = to
         return
       }
-      shown.value = Math.round(from + (to - from) * easeOutQuart(p))
+      shown.value = quantize(from + (to - from) * easeOutQuart(p), precision)
       raf = requestAnimationFrame(step)
     }
     raf = requestAnimationFrame(step)

@@ -12,8 +12,12 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import DashTabs from '@/components/workbench/DashTabs.vue'
 import EChart from '@/components/workbench/EChart.vue'
+import KpiCard from '@/components/workbench/KpiCard.vue'
+import MeterBar from '@/components/workbench/MeterBar.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
+import { useCountUp } from '@/utils/animate'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
   Dashboard,
@@ -59,6 +63,11 @@ function fmtNum(v: number): string {
   return Number(v ?? 0).toLocaleString('zh-CN')
 }
 
+/** 补间出来的值带两位小数，整数读数在这里统一收口 */
+function fmtInt(n: number): string {
+  return fmtNum(Math.round(n))
+}
+
 function fmtSize(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(2)} GB`
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
@@ -71,23 +80,7 @@ function fmtMB(mb: number): string {
   return `${mb.toFixed(1)} MB`
 }
 
-/** 资源卡的百分比与条宽：与「进程资源」页同口径，条宽按 100% 绝对比例 */
-function fmtPct(v: number): string {
-  return `${Number(v ?? 0).toFixed(1)}%`
-}
-
-function barWidth(v: number): string {
-  return `${Math.max(0, Math.min(100, Number(v ?? 0))).toFixed(1)}%`
-}
-
-/** 拆成数值 + 单位，让资源卡的大数字与单位有字号层次 */
-function sizeParts(bytes: number): { num: string; unit: string } {
-  if (!Number.isFinite(bytes) || bytes <= 0) return { num: '—', unit: '' }
-  if (bytes >= 1024 ** 3) return { num: (bytes / 1024 ** 3).toFixed(2), unit: 'GB' }
-  if (bytes >= 1024 ** 2) return { num: (bytes / 1024 ** 2).toFixed(0), unit: 'MB' }
-  return { num: (bytes / 1024).toFixed(0), unit: 'KB' }
-}
-
+/** 运行时长：中文口语化（2天3时 / 5时12分） */
 function fmtUptime(sec: number): string {
   if (!sec || sec < 0) return '—'
   const d = Math.floor(sec / 86400)
@@ -190,9 +183,12 @@ function hBarOption(items: DashboardCount[], unit = ''): EChartsCoreOption {
     series: [{
       type: 'bar',
       barMaxWidth: 14,
+      // 逐条右进：让人看清「谁是第一名」，而不是齐刷刷一次性亮起来
+      animationDelay: (i: number) => 40 + i * 34,
+      animationEasing: 'cubicOut',
       data: list.map((i, k) => ({
         value: i.value,
-        itemStyle: { color: barGradient(PALETTE.value[k % PALETTE.value.length]), borderRadius: [0, 4, 4, 0] },
+        itemStyle: { color: barGradient(PALETTE.value[k % PALETTE.value.length]), borderRadius: [0, 3, 3, 0] },
       })),
       label: {
         show: true, position: 'right', color: TEXT.value, fontSize: 10,
@@ -213,6 +209,8 @@ function vBarOption(items: DashboardCount[], rotate = 0): EChartsCoreOption {
     series: [{
       type: 'bar',
       barMaxWidth: 36,
+      animationDelay: (i: number) => 40 + i * 34,
+      animationEasing: 'cubicOut',
       data: items.map((i, k) => {
         const c = PALETTE.value[k % PALETTE.value.length]
         return {
@@ -281,11 +279,16 @@ function roseOption(items: DashboardCount[]): EChartsCoreOption {
   })
 }
 
-/** 每日趋势：平滑折线 + 渐变面积 */
+/** 每日趋势：平滑折线 + 渐变面积，峰值单独标记（一眼知道高点在哪天） */
 function trendLineOption(items: DashboardCount[]): EChartsCoreOption {
+  let peak = 0
+  items.forEach((it, i) => {
+    if (it.value > items[peak].value) peak = i
+  })
+  const peakItem = items[peak]
   return opt({
     ...(base() as unknown as RawOption),
-    grid: { left: 8, right: 16, top: 22, bottom: 8, containLabel: true },
+    grid: { left: 8, right: 20, top: 28, bottom: 8, containLabel: true },
     xAxis: catXAxis(items.map((i) => i.name.slice(5)), 0, Math.max(0, Math.floor(items.length / 6))),
     yAxis: valueAxis('条目'),
     tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS.value } } },
@@ -301,6 +304,27 @@ function trendLineOption(items: DashboardCount[]): EChartsCoreOption {
             { offset: 0, color: alpha(colors.value.brand, 0.34) },
             { offset: 1, color: alpha(colors.value.brand, 0.01) },
           ],
+        },
+      },
+      markPoint: {
+        symbol: 'circle',
+        symbolSize: 7,
+        data: [{ coord: [peakItem.name.slice(5), peakItem.value], value: peakItem.value }],
+        itemStyle: {
+          color: colors.value.brand,
+          borderColor: colors.value.surface,
+          borderWidth: 2,
+          shadowBlur: 10,
+          shadowColor: alpha(colors.value.brand, 0.55),
+        },
+        label: {
+          show: true,
+          position: 'top',
+          distance: 8,
+          color: colors.value.brand,
+          fontSize: 10,
+          fontWeight: 600,
+          formatter: (p: { value: number }) => fmtNum(p.value),
         },
       },
     }],
@@ -613,45 +637,84 @@ const resReady = computed(() => res.value.available)
 const vramReady = computed(
   () => resReady.value && res.value.gpuAvailable && res.value.dedicatedTotalBytes > 0,
 )
-const memParts = computed(() => sizeParts(res.value.memoryBytes))
-const vramParts = computed(() => sizeParts(res.value.dedicatedUsedBytes))
 
 // ---------------------------------------------------------------------------
 // 顶部 KPI
 // ---------------------------------------------------------------------------
 
+/** 顶部 KPI。读数一律走补间（roll），让每 10 秒的刷新是「指针走一格」而不是「换一张贴纸」 */
 const kpis = computed(() => {
   const d = data.value
   if (!d) return []
+  // 只有真正带时间序列的指标给迷你走势，不为了「每个卡都有线条」而硬凑
+  const daily = d.trend.daily
+  const spark = daily.length >= 4 ? daily.slice(-14).map((p) => p.value) : undefined
   return [
     {
-      label: '运行时长', value: fmtUptime(d.system.uptimeSec),
-      sub: d.system.startedAt ? `始于 ${d.system.startedAt.slice(5)}` : '—', color: colors.value.brand,
+      label: '运行时长',
+      value: fmtUptime(d.system.uptimeSec),
+      roll: { to: d.system.uptimeSec, format: fmtUptime },
+      sub: d.system.startedAt ? `始于 ${d.system.startedAt.slice(5)}` : '—',
+      color: colors.value.brand,
     },
     {
-      label: '榜单仓库', value: fmtNum(d.trend.totalRepos),
+      label: '榜单仓库',
+      value: fmtNum(d.trend.totalRepos),
+      roll: { to: d.trend.totalRepos, format: fmtInt },
       sub: `${d.trend.snapshotDays} 天快照 · DuckDB`,
       color: colors.value.sky,
     },
     {
-      label: '监听端口', value: fmtNum(d.ports.uniquePorts),
-      sub: `${d.ports.total} 条记录 · ${d.ports.processes} 个进程`, color: colors.value.cyan,
+      label: '监听端口',
+      value: fmtNum(d.ports.uniquePorts),
+      roll: { to: d.ports.uniquePorts, format: fmtInt },
+      sub: `${d.ports.total} 条记录 · ${d.ports.processes} 个进程`,
+      color: colors.value.cyan,
     },
     {
       label: 'GPU 使用率',
       value: d.gpu.available ? `${d.gpu.gpuPercent.toFixed(1)}%` : 'N/A',
+      roll: d.gpu.available
+        ? { to: d.gpu.gpuPercent, format: (n: number) => `${n.toFixed(1)}%` }
+        : undefined,
       sub: d.gpu.available ? shortText(d.gpu.deviceName, 18) : shortText(d.gpu.message || '不可用', 18),
       color: colors.value.violet,
     },
     {
-      label: '今日新增', value: fmtNum(d.trend.newCount),
-      sub: `中文解读 ${fmtNum(d.trend.profiledZh)} / ${fmtNum(d.trend.totalRepos)}`, color: colors.value.emerald,
+      label: '今日新增',
+      value: fmtNum(d.trend.newCount),
+      roll: { to: d.trend.newCount, format: fmtInt },
+      sub: `中文解读 ${fmtNum(d.trend.profiledZh)} / ${fmtNum(d.trend.totalRepos)}`,
+      color: colors.value.emerald,
+      spark,
     },
     {
-      label: '协程 / 堆内存', value: fmtNum(d.system.goroutines),
-      sub: `堆 ${d.system.heapAllocMB.toFixed(1)} MB · ${d.system.pages} 页`, color: colors.value.rose,
+      label: '协程 / 堆内存',
+      value: fmtNum(d.system.goroutines),
+      roll: { to: d.system.goroutines, format: fmtInt },
+      sub: `堆 ${d.system.heapAllocMB.toFixed(1)} MB · ${d.system.pages} 页`,
+      color: colors.value.rose,
     },
   ]
+})
+
+// ---------------------------------------------------------------------------
+// 整机资源读数（补间到目标值，条体与数字同步推进）
+// ---------------------------------------------------------------------------
+
+const cpuShown = useCountUp(computed(() => res.value.cpuPercent), 680, 1)
+const memShown = useCountUp(computed(() => res.value.memoryBytes / 1024 ** 3), 680, 2)
+const vramShown = useCountUp(computed(() => res.value.dedicatedUsedBytes / 1024 ** 3), 680, 2)
+
+/** 轮询状态：正常 / 暂停 / 出错。用于标题下那盏小灯 */
+const liveState = computed(() => {
+  if (error.value) return 'error'
+  return autoRefresh.value ? 'live' : 'idle'
+})
+
+const liveLabel = computed(() => {
+  if (error.value) return '采集中断'
+  return autoRefresh.value ? '实时' : '已暂停'
 })
 
 const systemRows = computed(() => {
@@ -845,21 +908,41 @@ const warnings = computed<string[]>(() => {
   <div ref="rootRef" class="flex h-full min-h-0 flex-col">
     <!-- 顶栏 -->
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
-      <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
           <p class="wb-eyebrow mb-1">System Dashboard</p>
-          <h1 class="text-base font-semibold text-c-strong">系统运行仪表盘</h1>
-          <p class="mt-1 text-xs text-c-muted">
-            聚合榜单 · 监听端口 · GPU · 整机资源 · 应用运行状态
-            <span class="mx-1.5 text-c-placeholder">|</span>
-            更新于 <span class="font-mono text-c-secondary">{{ data?.generatedAt || '—' }}</span>
+          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">系统运行仪表盘</h1>
+          <p class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-c-muted">
+            <!-- 一只小灯说明当前是否还在轮询：呼吸=实时，静止=暂停，红=中断 -->
+            <span class="flex items-center gap-1.5">
+              <span class="live-dot" :data-state="liveState" />
+              <span class="tracking-wide">{{ liveLabel }}</span>
+            </span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span class="font-mono tabular-nums text-c-secondary">{{ data?.generatedAt || '——' }}</span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span>榜单 · 端口 · GPU · 整机资源 · 运行状态</span>
           </p>
         </div>
-        <div class="flex shrink-0 items-center gap-3">
-          <el-switch v-model="autoRefresh" size="small" active-text="自动刷新" />
-          <el-button size="small" :loading="loading" @click="tick()">
-            <el-icon class="mr-1"><Refresh /></el-icon>刷新
-          </el-button>
+
+        <div
+          class="flex shrink-0 items-center gap-2.5 rounded-lg border border-c-border-soft bg-c-surface-2 py-1.5 pl-2.5 pr-2"
+        >
+          <el-switch v-model="autoRefresh" size="small" />
+          <span class="text-[11px] leading-none" :class="autoRefresh ? 'text-c-secondary' : 'text-c-placeholder'">
+            自动刷新
+          </span>
+          <span class="h-3.5 w-px bg-c-divider" />
+          <button
+            type="button"
+            class="flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] leading-none text-c-muted transition-colors duration-150 hover:bg-c-fill-faint hover:text-c-strong disabled:cursor-progress"
+            :disabled="loading"
+            title="立即刷新一次（不影响自动刷新）"
+            @click="tick()"
+          >
+            <el-icon class="text-[12px]" :class="loading ? 'is-loading' : ''"><Refresh /></el-icon>
+            <span>刷新</span>
+          </button>
         </div>
       </div>
     </header>
@@ -888,126 +971,119 @@ const warnings = computed<string[]>(() => {
       <template v-else>
         <!-- KPI -->
         <section class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <div
-            v-for="k in kpis"
+          <KpiCard
+            v-for="(k, i) in kpis"
             :key="k.label"
-            class="wb-card relative overflow-hidden px-3.5 py-3"
-          >
-            <div
-              class="absolute inset-x-0 top-0 h-px"
-              :style="{ background: `linear-gradient(90deg, transparent, ${k.color}, transparent)` }"
-            />
-            <div class="wb-label">{{ k.label }}</div>
-            <div class="mt-1.5 font-mono text-xl font-semibold" :style="{ color: k.color }">
-              {{ k.value }}
-            </div>
-            <div class="mt-1 truncate text-[10.5px] text-c-placeholder" :title="k.sub">{{ k.sub }}</div>
-          </div>
+            v-bind="k"
+            class="kpi-in"
+            :style="`--i: ${i}`"
+          />
         </section>
 
         <!-- 整机资源概览：与「进程资源」页顶部三张汇总卡同口径 -->
-        <section class="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div class="wb-panel px-4 py-3">
+        <section class="rise mt-3 grid grid-cols-1 gap-3 md:grid-cols-3" :style="'--i: 6'">
+          <!-- CPU -->
+          <div class="wb-panel px-4 pb-3 pt-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-c-muted">CPU 占用（全部核心）</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
-                采集不可用
-              </span>
-              <span v-else-if="res.warming" class="shrink-0 text-[10px] text-c-placeholder">
-                正在建立 CPU 基线
+              <span class="wb-label">CPU 占用</span>
+              <span class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
+                <template v-if="!resReady">采集不可用</template>
+                <template v-else-if="res.warming">建立基线中…</template>
+                <template v-else>{{ res.logicalCpus }} 核 · {{ res.processCount }} 进程</template>
               </span>
             </div>
-            <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
-              {{ resReady && !res.warming ? fmtPct(res.cpuPercent) : '—' }}
-            </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
+            <div class="mt-2 flex items-baseline justify-between gap-2">
               <div
-                class="h-full rounded-full bg-amber-400 transition-[width] duration-500"
-                :style="{ width: resReady && !res.warming ? barWidth(res.cpuPercent) : '0%' }"
-              />
+                class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                :class="resReady && !res.warming ? 'text-c-strong' : 'text-c-placeholder'"
+              >
+                <template v-if="resReady && !res.warming">
+                  {{ cpuShown.toFixed(1) }}<span class="ml-0.5 text-[12px] font-normal text-c-muted">%</span>
+                </template>
+                <template v-else>—</template>
+              </div>
+              <span class="font-mono text-[10px] tabular-nums text-c-placeholder">/ 100</span>
             </div>
+            <MeterBar
+              class="mt-2.5"
+              :percent="res.cpuPercent"
+              :color="colors.amber"
+              :ready="resReady && !res.warming"
+            />
           </div>
 
-          <div class="wb-panel px-4 py-3">
+          <!-- 内存 -->
+          <div class="wb-panel px-4 pb-3 pt-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-c-muted">物理内存</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
-                采集不可用
+              <span class="wb-label">物理内存</span>
+              <span class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
+                <template v-if="!resReady">采集不可用</template>
+                <template v-else>工作集</template>
               </span>
             </div>
-            <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
-              <template v-if="resReady">
-                {{ memParts.num }}<span class="ml-1 text-xs font-normal">{{ memParts.unit }}</span>
-                <span class="ml-1 text-xs font-normal text-c-placeholder">
-                  / {{ res.totalMemoryBytes > 0 ? fmtSize(res.totalMemoryBytes) : '—' }}
-                </span>
-              </template>
-              <template v-else>—</template>
-            </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
+            <div class="mt-2 flex items-baseline justify-between gap-2">
               <div
-                class="h-full rounded-full bg-sky-300 transition-[width] duration-500"
-                :style="{ width: resReady ? barWidth(res.memoryPercent) : '0%' }"
-              />
+                class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                :class="resReady ? 'text-c-strong' : 'text-c-placeholder'"
+              >
+                <template v-if="resReady">
+                  {{ memShown.toFixed(2) }}<span class="ml-1 text-[12px] font-normal text-c-muted">GB</span>
+                </template>
+                <template v-else>—</template>
+              </div>
+              <span class="font-mono text-[10px] tabular-nums text-c-placeholder">
+                / {{ res.totalMemoryBytes > 0 ? fmtSize(res.totalMemoryBytes) : '—' }}
+              </span>
             </div>
+            <MeterBar class="mt-2.5" :percent="res.memoryPercent" :color="colors.sky" :ready="resReady" />
           </div>
 
-          <div class="wb-panel px-4 py-3">
+          <!-- 显存 -->
+          <div class="wb-panel px-4 pb-3 pt-3">
             <div class="flex items-baseline justify-between gap-2">
-              <span class="text-[11px] tracking-wide text-c-muted">专用显存</span>
-              <span v-if="!resReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
-                采集不可用
-              </span>
-              <span v-else-if="!vramReady" class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
-                GPU 计数器不可用
+              <span class="wb-label">专用显存</span>
+              <span class="shrink-0 text-[10px] text-c-placeholder" :title="res.message">
+                <template v-if="!resReady">采集不可用</template>
+                <template v-else-if="!vramReady">GPU 计数器不可用</template>
+                <template v-else>独占分配</template>
               </span>
             </div>
-            <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
-              <template v-if="vramReady">
-                {{ vramParts.num }}<span class="ml-1 text-xs font-normal">{{ vramParts.unit }}</span>
-                <span class="ml-1 text-xs font-normal text-c-placeholder">
-                  / {{ fmtSize(res.dedicatedTotalBytes) }}
-                </span>
-              </template>
-              <template v-else>—</template>
-            </div>
-            <div class="mt-1 h-1 overflow-hidden rounded-full bg-c-fill">
+            <div class="mt-2 flex items-baseline justify-between gap-2">
               <div
-                class="h-full rounded-full bg-violet-300 transition-[width] duration-500"
-                :style="{ width: vramReady ? barWidth(res.vramPercent) : '0%' }"
-              />
+                class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                :class="vramReady ? 'text-c-strong' : 'text-c-placeholder'"
+              >
+                <template v-if="vramReady">
+                  {{ vramShown.toFixed(2) }}<span class="ml-1 text-[12px] font-normal text-c-muted">GB</span>
+                </template>
+                <template v-else>—</template>
+              </div>
+              <span class="font-mono text-[10px] tabular-nums text-c-placeholder">
+                / {{ res.dedicatedTotalBytes > 0 ? fmtSize(res.dedicatedTotalBytes) : '—' }}
+              </span>
             </div>
+            <MeterBar class="mt-2.5" :percent="res.vramPercent" :color="colors.violet" :ready="vramReady" />
           </div>
         </section>
 
         <!-- 分区切换 -->
-        <div class="mt-4 flex flex-wrap items-center gap-1 rounded-lg border border-c-border-soft bg-c-surface p-1">
-          <button
-            v-for="t in tabs"
-            :key="t.key"
-            class="flex items-center rounded-md px-3 py-1.5 text-xs transition"
-            :class="
-              activeTab === t.key
-                ? 'bg-brand-500/15 text-brand-300 ring-1 ring-inset ring-brand-500/25'
-                : 'text-c-muted hover:bg-c-fill-faint hover:text-c-text'
-            "
-            @click="activeTab = t.key"
-          >
-            <el-icon class="mr-1.5"><component :is="t.icon" /></el-icon>
-            {{ t.label }}
-          </button>
-          <span class="ml-auto pr-2 text-[10.5px] text-c-placeholder">
-            {{ activeCards.length }} 张图表
-          </span>
-        </div>
+        <DashTabs v-model="activeTab" :tabs="tabs" class="rise mt-4" :style="'--i: 7'">
+          <template #trailing>
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-c-placeholder">
+              {{ activeCards.length }} charts
+            </span>
+          </template>
+        </DashTabs>
 
-        <!-- 图表网格：切换分区时重建实例，避免 v-show 下 0×0 画布残留 -->
+        <!-- 图表网格：切换分区时重建实例，避免 v-show 下 0×0 画布残留；
+             重建同时触发错峰入场，让「换了一屏数据」有明确的视觉交代 -->
         <div :key="activeTab" class="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
           <section
-            v-for="c in activeCards"
+            v-for="(c, i) in activeCards"
             :key="c.key"
-            class="wb-panel flex min-w-0 flex-col px-3 pb-2 pt-3"
+            class="chart-card group flex min-w-0 flex-col rounded-xl border border-c-border-soft bg-c-surface px-3 pb-2 pt-3"
             :class="c.span ? 'xl:col-span-2' : ''"
+            :style="`--i: ${i}`"
           >
             <div class="flex shrink-0 items-baseline justify-between gap-2 px-1">
               <h3 class="wb-section-title">{{ c.title }}</h3>
@@ -1023,28 +1099,38 @@ const warnings = computed<string[]>(() => {
         </div>
 
         <!-- 运行信息明细（总览分区） -->
-        <section v-if="activeTab === 'overview'" class="wb-panel mt-3 p-4">
-          <h3 class="wb-section-title mb-3">应用运行信息</h3>
-          <dl class="grid grid-cols-2 gap-x-8 gap-y-2.5 text-xs md:grid-cols-3">
+        <section v-if="activeTab === 'overview'" class="rise mt-3 rounded-xl border border-c-border-soft bg-c-surface p-4" :style="'--i: 9'">
+          <div class="mb-2 flex items-baseline justify-between gap-2">
+            <h3 class="wb-section-title">应用运行信息</h3>
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-c-placeholder">
+              runtime
+            </span>
+          </div>
+          <dl class="grid grid-cols-2 gap-x-8 md:grid-cols-3">
             <div
               v-for="row in systemRows"
               :key="row.label"
-              class="flex items-baseline justify-between gap-3 border-b border-c-border-soft pb-1.5"
+              class="row-line flex items-baseline justify-between gap-3 border-b border-c-border-soft/70 py-[7px] transition-colors duration-150 hover:border-c-border-strong"
             >
-              <dt class="shrink-0 text-c-muted">{{ row.label }}</dt>
-              <dd class="truncate text-right font-mono text-[11.5px] text-c-text" :title="row.value">
+              <dt class="shrink-0 text-[11px] text-c-muted">{{ row.label }}</dt>
+              <dd class="truncate text-right font-mono text-[11px] tabular-nums text-c-text" :title="row.value">
                 {{ row.value }}
               </dd>
             </div>
           </dl>
 
           <div class="mt-4">
-            <div class="wb-label mb-1.5">数据文件</div>
+            <div class="mb-2 flex items-baseline justify-between gap-2">
+              <span class="wb-label">数据文件</span>
+              <span class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-c-placeholder">
+                {{ data.system.files.filter((f) => f.exists).length }} / {{ data.system.files.length }}
+              </span>
+            </div>
             <div class="grid gap-1.5 md:grid-cols-2">
               <div
                 v-for="f in data.system.files"
                 :key="f.path"
-                class="flex items-center justify-between gap-3 rounded-md bg-c-fill-faint px-2.5 py-1.5"
+                class="group flex items-center justify-between gap-3 rounded-lg border border-transparent bg-c-fill-faint px-2.5 py-1.5 transition-colors duration-150 hover:border-c-border-soft hover:bg-c-fill"
               >
                 <div class="min-w-0">
                   <div class="text-[11.5px] text-c-text">{{ f.name }}</div>
@@ -1053,10 +1139,13 @@ const warnings = computed<string[]>(() => {
                   </div>
                 </div>
                 <div class="shrink-0 text-right">
-                  <div class="font-mono text-[11px] text-sky-300/90">
+                  <div
+                    class="font-mono text-[11px] tabular-nums"
+                    :class="f.exists ? 'text-c-secondary' : 'text-c-danger'"
+                  >
                     {{ f.exists ? fmtSize(f.bytes) : '缺失' }}
                   </div>
-                  <div v-if="f.exists" class="text-[10px] text-c-placeholder">
+                  <div v-if="f.exists" class="font-mono text-[10px] tabular-nums text-c-placeholder">
                     {{ f.modifiedAt.slice(5) }}
                   </div>
                 </div>
@@ -1068,3 +1157,92 @@ const warnings = computed<string[]>(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* ---------------------------------------------------------------------------
+ * 仪表盘的「仪器感」落在三件事上：入场有次序、悬停有回应、状态有指示灯。
+ * 所有动画都用 fill-mode: backwards——延迟期间先把元素藏起来，播完立刻交还
+ * 样式控制权，否则动画的终态会盖住 hover 的 transform，卡片就再也浮不起来。
+ * ------------------------------------------------------------------------- */
+
+/* 轮询指示灯：呼吸=实时，静止=暂停，快闪=中断 */
+.live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--c-success);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.13);
+  transition: background-color 220ms ease, box-shadow 220ms ease;
+}
+
+.live-dot[data-state='live'] {
+  animation: live-breathe 2.8s ease-in-out infinite;
+}
+
+.live-dot[data-state='idle'] {
+  background: var(--c-placeholder);
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.1);
+}
+
+.live-dot[data-state='error'] {
+  background: var(--c-danger);
+  box-shadow: 0 0 0 3px rgba(240, 85, 107, 0.16);
+  animation: live-breathe 1.1s ease-in-out infinite;
+}
+
+@keyframes live-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.42;
+  }
+}
+
+/* 入场：一屏内容按 42ms 的间隔依次落位，像仪表自检再过一遍读数 */
+.kpi-in,
+.rise {
+  animation: rise-in 480ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 42ms);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 图表卡：悬停只抬 1px、边框亮一档——刚好能被察觉，又不至于晃眼 */
+.chart-card {
+  animation: rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 48ms);
+  /* 顶沿 1px 内高光：让纸面看起来有厚度，而不是一层平涂的色块 */
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  transition:
+    border-color 200ms ease,
+    box-shadow 280ms ease,
+    transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.chart-card:hover {
+  border-color: var(--c-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 20px 44px -34px rgba(0, 0, 0, 0.85);
+  transform: translateY(-1px);
+}
+
+/* 资源卡沿用同一道内高光 */
+.wb-panel {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+</style>
