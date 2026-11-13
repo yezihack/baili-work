@@ -5,7 +5,7 @@
  * 展示用户从任意榜单「收藏」的仓库，纯快照数据（收藏时由后端抓拍），不回查榜单实时数据。
  * 每张卡片显示：地址（可点击打开）、详细（简介 + 语言 + 星标 + 标签）、解决了什么，
  * 以及来源榜单、收藏时间、可编辑备注；支持搜索、打开链接、移除。
- * 本页条目全部来自收藏表，卡片左上角常显「已收藏」胶带贴条。
+ * 本页条目全部来自收藏表，标题行末尾常显「已收藏」方形印章。
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -18,7 +18,7 @@ import {
   logger,
 } from '@/api/backend'
 import { SOURCE_LABELS, type Favorite } from '@/types/favorites'
-import FavTape from '@/components/workbench/FavTape.vue'
+import FavStamp from '@/components/workbench/FavStamp.vue'
 import type { TabItem } from '@/types/tab'
 
 const props = defineProps<{ tab?: TabItem }>()
@@ -168,11 +168,8 @@ onMounted(() => {
         <article
           v-for="f in filtered"
           :key="f.repo"
-          class="wb-card relative overflow-hidden p-3.5 transition hover:border-brand-500/40"
+          class="wb-card p-3.5 transition hover:border-brand-500/40"
         >
-          <!-- 已收藏：左上角斜 45° 胶带贴条 -->
-          <FavTape />
-
           <div class="flex items-start gap-3">
             <!-- 主体 -->
             <div class="min-w-0 flex-1">
@@ -199,6 +196,9 @@ onMounted(() => {
                   总星标
                   <span class="font-mono font-medium text-slate-200">{{ fmt(f.stars) }}</span>
                 </span>
+
+                <!-- 已收藏：标题行末尾的方形印章，参与布局、不遮挡仓库名 -->
+                <FavStamp />
               </div>
 
               <!-- 地址 -->
