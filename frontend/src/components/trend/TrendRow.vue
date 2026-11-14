@@ -9,12 +9,12 @@
  *  - 「解决了什么」不再用「圆角卡 + 左彩色边条」的通用做法，
  *    改成一条发丝分隔 + 小标签，信息还在，视觉噪音拿掉；
  *  - 收藏 / AI 解读 / 打开 收进右侧操作区，hover 或键盘聚焦时才现身，
- *    已收藏时星标常亮（状态本身要随时可读）。
+ *    已收藏时星标常亮（状态本身要随时可读）；三枚图标同一网格、同一线重。
  */
 import { computed } from 'vue'
 
 import type { TrendItem } from '@/types/trendshift'
-import FavStamp from '@/components/workbench/FavStamp.vue'
+import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 
 const props = defineProps<{
   item: TrendItem
@@ -145,8 +145,6 @@ const metas = computed(() => {
             {{ p }}
           </span>
 
-          <!-- 已收藏：一枚小方印，还是原来那个签名细节，只是缩小到不抢标题 -->
-          <FavStamp v-if="fav" :size="26" class="ml-0.5" />
         </div>
 
         <!-- 简介：中文优先，英文作淡色兜底 -->
@@ -205,13 +203,20 @@ const metas = computed(() => {
             :aria-pressed="fav"
             @click="emit('fav', item, $event)"
           >
-            <el-icon><Star /></el-icon>
+            <FavoriteStar :on="fav" :size="15" />
           </button>
           <button type="button" class="act" title="在 zread.ai 查看 AI 解读" @click="emit('ai', item)">
-            <el-icon><MagicStick /></el-icon>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M11.4 3.2 C11.4 7.3 12.6 9.2 16.6 10.6 C12.6 12 11.4 13.9 11.4 18 C11.4 13.9 10.2 12 6.2 10.6 C10.2 9.2 11.4 7.3 11.4 3.2 Z"
+              />
+              <path d="M18.5 3.1 L19.1 4.7 L20.7 5.3 L19.1 5.9 L18.5 7.5 L17.9 5.9 L16.3 5.3 L17.9 4.7 Z" />
+            </svg>
           </button>
           <button type="button" class="act" title="在浏览器打开仓库" @click="emit('open', item)">
-            <el-icon><TopRight /></el-icon>
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
+            </svg>
           </button>
         </div>
       </div>
@@ -387,14 +392,10 @@ const metas = computed(() => {
   }
 }
 
+/* 操作区不能整体透明：那样父级 opacity 会把「已收藏」的星标一起藏掉，
+   非 hover 时状态就完全不可读。改成每枚按钮各自淡入、已收藏那枚常显。 */
 .actions {
-  opacity: 0;
-  transition: opacity 160ms ease;
-}
-
-.trow:hover .actions,
-.trow:focus-within .actions {
-  opacity: 1;
+  display: flex;
 }
 
 .act {
@@ -402,13 +403,18 @@ const metas = computed(() => {
   place-items: center;
   height: 22px;
   width: 22px;
-  border-radius: 4px;
+  border-radius: 5px;
   color: var(--c-placeholder);
-  font-size: 12px;
+  opacity: 0;
   transition:
     color 140ms ease,
     background-color 140ms ease,
-    opacity 140ms ease;
+    opacity 160ms ease;
+}
+
+.trow:hover .act,
+.trow:focus-within .act {
+  opacity: 1;
 }
 
 .act:hover {
@@ -416,15 +422,27 @@ const metas = computed(() => {
   color: var(--c-text);
 }
 
-.act-on {
-  color: rgb(var(--ac-amber-400));
-  opacity: 1;
+/* 三枚自绘图标共用 24 网格与 1.5 线重，端点圆角，线感一致 */
+.ico {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* 已收藏的星标常显：状态要随时可读，不靠 hover 才看得见 */
+/* 已收藏：星标常显 + 一层极淡底，状态不依赖 hover */
+.act-on,
 .trow:hover .act-on,
-.trow .act-on {
+.trow:focus-within .act-on {
   opacity: 1;
+  background: rgb(var(--ac-brand-500) / 0.09);
+}
+
+.act-on:hover {
+  background: rgb(var(--ac-brand-500) / 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {

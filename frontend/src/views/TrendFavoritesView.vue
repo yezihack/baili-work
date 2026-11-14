@@ -24,6 +24,8 @@ import {
 } from '@/api/backend'
 import { SOURCE_LABELS, type Favorite } from '@/types/favorites'
 import type { TabItem } from '@/types/tab'
+import FavStamp from '@/components/workbench/FavStamp.vue'
+import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 
 defineProps<{ tab?: TabItem }>()
 
@@ -190,6 +192,8 @@ onMounted(() => {
             <span class="font-mono text-[11.5px] tabular-nums text-c-placeholder">
               {{ stat.total }} 个仓库
             </span>
+            <!-- 一枚页面铭牌：方印留在收藏页做身份标记，不再缩进行里和星标打架 -->
+            <FavStamp :size="30" class="ml-0.5 self-center" />
           </h1>
 
           <dl class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
@@ -312,7 +316,10 @@ onMounted(() => {
 
                 <span v-if="f.language" class="lang">{{ f.language }}</span>
 
-                <span class="font-mono text-[10.5px] text-c-placeholder">★ {{ fmt(f.stars) }}</span>
+                <span class="stars font-mono text-[10.5px] text-c-placeholder">
+                  <FavoriteStar :on="true" :size="11" tone="neutral" />
+                  {{ fmt(f.stars) }}
+                </span>
                 <span v-if="f.forks" class="font-mono text-[10.5px] text-c-placeholder">
                   Fork {{ fmt(f.forks) }}
                 </span>
@@ -373,7 +380,9 @@ onMounted(() => {
             <!-- 操作：hover 才现身，避免每行都是按钮墙 -->
             <div class="actions flex shrink-0 flex-col items-end gap-1">
               <button type="button" class="act" title="在浏览器打开" @click="onOpen(f)">
-                <el-icon><TopRight /></el-icon>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
+                </svg>
               </button>
               <el-popconfirm
                 title="确定移除这条收藏？"
@@ -383,7 +392,10 @@ onMounted(() => {
               >
                 <template #reference>
                   <button type="button" class="act act-danger" title="移除收藏">
-                    <el-icon><Delete /></el-icon>
+                    <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M5 7 H19 M9.2 7 V5.4 H14.8 V7 M6.6 7 L7.4 19 H16.6 L17.4 7" />
+                      <path d="M10.5 10.6 V15.8 M13.5 10.6 V15.8" />
+                    </svg>
                   </button>
                 </template>
               </el-popconfirm>
@@ -595,6 +607,13 @@ onMounted(() => {
   opacity: 1;
 }
 
+/* 星标读数：用与收藏按钮同源的实心小星，替掉字体里形状不定的 ★ 字符 */
+.stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* 操作按钮 */
 .actions {
   opacity: 0;
@@ -611,12 +630,22 @@ onMounted(() => {
   place-items: center;
   height: 24px;
   width: 24px;
-  border-radius: 4px;
+  border-radius: 5px;
   color: var(--c-placeholder);
-  font-size: 12px;
   transition:
     color 140ms ease,
     background-color 140ms ease;
+}
+
+/* 与榜单行操作区同一网格、同一线重 */
+.ico {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .act:hover {

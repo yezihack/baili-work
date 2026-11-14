@@ -1,88 +1,93 @@
 <script setup lang="ts">
+/**
+ * 「收藏」方形印章 —— 收藏页的页面铭牌。
+ *
+ * 之前它也被缩到 26px 塞进榜单行的标题里，结果双线描边在小印面糊成毛边、
+ * 硬编码的橙色在明暗两套主题下长得一模一样（都不跟令牌走），而且和同一行的
+ * 星标重复表达同一个状态。现在只保留大尺寸用法：放在收藏页标题旁，作为这一页
+ * 的身份标记；行内的收藏状态统一交给 FavoriteStar。
+ *
+ * 视觉上是一枚微倾的小方印：外描边 + 内细框 + 极淡印泥底色。
+ * 纯装饰，pointer-events:none 不拦截点击；状态说明由星标按钮的 title 承担。
+ */
 import { computed } from 'vue'
 
-/**
- * 「已收藏」方形印章。
- *
- * 放在仓库卡片标题行的末尾，是参与布局的行内元素（不是绝对定位浮层），
- * 因此内容会自动为它让位，不会像斜贴条那样盖住仓库名。
- * 视觉上是一枚微倾的小方印：双线边框 + 半透明印色 + 盖章式入场动画。
- * 纯装饰，pointer-events:none 不拦截点击；读屏由星标按钮的 title 承担状态说明。
- *
- * size：边长（px）。收藏页用默认 42；榜单行内空间紧，用 30 的小印。
- */
 const props = withDefaults(defineProps<{ label?: string; size?: number }>(), {
   label: '已收藏',
-  size: 42,
+  size: 38,
 })
 
-/**
- * 小尺寸时线宽与字号同比收细。
- *
- * 印面边长的一半要留给三个字，字号按 0.3 边长取（26px → 7.8px），
- * 再夹到 7.5~11 之间，避免 21px 那种小印把「已收藏」挤成一团墨。
- */
+/** 小印面装不下三个字，去掉「已」只留「收藏」；大印才盖全称 */
+const shownText = computed(() => (props.size <= 32 ? props.label.replace(/^已/, '') : props.label))
+
+/** 字号按边长同比取，夹在 9~12 之间，保证任何尺寸下笔画都立得住 */
 const stampStyle = computed(() => {
   const s = props.size
-  const font = Math.min(11, Math.max(8, s * 0.32))
-  return [
-    `width:${s}px`,
-    `height:${s}px`,
-    `font-size:${font}px`,
-    `border-width:${s <= 32 ? 1.5 : 2}px`,
-    `outline-offset:${s <= 32 ? -4 : -5}px`,
-  ].join(';')
+  const font = Math.min(12, Math.max(9, s * 0.32))
+  return [`width:${s}px`, `height:${s}px`, `font-size:${font}px`].join(';')
 })
-
-/**
- * 小印只盖两个字。
- *
- * 26px 的印面塞不下「已收藏」三个字（7.8px 的汉字会糊成一团墨），
- * 去掉「已」只留「收藏」，每个字 9px 才立得住——真印也更常见两个字。
- */
-const shownText = computed(() => (props.size <= 32 ? props.label.replace(/^已/, '') : props.label))
 </script>
 
 <template>
-  <span class="fav-stamp" :style="stampStyle" aria-hidden="true">{{ shownText }}</span>
+  <span
+    class="fav-stamp"
+    :class="size <= 32 ? 'is-small' : ''"
+    :style="stampStyle"
+    aria-hidden="true"
+  >
+    {{ shownText }}
+  </span>
 </template>
 
 <style scoped>
 .fav-stamp {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 42px;
-  height: 42px;
-  transform: rotate(-8deg);
-  border: 2px solid rgba(239, 159, 39, 0.78);
-  outline: 1px solid rgba(239, 159, 39, 0.38);
-  outline-offset: -5px;
-  border-radius: 3px;
-  background: rgba(239, 159, 39, 0.1);
-  color: rgb(var(--ac-brand-400));
-  font-size: 11px;
-  line-height: 1.15;
-  font-weight: 500;
-  letter-spacing: 0;
+  width: 38px;
+  height: 38px;
+  transform: rotate(-7deg);
+  /* 用 400 而非 500：400 在亮色是深橙、暗色是亮橙，两种底色下都立得住 */
+  border: 1.5px solid rgb(var(--ac-brand-400) / 0.7);
+  border-radius: 2px;
+  background: rgb(var(--ac-brand-500) / 0.06);
+  color: rgb(var(--ac-brand-300));
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.04em;
   text-align: center;
   white-space: nowrap;
   pointer-events: none;
   user-select: none;
-  animation: fav-stamp-in 180ms ease-out both;
+  animation: fav-stamp-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* 像盖章一样由大压到正常 */
+/* 内细框用 ::before 而不是 outline：小尺寸能直接关掉，
+   也不会像 outline-offset 那样在圆角处留下一圈毛边 */
+.fav-stamp::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgb(var(--ac-brand-400) / 0.32);
+  border-radius: 1px;
+}
+
+.is-small::before {
+  display: none;
+}
+
 @keyframes fav-stamp-in {
   from {
     opacity: 0;
-    transform: rotate(-8deg) scale(1.3);
+    transform: rotate(-7deg) scale(1.18);
   }
+
   to {
     opacity: 1;
-    transform: rotate(-8deg) scale(1);
+    transform: rotate(-7deg) scale(1);
   }
 }
 
