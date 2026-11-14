@@ -20,6 +20,7 @@ import {
   fetchTrendCalendar,
   fetchTrendList,
   fetchTrendMeta,
+  isWailsRuntime,
   logger,
   openExternal,
   refreshTrendData,
@@ -40,12 +41,23 @@ import {
   type TrendMeta,
 } from '@/types/trendshift'
 import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
-import FavStamp from '@/components/workbench/FavStamp.vue'
+import TrendRow from '@/components/trend/TrendRow.vue'
 import { burstPetals, petalOrigin } from '@/utils/petals'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
 
 const props = defineProps<{ tab?: TabItem }>()
+
+/** 浏览器预览模式（脱离 Wails 单独调界面）：数据来自 api/preview-trend.ts */
+const previewMode = !isWailsRuntime()
+
+/** 预览模式下取样例数据模块；生产构建里 import 分支会被摇树移除 */
+async function previewTrend() {
+  if (!import.meta.env.DEV) {
+    throw new Error('浏览器预览模式下无法读取榜单数据，请运行桌面应用。')
+  }
+  return import('@/api/preview-trend')
+}
 
 const viewKey = computed(() => props.tab?.viewKey ?? '')
 const source = computed(() => VIEW_TO_SOURCE[viewKey.value] ?? 'daily')
@@ -75,7 +87,7 @@ const favBusy = ref('')
 /** 拉取已收藏集合 */
 async function loadFavSet(): Promise<void> {
   try {
-    const list = await listFavorites()
+    const list = previewMode ? (await previewTrend()).previewFavorites() : await listFavorites()
     favSet.value = new Set(list.map((f) => f.repo))
   } catch (err) {
     logger.warn('读取收藏集合失败', String(err))
@@ -100,6 +112,15 @@ async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
   if (wasFav) next.delete(repo)
   else next.add(repo)
   favSet.value = next
+  // 预览模式没有后端：只做本地切换，保证交互与动效可完整走查
+  if (previewMode) {
+    favBusy.value = ''
+    if (!wasFav) {
+      burstPetals(origin.x, origin.y)
+      ElMessage.success(`已收藏 ${repo}`)
+    }
+    return
+  }
   try {
     if (wasFav) {
       await removeFavorite(repo)
@@ -190,7 +211,7 @@ const sortOptions = [
 
 async function loadMeta(): Promise<void> {
   try {
-    meta.value = await fetchTrendMeta()
+    meta.value = previewMode ? (await previewTrend()).previewTrendMeta() : await fetchTrendMeta()
   } catch (err) {
     logger.warn('读取 TrendShift 元信息失败', String(err))
   }
@@ -202,7 +223,9 @@ async function loadCalendar(): Promise<void> {
   calendarLoading.value = true
   calendarError.value = ''
   try {
-    calendarDays.value = await fetchTrendCalendar(source.value)
+    calendarDays.value = previewMode
+      ? (await previewTrend()).previewTrendCalendar(source.value)
+      : await fetchTrendCalendar(source.value)
   } catch (err) {
     calendarError.value = err instanceof Error ? err.message : String(err)
     calendarDays.value = []
@@ -217,14 +240,15 @@ async function loadList(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    result.value = await fetchTrendList({
+    const opts = {
       source: source.value,
       date: selectedDate.value || undefined,
       keyword: keyword.value,
       sortBy: sortBy.value,
       order: order.value,
       onlyNew: onlyNew.value,
-    })
+    }
+    result.value = previewMode ? (await previewTrend()).previewTrendList(opts) : await fetchTrendList(opts)
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
     result.value = null
@@ -414,49 +438,34 @@ function handleTrendUpdated(m: TrendMeta): void {
 let offTrendUpdated: (() => void) | null = null
 let offTrendUpdateLog: (() => void) | null = null
 
-/** 名次变化 → 展示文案与颜色（沿用中国习惯：涨红跌绿） */
-function rankChangeText(item: TrendItem): string {
-  if (item.is_new || !item.prev_rank) return '新上榜'
-  if (item.rank_change > 0) return `↑ ${item.rank_change}`
-  if (item.rank_change < 0) return `↓ ${Math.abs(item.rank_change)}`
-  return '持平'
-}
-
-function rankChangeClass(item: TrendItem): string {
-  if (item.is_new || !item.prev_rank) return 'text-brand-300 bg-brand-500/15 border-brand-500/30'
-  if (item.rank_change > 0) return 'text-rose-400 bg-rose-500/10 border-rose-500/30'
-  if (item.rank_change < 0) return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
-  return 'text-c-muted bg-c-fill-faint border-c-border'
-}
-
 /** 千分位 */
 function fmt(v: number): string {
   if (!v) return '—'
   return v.toLocaleString('en-US')
 }
 
-/** 涨星数简写：13046 → 13.0k */
-function fmtGain(v: number): string {
-  if (!v) return '—'
-  if (v >= 1000) return `${(v / 1000).toFixed(1)}k`
-  return String(v)
-}
+/** 榜单标题（后端下发优先，兜底用本地映射） */
+const boardLabel = computed(() => result.value?.label || activeBoard.value?.label || '榜单')
+
+/** 榜单编码：右上角的仪器铭牌，如 TRENDSHIFT · DAILY */
+const boardCode = computed(() => (source.value || 'trend').replace(/-/g, ' ').toUpperCase())
 
 /** 元信息条上的时效提示 */
 const staleText = computed(() => {
   const m = meta.value
-  if (!m) return ''
+  if (!m) return '读取中'
   if (m.load_error) return '数据未加载'
   if (!m.latest_date) return '暂无数据'
-  if (m.is_stale) return `数据滞后 ${m.stale_days} 天`
+  if (m.is_stale) return `滞后 ${m.stale_days} 天`
   return '数据最新'
 })
 
-const staleType = computed<'success' | 'warning' | 'info' | 'danger'>(() => {
+/** 时效指示灯：最新常亮绿点，滞后琥珀，异常玫红 */
+const staleDot = computed(() => {
   const m = meta.value
-  if (!m || m.load_error) return 'danger'
-  if (m.is_stale) return 'warning'
-  return 'success'
+  if (!m || m.load_error) return 'bg-rose-400'
+  if (m.is_stale) return 'bg-amber-400'
+  return 'bg-emerald-400'
 })
 
 /** 历史提示：历史视图下说明口径，否则提示累计天数与日历入口 */
@@ -470,9 +479,34 @@ const historyHint = computed(() => {
   if (!m.has_history) {
     return '历史数据仅 1 天，全部条目暂时都会显示为「新上榜」——连续采集多天后即可在日历上回看。'
   }
-  return `已积累 ${m.snapshot_days} 天快照，可对比昨日名次变化；点「历史日历」可查看任意一天的榜单。`
+  return ''
 })
 
+/** 提示染色：只有需要用户注意（无历史 / 加载失败）时才用琥珀 */
+const hintClass = computed(() => {
+  const m = meta.value
+  if (!m) return 'text-c-placeholder'
+  if (m.load_error) return 'text-rose-400'
+  if (!m.has_history) return 'text-amber-300/85'
+  return 'text-c-placeholder'
+})
+
+/** 排序方向：一个按钮循环切换，省掉一组 radio 的占地与噪音 */
+function toggleOrder(): void {
+  order.value = order.value === 'asc' ? 'desc' : 'asc'
+}
+
+/** 本榜最大涨星，供行内读数带换算条宽 */
+const maxGain = computed(() => {
+  let max = 0
+  for (const it of items.value) {
+    const v = it.mention_platforms.length ? it.like_count : it.stars_gained
+    if (v > max) max = v
+  }
+  return max
+})
+
+/** 历史提示：历史视图下说明口径，否则提示累计天数与日历入口 */
 watch([sortBy, order, onlyNew], () => {
   void loadList()
 })
@@ -495,6 +529,9 @@ onMounted(() => {
   // 拉取已收藏集合（决定列表星标状态），失败不影响榜单本身
   void loadFavSet()
   // 读取 AI 启用状态（仅决定「批量补全解读」入口是否展示），失败不影响榜单本身
+  if (previewMode) {
+    aiEnabled.value = true
+  } else {
   void getSettings()
     .then((s) => {
       aiEnabled.value = s.ai.enabled
@@ -502,15 +539,18 @@ onMounted(() => {
     .catch(() => {
       aiEnabled.value = false
     })
-  // 订阅后台自动更新事件
-  offTrendUpdated = onTrendUpdated(handleTrendUpdated)
-  // 订阅「更新数据」实时日志（仅 updating 期间展示）
-  offTrendUpdateLog = onTrendUpdateLog((line) => {
-    updateLogs.value.push(line)
-    if (updateLogs.value.length > 200) {
-      updateLogs.value.splice(0, updateLogs.value.length - 200)
-    }
-  })
+  }
+  // 订阅后台自动更新事件（预览模式没有事件总线，跳过）
+  if (!previewMode) {
+    offTrendUpdated = onTrendUpdated(handleTrendUpdated)
+    // 订阅「更新数据」实时日志（仅 updating 期间展示）
+    offTrendUpdateLog = onTrendUpdateLog((line) => {
+      updateLogs.value.push(line)
+      if (updateLogs.value.length > 200) {
+        updateLogs.value.splice(0, updateLogs.value.length - 200)
+      }
+    })
+  }
 })
 
 onUnmounted(() => {
@@ -525,315 +565,240 @@ onUnmounted(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <!-- 顶部：榜单标题 + 时效 + 筛选 -->
-    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-4">
-      <div class="flex flex-wrap items-start justify-between gap-3">
+    <!-- 顶部：榜单控制台（标识 / 读数 / 操作 / 工具条） -->
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 pb-3 pt-4">
+      <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h1 class="text-base font-semibold text-c-strong">
-              {{ result?.label || activeBoard?.label || '榜单' }}
-            </h1>
-            <el-tag v-if="newCount > 0" size="small" type="warning" effect="plain">
-              {{ newCount }} 个新上榜
-            </el-tag>
+          <!-- 榜单标识 + 数据时效：用一个小圆点代替整枚彩色标签 -->
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="wb-eyebrow">{{ boardCode }}</span>
+            <span class="h-2.5 w-px bg-c-border" aria-hidden="true" />
+            <span class="flex items-center gap-1.5 text-[10.5px] text-c-muted">
+              <span class="h-1.5 w-1.5 rounded-full" :class="staleDot" />
+              {{ staleText }}
+            </span>
           </div>
-          <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
-            <span>
-              查看
-              <span class="font-medium" :class="isHistoricalView ? 'text-amber-300' : 'text-c-secondary'">
-                {{ viewingDate || meta?.latest_date || '—' }}
-              </span>
+
+          <h1 class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span class="font-display text-[19px] font-semibold leading-tight tracking-[-0.01em] text-c-strong">
+              {{ boardLabel }}
             </span>
-            <el-tag v-if="isHistoricalView" size="small" type="warning" effect="dark">历史快照</el-tag>
-            <span v-if="meta">最新 {{ meta.latest_date }}</span>
-            <span v-if="meta">
-              共 {{ meta.total_repos }} 个仓库 · {{ meta.total_rows }} 条记录 · 快照 {{ meta.snapshot_days }} 天
+            <span v-if="newCount > 0" class="text-[11.5px] text-brand-300">
+              <span class="font-mono font-semibold tabular-nums">{{ newCount }}</span> 个新上榜
             </span>
-            <span v-if="meta && meta.profiled_zh">
-              已生成 {{ meta.profiled_zh }} 条中文解读
-            </span>
-          </p>
+            <span v-if="isHistoricalView" class="hist-flag">历史快照</span>
+          </h1>
+
+          <!-- 读数行：标签小字 + 等宽数值，比一串 el-tag 安静得多 -->
+          <dl class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+            <div class="flex items-baseline gap-1.5">
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">快照</dt>
+              <dd
+                class="font-mono text-[11.5px] tabular-nums"
+                :class="isHistoricalView ? 'text-amber-300' : 'text-c-secondary'"
+              >
+                {{ viewingDate || '—' }}
+              </dd>
+            </div>
+            <div v-if="meta" class="flex items-baseline gap-1.5">
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">历史</dt>
+              <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
+                {{ meta.snapshot_days }} 天
+              </dd>
+            </div>
+            <div v-if="meta" class="flex items-baseline gap-1.5">
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">仓库</dt>
+              <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
+                {{ fmt(meta.total_repos) }}
+              </dd>
+            </div>
+            <div v-if="meta?.profiled_zh" class="flex items-baseline gap-1.5">
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">中文解读</dt>
+              <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
+                {{ fmt(meta.profiled_zh) }}
+              </dd>
+            </div>
+          </dl>
         </div>
 
-        <div class="flex shrink-0 flex-wrap items-center gap-2">
-          <el-tag :type="staleType" size="small" effect="light">{{ staleText }}</el-tag>
-          <el-button
-            size="small"
-            plain
-            :type="isHistoricalView ? 'warning' : undefined"
-            @click="calendarOpen = true"
-          >
-            <el-icon class="mr-1"><Calendar /></el-icon>
-            {{ isHistoricalView ? `历史 ${viewingDate}` : '历史日历' }}
-          </el-button>
-          <el-button v-if="isHistoricalView" size="small" text type="primary" @click="backToLatest">
+        <!-- 操作：安静的次要动作用 text，只有「更新数据」是有重量的按钮 -->
+        <div class="flex shrink-0 flex-wrap items-center gap-1">
+          <el-button v-if="isHistoricalView" size="small" text type="warning" @click="backToLatest">
             返回最新
           </el-button>
-          <el-button size="small" :loading="updating" @click="onUpdate">
-            <el-icon class="mr-1"><Refresh /></el-icon>
-            {{ updating ? '更新中…' : '更新数据' }}
+          <el-button size="small" text @click="calendarOpen = true">
+            <el-icon class="mr-1"><Calendar /></el-icon>
+            {{ isHistoricalView ? '历史' : '历史日历' }}
           </el-button>
-          <el-button size="small" :loading="refreshing" @click="onRefresh">重读本地</el-button>
+          <el-button size="small" text :loading="refreshing" @click="onRefresh">重读本地</el-button>
           <el-tooltip
             v-if="aiEnabled"
             content="用已接入的 AI 为缺中文解读的仓库批量生成「介绍 / 解决了什么」，并缓存到本地"
           >
             <el-button
               size="small"
-              type="warning"
-              plain
+              text
               :loading="batchRunning"
               :disabled="updating"
+              class="!text-amber-300/90 hover:!bg-amber-500/10"
               @click="onBatchInterpret"
             >
               <el-icon class="mr-1"><MagicStick /></el-icon>
-              {{ batchRunning ? `补全中 ${batchDone}/${batchTotal}` : missingCount > 0 ? `AI 补全解读（缺 ${missingCount}）` : 'AI 补全解读' }}
+              {{ batchRunning ? `补全中 ${batchDone}/${batchTotal}` : missingCount > 0 ? `AI 补全 ${missingCount}` : 'AI 补全' }}
             </el-button>
           </el-tooltip>
-          <el-button v-if="activeBoard" size="small" type="primary" plain @click="onOpenBoard">
-            打开源站
+          <el-button v-if="activeBoard" size="small" text @click="onOpenBoard">源站</el-button>
+          <span class="mx-1.5 h-4 w-px bg-c-border" aria-hidden="true" />
+          <el-button size="small" type="primary" :loading="updating" @click="onUpdate">
+            <el-icon class="mr-1"><Refresh /></el-icon>
+            {{ updating ? '更新中…' : '更新数据' }}
           </el-button>
         </div>
       </div>
 
-      <!-- 筛选栏 -->
-      <div class="mt-3 flex flex-wrap items-center gap-2">
+      <!-- 工具条：搜索 / 排序 / 方向 / 只看首上 -->
+      <div class="mt-3 flex flex-wrap items-center gap-1.5 border-t border-c-border-soft pt-3">
         <el-input
           v-model="keyword"
           size="small"
           placeholder="搜索仓库 / 描述 / 中文解读"
           clearable
-          class="!w-64"
+          class="!w-56"
         >
           <template #prefix>
             <el-icon><Search /></el-icon>
           </template>
         </el-input>
 
-        <el-select v-model="sortBy" size="small" class="!w-32">
+        <span class="mx-0.5 h-4 w-px bg-c-border" aria-hidden="true" />
+
+        <el-select v-model="sortBy" size="small" class="!w-[104px]">
           <el-option v-for="opt in sortOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
 
-        <el-radio-group v-model="order" size="small">
-          <el-radio-button value="asc">升序</el-radio-button>
-          <el-radio-button value="desc">降序</el-radio-button>
-        </el-radio-group>
+        <button type="button" class="tb" :title="order === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'" @click="toggleOrder">
+          <el-icon><component :is="order === 'asc' ? 'SortUp' : 'SortDown'" /></el-icon>
+          <span>{{ order === 'asc' ? '升序' : '降序' }}</span>
+        </button>
 
-        <el-checkbox v-model="onlyNew" size="small">只看首次上榜</el-checkbox>
+        <button type="button" class="tb tb-toggle" :class="onlyNew ? 'tb-on' : ''" @click="onlyNew = !onlyNew">
+          <span class="tb-led" />
+          只看首次上榜
+        </button>
 
-        <span class="ml-auto text-xs text-c-placeholder">
-          共 {{ result?.total ?? 0 }} 条
+        <span class="ml-auto flex items-baseline gap-1.5 text-[11px] text-c-placeholder">
+          共
+          <b class="font-mono text-[12px] font-medium tabular-nums text-c-secondary">{{ result?.total ?? 0 }}</b>
+          条
+          <template v-if="loading && items.length">
+            <span class="ml-1 h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400" />
+          </template>
         </span>
       </div>
 
-      <el-alert
-        v-if="historyHint"
-        class="mt-3"
-        :type="isHistoricalView ? 'info' : meta?.has_history ? 'success' : 'warning'"
-        :closable="false"
-        :title="historyHint"
-      />
+      <!-- 口径提示：一行淡字代替整块 el-alert，警告态才染琥珀 -->
+      <p v-if="historyHint" class="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed" :class="hintClass">
+        <span class="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-current opacity-70" aria-hidden="true" />
+        <span>{{ historyHint }}</span>
+      </p>
 
       <!-- 更新数据实时进度（脚本无百分比，用不确定进度条 + 耗时 + 实时日志表达） -->
-      <div v-if="updating" class="mt-3 rounded-md border border-brand-500/30 bg-brand-500/5 p-3">
+      <div v-if="updating" class="mt-3 rounded-lg border border-brand-500/25 bg-brand-500/[0.06] px-3 py-2.5">
         <div class="flex items-center gap-3">
-          <el-progress
-            class="flex-1"
-            :percentage="100"
-            :indeterminate="true"
-            :duration="2"
-            :show-text="false"
-            status="warning"
-          />
-          <span class="shrink-0 text-xs font-medium text-brand-300">
-            正在采集更新… 已进行 {{ updateElapsed }}s
+          <div class="run-track">
+            <span class="run-bar is-indeterminate" />
+          </div>
+          <span class="shrink-0 font-mono text-[11px] tabular-nums text-brand-300">
+            {{ updateElapsed }}s
           </span>
         </div>
         <pre
           v-if="updateLogs.length"
-          class="mt-2 max-h-32 overflow-auto rounded-md border border-c-border bg-c-bg p-2.5 font-mono text-[11px] leading-relaxed text-c-muted whitespace-pre-wrap"
+          class="mt-2 max-h-32 overflow-auto rounded-md border border-c-border-soft bg-c-bg px-2.5 py-2 font-mono text-[11px] leading-relaxed text-c-muted whitespace-pre-wrap"
         >{{ updateLogs.slice(-30).join('\n') }}</pre>
       </div>
 
       <!-- AI 批量补全进度 -->
-      <div v-if="batchRunning" class="mt-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-3">
+      <div v-if="batchRunning" class="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5">
         <div class="flex items-center gap-3">
-          <el-progress class="flex-1" :percentage="batchPct" :stroke-width="10" status="warning" />
-          <span class="shrink-0 text-xs font-medium text-amber-300">
-            {{ batchDone }}/{{ batchTotal }} · {{ batchCurrent }}
+          <div class="run-track">
+            <span class="run-bar is-determinate bg-amber-400/80" :style="{ width: `${batchPct}%` }" />
+          </div>
+          <span class="shrink-0 font-mono text-[11px] tabular-nums text-amber-300">
+            {{ batchDone }}/{{ batchTotal }}
           </span>
-          <el-button size="small" text type="danger" @click="batchStopFlag = true">停止</el-button>
+          <button type="button" class="tb tb-danger" @click="batchStopFlag = true">停止</button>
         </div>
-        <p class="mt-1.5 text-[11px] text-c-placeholder">
-          正在逐个调用 AI 生成中文解读（每条几秒到几十秒，取决于模型速度），生成结果会缓存到本地、刷新不丢。
+        <p class="mt-1.5 truncate text-[11px] text-c-placeholder">
+          {{ batchCurrent }} · 每条几秒到几十秒，生成结果缓存到本地、刷新不丢
         </p>
       </div>
 
       <!-- AI 补全失败原因：常驻展示到下次运行，便于自助排障 -->
-      <div v-if="batchError" class="mt-3 rounded-md border border-rose-500/30 bg-rose-500/5 p-3">
+      <div v-if="batchError" class="mt-3 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-3 py-2.5">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-xs font-medium text-rose-300">AI 补全解读失败</div>
+            <div class="text-[11.5px] font-medium text-rose-300">AI 补全解读失败</div>
             <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-c-muted">{{ batchError }}</pre>
             <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
               常见原因：AI 服务地址未启动或端口写错、API Key 无效、模型只输出思考过程没有正文、请求超时。
               请到「系统管理 → 设置」用「测试连接」验证后重试。
             </p>
           </div>
-          <el-button size="small" text @click="batchError = ''">关闭</el-button>
+          <button type="button" class="tb" @click="batchError = ''">关闭</button>
         </div>
       </div>
     </header>
 
     <!-- 主体：仓库列表 -->
     <div class="min-h-0 flex-1 overflow-auto px-6 py-4">
-      <el-skeleton v-if="loading && items.length === 0" :rows="6" animated />
-
-      <el-empty
-        v-else-if="error"
-        :description="error"
-      >
-        <el-button size="small" @click="loadList">重试</el-button>
-      </el-empty>
-
-      <el-empty v-else-if="items.length === 0" description="没有符合条件的仓库" />
-
-      <div v-else class="space-y-2">
-        <article
-          v-for="item in items"
-          :key="`${item.repo}-${item.rank}`"
-          class="wb-card p-3.5 transition hover:border-brand-500/40"
-        >
-          <div class="flex items-start gap-3">
-            <!-- 名次 -->
-            <div
-              class="grid h-9 w-9 shrink-0 place-items-center rounded-md text-sm font-semibold"
-              :class="item.rank <= 3 ? 'bg-brand-500 text-shell-950' : 'bg-c-fill-faint text-c-secondary'"
-            >
-              {{ item.rank }}
-            </div>
-
-            <!-- 主体 -->
-            <div class="min-w-0 flex-1">
-              <!-- 标题行 -->
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  class="truncate text-[13.5px] font-medium text-brand-400 hover:text-brand-300 hover:underline"
-                  :title="item.repo_url"
-                  @click="onOpenRepo(item)"
-                >
-                  {{ item.repo }}
-                </button>
-
-                <span
-                  class="shrink-0 rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
-                  :class="rankChangeClass(item)"
-                >
-                  {{ rankChangeText(item) }}
-                </span>
-
-                <el-tag v-if="item.language" size="small" effect="plain" type="info">
-                  {{ item.language }}
-                </el-tag>
-
-                <span v-if="item.period_label" class="text-[11px] text-c-placeholder">
-                  {{ item.period_label }}
-                </span>
-
-                <el-button
-                  size="small"
-                  text
-                  :class="isFav(item.repo) ? '!text-amber-400' : '!text-c-placeholder hover:!text-amber-300'"
-                  :title="isFav(item.repo) ? '取消收藏' : '收藏'"
-                  @click="toggleFav(item, $event)"
-                >
-                  <el-icon><Star /></el-icon>
-                </el-button>
-
-                <el-button
-                  size="small"
-                  text
-                  class="!ml-1 !px-1.5 !text-brand-300"
-                  title="在 zread.ai 查看该仓库的 AI 解读（系统浏览器打开）"
-                  @click="onAIInterpret(item)"
-                >
-                  <el-icon class="mr-0.5"><MagicStick /></el-icon>
-                  AI 解读
-                </el-button>
-
-                <!-- 已收藏：标题行末尾的方形印章，参与布局、不遮挡仓库名 -->
-                <FavStamp v-if="isFav(item.repo)" />
-              </div>
-
-              <!-- 数值行 -->
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-c-muted">
-                <span>
-                  总星标
-                  <span class="font-mono font-medium text-c-text">{{ fmt(item.stars) }}</span>
-                </span>
-                <span>
-                  本榜涨星
-                  <span class="font-mono font-medium text-rose-400">{{ fmtGain(item.stars_gained) }}</span>
-                </span>
-                <span v-if="item.forks">
-                  Fork
-                  <span class="font-mono text-c-secondary">{{ fmt(item.forks) }}</span>
-                </span>
-                <span v-if="item.score">
-                  Score
-                  <span class="font-mono text-c-secondary">{{ fmt(item.score) }}</span>
-                </span>
-                <span v-if="item.contributors">
-                  贡献者
-                  <span class="font-mono text-c-secondary">{{ item.contributors }}</span>
-                </span>
-                <span v-if="item.license_name">
-                  {{ item.license_name }}
-                </span>
-              </div>
-
-              <!-- 中文解读 -->
-              <p v-if="item.description_zh" class="mt-2 text-[13px] leading-relaxed text-c-secondary">
-                {{ item.description_zh }}
-              </p>
-              <p v-else-if="item.description" class="mt-2 text-[13px] leading-relaxed text-c-placeholder">
-                {{ item.description }}
-              </p>
-
-              <!-- 解决了什么问题 -->
-              <div
-                v-if="item.problem_solved_zh"
-                class="mt-2 rounded-md border-l-2 border-brand-500/40 bg-brand-500/10 px-2.5 py-1.5"
-              >
-                <span class="text-[11px] font-medium text-brand-300">解决了什么</span>
-                <p class="mt-0.5 text-[12.5px] leading-relaxed text-c-secondary">
-                  {{ item.problem_solved_zh }}
-                </p>
-              </div>
-
-              <!-- 标签 + 历史 -->
-              <div class="mt-2 flex flex-wrap items-center gap-1.5">
-                <el-tag
-                  v-for="tag in item.tags"
-                  :key="tag"
-                  size="small"
-                  effect="plain"
-                  class="!text-[10.5px]"
-                >
-                  {{ tag }}
-                </el-tag>
-
-                <span class="ml-auto text-[11px] text-c-placeholder">
-                  <template v-if="item.times_listed > 1">
-                    累计上榜 {{ item.times_listed }} 次 · 上次 {{ item.last_seen_date }}
-                  </template>
-                  <template v-else> 首次出现在 {{ item.first_seen_date || viewingDate }} </template>
-                </span>
-              </div>
-            </div>
+      <!-- 骨架：形状对齐真实行，加载完不跳版 -->
+      <div v-if="loading && items.length === 0" class="space-y-1.5">
+        <div v-for="k in 6" :key="k" class="skeleton-row">
+          <div class="sk-rank" />
+          <div class="min-w-0 flex-1 space-y-2">
+            <div class="sk-line w-1/3" />
+            <div class="sk-line w-4/5" />
+            <div class="sk-line w-2/3" />
           </div>
-        </article>
+        </div>
+      </div>
+
+      <div v-else-if="error" class="empty">
+        <p class="text-[12.5px] text-c-secondary">{{ error }}</p>
+        <button type="button" class="tb mt-3" @click="loadList">重试</button>
+      </div>
+
+      <div v-else-if="items.length === 0" class="empty">
+        <p class="text-[12.5px] text-c-secondary">
+          {{ keyword || onlyNew ? '没有符合条件的仓库' : '这一天没有采集到榜单条目' }}
+        </p>
+        <p class="mt-1 text-[11px] text-c-placeholder">
+          {{ keyword || onlyNew ? '试试换个关键词，或关掉「只看首次上榜」' : '点右上角「更新数据」采集一次，或换一天查看历史快照' }}
+        </p>
+        <button
+          v-if="keyword || onlyNew"
+          type="button"
+          class="tb mt-3"
+          @click="keyword = ''; onlyNew = false"
+        >
+          清空筛选条件
+        </button>
+      </div>
+
+      <!-- 榜单行：名次 / 简介 / 涨星读数带 + 操作 -->
+      <div v-else class="space-y-1.5">
+        <TrendRow
+          v-for="(item, i) in items"
+          :key="`${item.repo}-${item.rank}`"
+          :item="item"
+          :index="i"
+          :max-gain="maxGain"
+          :fav="isFav(item.repo)"
+          @open="onOpenRepo"
+          @fav="toggleFav"
+          @ai="onAIInterpret"
+        />
       </div>
     </div>
 
@@ -841,21 +806,17 @@ onUnmounted(() => {
     <el-dialog
       v-model="calendarOpen"
       title="历史榜单日历"
-      width="540px"
+      width="560px"
       align-center
       class="wb-dialog"
     >
-      <p class="mb-3 text-xs leading-relaxed text-c-muted">
-        点选日历上有榜单的日期，即可查看当天「{{ result?.label || activeBoard?.label || '榜单' }}」的完整排名；
-        灰色日期没有快照，不能选择。可翻月查看更早的记录。
+      <p class="mb-3 text-[11.5px] leading-relaxed text-c-muted">
+        点选有快照的日期查看当天「{{ boardLabel }}」的完整排名；灰格没有快照，不可选。可翻月回看。
       </p>
-      <el-alert
-        v-if="calendarError"
-        class="mb-3"
-        type="error"
-        :closable="false"
-        :title="`读取日历失败：${calendarError}`"
-      />
+      <p v-if="calendarError" class="mb-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-rose-400">
+        <span class="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-current" aria-hidden="true" />
+        <span>读取日历失败：{{ calendarError }}</span>
+      </p>
       <el-skeleton v-else-if="calendarLoading" :rows="4" animated />
       <TrendCalendar
         v-else
@@ -907,3 +868,192 @@ onUnmounted(() => {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+/* ---------------------------------------------------------------------------
+ * 榜单控制台的几个小件
+ * 全部走主题令牌，明暗自动适配；不引入新的色值。
+ * ------------------------------------------------------------------------- */
+
+/* 工具条按钮：比 el-button 更薄，用于排序方向 / 开关 / 轻量操作 */
+.tb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--c-muted);
+  background: transparent;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.tb:hover {
+  border-color: var(--c-border);
+  background: var(--c-hover);
+  color: var(--c-text);
+}
+
+.tb .el-icon {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.tb-toggle {
+  gap: 6px;
+}
+
+/* 开关指示灯：未激活是空心灰环，激活后变成实心琥珀 */
+.tb-led {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--c-border-strong);
+  background: transparent;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.tb-on {
+  border-color: rgb(var(--ac-brand-500) / 0.4);
+  background: rgb(var(--ac-brand-500) / 0.1);
+  color: rgb(var(--ac-brand-300));
+}
+
+.tb-on .tb-led {
+  border-color: transparent;
+  background: rgb(var(--ac-brand-400));
+  box-shadow: 0 0 0 2px rgb(var(--ac-brand-500) / 0.18);
+}
+
+.tb-danger {
+  border-color: rgb(var(--ac-rose-500) / 0.35);
+  color: rgb(var(--ac-rose-400));
+}
+
+.tb-danger:hover {
+  border-color: rgb(var(--ac-rose-500) / 0.55);
+  background: rgb(var(--ac-rose-500) / 0.1);
+  color: rgb(var(--ac-rose-400));
+}
+
+/* 历史快照标记：细描边小签，不抢标题 */
+.hist-flag {
+  border: 1px solid rgb(var(--ac-amber-500) / 0.35);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: rgb(var(--ac-amber-300));
+}
+
+/* 进度轨：2px 细线 + 一段跑动的光带，比默认进度条克制 */
+.run-track {
+  position: relative;
+  height: 2px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--c-fill);
+}
+
+.run-bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: 2px;
+  background: rgb(var(--ac-brand-400) / 0.85);
+}
+
+.is-determinate {
+  transition: width 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.is-indeterminate {
+  width: 34%;
+  animation: run 1.5s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes run {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* 空态：不用 el-empty 那套插画，保持与整页同一种安静语气 */
+.empty {
+  display: flex;
+  max-width: 560px;
+  margin: 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 24px;
+  border: 1px dashed var(--c-border-soft);
+  border-radius: 10px;
+  text-align: center;
+}
+
+/* 骨架：行高与真实行接近，加载完不跳版 */
+.skeleton-row {
+  display: flex;
+  gap: 16px;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.sk-rank,
+.sk-line {
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--c-fill-faint) 25%,
+    var(--c-fill) 37%,
+    var(--c-fill-faint) 63%
+  );
+  background-size: 400% 100%;
+  animation: sk 1.6s ease infinite;
+}
+
+.sk-rank {
+  height: 26px;
+  width: 34px;
+  flex: none;
+}
+
+.sk-line {
+  height: 10px;
+}
+
+@keyframes sk {
+  0% {
+    background-position: 100% 50%;
+  }
+
+  100% {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-indeterminate,
+  .sk-rank,
+  .sk-line {
+    animation: none;
+  }
+}
+</style>

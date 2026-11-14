@@ -154,17 +154,19 @@ function goLatestMonth(): void {
   if (p) view.value = p
 }
 
-/** 有榜单的日期用品牌琥珀色分级，无数据的日期用暗灰且不可点击 */
+/**
+ * 有榜单的日期用品牌琥珀分级，无数据日期用暗灰且不可点击。
+ *
+ * 分级不只靠底色（三档底色在暗色下几乎看不出差别），
+ * 每格底部还有一条按当天条目数比例长高的细条——底色给氛围，条高给读数。
+ */
 function cellClass(c: Cell): string {
-  if (c.blank) return 'border-transparent'
-  if (!c.hasData) return 'border-c-border-soft bg-c-fill-faint text-c-placeholder cursor-not-allowed'
-  if (c.level === 3) {
-    return 'bg-brand-500/40 border-brand-400/60 text-brand-50 cursor-pointer hover:bg-brand-500/50'
-  }
-  if (c.level === 2) {
-    return 'bg-brand-500/20 border-brand-500/50 text-brand-100 cursor-pointer hover:bg-brand-500/40'
-  }
-  return 'bg-brand-500/10 border-brand-500/30 text-brand-200 cursor-pointer hover:bg-brand-500/30'
+  if (c.blank) return 'cal-blank'
+  if (!c.hasData) return 'cal-empty'
+  const base = 'cal-day'
+  if (c.level === 3) return `${base} cal-l3`
+  if (c.level === 2) return `${base} cal-l2`
+  return `${base} cal-l1`
 }
 
 function onPick(c: Cell): void {
@@ -174,85 +176,219 @@ function onPick(c: Cell): void {
 </script>
 
 <template>
-  <div>
+  <div class="cal">
     <!-- 月份导航 -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-1">
-        <el-button size="small" text aria-label="上个月" @click="shiftMonth(-1)">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-0.5">
+        <button type="button" class="cal-nav" aria-label="上个月" @click="shiftMonth(-1)">
           <el-icon><ArrowLeft /></el-icon>
-        </el-button>
-        <span class="min-w-[112px] text-center text-sm font-semibold text-c-text">
+        </button>
+        <span class="min-w-[104px] text-center font-display text-[13.5px] font-semibold text-c-strong">
           {{ monthLabel }}
         </span>
-        <el-button size="small" text aria-label="下个月" @click="shiftMonth(1)">
+        <button type="button" class="cal-nav" aria-label="下个月" @click="shiftMonth(1)">
           <el-icon><ArrowRight /></el-icon>
-        </el-button>
+        </button>
       </div>
-      <div class="flex items-center gap-2">
-        <span class="text-[11px] text-c-placeholder">
-          共 {{ days.length }} 天有榜单 · 本月 {{ monthCount }} 天
+      <div class="flex items-baseline gap-3">
+        <span class="font-mono text-[10.5px] tabular-nums text-c-placeholder">
+          本月 {{ monthCount }} / 共 {{ days.length }} 天
         </span>
-        <el-button size="small" text type="primary" @click="goLatestMonth">回到最新月</el-button>
+        <button type="button" class="cal-link" @click="goLatestMonth">回到最新月</button>
       </div>
     </div>
 
     <!-- 星期表头 -->
-    <div class="mt-3 grid grid-cols-7 gap-1.5">
-      <div
-        v-for="w in weekLabels"
-        :key="w"
-        class="py-1 text-center text-[11px] font-medium text-c-placeholder"
-      >
+    <div class="mt-2.5 grid grid-cols-7 gap-1">
+      <div v-for="w in weekLabels" :key="w" class="pb-1 text-center text-[10px] text-c-placeholder">
         {{ w }}
       </div>
     </div>
 
     <!-- 日期网格 -->
-    <div class="grid grid-cols-7 gap-1.5">
+    <div class="grid grid-cols-7 gap-1">
       <button
         v-for="c in cells"
         :key="c.key"
         type="button"
-        class="relative flex h-11 items-center justify-center rounded-md border text-[13px] font-medium transition-colors"
+        class="cal-cell"
         :class="[
           cellClass(c),
-          c.isSelected ? 'ring-2 ring-brand-300 border-brand-300' : '',
-          c.isToday && !c.isSelected ? 'outline outline-1 outline-dashed outline-c-muted' : '',
+          c.isSelected ? 'cal-selected' : '',
+          c.isToday && !c.isSelected ? 'cal-today' : '',
         ]"
         :disabled="c.blank || !c.hasData"
-        :title="c.blank ? '' : c.hasData ? `${c.date} · ${c.count} 条榜单（点击查看）` : `${c.date} · 无榜单`"
+        :title="c.blank ? '' : c.hasData ? `${c.date} · ${c.count} 条（点击查看）` : `${c.date} · 无快照`"
         @click="onPick(c)"
       >
         <template v-if="!c.blank">
-          <span>{{ c.day }}</span>
-          <span v-if="c.hasData" class="absolute bottom-1 h-1 w-1 rounded-full bg-brand-200/80" />
-          <span v-if="c.isLatest" class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400" />
+          <span class="cal-num">{{ c.day }}</span>
+          <span v-if="c.isLatest" class="cal-latest" aria-hidden="true" />
         </template>
       </button>
     </div>
 
     <!-- 图例 -->
-    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-c-placeholder">
+    <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-c-border-soft pt-2.5 text-[10.5px] text-c-placeholder">
       <span class="flex items-center gap-1.5">
-        <i class="h-3 w-3 rounded border border-brand-500/50 bg-brand-500/30" />
-        有榜单（颜色越深，当天条目越多）
+        <i class="cal-swatch cal-l1" />
+        <i class="cal-swatch cal-l2" />
+        <i class="cal-swatch cal-l3" />
+        条目少 → 多
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="h-3 w-3 rounded border border-c-border bg-c-fill-faint" />
-        无数据，不可选
+        <i class="cal-swatch cal-empty" />无快照
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="h-2 w-2 rounded-full bg-amber-400" />
-        最新一天
+        <i class="h-1.5 w-1.5 rounded-full bg-amber-400" />最新一天
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="h-3 w-3 rounded ring-2 ring-brand-300" />
-        当前查看
+        <i class="cal-swatch cal-selected" />当前查看
       </span>
     </div>
 
-    <p v-if="days.length <= 1" class="mt-3 text-[11px] leading-relaxed text-amber-300/80">
+    <p v-if="days.length <= 1" class="mt-2.5 text-[11px] leading-relaxed text-amber-300/80">
       当前只有 1 天快照。历史榜单需要启用 DuckDB 并连续采集多天，日历上才会出现更多可选日期。
     </p>
   </div>
 </template>
+
+<style scoped>
+/* 日历：细线格 + 分档底色 + 底部条高，读起来像一页快照台账 */
+.cal-cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-family:
+    'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.cal-blank {
+  visibility: hidden;
+}
+
+.cal-empty {
+  color: var(--c-placeholder);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cal-day {
+  cursor: pointer;
+}
+
+.cal-swatch {
+  display: inline-block;
+  height: 12px;
+  width: 12px;
+  border: 1px solid rgb(var(--ac-brand-500) / 0.2);
+  border-radius: 3px;
+  background: rgb(var(--ac-brand-500) / 0.1);
+}
+
+/* 三档密度：一档只留描边，二档铺薄色，三档才明显染色，
+   这样「条目少 → 多」在同一屏里是能读出来的变化 */
+/* 三档底色都很淡：像纸上一块浅浅的荧光笔痕，不是色块 */
+.cal-l1 {
+  border-color: rgb(var(--ac-brand-500) / 0.14);
+  background: rgb(var(--ac-brand-500) / 0.05);
+  color: rgb(var(--ac-brand-200) / 0.9);
+}
+
+.cal-l2 {
+  border-color: rgb(var(--ac-brand-500) / 0.2);
+  background: rgb(var(--ac-brand-500) / 0.09);
+  color: rgb(var(--ac-brand-100));
+}
+
+.cal-l3 {
+  border-color: rgb(var(--ac-brand-500) / 0.3);
+  background: rgb(var(--ac-brand-500) / 0.14);
+  color: rgb(var(--ac-brand-50));
+}
+
+.cal-day:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.55);
+  background: rgb(var(--ac-brand-500) / 0.16);
+  color: var(--c-strong);
+}
+
+.cal-num {
+  position: relative;
+  z-index: 1;
+}
+
+/* 最新一天：右上角一枚小点 */
+.cal-latest {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: rgb(var(--ac-amber-400));
+}
+
+/* 选中态反白：琥珀底 + 近黑字，无论明暗主题都一眼可辨 */
+.cal-selected,
+.cal-selected:hover {
+  border-color: rgb(var(--ac-brand-500));
+  background: rgb(var(--ac-brand-500) / 0.92);
+  color: #1b1305;
+  font-weight: 600;
+  box-shadow: 0 0 0 2px rgb(var(--ac-brand-500) / 0.22);
+}
+
+/* 选中格是琥珀底，最新一天的小点要换深色才看得见 */
+.cal-selected .cal-latest {
+  background: #1b1305;
+}
+
+.cal-today {
+  outline: 1px dashed var(--c-border-strong);
+  outline-offset: -3px;
+}
+
+.cal-nav {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  width: 22px;
+  border-radius: 5px;
+  color: var(--c-muted);
+  font-size: 11px;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.cal-nav:hover {
+  background: var(--c-hover);
+  color: var(--c-text);
+}
+
+.cal-link {
+  font-size: 11px;
+  color: rgb(var(--ac-brand-300));
+  transition: opacity 140ms ease;
+}
+
+.cal-link:hover {
+  opacity: 0.78;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-cell {
+    transition: none;
+  }
+}
+</style>
