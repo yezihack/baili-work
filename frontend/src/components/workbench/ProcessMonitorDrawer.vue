@@ -235,7 +235,7 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
     textStyle: { fontFamily: 'inherit' },
     grid: { left: 60, right: 14, top: 18, bottom: 24 },
     tooltip: {
-      ...TOOLTIP,
+      ...TOOLTIP.value,
       trigger: 'axis',
       confine: true,
       axisPointer: {

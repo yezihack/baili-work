@@ -15,7 +15,7 @@
  * 轮询纪律与 GPU 监控页一致：内容区用 v-show 切换选项卡，组件不销毁，
  * 因此用 offsetParent + visibilityState 判断可见性，离开页面即停。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EChart from '@/components/workbench/EChart.vue'
@@ -86,7 +86,12 @@ function shortName(s: string, n = 12): string {
 // 状态
 // ---------------------------------------------------------------------------
 
-const snapshot = ref<ProcessSnapshot | null>(null)
+// 进程快照是一个体积很大、嵌套很深的对象，且每 2 秒整体替换一次。
+// 用 shallowRef 避免 Vue 每轮都递归地为整个结构建立响应式代理（几百个软件 ×
+// 各自多个 PID × 十几字段，动辄上万个属性），否则主线程会被代理构建 + el-table
+// 全量重渲染卡死，连纯 JS 的选项卡切换都点不动。快照本身只读不写，模板通过
+// computed 读取其字段，引用变化即可正确触发更新。
+const snapshot = shallowRef<ProcessSnapshot | null>(null)
 const error = ref('')
 const paused = ref(false)
 const keyword = ref('')
@@ -192,7 +197,7 @@ function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption
     animationDuration: 420,
     textStyle: { fontFamily: 'inherit' },
     tooltip: {
-      ...TOOLTIP,
+      ...TOOLTIP.value,
       trigger: 'item',
       formatter: (p: { name: string; value: number; percent?: number }) => {
         const main = unit === 'pct' ? fmtPct(p.value) : fmtSize(p.value)
@@ -267,7 +272,7 @@ function ringOption(share: number, valueText: string, color: string): EChartsCor
       },
     ],
     tooltip: {
-      ...TOOLTIP,
+      ...TOOLTIP.value,
       trigger: 'item',
       formatter: (p: { name: string; value: number }) =>
         `${p.name}<br/><b>${Number(p.value ?? 0).toFixed(1)}%</b>`,
