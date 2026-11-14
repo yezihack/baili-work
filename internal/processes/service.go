@@ -13,8 +13,9 @@ const (
 	// maxCPUWindow CPU 差值窗口上限。超过它说明页面曾长时间隐藏或刚打开，
 	// 拿几十秒前的基线算出的只是长期平均值，不如重新采一小段瞬时窗口。
 	maxCPUWindow = 5 * time.Second
-	// warmupDelay 断档后建立新基线所需的短窗口。Wails 绑定调用在独立
-	// goroutine 中执行，这 220ms 不会卡住界面。
+	// warmupDelay 断档后建立新基线所需的短窗口。它在 s.mu 之外执行，
+	// 既不阻塞界面（Wails 绑定在独立 goroutine 跑），也不串行化其它
+	// 调用方（任务栏 / 仪表盘 / 监听 goroutine 同样走 Snapshot）。
 	warmupDelay = 220 * time.Millisecond
 )
 
@@ -112,14 +113,16 @@ func (s *Service) clearMonitorHistory() {
 // 返回的快照始终不含 error：采集失败时保留上一轮数据并在 Message 里说明，
 // 与 GPU / 仪表盘接口的降级约定一致，前端不会因为一次抖动清空整张表。
 func (s *Service) Snapshot(gpu GPUContext) Snapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	now := time.Now()
 
+	// ---- 快速路径：不可用 / 命中节流，都在锁内立刻返回，不碰慢速采集 ----
+	s.mu.Lock()
 	if s.c == nil {
 		msg := "进程采集不可用"
 		if s.initErr != nil {
 			msg = s.initErr.Error()
 		}
+		s.mu.Unlock()
 		return Snapshot{
 			GeneratedAt: time.Now().Format("2006-01-02 15:04:05"),
 			Host:        s.hostWithGPU(gpu),
@@ -127,32 +130,45 @@ func (s *Service) Snapshot(gpu GPUContext) Snapshot {
 			Message:     msg,
 		}
 	}
-
-	now := time.Now()
 	if s.hasLast && now.Sub(s.lastAt) < minSampleInterval {
 		// 命中节流直接返回上一轮结果。GPU 服务自身也带节流，这里不做二次合并，
 		// 避免为一次「缓存命中」额外引入两套数据的时序错位。
-		return s.last
+		last := s.last
+		s.mu.Unlock()
+		return last
 	}
+	// 捕获采集器并复制共享基线，随后释放锁。枚举全量进程与 warmup 的 220ms
+	// 睡眠都挪到锁外，否则断档后的第一次采样会把任务栏 / 仪表盘 / 监听 goroutine
+	// 全部卡在 s.mu 后面（它们也走 Snapshot）。捕获 c 可避免 Close() 并发把
+	// s.c 置 nil 后在这里空指针，c 持有的底层采集器在 Close 后依旧可用。
+	c := s.c
+	prev := s.prev
+	prevAt := s.prevAt
+	hasPrev := len(prev) > 0
+	s.mu.Unlock()
 
 	start := now
-	samples, err := s.c.Samples()
+	samples, err := c.Samples()
 	if err != nil {
-		return s.degrade(err.Error())
+		s.mu.Lock()
+		out := s.degrade(err.Error())
+		s.mu.Unlock()
+		return out
 	}
 
 	warming := false
 	curAt := now
-	dt := now.Sub(s.prevAt)
-	if len(s.prev) > 0 && dt > 0 && dt <= maxCPUWindow {
-		applyCPU(samples, s.prev, float64(dt.Microseconds())/1000, s.host.LogicalCPUs)
+	dt := now.Sub(prevAt)
+	if hasPrev && dt > 0 && dt <= maxCPUWindow {
+		applyCPU(samples, prev, float64(dt.Microseconds())/1000, s.host.LogicalCPUs)
 	} else {
 		// 首次打开或页面长时间隐藏：用本次采样作基线，短暂等待后再采一次，
-		// 拿到真正的「当前瞬时 CPU」而不是几十秒的平均值。
+		// 拿到真正的「当前瞬时 CPU」而不是几十秒的平均值。这两步在锁外执行，
+		// 不阻塞其它调用方；基线 base/fresh 是自包含的，不依赖共享状态。
 		base := cpuTimesFrom(samples)
 		baseAt := now
 		time.Sleep(warmupDelay)
-		fresh, freshErr := s.c.Samples()
+		fresh, freshErr := c.Samples()
 		if freshErr != nil {
 			warming = true
 			// 保留第一轮的进程清单，CPU 列全 0，下一轮自会补上。
@@ -163,8 +179,6 @@ func (s *Service) Snapshot(gpu GPUContext) Snapshot {
 		}
 	}
 
-	s.prev = cpuTimesFrom(samples)
-	s.prevAt = curAt
 	apps, totals := Aggregate(samples, gpu, s.host)
 	applyGuard(apps)
 
@@ -178,7 +192,7 @@ func (s *Service) Snapshot(gpu GPUContext) Snapshot {
 		msg = joinMessage(msg, "正在建立 CPU 采样基线，下一轮刷新后 CPU 数据可用")
 	}
 
-	s.last = Snapshot{
+	result := Snapshot{
 		GeneratedAt: curAt.Format("2006-01-02 15:04:05"),
 		Host:        s.hostWithGPU(gpu),
 		Totals:      totals,
@@ -188,9 +202,16 @@ func (s *Service) Snapshot(gpu GPUContext) Snapshot {
 		Warming:     warming,
 		ElapsedMS:   time.Since(start).Milliseconds(),
 	}
+
+	// ---- 写回共享基线 / 缓存（短临界区）----
+	s.mu.Lock()
+	s.prev = cpuTimesFrom(samples)
+	s.prevAt = curAt
+	s.last = result
 	s.lastAt = curAt
 	s.hasLast = true
-	return s.last
+	s.mu.Unlock()
+	return result
 }
 
 // hostWithGPU 把进程侧采集到的资源总量与 GPU 侧信息合成前端用的 Host。

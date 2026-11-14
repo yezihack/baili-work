@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>收藏散花 & zread.ai 解读 · 效果预览</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 22px 48px;
+    background: #0d1220; color: #e2e8f0;
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 0 0 6px; font-weight: 650; }
+  .sub { color: #94a3b8; font-size: 12.5px; margin: 0 0 22px; }
+  .card { background: #151c2e; border: 1px solid #26314a; border-radius: 12px; overflow: hidden; }
+  .card-head { padding: 12px 18px; border-bottom: 1px solid #26314a; color: #cbd5e1; font-size: 13px; font-weight: 600; }
+  .row { display: flex; gap: 14px; padding: 14px 18px; border-bottom: 1px solid #202a40; }
+  .row:last-child { border-bottom: 0; }
+  .rank { color: #64748b; font: 600 13px/1.8 ui-monospace, Consolas, monospace; width: 22px; }
+  .main { flex: 1; min-width: 0; }
+  .line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .repo { color: #7dd3fc; font-weight: 600; font-size: 14px; }
+  .tag { font-size: 11px; color: #94a3b8; border: 1px solid #33405c; border-radius: 4px; padding: 0 6px; }
+  .nums { color: #94a3b8; font-size: 12px; margin-top: 6px; }
+  .nums b { color: #e2e8f0; font-family: ui-monospace, Consolas, monospace; }
+  .nums .up { color: #fb7185; }
+  button { font: inherit; cursor: pointer; border: 0; background: transparent; }
+  .star { color: #64748b; font-size: 20px; line-height: 1; padding: 2px 6px; border-radius: 6px; transition: transform .15s, color .15s; }
+  .star:hover { color: #fbbf24; transform: scale(1.15); }
+  .star.on { color: #fbbf24; }
+  .ai { color: #a5b4fc; font-size: 12px; padding: 3px 8px; border-radius: 6px; }
+  .ai:hover { background: #232d47; }
+  .toast {
+    margin-top: 18px; min-height: 44px; padding: 10px 14px;
+    background: #151c2e; border: 1px solid #26314a; border-radius: 8px;
+    color: #94a3b8; font-size: 12.5px;
+  }
+  .toast a { color: #7dd3fc; }
+  .hint { margin-top: 18px; color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>榜单交互效果预览</h1>
+  <p class="sub">点星标收藏 → 按钮处散花；点「AI 解读」→ 显示将要打开的 zread.ai 地址（预览页不会真的跳转）。</p>
+  <div class="card">
+    <div class="card-head">TrendShift · 日榜</div>
+      <div class="row">
+        <span class="rank">01</span>
+        <div class="main">
+          <div class="line">
+            <span class="repo">pingdotgg/t3code</span>
+            <span class="tag">TypeScript</span>
+            <button class="star" data-fav="0" title="收藏">☆</button>
+            <button class="ai" data-zread="pingdotgg/t3code">✦ AI 解读</button>
+          </div>
+          <div class="nums">总星标 <b>34.2k</b>　本榜涨星 <b class="up">+1,284</b></div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="rank">02</span>
+        <div class="main">
+          <div class="line">
+            <span class="repo">oven-sh/bun</span>
+            <span class="tag">Zig</span>
+            <button class="star" data-fav="0" title="收藏">☆</button>
+            <button class="ai" data-zread="oven-sh/bun">✦ AI 解读</button>
+          </div>
+          <div class="nums">总星标 <b>81.6k</b>　本榜涨星 <b class="up">+932</b></div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="rank">03</span>
+        <div class="main">
+          <div class="line">
+            <span class="repo">ggml-org/llama.cpp</span>
+            <span class="tag">C++</span>
+            <button class="star" data-fav="0" title="收藏">☆</button>
+            <button class="ai" data-zread="ggml-org/llama.cpp">✦ AI 解读</button>
+          </div>
+          <div class="nums">总星标 <b>92.1k</b>　本榜涨星 <b class="up">+871</b></div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="rank">04</span>
+        <div class="main">
+          <div class="line">
+            <span class="repo">shadcn-ui/ui</span>
+            <span class="tag">TypeScript</span>
+            <button class="star" data-fav="0" title="收藏">☆</button>
+            <button class="ai" data-zread="shadcn-ui/ui">✦ AI 解读</button>
+          </div>
+          <div class="nums">总星标 <b>108k</b>　本榜涨星 <b class="up">+654</b></div>
+        </div>
+      </div>
+  </div>
+  <div class="toast" id="toast">尚未点击「AI 解读」</div>
+  <p class="hint">散花逻辑由 frontend/src/utils/petals.ts 原样转译而来，收藏成功才触发、取消收藏不触发。</p>
+</div>
+<script type="module">
+/**
+ * 收藏成功的散花特效（花瓣 + 彩色纸屑）。
+ *
+ * 纯 Canvas 2D 实现，不引入第三方依赖：全屏只挂一个 pointer-events:none 的透明
+ * 画布，动画结束自动移除；连续多次调用会叠加到同一画布上，不会泄漏 DOM / rAF。
+ * 坐标取自视口（getBoundingClientRect / clientX），适配 Wails 内嵌 WebView。
+ *
+ * 注意：事件的 currentTarget 在 await 之后会被浏览器清空，因此必须在事件处理器
+ * 的同步阶段用 petalOrigin() 取出坐标，异步成功后再调 burstPetals()。
+ */
+/** 暗色界面上足够醒目的暖色 / 糖果色 */
+const COLORS = [
+    '#fbbf24', '#fde68a', '#fb923c', '#fb7185',
+    '#f472b6', '#c084fc', '#a5b4fc', '#67e8f9',
+    '#6ee7b7',
+];
+let canvas = null;
+let ctx = null;
+let particles = [];
+let rafId = 0;
+let lastFrame = 0;
+let resizeHandler = null;
+function syncSize() {
+    if (!canvas || !ctx)
+        return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    // 之后每帧都以 CSS 像素为单位绘制
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function ensureCanvas() {
+    if (typeof document === 'undefined')
+        return null;
+    if (ctx && canvas)
+        return ctx;
+    const el = document.createElement('canvas');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.position = 'fixed';
+    el.style.left = '0';
+    el.style.top = '0';
+    el.style.pointerEvents = 'none';
+    el.style.zIndex = '9999';
+    document.body.appendChild(el);
+    const c = el.getContext('2d');
+    if (!c) {
+        el.remove();
+        return null;
+    }
+    canvas = el;
+    ctx = c;
+    resizeHandler = () => syncSize();
+    window.addEventListener('resize', resizeHandler);
+    syncSize();
+    return ctx;
+}
+function teardown() {
+    if (rafId)
+        cancelAnimationFrame(rafId);
+    if (resizeHandler)
+        window.removeEventListener('resize', resizeHandler);
+    canvas?.remove();
+    canvas = null;
+    ctx = null;
+    particles = [];
+    rafId = 0;
+    lastFrame = 0;
+    resizeHandler = null;
+}
+function drawPetal(c, p, fade) {
+    c.save();
+    c.globalAlpha = Math.max(0, Math.min(1, fade));
+    c.translate(p.x, p.y);
+    c.rotate(p.rotation);
+    c.fillStyle = p.color;
+    if (p.shape === 'petal') {
+        // 用 x 轴缩放模拟花瓣翻转
+        const s = p.size;
+        c.scale(Math.max(0.22, Math.abs(Math.cos(p.flip))), 1);
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.bezierCurveTo(s * 0.55, -s * 0.7, s * 1.5, -s * 0.45, s * 1.5, s * 0.12);
+        c.bezierCurveTo(s * 1.5, s * 0.8, s * 0.5, s * 0.95, 0, 0);
+        c.fill();
+    }
+    else {
+        c.fillRect(-p.size * 0.32, -p.size * 0.7, p.size * 0.64, p.size * 1.4);
+    }
+    c.restore();
+}
+function tick(ts) {
+    rafId = 0;
+    const c = ctx;
+    if (!c) {
+        teardown();
+        return;
+    }
+    // 以 60fps 为基准归一化，掉帧时不让粒子瞬移
+    const dt = lastFrame ? Math.min((ts - lastFrame) / 16.667, 3) : 1;
+    lastFrame = ts;
+    c.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    const next = [];
+    for (const p of particles) {
+        p.age += dt;
+        if (p.age >= p.life)
+            continue;
+        const drag = Math.pow(0.985, dt);
+        p.vx *= drag;
+        p.vy = p.vy * drag + 0.15 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.rotation += p.spin * dt;
+        p.flip += p.flipSpeed * dt;
+        const fade = (p.life - p.age) / (p.life * 0.42);
+        drawPetal(c, p, fade);
+        next.push(p);
+    }
+    particles = next;
+    if (particles.length > 0)
+        rafId = requestAnimationFrame(tick);
+    else
+        teardown();
+}
+/** 在视口坐标 (x, y) 处爆开一簇花瓣，约 1~1.5 秒后自动消失 */
+function burstPetals(x, y, count = 26) {
+    if (typeof window === 'undefined')
+        return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+        return;
+    if (!ensureCanvas())
+        return;
+    const total = Math.max(1, Math.min(count, 80));
+    for (let i = 0; i < total; i += 1) {
+        // 以正上方为中心的扇形喷射
+        const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.25;
+        const speed = 2.2 + Math.random() * 5.2;
+        particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - 0.6,
+            size: 4 + Math.random() * 5,
+            rotation: Math.random() * Math.PI * 2,
+            spin: (Math.random() - 0.5) * 0.28,
+            flip: Math.random() * Math.PI * 2,
+            flipSpeed: 0.09 + Math.random() * 0.12,
+            color: COLORS[Math.floor(Math.random() * COLORS.length)],
+            shape: Math.random() < 0.72 ? 'petal' : 'chip',
+            age: 0,
+            life: 58 + Math.random() * 32,
+        });
+    }
+    if (!rafId) {
+        lastFrame = 0;
+        rafId = requestAnimationFrame(tick);
+    }
+}
+/**
+ * 从点击事件里取出按钮中心的视口坐标。
+ * 必须在事件处理器的同步阶段调用（await 之后 currentTarget 会失效）。
+ */
+function petalOrigin(ev) {
+    const current = ev.currentTarget;
+    const target = ev.target;
+    const fallback = target?.closest?.('button') ?? null;
+    const el = current?.getBoundingClientRect ? current : fallback;
+    if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }
+    }
+    const x = ev.clientX || 0;
+    const y = ev.clientY || 0;
+    if (x === 0 && y === 0) {
+        return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    }
+    return { x, y };
+}
+
+
+const toast = document.getElementById('toast')
+document.querySelectorAll('[data-fav]').forEach(function (btn) {
+  btn.addEventListener('click', function (ev) {
+    const on = btn.dataset.fav === '0'
+    btn.dataset.fav = on ? '1' : '0'
+    btn.classList.toggle('on', on)
+    btn.textContent = on ? '★' : '☆'
+    if (on) {
+      const o = petalOrigin(ev)
+      burstPetals(o.x, o.y)
+    }
+  })
+})
+document.querySelectorAll('[data-zread]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    const slug = btn.dataset.zread.trim().replace(/^\/+|\/+$/g, '')
+    const parts = slug.split('/').filter(Boolean).map(encodeURIComponent)
+    const url = 'https://zread.ai/' + parts.join('/')
+    toast.innerHTML = ''
+    toast.append('将用系统浏览器打开：')
+    const a = document.createElement('a')
+    a.href = url
+    a.target = '_blank'
+    a.rel = 'noreferrer'
+    a.textContent = url
+    toast.append(a)
+  })
+})
+// 打开预览自动演示一次
+setTimeout(function () {
+  const first = document.querySelector('[data-fav]')
+  if (first) first.click()
+}, 500)
+</script>
+</body>
+</html>

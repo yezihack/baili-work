@@ -96,7 +96,9 @@ watch(
   () => {
     if (chart) render()
   },
-  { deep: true, flush: 'post' },
+  // option 由 computed 每次返回全新对象引用，引用变化即触发重绘，无需 deep：
+  // deep 会递归遍历整个 option（含时序图成百上千的数据点）只为建立依赖，纯浪费。
+  { flush: 'post' },
 )
 
 onBeforeUnmount(() => {
