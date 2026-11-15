@@ -1,7 +1,8 @@
-package duckdb
+package trendstore
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,14 +11,19 @@ import (
 
 // 本文件是 snapshots / repo_profiles 的写入层，移植自 trendshift-data/scripts/store.py。
 //
-// 刻意不依赖 CGO：所有函数都以 *sql.DB 为入参，调用方（internal/duckdb 的 DB.Conn()
-// 或测试里的假连接）自行提供连接。这样默认构建（无 -tags duckdb）也能编译并跑单测，
-// 而真正的驱动绑定仍在 duckdb_cgo.go / duckdb_stub.go 里按构建标签切换。
+// 所有函数都以 *sql.DB 为入参，调用方（internal/trendshift）自行提供连接。
+// 这样无论走工作台库（modernc.org/sqlite，纯 Go）还是单测里的内存库，
+// 都能编译并运行，与具体驱动解耦。
 //
 // 两张表的职责（与 Python 版一致）：
 //
 //	snapshots     事实表，只追加。同 (source, snapshot_date, repo) 重复抓取幂等覆盖。
 //	repo_profiles 维度表，按仓库唯一。存中文解读（与日期无关，避免快照表重复存文本）。
+//
+// 与原 DuckDB 版的两处差异：
+//  1. tags / mention_platforms 是 JSON 数组字符串（TEXT），写入前序列化、读取后解析；
+//  2. RefreshProfiles 不再用 DuckDB 专属的 any_value / arg_min 聚合，改为关联子查询，
+//     在 SQLite 与 DuckDB 下都能跑。
 
 // snapshotColumns snapshots 表的列顺序，与 Python 版 _COLUMNS 严格一致。
 //
@@ -63,9 +69,23 @@ type SnapshotRow struct {
 	CapturedAt       *string
 }
 
+// jsonArray 把字符串切片序列化为 JSON 数组文本，供 TEXT 列存储。
+// 空切片或 nil 统一返回 "[]"（而非 JSON null），与「空数组」语义一致。
+func jsonArray(v []string) string {
+	if len(v) == 0 {
+		return "[]"
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
 // UpsertSnapshots 写入快照行，返回写入行数。
 //
 // 同 (source, snapshot_date, repo) 覆盖旧行——支持同一天重复抓取（幂等）。
+// 数组列（tags / mention_platforms）在此序列化为 JSON 文本。
 func UpsertSnapshots(conn *sql.DB, rows []SnapshotRow) (int, error) {
 	if conn == nil {
 		return 0, errors.New("UpsertSnapshots: 连接为空")
@@ -94,9 +114,9 @@ func UpsertSnapshots(conn *sql.DB, rows []SnapshotRow) (int, error) {
 		if _, err := prepared.Exec(
 			r.Source, r.SnapshotDate, r.Rank, r.Repo, r.RepoURL,
 			r.Score, r.Stars, r.Forks, r.Watchers, r.StarsGained, r.ForksGained,
-			r.Language, r.Description, r.RepoCreatedAt, r.Tags, r.PeriodLabel,
+			r.Language, r.Description, r.RepoCreatedAt, jsonArray(r.Tags), r.PeriodLabel,
 			r.BestRanking, r.FeaturedCount, r.Contributors, r.LicenseName,
-			r.MentionPlatforms, r.LikeCount, r.BookmarkCount,
+			jsonArray(r.MentionPlatforms), r.LikeCount, r.BookmarkCount,
 			r.TrendshiftRepoID, r.CapturedAt,
 		); err != nil {
 			return 0, fmt.Errorf("写入快照行 %s 失败: %w", r.Repo, err)
@@ -119,10 +139,13 @@ type ProfileStats struct {
 
 // RefreshProfiles 维护 repo_profiles：
 //
-//  1. 补齐新出现的仓库（first_seen_at = 其最早快照日期）
+//  1. 补齐新出现的仓库（first_seen_at = 其最早快照日期，first_seen_source = 该日所在榜单）
 //  2. 同步英文原文，供后续生成中文解读
 //
 // 已有中文解读不动——解读由 AI 负责填充，写入层不覆盖。
+//
+// 不使用 DuckDB 专属的 any_value / arg_min 聚合（SQLite 无这两个函数），
+// 改用关联子查询取「最早快照日的 repo_url / source / 英文原文」，两个引擎都能跑。
 func RefreshProfiles(conn *sql.DB) (ProfileStats, error) {
 	if conn == nil {
 		return ProfileStats{}, errors.New("RefreshProfiles: 连接为空")
@@ -132,14 +155,18 @@ func RefreshProfiles(conn *sql.DB) (ProfileStats, error) {
 		return ProfileStats{}, fmt.Errorf("统计画像数失败: %w", err)
 	}
 
-	// 新仓库：取该仓库最早快照日期与当时的榜单。
+	// 新仓库：取该仓库最早快照日期与当时所在榜单。
 	if _, err := conn.Exec(`
 		INSERT INTO repo_profiles (repo, repo_url, first_seen_at, first_seen_source, raw_description)
 		SELECT s.repo,
-		       any_value(s.repo_url),
+		       (SELECT s2.repo_url FROM snapshots s2
+		          WHERE s2.repo = s.repo ORDER BY s2.snapshot_date ASC, s2.repo_url ASC LIMIT 1),
 		       MIN(s.snapshot_date),
-		       arg_min(s.source, s.snapshot_date),
-		       any_value(s.description)
+		       (SELECT s3.source FROM snapshots s3
+		          WHERE s3.repo = s.repo ORDER BY s3.snapshot_date ASC, s3.source ASC LIMIT 1),
+		       (SELECT s4.description FROM snapshots s4
+		          WHERE s4.repo = s.repo AND s4.description IS NOT NULL AND s4.description <> ''
+		          ORDER BY s4.snapshot_date ASC LIMIT 1)
 		FROM snapshots s
 		WHERE s.repo NOT IN (SELECT repo FROM repo_profiles)
 		GROUP BY s.repo`); err != nil {
@@ -153,17 +180,17 @@ func RefreshProfiles(conn *sql.DB) (ProfileStats, error) {
 
 	// 补英文原文（中文解读为空但原文有值时，仅更新原文列，不动解读）。
 	if _, err := conn.Exec(`
-		UPDATE repo_profiles p
-		SET raw_description = COALESCE(p.raw_description, s.description)
-		FROM (
-		    SELECT repo, any_value(description) AS description
-		    FROM snapshots
-		    WHERE description IS NOT NULL AND description <> ''
-		    GROUP BY repo
-		) s
-		WHERE p.repo = s.repo
-		  AND (p.raw_description IS NULL OR p.raw_description = '')
-		  AND s.description IS NOT NULL`); err != nil {
+		UPDATE repo_profiles
+		SET raw_description = COALESCE(raw_description, (
+		    SELECT s.description FROM snapshots s
+		    WHERE s.repo = repo_profiles.repo AND s.description IS NOT NULL AND s.description <> ''
+		    ORDER BY s.snapshot_date ASC LIMIT 1
+		))
+		WHERE (raw_description IS NULL OR raw_description = '')
+		  AND EXISTS (
+		    SELECT 1 FROM snapshots s
+		    WHERE s.repo = repo_profiles.repo AND s.description IS NOT NULL AND s.description <> ''
+		  )`); err != nil {
 		return ProfileStats{}, fmt.Errorf("同步英文原文失败: %w", err)
 	}
 
@@ -222,8 +249,8 @@ func PendingProfiles(conn *sql.DB, limit int) ([]PendingProfile, error) {
 // 新建一行，repo_url 用 GitHub 地址兜底：中文解读只在这里持久化，不能因为
 // 维度表缺行就把刚生成的解读丢掉。
 //
-// 用事务内的 SELECT + UPDATE/INSERT 而不是 UPSERT，DuckDB 与 SQLite（单测）
-// 都能跑，也不依赖 RowsAffected 的实现差异。
+// 用事务内的 SELECT + UPDATE/INSERT 而不是 UPSERT，SQLite 的冲突更新语法
+// 与 INSERT OR REPLACE 各有差异，这套标准 SQL 跨引擎都能跑，也便于精确统计。
 func SetProfileZH(conn *sql.DB, repo, descriptionZH, problemSolvedZH string, updatedAt time.Time) error {
 	if conn == nil {
 		return errors.New("SetProfileZH: 连接为空")
@@ -275,7 +302,6 @@ func SetProfileZH(conn *sql.DB, repo, descriptionZH, problemSolvedZH string, upd
 // 供「收藏」等榜单之外的视图复用解读结果：repo_profiles 是解读的真相源，
 // 收藏记录只是抓拍快照，早期快照缺解读时可以从这里补。
 // ok=false 表示库里没有该仓库或两列都为空；查询失败才返回 error。
-// 同样不依赖 CGO（只调用 database/sql），默认构建也能编译。
 func GetProfileZH(conn *sql.DB, repo string) (descriptionZH, problemSolvedZH string, ok bool, err error) {
 	if conn == nil {
 		return "", "", false, nil
@@ -294,7 +320,7 @@ func GetProfileZH(conn *sql.DB, repo string) (descriptionZH, problemSolvedZH str
 }
 
 // ---------------------------------------------------------------------------
-// 解读回填（一次性迁移：历史 JSON 副本 → repo_profiles）
+// 解读回填（一次性迁移：历史数据 → repo_profiles）
 // ---------------------------------------------------------------------------
 
 // ProfileZH 一条中文解读。Repo 为 owner/name，对应 repo_profiles 的主键。
@@ -314,14 +340,14 @@ type BackfillStats struct {
 	Skipped int
 }
 
-// BackfillProfiles 把历史 JSON 副本里的中文解读合并回 repo_profiles。
+// BackfillProfiles 把历史仓库的中文解读合并回 repo_profiles。
 //
 // 语义是「只补空、不覆盖」：数据库是真相源，已有解读的行保持原值，
 // 只把空列用传入值补齐；仓库不存在时按 repo 新建一行画像，repo_url
 // 用 GitHub 地址兜底。整批在一个事务里完成，中途失败整体回滚。
 //
-// 刻意用 SELECT + UPDATE/INSERT 而不是 UPSERT：DuckDB 与 SQLite（单测用）
-// 的冲突更新语法有差异，这套标准 SQL 两边都能跑，也便于精确统计补了哪些行。
+// 刻意用 SELECT + UPDATE/INSERT 而不是 UPSERT：不同引擎的冲突更新语法有差异，
+// 这套标准 SQL 两边都能跑，也便于精确统计补了哪些行。
 func BackfillProfiles(conn *sql.DB, rows []ProfileZH, updatedAt time.Time) (BackfillStats, error) {
 	var out BackfillStats
 	if conn == nil {

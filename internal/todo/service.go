@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 
 // Service 封装 TODO 的 SQLite 存储与全部读写逻辑。
 //
-// 统一库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
+// 工作台库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
 // New(path) 仅供单测 / 独立使用，此时 Service 拥有并关闭自己的连接。
 type Service struct {
 	db     *sql.DB
@@ -40,7 +40,7 @@ type Service struct {
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
-// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用统一库连接。
+// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用工作台库连接。
 func New(path string) (*Service, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -54,7 +54,7 @@ func New(path string) (*Service, error) {
 	return s, nil
 }
 
-// NewWithDB 复用已有的共享连接（统一库 data/workbench.db），只初始化 TODO 表结构，
+// NewWithDB 复用已有的共享连接（工作台库 data/workbench.db），只初始化 TODO 表结构，
 // 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
 func NewWithDB(db *sql.DB) (*Service, error) {
 	if db == nil {

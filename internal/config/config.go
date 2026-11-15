@@ -50,10 +50,11 @@ type UI struct {
 	Theme string `mapstructure:"theme"`
 }
 
-// TrendShift 榜单数据源配置。
+// TrendShift 榜单配置。
 //
-// 数据由应用内置的 Go 采集器（internal/collector）抓取，写入 DuckDB，
-// 桌面应用直读同一个库；不再有 JSON 快照文件与兜底读取路径。
+// 数据由应用内置的 Go 采集器（internal/collector）抓取，写入工作台库
+// （workbench.db）的 snapshots / repo_profiles 表，桌面应用直读同一个库；
+// 不再有 JSON 快照文件与兜底读取路径，也不再单独维护一个工作台库文件。
 //
 // 原有的 pythonBin / runScript（外部 Python 采集脚本）与 snapshotPath
 // （JSON 兜底快照）均已移除。旧配置文件里的这些键会被静默忽略
@@ -61,26 +62,16 @@ type UI struct {
 type TrendShift struct {
 	// AutoRefreshMinutes 自动采集间隔（分钟）；<=0 表示关闭自动更新
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
-	// DuckDBPath 分析/榜单库（DuckDB）路径 —— spec D4 约定的配置键。
-	//
-	// 与 DB.DuckDBPath 是同一个东西的两种写法，此处为兼容 spec D4 / ticket 03
-	// 而保留的别名：ResolveDuckDBPath 按「db.duckdbPath > trendshift.duckdbPath > 默认」
-	// 取值，两者只配其一即可（db 段优先）。
-	DuckDBPath string `mapstructure:"duckdbPath"`
 }
 
-// DB 本地数据库配置（统一库层）。
+// DB 本地数据库配置（工作台库层）。
 //
-//   - SQLitePath：统一 SQLite 库（纯 Go，modernc.org/sqlite，无 CGO），
-//     承载配置 / 密钥 / 日记本 / TODO / 收藏全部业务表。
-//   - DuckDBPath：榜单 / 分析库（CGO 绑定），引擎不同，单独文件。
-//
-// 两者路径都写在 config.yaml 的 db 段；为空时各自回退到 ./data 下的默认路径。
+// 工作台库（纯 Go，modernc.org/sqlite，无 CGO）承载全部业务表：
+// 配置 / 密钥 / 日记本 / TODO / 收藏，以及榜单 snapshots / repo_profiles
+// （采集与中文解读数据也落在这个库）。库文件统一为 ./data/workbench.db。
 type DB struct {
-	// SQLitePath 统一 SQLite 库路径；为空用默认 ./data/workbench.db
+	// SQLitePath 工作台库路径；为空用默认 ./data/workbench.db
 	SQLitePath string `mapstructure:"sqlitePath"`
-	// DuckDBPath 分析/榜单库路径；为空用默认 ./data/trendshift.duckdb
-	DuckDBPath string `mapstructure:"duckdbPath"`
 }
 
 // AI 大模型接入配置。
@@ -144,11 +135,9 @@ func Default() *Config {
 		},
 		TrendShift: TrendShift{
 			AutoRefreshMinutes: 0,
-			DuckDBPath:         "",
 		},
 		DB: DB{
 			SQLitePath: "",
-			DuckDBPath: "",
 		},
 		AI: AI{
 			Enabled:    false,
@@ -178,16 +167,15 @@ const (
 	ProtocolGemini    = "gemini"
 )
 
-// 统一数据库默认路径（config.yaml 中 db.sqlitePath / db.duckdbPath 为空时回退）。
+// 统一数据库默认路径（config.yaml 中 db.sqlitePath 为空时回退）。
 //
-// 所有数据库文件统一放在 ./data 目录下：SQLite 单库承载 settings / secrets /
-// journal / todos / favorites 全部业务表；DuckDB 引擎不同，单独一个文件。
+// 所有业务表（settings / secrets / journal / todos / favorites 以及榜单
+// snapshots / repo_profiles）都落在同一个 SQLite 文件 ./data/workbench.db。
 // 默认相对路径以「当前工作目录」为基准，应用启动时会自动创建 data/ 目录。
 // 桌面应用双击启动时 cwd 为 exe 所在目录（build/bin），因此默认库文件会落在
 // exe 旁边的 data/ 下；若需固定位置，请在 config.yaml 显式配置。
 const (
 	DefaultSQLiteDBPath = "./data/workbench.db"
-	DefaultDuckDBPath   = "./data/trendshift.duckdb"
 )
 
 // ResolveSQLitePath 返回配置库（SQLite）文件的实际路径。
@@ -197,28 +185,6 @@ const (
 // 回退到内置默认路径（./data/workbench.db）。
 func (c *Config) ResolveSQLitePath() string {
 	return resolveDBPath(c.DB.SQLitePath, DefaultSQLiteDBPath)
-}
-
-// ResolveDuckDBPath 返回分析/榜单库（DuckDB）文件的实际路径。
-//
-// 优先级：db.duckdbPath > trendshift.duckdbPath（spec D4 的原始写法）> 默认。
-//
-// 两个配置键都可用，且各自都能被环境变量覆盖：
-//
-//	db.duckdbPath           ← WORKBENCH_DB_DUCKDBPATH
-//	trendshift.duckdbPath   ← WORKBENCH_TRENDSHIFT_DUCKDB
-//
-// viper 的 AutomaticEnv 只认「键路径 → 下划线」这一种映射，对 trendshift.duckdbPath
-// 会去找 WORKBENCH_TRENDSHIFT_DUCKDBPATH 而非 spec 写的 WORKBENCH_TRENDSHIFT_DUCKDB，
-// 故在此显式 BindEnv 两个名字，两个环境变量都能生效。
-func (c *Config) ResolveDuckDBPath() string {
-	if c.DB.DuckDBPath != "" {
-		return c.DB.DuckDBPath
-	}
-	if c.TrendShift.DuckDBPath != "" {
-		return c.TrendShift.DuckDBPath
-	}
-	return DefaultDuckDBPath
 }
 
 // resolveDBPath 在字段为空时回退到内置默认路径，否则原样返回。
@@ -250,9 +216,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ui.sidebarCollapsed", def.UI.SidebarCollapsed)
 	v.SetDefault("ui.homeViewKey", def.UI.HomeViewKey)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
-	v.SetDefault("trendshift.duckdbPath", def.TrendShift.DuckDBPath)
 	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)
-	v.SetDefault("db.duckdbPath", def.DB.DuckDBPath)
 	v.SetDefault("ai.enabled", def.AI.Enabled)
 	v.SetDefault("ai.protocol", def.AI.Protocol)
 	v.SetDefault("ai.baseURL", def.AI.BaseURL)
@@ -285,11 +249,6 @@ func Load(path string) (*Config, error) {
 	v.SetEnvPrefix(envPrefix)
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
 	v.AutomaticEnv()
-	// spec D4 约定 trendshift.duckdbPath 的环境变量名是 WORKBENCH_TRENDSHIFT_DUCKDB，
-	// 而 AutomaticEnv 的键路径映射会去找 WORKBENCH_TRENDSHIFT_DUCKDBPATH。
-	// 这里把两个名字都绑上，两个写法都能生效。
-	_ = v.BindEnv("trendshift.duckdbPath", "WORKBENCH_TRENDSHIFT_DUCKDB")
-	_ = v.BindEnv("db.duckdbPath", "WORKBENCH_DB_DUCKDBPATH")
 
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
@@ -393,11 +352,9 @@ func (c *Config) Save() error {
 	doc := map[string]any{
 		"trendshift": map[string]any{
 			"autoRefreshMinutes": c.TrendShift.AutoRefreshMinutes,
-			"duckdbPath":         c.TrendShift.DuckDBPath,
 		},
 		"db": map[string]any{
 			"sqlitePath": c.DB.SQLitePath,
-			"duckdbPath": c.DB.DuckDBPath,
 		},
 	}
 	data, err := yamlMarshal(doc)

@@ -80,8 +80,7 @@ export function previewDashboard(): Dashboard {
       groups: 5,
       pages: 13,
       files: [
-        { name: 'SQLite 配置库', path: 'C:\\Users\\demo\\workbench.db', bytes: 48 * 1024, modifiedAt: '2026-11-05 15:41:02', exists: true },
-        { name: 'DuckDB 榜单库（含中文解读）', path: 'G:\\data\\trendshift.duckdb', bytes: 38 * 1024 * 1024, modifiedAt: '2026-11-05 15:38:20', exists: true },
+        { name: '工作台库（业务数据 + 榜单数据）', path: 'C:\\Users\\demo\\data\\workbench.db', bytes: 4 * 1024 * 1024, modifiedAt: '2026-11-05 15:41:02', exists: true },
         { name: '运行日志', path: 'C:\\Users\\demo\\AppData\\Local\\workbench\\logs\\workbench.log', bytes: 734 * 1024, modifiedAt: '2026-11-05 15:42:10', exists: true },
       ],
     },

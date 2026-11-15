@@ -49,7 +49,7 @@ const sampleSnapshot = `{
 }`
 
 // newTestService 直接把样例解析成内存模型，绕过文件与数据库。
-// 生产里这个模型由 loadFromDuckDB 产出，两条路径结构同构。
+// 生产里这个模型由 loadFromTrendStore 从工作台库重建，两条路径结构同构。
 func newTestService(t *testing.T) *Service {
 	t.Helper()
 	var snap Snapshot
@@ -83,35 +83,35 @@ func TestMemoryModelLoads(t *testing.T) {
 	}
 }
 
-// TestNoDuckDBReportsError 没有 DuckDB 连接时 New 必须记录可理解的错误，
+// TestNoTrendDBReportsError 没有工作台库连接时 New 必须记录可理解的错误，
 // 而不是静默展示空数据或回退到任何文件。
-// cli 在 duckdb.Open 失败时已经终止启动，这里是单测入口的防御性兜底。
-func TestNoDuckDBReportsError(t *testing.T) {
+// cli 在打开工作台库失败时已经终止启动，这里是单测入口的防御性兜底。
+func TestNoTrendDBReportsError(t *testing.T) {
 	s := New(nil)
 	if err := s.Err(); err == nil {
-		t.Fatal("没有可用 DuckDB 连接时应记录 LoadError")
+		t.Fatal("没有可用工作台库连接时应记录 LoadError")
 	}
-	if !strings.Contains(s.Meta().LoadError, "DuckDB") {
-		t.Fatalf("错误应提到 DuckDB，实际 %q", s.Meta().LoadError)
+	if !strings.Contains(s.Meta().LoadError, "工作台库") {
+		t.Fatalf("错误应提到工作台库，实际 %q", s.Meta().LoadError)
 	}
 	if len(s.Meta().Boards) != 0 {
 		t.Fatalf("不应有榜单数据，实际 %+v", s.Meta().Boards)
 	}
 }
 
-// TestCalendarWithoutDuckDBReportsError 日历数据只来自 DuckDB，
+// TestCalendarWithoutTrendDBReportsError 日历数据只来自工作台库，
 // 库不可用时必须报错，不再伪造「只有最新一天」。
-func TestCalendarWithoutDuckDBReportsError(t *testing.T) {
+func TestCalendarWithoutTrendDBReportsError(t *testing.T) {
 	s := newTestService(t)
 	if _, err := s.Calendar("daily"); err == nil {
-		t.Error("无 DuckDB 时 Calendar 应报错")
+		t.Error("无工作台库时 Calendar 应报错")
 	}
 	if _, err := s.CalendarDays("daily"); err == nil {
-		t.Error("无 DuckDB 时 CalendarDays 应报错")
+		t.Error("无工作台库时 CalendarDays 应报错")
 	}
 }
 
-// TestListExplicitLatestDate 显式传最新日期时应直接走内存模型（不要求 DuckDB）。
+// TestListExplicitLatestDate 显式传最新日期时应直接走内存模型（不要求工作台库）。
 // 日历上点击「最新一天」也必须能正常展示。
 func TestListExplicitLatestDate(t *testing.T) {
 	s := newTestService(t)
@@ -128,16 +128,16 @@ func TestListExplicitLatestDate(t *testing.T) {
 	}
 }
 
-// TestListHistoricalRequiresDuckDB 查历史日期必须走 DuckDB 的 snapshots 表。
-func TestListHistoricalRequiresDuckDB(t *testing.T) {
+// TestListHistoricalRequiresTrendDB 查历史日期必须走工作台库的 snapshots 表。
+func TestListHistoricalRequiresTrendDB(t *testing.T) {
 	s := newTestService(t)
 
 	_, err := s.List(ListOptions{Source: "daily", Date: "2026-10-30"})
 	if err == nil {
-		t.Fatal("无 DuckDB 时查历史日期应报错")
+		t.Fatal("无工作台库时查历史日期应报错")
 	}
-	if !strings.Contains(err.Error(), "DuckDB") {
-		t.Fatalf("错误信息应说明需要 DuckDB，实际: %v", err)
+	if !strings.Contains(err.Error(), "工作台库") {
+		t.Fatalf("错误信息应说明需要工作台库，实际: %v", err)
 	}
 }
 

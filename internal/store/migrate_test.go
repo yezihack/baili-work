@@ -10,7 +10,7 @@ import (
 	"workbench/internal/todo"
 )
 
-// TestMigrateLegacyMergesAllDatabases 是「统一库」改造的回归测试：
+// TestMigrateLegacyMergesAllDatabases 是「工作台库」改造的回归测试：
 // 旧版三个分散库（主库 / -todo / -favorites）的数据必须完整合并进同一个
 // data/workbench.db，且密钥密文跨文件复制后仍可解密，重复执行保持幂等。
 func TestMigrateLegacyMergesAllDatabases(t *testing.T) {
@@ -56,7 +56,7 @@ func TestMigrateLegacyMergesAllDatabases(t *testing.T) {
 		t.Fatalf("新增收藏失败: %v", err)
 	}
 
-	// 统一库：模拟 cli 的装配顺序，三套表都由同一个 *sql.DB 建立
+	// 工作台库：模拟 cli 的装配顺序，三套表都由同一个 *sql.DB 建立
 	dataDir := filepath.Join(dir, "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		t.Fatalf("创建 data 目录失败: %v", err)
@@ -64,7 +64,7 @@ func TestMigrateLegacyMergesAllDatabases(t *testing.T) {
 	target := filepath.Join(dataDir, "workbench.db")
 	st, err := Open(target, DefaultKeyProvider)
 	if err != nil {
-		t.Fatalf("打开统一库失败: %v", err)
+		t.Fatalf("打开工作台库失败: %v", err)
 	}
 	defer st.Close()
 	shared := st.DB()
@@ -106,10 +106,10 @@ func TestMigrateLegacyMergesAllDatabases(t *testing.T) {
 
 	// todos / favorites 行数
 	if n := countRows(t, shared, "todos"); n != 2 {
-		t.Fatalf("统一库 todos 期望 2 行，实际 %d", n)
+		t.Fatalf("工作台库 todos 期望 2 行，实际 %d", n)
 	}
 	if n := countRows(t, shared, "favorites"); n != 1 {
-		t.Fatalf("统一库 favorites 期望 1 行，实际 %d", n)
+		t.Fatalf("工作台库 favorites 期望 1 行，实际 %d", n)
 	}
 	// 父子关系（id 原样保留）不能错位
 	var childParent int64
@@ -146,7 +146,7 @@ func TestLegacyPathsExcludesCurrent(t *testing.T) {
 		}
 		seen[c] = true
 		if c == filepath.Clean("./data/workbench.db") {
-			t.Fatalf("LegacyPaths 不应包含当前统一库路径: %s", l.Path)
+			t.Fatalf("LegacyPaths 不应包含当前工作台库路径: %s", l.Path)
 		}
 	}
 	for _, want := range []string{

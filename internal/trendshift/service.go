@@ -1,20 +1,21 @@
 // Package trendshift 提供 TrendShift 榜单数据的读取与展示能力。
 //
-// 数据链路（P5 清理后，DuckDB 是唯一数据源）：
+// 数据链路（P5 清理后，工作台库是唯一数据源）：
 //
-//	采集           → internal/collector 抓 trendshift.io，写入 DuckDB 的 snapshots
-//	中文解读       → internal/ai 生成，存 DuckDB 的 repo_profiles（repo 为主键，
+//	采集           → internal/collector 抓 trendshift.io，写入工作台库的 snapshots
+//	中文解读       → internal/ai 生成，存工作台库的 repo_profiles（repo 为主键，
 //	               与仓库名同一行），经 LEFT JOIN 带入榜单
-//	读取 + 展示    → internal/trendshift/duckdb_source.go SQL 直查，重建内存模型，
+//	读取 + 展示    → internal/trendshift/trendstore_read.go SQL 直查，重建内存模型，
 //	               再经 app 层暴露给前端
 //
 // 不再有任何 JSON 快照文件：读兜底、采集后导出、无库时的降级采集均已移除。
-// DuckDB 绑定是 CGO 依赖，隔离在 internal/duckdb 的 `//go:build duckdb` 之后；
-// 未启用该构建的进程会在启动时被 cli 直接拒绝，Service 自身也给出明确错误。
+// 工作台库为纯 Go 的 SQLite（modernc.org/sqlite，无 CGO），与工作台库 workbench.db
+// 共用同一个连接；连接不可用（未打开）时所有读取都返回明确错误。
 package trendshift
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
@@ -23,12 +24,12 @@ import (
 	"time"
 
 	"workbench/internal/collector"
-	"workbench/internal/duckdb"
+	"workbench/internal/trendstore"
 )
 
 // ---------------------------------------------------------------------------
 // API 契约：字段与早期 Python 侧 build_payload 的 JSON 一致，现作为
-// app → 前端的传输结构；DuckDB 读层重建内存模型时也产出同构结构。
+// app → 前端的传输结构；工作台库读层重建内存模型时也产出同构结构。
 // ---------------------------------------------------------------------------
 
 // Item 单个仓库在榜单上的快照条目。
@@ -43,7 +44,7 @@ type Item struct {
 	Language    string `json:"language"`
 
 	// 描述：Description 为英文原文，另外两个是中文解读。
-	// 中文解读只在 DuckDB 的 repo_profiles 持久化；omitempty 让导出的公开快照
+	// 中文解读只在工作台库的 repo_profiles 持久化；omitempty 让导出的公开快照
 	// 不带这两列（导出时会先把值清空），避免再产生一份文件副本。
 	Description     string   `json:"description"`
 	DescriptionZh   string   `json:"description_zh,omitempty"`
@@ -115,12 +116,12 @@ type Snapshot struct {
 // 服务
 // ---------------------------------------------------------------------------
 
-// Service 榜单数据读取服务。启动时从 DuckDB 重建一次内存模型，
+// Service 榜单数据读取服务。启动时从工作台库重建一次内存模型，
 // 界面通过 Refresh 主动触发重载（采集入库后）。
 type Service struct {
-	// duckdbDB DuckDB 分析/榜单库连接，唯一数据源；由 cli 启动时注入。
+	// trendDB 工作台库（SQLite）连接，唯一数据源；由 cli 启动时注入（工作台库的共享连接）。
 	// 未注入或连接不可用时所有读取都返回明确错误，不再有任何文件兜底。
-	duckdbDB *duckdb.DB
+	trendDB *sql.DB
 
 	// fetcher 采集函数，默认为真实网络采集。
 	// 抽出成字段是为了让单测能注入假采集器（不依赖网络）。
@@ -132,21 +133,21 @@ type Service struct {
 	load error             // 最近一次加载错误，供前端提示
 }
 
-// New 创建服务并从 DuckDB 加载数据。
+// New 创建服务并从工作台库加载数据。
 //
-// cli 已在打开 DuckDB 失败时终止启动，这里仍做一次防御性检查：
-// 单测或被其它入口复用时，连接不可用会记入 Err() 而不是 panic。
-func New(duckDB *duckdb.DB) *Service {
+// db 为工作台库的共享连接（也可传入独立连接或内存库用于测试）。
+// 连接为 nil 时不做 panic，而是把错误记入 Err()，由调用方在界面上提示。
+func New(db *sql.DB) *Service {
 	s := &Service{
-		duckdbDB: duckDB,
-		byID:     map[string]*Board{},
+		trendDB: db,
+		byID:    map[string]*Board{},
 	}
 	_ = s.loadOnce()
 	return s
 }
 
 // ---------------------------------------------------------------------------
-// 中文解读读取（唯一来源：DuckDB repo_profiles）
+// 中文解读读取（唯一来源：工作台库 repo_profiles）
 // ---------------------------------------------------------------------------
 
 // ZhInterp 单个仓库的中文解读，来自 repo_profiles 的 description_zh /
@@ -158,7 +159,7 @@ type ZhInterp struct {
 
 // Interpretation 返回某仓库已生成的中文解读，供「收藏」等榜单之外的视图复用。
 //
-// repo_profiles 是唯一真相源；DuckDB 不可用或查询失败时返回 ok=false，
+// repo_profiles 是唯一真相源；工作台库不可用或查询失败时返回 ok=false，
 // 由调用方保留自己的原有值。绝不回退到任何 JSON 文件。
 func (s *Service) Interpretation(repo string) (ZhInterp, bool) {
 	return s.profileZH(strings.TrimSpace(repo))
@@ -170,11 +171,11 @@ func (s *Service) profileZH(repo string) (ZhInterp, bool) {
 	if repo == "" {
 		return ZhInterp{}, false
 	}
-	conn := s.duckDBConn()
+	conn := s.trendDBConn()
 	if conn == nil {
 		return ZhInterp{}, false
 	}
-	desc, problem, ok, err := duckdb.GetProfileZH(conn, repo)
+	desc, problem, ok, err := trendstore.GetProfileZH(conn, repo)
 	if err != nil || !ok {
 		return ZhInterp{}, false
 	}
@@ -187,7 +188,7 @@ func (s *Service) loadOnce() error {
 	return s.loadLocked()
 }
 
-// loadLocked 只从 DuckDB 重建内存模型。任何失败都不做降级——
+// loadLocked 只从工作台库重建内存模型。任何失败都不做降级——
 // 没有数据库就没有榜单数据，静默展示过期数据比明确报错更危险。
 func (s *Service) loadLocked() error {
 	fail := func(err error) error {
@@ -197,16 +198,16 @@ func (s *Service) loadLocked() error {
 		return s.load
 	}
 
-	conn := s.duckDBConn()
+	conn := s.trendDBConn()
 	if conn == nil {
-		return fail(fmt.Errorf("DuckDB 榜单库不可用：请用 -tags duckdb 构建，并确认 duckdb.dll 已随程序分发、库文件未被其它实例独占"))
+		return fail(fmt.Errorf("工作台库未连接：应用启动时未能打开工作台库，请检查数据目录是否可写"))
 	}
-	snap, err := s.loadFromDuckDB()
+	snap, err := s.loadFromTrendStore()
 	if err != nil {
-		return fail(fmt.Errorf("从 DuckDB 加载榜单失败: %w", err))
+		return fail(fmt.Errorf("从工作台库加载榜单失败: %w", err))
 	}
 	if snap == nil || len(snap.Boards) == 0 {
-		return fail(fmt.Errorf("DuckDB 榜单库已连接但暂无数据，请先点「更新数据」采集一次"))
+		return fail(fmt.Errorf("工作台库已连接但暂无数据，请先点「更新数据」采集一次"))
 	}
 	s.applySnapshot(snap)
 	return nil
@@ -229,7 +230,7 @@ func (s *Service) applySnapshot(snap *Snapshot) {
 
 // normalizeItems 规整条目的派生字段。
 //
-// 内存快照（JSON / DuckDB 重建）和历史日期直查（queryBoard）两条路径都会产出 Item，
+// 内存快照（工作台库重建）和历史日期直查（queryBoard）两条路径都会产出 Item，
 // 必须走同一套规整，否则查历史日会出现 repo_url 为空、times_listed=0、
 // has_prev_rank 缺失等与「最新一天」表现不一致的问题。
 func normalizeItems(items []Item) {
@@ -245,7 +246,7 @@ func normalizeItems(items []Item) {
 	}
 }
 
-// Refresh 从 DuckDB 重新加载榜单数据。
+// Refresh 从工作台库重新加载榜单数据。
 func (s *Service) Refresh() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -264,7 +265,7 @@ type UpdateResult struct {
 	Meta Meta `json:"meta"`
 }
 
-// Update 重新采集榜单数据并写入 DuckDB，然后重新加载。
+// Update 重新采集榜单数据并写入工作台库，然后重新加载。
 //
 // 该方法阻塞直到采集结束（或 ctx 超时），调用方应传入带超时的 context。
 // 等价于 UpdateWithProgress(ctx, nil)。
@@ -275,16 +276,16 @@ func (s *Service) Update(ctx context.Context) UpdateResult {
 // UpdateWithProgress 同 Update，但每完成一榜回调一次 onLine，
 // 供前端展示实时进度日志（onLine 为 nil 时行为与 Update 完全一致）。
 //
-// 流程：Go 抓取六个榜 → 写入 DuckDB → 从库里重新加载内存模型。
-// 没有 DuckDB 连接时直接返回失败，不做任何降级，也不再导出 JSON 快照。
+// 流程：Go 抓取六个榜 → 写入工作台库 → 从库里重新加载内存模型。
+// 没有工作台库连接时直接返回失败，不做任何降级，也不再导出 JSON 快照。
 //
 // 成功与失败是互斥的：任何一榜采集失败或写入失败，Success 均为 false 且 Error 非空，
 // 前端据此显示告警而非「采集成功」。已成功入库的榜不回滚（数据本身是有效的）。
 func (s *Service) UpdateWithProgress(ctx context.Context, onLine func(string)) UpdateResult {
 	res := UpdateResult{}
 
-	if s.duckDBConn() == nil {
-		res.Error = "DuckDB 榜单库不可用，无法采集入库（请用 -tags duckdb 构建，并确认 duckdb.dll 已随程序分发）"
+	if s.trendDBConn() == nil {
+		res.Error = "工作台库未连接，无法采集入库（应用启动时未能打开工作台库）"
 		res.Meta = s.Meta()
 		return res
 	}
@@ -439,7 +440,7 @@ type ListOptions struct {
 	// Source 榜单标识，为空时取快照中的第一个
 	Source string
 	// Date 查看哪一天的快照（YYYY-MM-DD）。为空或等于该榜最新日期时看最新一天；
-	// 其他日期走 DuckDB 的历史直查（sqlListView 已按日期修正 is_new 语义）。
+	// 其他日期走工作台库的历史直查（sqlListView 已按日期修正 is_new 语义）。
 	Date string
 	// Keyword 关键字，匹配仓库名、英文描述、中文解读
 	Keyword string
@@ -493,8 +494,8 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 		return nil, fmt.Errorf("未知榜单 %q", source)
 	}
 
-	// 解析查看日期。空串 = 最新一天；历史日期直接查 DuckDB 的 snapshots 表，
-	// 因为内存模型（无论来自 DuckDB 还是 JSON）只装载了每个榜的最新一天。
+	// 解析查看日期。空串 = 最新一天；历史日期直接查工作台库的 snapshots 表，
+	// 因为内存模型只装载了每个榜的最新一天。
 	viewDate := strings.TrimSpace(opt.Date)
 	var (
 		day          time.Time
@@ -515,9 +516,9 @@ func (s *Service) listLocked(opt ListOptions) (*ListResult, error) {
 	}
 
 	if isHistorical {
-		conn := s.duckDBConn()
+		conn := s.trendDBConn()
 		if conn == nil {
-			return nil, errors.New("查看历史榜单需要 DuckDB 连接")
+			return nil, errors.New("查看历史榜单需要工作台库连接")
 		}
 		var err error
 		sourceItems, err = s.queryBoard(conn, source, day)

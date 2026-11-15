@@ -10,8 +10,7 @@
 # 例如 WORKBENCH_APP_WIDTH=1600 等价于 app.width: 1600。
 #
 # 数据文件统一放在 ./data 目录（应用启动时自动创建）：
-#   data/workbench.db                统一 SQLite 库（AI 设置/密钥、日记本、TODO、收藏）
-#   data/trendshift.duckdb          榜单 / 分析库（DuckDB，引擎不同，单独文件）
+#   data/workbench.db       工作台库（AI 设置/密钥、日记本、TODO、收藏、榜单快照、中文解读）
 # 注意：桌面应用双击启动时 cwd 为 exe 所在目录（build/bin），相对路径会落在那里；
 # 若要让数据文件固定落在某处，请在此显式给出绝对路径。
 #
@@ -57,37 +56,28 @@ ui:
   homeViewKey: home
 
 trendshift:
-  # 榜单数据统一存放在 DuckDB（见 db.duckdbPath），是榜单/画像的唯一真相源；
-  # 不再有 JSON 快照文件或兜底读取路径，未启用 CGO（DuckDB）时应用启动即退出。
+  # 榜单 / 画像数据统一存放在工作台库（见 db.sqlitePath），是唯一真相源；
+  # 不再有 JSON 快照文件或独立的榜单引擎，应用启动即对工作台库只读校验。
   # 自动采集间隔（分钟）。>0 时应用启动后按此间隔后台抓取榜单并更新；
   # <=0（默认）表示关闭自动更新，只能手动点「更新数据」。
   autoRefreshMinutes: 0
-  # 分析 / 榜单库（DuckDB）路径 —— 与下方 db.duckdbPath 是同一个东西的两种写法，
-  # 保留此处是为兼容 spec D4 的原始约定。两者只配其一即可，db 段优先。
-  # 留空 ⇒ 默认 ./data/trendshift.duckdb（相对当前工作目录）。
-  duckdbPath: ""
 
-# 本地数据库配置（统一库 + 统一目录）。
+# 本地数据库配置（工作台库）。
 #
-# 所有 SQLite 数据统一存放在同一个库文件中，数据库文件统一放在 ./data 目录：
-#   data/workbench.db       —— settings / secrets / journal / todos / favorites
-#   data/trendshift.duckdb  —— 榜单快照（DuckDB，引擎不同，单独文件）
+# 所有数据（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）统一存放在
+# 同一个 SQLite 库文件中，数据库文件统一放在 ./data 目录：
+#   data/workbench.db       —— settings / secrets / journal / todos / favorites / 榜单
 #
-# db 段同时声明两个库的「文件路径」，二者都可被环境变量覆盖：
+# db.sqlitePath 可被环境变量覆盖：
 #   WORKBENCH_DB_SQLITEPATH   → db.sqlitePath
-#   WORKBENCH_DB_DUCKDBPATH   → db.duckdbPath
 #
-# 留空时各自回落到内置默认（见下方注释）。首次启动会自动把旧版散落在根目录的
-# workbench.db / workbench-todo.db / workbench-favorites.db 合并进统一库，
+# 留空时回落到内置默认（见下方注释）。首次启动会自动把旧版散落在根目录的
+# workbench.db / workbench-todo.db / workbench-favorites.db 合并进工作台库，
 # 旧文件原地保留作为备份，不会删除。
 db:
-  # 统一 SQLite 库路径（配置 / 密钥 / 日记本 / TODO / 收藏）。
+  # 工作台库路径（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）。
   # 留空 ⇒ 默认 ./data/workbench.db（相对当前工作目录）。
   sqlitePath: ""
-  # 分析 / 榜单库（DuckDB，CGO 绑定，取代外部 Python 采集）路径。
-  # 留空 ⇒ 默认 ./data/trendshift.duckdb（相对当前工作目录）。
-  # 也可用 trendshift.duckdbPath 或环境变量 WORKBENCH_TRENDSHIFT_DUCKDB 配置。
-  duckdbPath: ""
 
 # AI 大模型接入配置（榜单「AI 解读」等功能使用）。
 #

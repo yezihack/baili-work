@@ -2,7 +2,7 @@
  * TrendShift 榜单数据类型定义。
  *
  * 与 Go 侧 internal/trendshift/service.go 的结构体一一对应。
- * 数据源头是 Go 采集器写入 DuckDB 的 snapshots 表，DuckDB 是唯一数据源。
+ * 数据源头是 Go 采集器写入工作台库的 snapshots 表，工作台库是唯一数据源。
  */
 
 /** 单个仓库在榜单上的快照条目 */

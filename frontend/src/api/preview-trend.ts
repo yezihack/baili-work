@@ -332,7 +332,7 @@ export function previewTrendMeta(): TrendMeta {
     has_history: true,
   }))
   return {
-    snapshot_path: 'data/trendshift.duckdb',
+    snapshot_path: 'data/workbench.db',
     generated_at: `${shift(0)} 08:12:40`,
     latest_date: shift(0),
     oldest_date: shift(-45),

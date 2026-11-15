@@ -1,6 +1,6 @@
 // Package store 提供纯 Go（无 CGO）的统一本地 SQLite 存储。
 //
-// 自「统一库」改造起，配置 / 密钥 / 日记本 / TODO / 收藏全部业务表共用同一个
+// 自工作台库改造起，配置 / 密钥 / 日记本 / TODO / 收藏全部业务表共用同一个
 // data/workbench.db 文件与同一个 *sql.DB 连接：本包负责打开连接并建
 // settings / secrets / journal 表，todo 与 favorites 包通过 DB() 复用该连接
 // 各自建表，由本包在应用退出时统一关闭连接。

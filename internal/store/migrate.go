@@ -13,7 +13,7 @@ import (
 const migrationMarkerKey = "migration.legacy.v1"
 
 // migratableTables 是允许搬运的业务表白名单。
-// 只认统一库已知的表，避免把旧库里的任意表 / 系统表带进来，也防止表名注入。
+// 只认工作台库已知的表，避免把旧库里的任意表 / 系统表带进来，也防止表名注入。
 var migratableTables = map[string]bool{
 	"settings":  true,
 	"secrets":   true,
@@ -70,7 +70,7 @@ func LegacyPaths(current string) []LegacyDB {
 	return out
 }
 
-// MigrateLegacy 把旧版分散库的数据合并进统一库。
+// MigrateLegacy 把旧版分散库的数据合并进工作台库。
 //
 // 设计要点：
 //   - 幂等：用 settings 表里的 marker 记录已处理的路径，重复启动不会重复导入；
@@ -80,7 +80,7 @@ func LegacyPaths(current string) []LegacyDB {
 //   - 不删除旧库：旧文件原地保留作为备份（用户要求数据不丢）。
 //   - 单库失败不阻断启动，只记进 Warnings。
 //
-// 调用前需确保统一库里三套表都已建好（store.Open + todo.NewWithDB + favorites.NewWithDB），
+// 调用前需确保工作台库里三套表都已建好（store.Open + todo.NewWithDB + favorites.NewWithDB），
 // 否则目标缺表会被跳过并记 warning。
 func (s *Store) MigrateLegacy(legacy []LegacyDB) (MigrateReport, error) {
 	var rep MigrateReport
@@ -130,7 +130,7 @@ func (s *Store) MigrateLegacy(legacy []LegacyDB) (MigrateReport, error) {
 	return rep, nil
 }
 
-// attachAndCopy 把单个旧库 ATTACH 到统一库连接上，按表名逐表搬运。
+// attachAndCopy 把单个旧库 ATTACH 到工作台库连接上，按表名逐表搬运。
 func (s *Store) attachAndCopy(l LegacyDB) (int64, []string, error) {
 	var warnings []string
 	if _, err := s.db.Exec("ATTACH DATABASE ? AS legacy", l.Path); err != nil {
@@ -171,13 +171,13 @@ func (s *Store) attachAndCopy(l LegacyDB) (int64, []string, error) {
 			return total, warnings, fmt.Errorf("检查表 %s 失败: %w", t, err)
 		}
 		if !exists {
-			warnings = append(warnings, fmt.Sprintf("统一库缺少表 %s，跳过（%s）", t, l.Path))
+			warnings = append(warnings, fmt.Sprintf("工作台库缺少表 %s，跳过（%s）", t, l.Path))
 			continue
 		}
 
 		dstCols, err := tableColumns(s.db, "main", t)
 		if err != nil {
-			return total, warnings, fmt.Errorf("读取统一库表 %s 列失败: %w", t, err)
+			return total, warnings, fmt.Errorf("读取工作台库表 %s 列失败: %w", t, err)
 		}
 		srcCols, err := tableColumns(s.db, "legacy", t)
 		if err != nil {

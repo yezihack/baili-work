@@ -1,7 +1,7 @@
 // Package collector 抓取 trendshift.io 的六个榜单并归一化为仓库快照记录。
 //
 // 本包取代原先的 trendshift-data/scripts/collector.py，用纯 net/http 实现，
-// 不引入第三方依赖，也不碰数据库——入库由 internal/duckdb 负责。
+// 不引入第三方依赖，也不碰数据库——入库由 internal/trendstore 负责。
 //
 // 三种数据入口，按页选用：
 //

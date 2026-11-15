@@ -2,15 +2,27 @@ package trendshift
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
-// duckdbSchemaVersion DuckDB 重建出的内存 Snapshot 使用的 schema 版本（与 JSON 侧解耦，仅作占位）。
-const duckdbSchemaVersion = 1
+// 本文件是榜单数据的读取层：从工作台库（workbench.db）重建内存 Snapshot，
+// 并提供历史日直查、日历、单仓库详情等只读接口。
+//
+// 从旧 DuckDB 版移植时需要注意的引擎差异（改写原因，勿「顺手改回去」）：
+//   - 数组列（tags / mention_platforms）以 JSON 文本存储，读取后解析；
+//   - 日期参数统一以 "2006-01-02" 字符串绑定（而非 time.Time），避免驱动把
+//     time.Time 格式化成 RFC3339 后与库中 DATE 文本不匹配；
+//   - MAX/MIN(snapshot_date) 在 SQLite 下返回字符串而非 time.Time，需 parseDateValue 解析；
+//   - 其余 SQL 为标准 ANSI。
+
+// trendStoreSchemaVersion 内存 Snapshot 使用的 schema 版本（仅作占位）。
+const trendStoreSchemaVersion = 1
 
 // sourceMeta 六榜的展示名与官网地址，移植自 trendshift-data/scripts/collector.py 的 SOURCE_PAGES。
-// DuckDB 的 snapshots 表只存 source 键，label/url 需在此查表得到。
+// 工作台库的 snapshots 表只存 source 键，label/url 需在此查表得到。
 var sourceMeta = map[string]struct {
 	Label string
 	URL   string
@@ -42,6 +54,8 @@ var sourceOrder = []string{
 // 占位符顺序：
 //
 //	hist.source, hist.date(<=), prev.source, prev.date(<), 主查询.source, 主查询.date。
+//
+// is_new 用 1/0 而非 TRUE/FALSE，兼容 SQLite 与 DuckDB 两种引擎的布尔语义。
 const sqlListView = `
 WITH hist AS (
     SELECT repo, COUNT(*) AS times_listed, MIN(snapshot_date) AS first_seen_date
@@ -63,7 +77,7 @@ SELECT
     s.mention_platforms, s.like_count, s.bookmark_count,
     h.times_listed, h.first_seen_date, p.prev_rank, p.last_seen_date,
     CASE WHEN p.prev_rank IS NULL THEN NULL ELSE p.prev_rank - s.rank END,
-    CASE WHEN h.times_listed IS NULL OR h.times_listed <= 1 THEN TRUE ELSE FALSE END,
+    CASE WHEN h.times_listed IS NULL OR h.times_listed <= 1 THEN 1 ELSE 0 END,
     COALESCE(pr.description_zh, ''), COALESCE(pr.problem_solved_zh, '')
 FROM snapshots s
 LEFT JOIN hist h ON h.repo = s.repo
@@ -72,21 +86,21 @@ LEFT JOIN repo_profiles pr ON pr.repo = s.repo
 WHERE s.source = ? AND s.snapshot_date = ?
 ORDER BY s.rank ASC`
 
-// duckDBConn 返回可用的 DuckDB 连接；未注入库或未启用 CGO 构建时返回 nil。
-// 调用方据此给出明确错误（cli 启动阶段已经拒绝过这种构建）。
-func (s *Service) duckDBConn() *sql.DB {
-	if s.duckdbDB == nil {
+// trendDBConn 返回可用的工作台库连接；未注入时为 nil。
+// 调用方据此给出明确错误（启动阶段已确保连接被注入）。
+func (s *Service) trendDBConn() *sql.DB {
+	if s.trendDB == nil {
 		return nil
 	}
-	return s.duckdbDB.Conn()
+	return s.trendDB
 }
 
-// loadFromDuckDB 从 DuckDB 重建内存 Snapshot（与 JSON 路径产出同构，供 List/Meta/Detail 复用）。
-// 返回 nil（且 error）时调用方应回退到 JSON。
-func (s *Service) loadFromDuckDB() (*Snapshot, error) {
-	conn := s.duckDBConn()
+// loadFromTrendStore 从工作台库重建内存 Snapshot（与 JSON 路径产出同构，供 List/Meta/Detail 复用）。
+// 返回 nil（且 error）时调用方应回退到明确错误。
+func (s *Service) loadFromTrendStore() (*Snapshot, error) {
+	conn := s.trendDBConn()
 	if conn == nil {
-		return nil, fmt.Errorf("DuckDB 连接不可用（未注入、未编译或打开失败）")
+		return nil, fmt.Errorf("工作台库连接不可用（未注入或未打开）")
 	}
 
 	// 1) 各榜单概览
@@ -108,17 +122,15 @@ func (s *Service) loadFromDuckDB() (*Snapshot, error) {
 	statBySource := map[string]srcStat{}
 	for statRows.Next() {
 		var st srcStat
-		var latest, oldest sql.NullTime
+		// 聚合（MAX/MIN）返回的日期在 modernc 下是字符串而非 time.Time，
+		// 必须先以字符串接收再解析（裸列可直接扫进 NullTime，聚合不行）。
+		var latest, oldest string
 		if err := statRows.Scan(&st.source, &st.rows, &latest, &oldest, &st.snapshotDays, &st.repos); err != nil {
 			statRows.Close()
 			return nil, fmt.Errorf("扫描榜单概览失败: %w", err)
 		}
-		if latest.Valid {
-			st.latest = latest.Time
-		}
-		if oldest.Valid {
-			st.oldest = oldest.Time
-		}
+		st.latest = parseDateValue(latest)
+		st.oldest = parseDateValue(oldest)
 		statBySource[st.source] = st
 	}
 	if err := statRows.Err(); err != nil {
@@ -126,13 +138,13 @@ func (s *Service) loadFromDuckDB() (*Snapshot, error) {
 	}
 	statRows.Close()
 	if len(statBySource) == 0 {
-		return nil, fmt.Errorf("DuckDB 中暂无榜单数据")
+		return nil, fmt.Errorf("工作台库中暂无榜单数据")
 	}
 
 	// 2) 全局概况
 	var (
 		total, distinctRepos, snapshotDays, profiles, profilesWithZh int64
-		ovLatest, ovOldest                                           sql.NullTime
+		ovLatest, ovOldest                                           string
 	)
 	if err := conn.QueryRow(`
 		SELECT COUNT(*), COUNT(DISTINCT repo), COUNT(DISTINCT snapshot_date),
@@ -196,7 +208,7 @@ func (s *Service) loadFromDuckDB() (*Snapshot, error) {
 		}
 	}
 	snap := &Snapshot{
-		SchemaVersion: duckdbSchemaVersion,
+		SchemaVersion: trendStoreSchemaVersion,
 		GeneratedAt:   generatedAt.Format("2006-01-02 15:04:05"),
 		SourceOrder:   boardSources(boards),
 		Boards:        boards,
@@ -207,13 +219,13 @@ func (s *Service) loadFromDuckDB() (*Snapshot, error) {
 			Profiles:       int(profiles),
 			ProfilesWithZh: int(profilesWithZh),
 			BySource:       bySource,
-			LatestDate:     dateStr(ovLatest.Time),
-			OldestDate:     dateStr(ovOldest.Time),
+			LatestDate:     dateStr(parseDateValue(ovLatest)),
+			OldestDate:     dateStr(parseDateValue(ovOldest)),
 			HasHistory:     int(snapshotDays) >= 2,
 		},
 	}
 	if snap.Overall.LatestDate != "" {
-		staleDays := int(time.Since(ovLatest.Time).Hours() / 24)
+		staleDays := int(time.Since(parseDateValue(ovLatest)).Hours() / 24)
 		snap.Overall.StaleDays = staleDays
 		snap.Overall.IsStale = staleDays > 1
 	}
@@ -230,8 +242,12 @@ func boardSources(boards []Board) []string {
 }
 
 // queryBoard 取某榜某日的全部行并重建 Item（含历史上下文）。
+//
+// date 以 "2006-01-02" 字符串绑定（不是 time.Time），避免驱动把 time.Time 格式化成
+// RFC3339 后与库中 DATE 文本不匹配。
 func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Item, error) {
-	rows, err := conn.Query(sqlListView, source, date, source, date, source, date)
+	day := dateStr(date)
+	rows, err := conn.Query(sqlListView, source, day, source, day, source, day)
 	if err != nil {
 		return nil, fmt.Errorf("查询榜单 %s 失败: %w", source, err)
 	}
@@ -245,10 +261,11 @@ func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Ite
 			timesListed                                     int64
 			repo, repoURL                                   string
 			language, description, periodLabel, licenseName sql.NullString
-			tags, mentionPlatforms                          **[]any
-			repoCreatedAt, firstSeenAt, lastSeenAt          sql.NullTime
+			tags, mentionPlatforms                          string
+			repoCreatedAt, lastSeenAt                       sql.NullTime
+			firstSeenAt                                     string
 			prevRank, rankChange                            sql.NullInt64
-			isNew                                           bool
+			isNew                                           int64
 			descZh, probZh                                  string
 		)
 		if err := rows.Scan(
@@ -274,18 +291,18 @@ func (s *Service) queryBoard(conn *sql.DB, source string, date time.Time) ([]Ite
 			Description:      description.String,
 			DescriptionZh:    descZh,
 			ProblemSolvedZh:  probZh,
-			Tags:             anySliceToStrings(tags),
+			Tags:             jsonArrayToStrings(tags),
 			PeriodLabel:      periodLabel.String,
 			RepoCreatedAt:    timeStr(repoCreatedAt),
-			MentionPlatforms: anySliceToStrings(mentionPlatforms), LikeCount: int(likeCount.Int64),
+			MentionPlatforms: jsonArrayToStrings(mentionPlatforms), LikeCount: int(likeCount.Int64),
 			BookmarkCount: int(bookmarkCount.Int64),
 			BestRanking:   int(bestRanking.Int64),
 			FeaturedCount: int(featuredCount.Int64),
 			Contributors:  int(contributors.Int64),
 			LicenseName:   licenseName.String,
-			IsNew:         isNew,
+			IsNew:         isNew == 1,
 			TimesListed:   int(timesListed),
-			FirstSeenAt:   dateStr(firstSeenAt.Time),
+			FirstSeenAt:   dateStr(parseDateValue(firstSeenAt)),
 			LastSeenAt:    dateStr(lastSeenAt.Time),
 			PrevRank:      int(prevRank.Int64),
 			RankChange:    int(rankChange.Int64),
@@ -310,7 +327,7 @@ type CalendarDay struct {
 }
 
 // CalendarDays 返回某榜每天是否有榜单（日期升序，含当天条数），供日历渲染。
-// 数据全部来自 DuckDB 的 snapshots 表；库不可用时返回错误，不再有「只有最新一天」的降级。
+// 数据全部来自工作台库的 snapshots 表；库不可用时返回错误，不再有「只有最新一天」的降级。
 func (s *Service) CalendarDays(source string) ([]CalendarDay, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -319,9 +336,9 @@ func (s *Service) CalendarDays(source string) ([]CalendarDay, error) {
 
 // calendarDaysLocked 是 CalendarDays / Calendar 的共用实现，调用方需已持有读锁。
 func (s *Service) calendarDaysLocked(source string) ([]CalendarDay, error) {
-	conn := s.duckDBConn()
+	conn := s.trendDBConn()
 	if conn == nil {
-		return nil, fmt.Errorf("查询榜单日历失败：DuckDB 榜单库不可用")
+		return nil, fmt.Errorf("查询榜单日历失败：工作台库不可用")
 	}
 	rows, err := conn.Query(`
 		SELECT snapshot_date, COUNT(*)
@@ -365,34 +382,36 @@ func (s *Service) Calendar(source string) ([]string, error) {
 	return out, nil
 }
 
-// Close 释放 DuckDB 连接（如有）。
+// Close 释放资源。
+//
+// 工作台库连接由工作台库（store）拥有并统一关闭，Service 不负责关闭，此处为空操作，
+// 仅保留方法签名以便调用方在 Shutdown 时统一调用。
 func (s *Service) Close() error {
-	if s.duckdbDB != nil {
-		return s.duckdbDB.Close()
-	}
 	return nil
 }
 
 // --- 小工具 ---
 
-// anySliceToStrings 把扫出的数组列转成字符串切片。
+// jsonArrayToStrings 把存为 JSON 文本的数组列还原为字符串切片。
 //
-// DuckDB 的 VARCHAR[] 列被 duckdb-go v2 作为 driver.Value（[]interface{}）返回，
-// 而 database/sql 不支持直接扫进 *[]string（报 "unsupported Scan"）；
-// NULL 列扫进 *[]any 也会失败，故用 **[]any（指针的指针）——
-// 外层指针为 nil 表示 SQL NULL，内层为 nil 表示空数组。
-// 三种情况统一归一为「空切片」，与 JSON 路径保持一致。
-func anySliceToStrings(v **[]any) []string {
-	if v == nil || *v == nil {
+// 写入层用 jsonArray 把 []string 序列化为 JSON 文本；空数组存为 "[]"、空串/非法
+// 输入统一归一为「空切片」，与 DuckDB VARCHAR[] 的行为保持一致。
+func jsonArrayToStrings(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "[]" || s == "null" {
 		return []string{}
 	}
-	out := make([]string, 0, len(**v))
-	for _, e := range **v {
-		if s, ok := e.(string); ok && s != "" {
-			out = append(out, s)
+	var out []string
+	if err := json.Unmarshal([]byte(s), &out); err != nil {
+		return []string{}
+	}
+	res := make([]string, 0, len(out))
+	for _, e := range out {
+		if e != "" {
+			res = append(res, e)
 		}
 	}
-	return out
+	return res
 }
 
 func dateStr(t time.Time) string {
@@ -400,6 +419,26 @@ func dateStr(t time.Time) string {
 		return ""
 	}
 	return t.Format("2006-01-02")
+}
+
+// parseDateValue 把 SQLite 返回的日期文本解析为 time.Time。
+//
+// 裸 DATE/TIMESTAMP 列在 modernc 下可直扫进 sql.NullTime，但 MAX/MIN 这类聚合
+// 返回的是字符串，必须先以字符串接收再解析。这里同时兼容「裸日期」「带时分秒」
+// 与 RFC3339 三种文本格式；空串返回零值（调用方用 IsZero 判断）。
+func parseDateValue(s string) time.Time {
+	s = strings.TrimSpace(s)
+	for _, layout := range []string{
+		"2006-01-02",
+		"2006-01-02 15:04:05",
+		time.RFC3339,
+		"2006-01-02T15:04:05Z07:00",
+	} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 func timeStr(t sql.NullTime) string {

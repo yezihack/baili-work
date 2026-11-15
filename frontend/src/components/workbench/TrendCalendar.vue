@@ -248,7 +248,7 @@ function onPick(c: Cell): void {
     </div>
 
     <p v-if="days.length <= 1" class="mt-2.5 text-[11px] leading-relaxed text-amber-300/80">
-      当前只有 1 天快照。历史榜单需要启用 DuckDB 并连续采集多天，日历上才会出现更多可选日期。
+      当前只有 1 天快照。历史榜单需要连续采集多天，日历上才会出现更多可选日期。
     </p>
   </div>
 </template>

@@ -25,18 +25,14 @@ logs/
 .workbuddy/
 
 # 本地数据库文件（运行时生成，含用户数据，绝不入库）
-# 统一目录 ./data：workbench.db（SQLite 统一库）、trendshift.duckdb（DuckDB 榜单库）
 *.db
 *.duckdb
 *.duckdb.wal
+# 迁移前备份 / 回滚文件（本地保留，不入库）
+*.bak
 
-# ./data 下运行时生成的 JSON（榜单快照、AI 解读缓存等，含用户数据，不入库）
+# ./data 下运行时生成的 JSON（含用户数据，不入库）
 /data/*.json
-
-# DuckDB 动态库（本机放置，共约 64MB，不入库）
-# 优先放项目根目录，构建脚本会优先使用；获取方式见 docs/c-toolchain.md
-/duckdb.dll
-/duckdb.lib
 
 # 本地验证截图（不随源码入库）
 screenshots/

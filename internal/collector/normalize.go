@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// RepoRecord 归一化后的仓库快照记录，字段与 DuckDB snapshots 表一一对应。
+// RepoRecord 归一化后的仓库快照记录，字段与工作台库 snapshots 表一一对应。
 //
 // 数值字段用指针表示「无值」：站点的同一字段在不同榜单上可能缺失
 // （如 live-mentions 没有 score），需要区分「0」与「缺失」。

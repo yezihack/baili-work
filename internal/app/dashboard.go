@@ -5,8 +5,8 @@ package app
 // 设计取舍：
 //   - GetDashboard 不返回 error。四个模块各自降级（Available / Message / Warnings），
 //     任何一个采集失败都不该让整个仪表盘白屏。
-//   - 只编排现有领域包的只读方法，不新增 SQL、不改领域包：DuckDB 被占用或
-//     未编译 CGO 时，历史类统计会自动退化为「仅最新一天」。
+//   - 只编排现有领域包的只读方法，不新增 SQL、不改领域包：工作台库不可用时，
+//     榜单类统计会自动退化为「仅最新一天」或显示明确错误。
 //   - 榜单明细用 List() 遍历六榜后在内存聚合，口径是「当前最新一天的榜单条目」，
 //     与 Meta.TotalRepos（跨榜去重仓库数）不同，前端图表会标注。
 
@@ -208,7 +208,7 @@ func (a *App) GetDashboard() Dashboard {
 	}
 	d.Warnings = []string{}
 	if !d.Trend.Available {
-		d.Warnings = append(d.Warnings, "榜单数据不可用："+firstNonEmpty(d.Trend.LoadError, "DuckDB 榜单库尚未加载"))
+		d.Warnings = append(d.Warnings, "榜单数据不可用："+firstNonEmpty(d.Trend.LoadError, "榜单数据尚未加载"))
 	}
 	if !d.Ports.Available {
 		d.Warnings = append(d.Warnings, "端口统计不可用："+firstNonEmpty(d.Ports.Message, "采集失败"))
@@ -272,8 +272,7 @@ func (a *App) dashboardSystem() DashboardSystem {
 
 func (a *App) dashboardFiles() []DashboardFile {
 	paths := []struct{ name, path string }{
-		{"统一 SQLite 库", a.cfg.ResolveSQLitePath()},
-		{"DuckDB 榜单库（含中文解读）", a.cfg.ResolveDuckDBPath()},
+		{"工作台库（含业务数据与榜单数据）", a.cfg.ResolveSQLitePath()},
 		{"运行日志", logging.DefaultLogFile()},
 	}
 	out := make([]DashboardFile, 0, len(paths))

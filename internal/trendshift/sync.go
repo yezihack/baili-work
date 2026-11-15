@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"workbench/internal/collector"
-	"workbench/internal/duckdb"
+	"workbench/internal/trendstore"
 )
 
 // 本文件是「采集 → 入库」编排层，取代原先的 trendshift-data/scripts/run_sync.py。
@@ -15,12 +15,12 @@ import (
 //
 //	collector.FetchAll  抓六个榜 → []collector.RepoRecord
 //	    ↓ toSnapshotRows
-//	duckdb.UpsertSnapshots  写 snapshots 表（同一天重复抓取幂等覆盖）
+//	trendstore.UpsertSnapshots  写 snapshots 表（同一天重复抓取幂等覆盖）
 //	    ↓
-//	duckdb.RefreshProfiles   维护 repo_profiles（补新仓库 + 同步英文原文）
+//	trendstore.RefreshProfiles   维护 repo_profiles（补新仓库 + 同步英文原文）
 //
 // 全程只用 net/http 与 database/sql，不依赖外部 Python 进程，
-// 也不再产生任何 JSON 快照文件：DuckDB 是唯一落库目标与数据源。
+// 也不再产生任何 JSON 快照文件：工作台库是唯一落库目标与数据源。
 
 // snapshotDate 返回今天的日期字符串 YYYY-MM-DD（本地时区）。
 func snapshotDate() string {
@@ -34,12 +34,12 @@ func capturedAt() string {
 
 // toSnapshotRows 把采集记录转成写入行。
 //
-// 空字符串一律转成 nil（NULL）：DuckDB 对空串转 DATE/TIMESTAMP 会直接报
-// 「invalid date field format」，必须用 NULL 表达「无值」。
-func toSnapshotRows(records []collector.RepoRecord) []duckdb.SnapshotRow {
-	rows := make([]duckdb.SnapshotRow, 0, len(records))
+// 空字符串一律转成 nil（NULL）：SQLite 的 DATE/TIMESTAMP 列虽能容忍空串，
+// 但统一用 NULL 表达「无值」更干净，也避免 "invalid date" 之类的歧义。
+func toSnapshotRows(records []collector.RepoRecord) []trendstore.SnapshotRow {
+	rows := make([]trendstore.SnapshotRow, 0, len(records))
 	for _, rec := range records {
-		rows = append(rows, duckdb.SnapshotRow{
+		rows = append(rows, trendstore.SnapshotRow{
 			Source:           rec.Source,
 			SnapshotDate:     rec.SnapshotDate,
 			Rank:             rec.Rank,
@@ -80,7 +80,7 @@ func optString(s string) *string {
 
 // nonNilSlice nil 切片换成空切片。
 //
-// DuckDB 的 VARCHAR[] 列接受空数组；统一写空数组而非 NULL，
+// 数组列以 JSON 文本存储，统一写空数组而非 NULL，
 // 与 Python 版 `v = v or []` 的行为一致（避免「NULL 数组」与「空数组」两种空态）。
 func nonNilSlice(v []string) []string {
 	if v == nil {
@@ -117,17 +117,17 @@ func (s *Service) fetchSources(
 	return client.FetchAll(ctx, snapshotDate(), capturedAt(), collectorDelay, onProgress)
 }
 
-// Sync 抓取六个榜并写入 DuckDB。
+// Sync 抓取六个榜并写入工作台库。
 //
 // 单榜失败不影响其他榜：失败信息记入 Failed，其余榜照常入库。
 // onProgress 每完成一榜回调一次（可为 nil），用于向前端推送实时进度。
 //
-// 未连接 DuckDB 时返回明确错误——没有数据库就没有地方落历史数据，
+// 未连接工作台库时返回明确错误——没有数据库就没有地方落历史数据，
 // 也不会再退化为写文件。
 func (s *Service) Sync(ctx context.Context, onProgress func(src string, count int, err error)) (SyncResult, error) {
-	conn := s.duckDBConn()
+	conn := s.trendDBConn()
 	if conn == nil {
-		return SyncResult{}, fmt.Errorf("未连接 DuckDB，无法写入采集结果（请用 -tags duckdb 构建）")
+		return SyncResult{}, fmt.Errorf("未连接工作台库，无法写入采集结果（应用启动时未能打开工作台库）")
 	}
 
 	results := s.fetchSources(ctx, onProgress)
@@ -144,7 +144,7 @@ func (s *Service) Sync(ctx context.Context, onProgress func(src string, count in
 		res.Fetched[r.Source] = len(r.Records)
 		res.Total += len(r.Records)
 
-		n, err := duckdb.UpsertSnapshots(conn, toSnapshotRows(r.Records))
+		n, err := trendstore.UpsertSnapshots(conn, toSnapshotRows(r.Records))
 		if err != nil {
 			return res, fmt.Errorf("写入 %s 榜数据失败: %w", r.Source, err)
 		}
@@ -152,7 +152,7 @@ func (s *Service) Sync(ctx context.Context, onProgress func(src string, count in
 	}
 
 	// 维护仓库画像（补新仓库 + 同步英文原文）。
-	stats, err := duckdb.RefreshProfiles(conn)
+	stats, err := trendstore.RefreshProfiles(conn)
 	if err != nil {
 		return res, fmt.Errorf("维护仓库画像失败: %w", err)
 	}
@@ -165,27 +165,27 @@ func (s *Service) Sync(ctx context.Context, onProgress func(src string, count in
 // PendingProfiles 返回待补写中文解读的仓库（最多 limit 条）。
 //
 // 供 app 层批量调用 AI 生成解读后写回。
-func (s *Service) PendingProfiles(limit int) ([]duckdb.PendingProfile, error) {
-	conn := s.duckDBConn()
+func (s *Service) PendingProfiles(limit int) ([]trendstore.PendingProfile, error) {
+	conn := s.trendDBConn()
 	if conn == nil {
-		return nil, fmt.Errorf("未连接 DuckDB，无法查询待写解读的仓库")
+		return nil, fmt.Errorf("未连接工作台库，无法查询待写解读的仓库")
 	}
-	return duckdb.PendingProfiles(conn, limit)
+	return trendstore.PendingProfiles(conn, limit)
 }
 
-// ProfileZHReady 报告中文解读能否持久化（是否已连上 DuckDB 的 repo_profiles）。
+// ProfileZHReady 报告中文解读能否持久化（是否已连上工作台库的 repo_profiles）。
 //
-// app 层在调用 AI 之前先检查它：默认构建（无 CGO）没有 DuckDB，
-// 与其白跑一次模型再丢掉结果，不如直接给出可理解的错误。
-func (s *Service) ProfileZHReady() bool { return s.duckDBConn() != nil }
+// app 层在调用 AI 之前先检查它：工作台库不可用（未打开）时与其白跑一次模型
+// 再丢掉结果，不如直接给出可理解的错误。
+func (s *Service) ProfileZHReady() bool { return s.trendDBConn() != nil }
 
 // SetProfileZH 把单个仓库的中文解读写回 repo_profiles 表（唯一真相源）。
 func (s *Service) SetProfileZH(repo, descriptionZH, problemSolvedZH string) error {
-	conn := s.duckDBConn()
+	conn := s.trendDBConn()
 	if conn == nil {
-		return fmt.Errorf("未连接 DuckDB，无法保存中文解读（请用 -tags duckdb 构建或检查 DuckDB 库路径）")
+		return fmt.Errorf("未连接工作台库，无法保存中文解读（请检查工作台库路径是否可写）")
 	}
-	return duckdb.SetProfileZH(conn, repo, descriptionZH, problemSolvedZH, time.Now())
+	return trendstore.SetProfileZH(conn, repo, descriptionZH, problemSolvedZH, time.Now())
 }
 
 // 采集相关的默认参数。

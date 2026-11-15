@@ -2,6 +2,10 @@
 
 本文档说明项目的开发和构建脚本使用方法。
 
+本项目是**纯 Go 构建**：存储使用 `modernc.org/sqlite`（无 CGO），因此不需要 C 编译器、
+不需要 `duckdb.dll` 之类的运行时库，直接 `wails build` 即可。相关决策见
+[ADR-0001 移除 DuckDB，榜单数据并入工作台库](./adr/0001-remove-duckdb.md)。
+
 ## 配置文件
 
 项目配置文件位于 `configs/config.yaml`，包含以下配置：
@@ -16,7 +20,7 @@
 ### 日志配置 (log)
 - `level`: 日志级别（trace/debug/info/warn/error/fatal）
 - `format`: 日志格式（console/json）
-- `file`: 日志文件路径（空则输出到标准输出）
+- `file`: 日志文件路径（空则写入默认位置 `%LOCALAPPDATA%\workbench\logs\workbench.log`）
 
 ### 界面配置 (ui)
 - `sidebarWidth`: 侧边栏宽度
@@ -24,14 +28,16 @@
 - `homeViewKey`: 首页视图键
 
 ### 数据库配置 (db)
-- `sqlitePath`: SQLite 数据库路径（统一库，存储设置/密钥/日记/TODO/收藏）
-- `duckdbPath`: DuckDB 数据库路径（榜单数据）
+- `sqlitePath`: 工作台库路径。留空 ⇒ 默认 `./data/workbench.db`。
+  业务数据与榜单数据都在这个库里，共用同一条连接。
 
 ### 榜单配置 (trendshift)
-- `autoRefreshMinutes`: 自动刷新间隔（分钟）
-- `duckdbPath`: 榜单 DuckDB 路径（已废弃，请使用 db.duckdbPath）
+- `autoRefreshMinutes`: 自动采集间隔（分钟）。`0` 表示关闭，只能手动点「更新数据」。
 
 ### AI 配置 (ai)
+> 仅作为首次运行的迁移来源：启动时会把本段写入工作台库（apiKey 加密落库），
+> 之后以工作台库为准，本文件不再承担密钥存储，也不会被写回。
+
 - `enabled`: 是否启用 AI 功能
 - `protocol`: 协议类型（openai/anthropic/gemini）
 - `baseURL`: API 基址（空则使用默认）
@@ -84,7 +90,8 @@ dev.cmd
 .\dev.ps1 build -Run
 ```
 
-构建产物位于 `build/bin/` 目录。
+构建产物位于 `build/bin/` 目录，为一个独立 exe，无外部 DLL 依赖。
+生成 NSIS 安装包：`.\dev.cmd build nsis` 或 `make package`（需 `makensis`）。
 
 ## 依赖检查
 
@@ -103,44 +110,7 @@ dev.cmd
 - 自动检测 `frontend/node_modules`
 - 缺失时自动运行 `npm install`
 
-### 4. C 工具链（DuckDB）
-
-DuckDB 支持两种链接方式：
-
-#### 动态库模式（推荐）
-- 适用于任何版本的 gcc
-- 需要 `duckdb.dll` 和 `duckdb.lib`
-- 运行时需要 DLL 文件
-
-查找顺序：
-1. 项目根目录（优先）
-2. `D:\tools\duckdb-dll`
-3. `D:\duckdb`
-4. `%LOCALAPPDATA%\duckdb`
-
-下载地址：
-https://install.duckdb.org/v2.0.0/duckdb-shared-libs-windows-amd64.tar.gz
-
-#### 静态库模式
-- 需要 gcc ≤ 15
-- 单个 exe，无运行时依赖
-- 适合分发
-
-查找顺序：
-1. PATH 环境变量
-2. `D:\tools\mingw64\bin`
-3. `D:\msys64\ucrt64\bin`
-4. `D:\msys64\mingw64\bin`
-5. `C:\msys64\ucrt64\bin`
-6. `C:\msys64\mingw64\bin`
-7. `C:\ProgramData\mingw64\mingw64\bin`
-8. `C:\mingw64\bin`
-
-### 未启用 DuckDB（CGO）时的行为
-榜单数据完全依赖 DuckDB。如果构建时未加 `-tags duckdb`（或运行时缺少 `duckdb.dll`），
-应用启动阶段就会因榜单库不可用而**直接退出**，并在日志中给出明确提示（详见
-`%LOCALAPPDATA%\workbench\logs\crash.log`）。因此必须通过下方 C 工具链配置正常启用 DuckDB，
-stub 构建不再作为可运行的回退路径。
+> 不再检查 C 工具链：项目已无 CGO 依赖。
 
 ## 目录结构
 
@@ -149,18 +119,16 @@ work-platform/
 ├── configs/
 │   └── config.yaml          # 配置文件
 ├── data/                    # 数据目录（自动创建）
-│   ├── workbench.db         # SQLite 数据库
-│   └── trendshift.duckdb    # DuckDB 数据库
+│   └── workbench.db         # 工作台库（业务数据 + 榜单数据，单文件）
 ├── build/
 │   └── bin/                 # 构建产物
-│       ├── workbench.exe
-│       └── duckdb.dll       # 动态库模式下会自动复制
+│       └── workbench.exe
 ├── dev.cmd                  # 开发脚本（CMD 入口）
 ├── dev.ps1                  # 开发脚本（PowerShell）
-├── build.cmd                # 构建脚本（快捷方式）
-├── duckdb.dll               # DuckDB 动态库（可选）
-└── duckdb.lib               # DuckDB 链接库（可选）
+└── build.cmd                # 构建脚本（快捷方式）
 ```
+
+> `data/trendshift.duckdb` 若仍存在，是旧版留下的冷备份，应用不会读取它。
 
 ## 常见问题
 
@@ -182,25 +150,15 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.x.x
 3. 删除 `frontend/node_modules` 和 `frontend/package-lock.json`
 4. 重新运行脚本
 
-### 3. DuckDB 链接失败
-**问题**：找不到 DuckDB 库或编译失败
-
-**解决方案 A（推荐）**：使用动态库
-1. 下载 DuckDB 动态库
-2. 解压后将 `duckdb.dll` 和 `duckdb.lib` 放到项目根目录
-
-**解决方案 B**：使用静态库
-1. 安装 gcc ≤ 15
-2. MSYS2: `pacman -S mingw-w64-ucrt-x86_64-gcc`
-
-### 4. 构建产物无法运行
-**问题**：双击 exe 提示缺少 DLL
+### 3. 构建产物无法运行
+**问题**：双击 exe 没反应
 
 **解决**：
-- 动态库模式下，确保 `duckdb.dll` 在 exe 同目录
-- 或者使用静态库模式重新构建
+- 查看日志 `%LOCALAPPDATA%\workbench\logs\workbench.log` 与 `crash.log`
+- 确认 WebView2 Runtime 已安装
+- 用 `workbench.exe version` 验证 exe 本身可执行
 
-### 5. 配置文件不生效
+### 4. 配置文件不生效
 **问题**：修改配置后没有变化
 
 **解决**：
@@ -228,7 +186,7 @@ log:
 使用 `WORKBENCH_` 前缀覆盖配置：
 ```bash
 $env:WORKBENCH_APP_WIDTH = 1920
-$env:WORKBENCH_LOG_LEVEL = "debug"
+$env:WORKBENCH_DB_SQLITEPATH = "D:\data\workbench.db"
 .\dev.ps1 dev
 ```
 
@@ -241,5 +199,5 @@ wails generate module
 ## 参考文档
 
 - [Wails 官方文档](https://wails.io/)
-- [DuckDB 官方文档](https://duckdb.org/)
-- [C 工具链配置](./c-toolchain.md)
+- [ADR-0001 移除 DuckDB](./adr/0001-remove-duckdb.md)
+- [GLOSSARY.md](../GLOSSARY.md)

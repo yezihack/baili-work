@@ -297,7 +297,7 @@ const filling = ref(false)
  * 批量为「待写解读」的仓库生成中文解读。
  *
  * 与榜单页的逐条补全不同，这里走后端批量接口：
- * 解读同时写入 DuckDB 的 repo_profiles 与本地解读缓存，跨进程保留。
+ * 解读写入工作台库的 repo_profiles，跨进程保留。
  */
 async function onFillInterpretations(): Promise<void> {
   if (!form.ai.enabled) {
@@ -553,7 +553,7 @@ onMounted(load)
 
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
             <div class="mb-1 font-medium text-c-secondary">运行环境</div>
-            <div>榜单数据源：DuckDB 榜单库（snapshots / repo_profiles）</div>
+            <div>榜单数据源：工作台库（snapshots / repo_profiles）</div>
             <div class="mt-1 text-c-placeholder">
               采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
               离线或被拦截时自动更新会失败，但不影响手动重读已有数据。

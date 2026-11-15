@@ -261,10 +261,10 @@ wails generate module
 
 ```
 Go 侧内部采集器 internal/collector
-  抓 trendshift.io 六榜 → 写 DuckDB（唯一真相源）
+  抓 trendshift.io 六榜 → 写工作台库（唯一真相源）
                             │
                             ▼
-Go 侧 internal/trendshift（直读 DuckDB）
+Go 侧 internal/trendshift（直读 SQLite）
   经 app 层暴露 API
                             │
                             ▼
@@ -273,9 +273,9 @@ Go 侧 internal/trendshift（直读 DuckDB）
 ```
 
 采集由应用内置的 Go 采集器（`internal/collector`）完成，抓取 trendshift.io 六个榜写入
-DuckDB，应用通过 `internal/duckdb` 直读。DuckDB 是榜单数据的**唯一真相源**，不再有 JSON 快照
-文件与兜底读取路径；未启用 CGO（即未用 `-tags duckdb` 构建）时，应用启动即因榜单库不可用而退出。
-榜单库默认落在 `./data/trendshift.duckdb`，可通过 `config.yaml` 或环境变量覆盖
+工作台库（`data/workbench.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
+SQLite 是榜单数据的**唯一真相源**，不再有 JSON 快照文件与独立的榜单引擎，应用启动即会对工作台库
+做只读校验。工作台库默认落在 `./data/workbench.db`，可通过 `config.yaml` 或环境变量覆盖
 （详见 `configs/config.example.yaml`）。
 
 ### 列表字段
@@ -300,7 +300,7 @@ DuckDB，应用通过 `internal/duckdb` 直读。DuckDB 是榜单数据的**唯�
 
 顶栏显示「数据截至 X 月 X 日」与时效标签。超过 1 天未更新会标黄提示。
 
-「重读本地」按钮**只重读本地 DuckDB，不触发网络抓取** —— 采集由「更新数据」或定时任务负责。
+「重读本地」按钮**只重读本地 SQLite 工作台库，不触发网络抓取** —— 采集由「更新数据」或定时任务负责。
 
 ### 相关配置
 
@@ -309,21 +309,18 @@ trendshift:
   # 自动采集间隔（分钟）。>0 时后台按此间隔抓取榜单；默认 0 关闭，需手动「更新数据」。
   autoRefreshMinutes: 0
 db:
-  # 统一 SQLite 库，留空用 ./data/workbench.db
+  # 工作台库（配置/密钥/日记本/TODO/收藏/榜单快照/中文解读），留空用 ./data/workbench.db
   sqlitePath: ""
-  # 榜单 DuckDB 库，留空用 ./data/trendshift.duckdb
-  duckdbPath: ""
 ```
 
-也可用环境变量 `TRENDSHIFT_SNAPSHOT` / `WORKBENCH_DB_SQLITEPATH` /
-`WORKBENCH_DB_DUCKDBPATH` 覆盖。
+也可用环境变量 `WORKBENCH_DB_SQLITEPATH` 覆盖。
 
 ### 新增 API
 
 | 方法 | 说明 |
 | --- | --- |
 | `GetTrendShiftMeta()` | 数据元信息（日期、时效、榜单清单） |
-| `ListTrendRepos(source, date, keyword, sortBy, order, onlyNew)` | 榜单查询；`date` 为 `YYYY-MM-DD`，空串看最新一天，历史日期需 DuckDB |
+| `ListTrendRepos(source, date, keyword, sortBy, order, onlyNew)` | 榜单查询；`date` 为 `YYYY-MM-DD`，空串看最新一天，历史日期查 SQLite 快照 |
 | `GetTrendCalendar(source)` | 某榜每天的快照日期与条数，供日历区分有榜单的日期 |
 | `GetTrendRepoDetail(repo)` | 单仓库跨榜详情 |
 | `RefreshTrendData()` | 重新加载本地快照 |
@@ -333,8 +330,11 @@ db:
 
 ## 九、已知约束（续）
 
-- 所有数据库文件统一放在 `./data` 目录：SQLite 单库 `data/workbench.db` 承载
-  AI 设置/密钥、日记本、TODO、收藏；DuckDB `data/trendshift.duckdb` 引擎不同，单独文件。
-  首次启动会自动合并旧版散落在根目录的 `workbench*.db`，旧文件原地保留作为备份。
-- TrendShift 模块的榜单库（DuckDB）与 JSON 兜底快照默认都落在 `./data/` 下；
-  DuckDB 不可用时自动回退 JSON，文件缺失不阻断启动，界面显示空状态并给出提示。
+- 所有数据统一放在 `./data` 目录的**工作台库** `data/workbench.db`（单个 SQLite 文件）：
+  业务数据（AI 设置/密钥、日记本、TODO、收藏）与榜单数据（快照、仓库画像、中文解读）
+  共用同一个库与同一条连接。首次启动会自动合并旧版散落在根目录的 `workbench*.db`，
+  旧文件原地保留作为备份。
+- 榜单数据没有 JSON 兜底快照：工作台库不可写或表结构初始化失败时，榜单功能不可用，
+  界面显示空状态并给出提示，但不会阻断应用启动。历史上下文需要连续采集多天才有意义。
+- 旧版 `data/trendshift.duckdb` 仅保留作冷备份，应用不再读取；迁移方式见
+  [ADR-0001](./docs/adr/0001-remove-duckdb.md)。

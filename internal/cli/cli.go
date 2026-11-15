@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,7 +23,6 @@ import (
 
 	"workbench/internal/app"
 	"workbench/internal/config"
-	"workbench/internal/duckdb"
 	"workbench/internal/favorites"
 	"workbench/internal/gpu"
 	"workbench/internal/logging"
@@ -32,6 +32,7 @@ import (
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/tray"
+	"workbench/internal/trendstore"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 	"workbench/internal/web"
@@ -134,35 +135,38 @@ func run(_ context.Context, f *flags) error {
 	// 业务模块挂载点
 	// ---------------------------------------------------------------------
 
-	// 统一数据目录：SQLite 与 DuckDB 默认都落在 ./data，先确保存在
-	// （两者都不会自动创建父目录；显式配置的绝对路径目录也一并兜底）。
-	for _, p := range []string{cfg.ResolveSQLitePath(), cfg.ResolveDuckDBPath()} {
-		if dir := filepath.Dir(p); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				logger.Warn().Str("dir", dir).Err(err).Msg("创建数据目录失败")
-			}
+	// 工作台库：settings / secrets / journal / todos / favorites / 榜单
+	// 全部落在同一个 data/workbench.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
+	// 打开失败不阻断启动，降级为 nil：AI 配置回退只读 config.yaml，榜单功能显示明确错误。
+	// 连接生命周期由 store 拥有，app.Shutdown 统一关闭。
+	dbPath := cfg.ResolveSQLitePath()
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			logger.Warn().Str("dir", dir).Err(err).Msg("创建数据目录失败")
 		}
 	}
-
-	// DuckDB 榜单库是唯一数据源：打不开就直接终止启动，不带空榜单运行。
-	// 常见原因：未用 -tags duckdb 构建、分发时漏带 duckdb.dll、
-	// 库路径不可写、或库文件被另一个 workbench 实例独占。
-	duckDBPath := cfg.ResolveDuckDBPath()
-	duckDB, err := duckdb.Open(duckDBPath)
-	if err != nil && !bindingMode {
-		// GUI 子系统下 stderr 无人接收，先把原因落进 workbench.log 再退出。
-		logger.Error().Str("path", duckDBPath).Err(err).
-			Msg("DuckDB 榜单库不可用，应用终止：请用 -tags duckdb 构建，确认 duckdb.dll 已随程序分发，且库文件未被其它实例独占")
-		return fmt.Errorf("DuckDB 榜单库不可用（%s）：%w", duckDBPath, err)
-	}
+	st, err := store.Open(dbPath, store.DefaultKeyProvider)
 	if err != nil {
-		// 仅绑定生成模式会走到这里：不需要真实数据，继续装配即可。
-		logger.Warn().Str("path", duckDBPath).Err(err).Msg("绑定生成模式：跳过 DuckDB 检查")
+		logger.Warn().
+			Str("path", dbPath).
+			Err(err).
+			Msg("工作台库打开失败，AI 配置回退 config.yaml（TODO / 收藏 / 榜单功能不可用）")
+		st = nil
 	} else {
-		logger.Info().Str("path", duckDBPath).Msg("DuckDB 库已就绪")
+		logger.Info().Str("path", dbPath).Msg("工作台库已就绪")
 	}
 
-	trendSvc := trendshift.New(duckDB)
+	// 工作台库（snapshots / repo_profiles）与业务表共用同一个 SQLite 库：
+	// 在共享连接上初始化榜单表结构，使采集与读取都能落在该库。
+	var trendShared *sql.DB
+	if st != nil {
+		if err := trendstore.InitSchema(st.DB()); err != nil {
+			logger.Warn().Err(err).Msg("初始化工作台库表结构失败，榜单功能将不可用")
+		}
+		trendShared = st.DB()
+	}
+
+	trendSvc := trendshift.New(trendShared)
 	// 本模块自带分组节点，挂到根（parentID 为空）；若只想挂到已有分组，
 	// 把 parentID 换成目标分组 ID、并改为传 trendshift.PageNodes() 即可。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {
@@ -171,7 +175,6 @@ func run(_ context.Context, f *flags) error {
 	if err := trendSvc.Err(); err != nil {
 		// 库已打开但暂无数据（如首次安装）不阻断启动，用户可点「更新数据」采集。
 		logger.Warn().
-			Str("path", duckDBPath).
 			Err(err).
 			Msg("TrendShift 榜单尚未加载，榜单页面将显示为空")
 	} else {
@@ -206,22 +209,6 @@ func run(_ context.Context, f *flags) error {
 	// 这里在全部挂载完成后再把系统管理移到最末，保证它始终位于左侧导航最下方。
 	navSvc.MoveToEnd("group.system")
 
-	// 统一 SQLite 库：settings / secrets / journal / todos / favorites 全部落在
-	// 同一个 data/workbench.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
-	// 打开失败不阻断启动，降级为 nil：AI 配置回退只读 config.yaml。
-	// 连接生命周期由 store 拥有，app.Shutdown 统一关闭。
-	dbPath := cfg.ResolveSQLitePath()
-	st, err := store.Open(dbPath, store.DefaultKeyProvider)
-	if err != nil {
-		logger.Warn().
-			Str("path", dbPath).
-			Err(err).
-			Msg("统一 SQLite 库打开失败，AI 配置回退 config.yaml（TODO / 收藏功能不可用）")
-		st = nil
-	} else {
-		logger.Info().Str("path", dbPath).Msg("统一 SQLite 库已就绪")
-	}
-
 	// TODO 与收藏复用同一个共享连接，只各自建表，不再打开 -todo / -favorites 独立文件。
 	var todoSvc *todo.Service
 	var favSvc *favorites.Service
@@ -240,7 +227,7 @@ func run(_ context.Context, f *flags) error {
 			favSvc = nil
 		}
 
-		// 首次启动把旧版三个分散库的数据合并进统一库（旧文件原地保留备份）。
+		// 首次启动把旧版三个分散库的数据合并进工作台库（旧文件原地保留备份）。
 		// 放在三套表都建好之后执行，确保 todos / favorites 目标表存在。
 		rep, migErr := st.MigrateLegacy(store.LegacyPaths(dbPath))
 		if migErr != nil {
@@ -249,7 +236,7 @@ func run(_ context.Context, f *flags) error {
 			logger.Info().
 				Strs("from", rep.Migrated).
 				Int64("rows", rep.Copied).
-				Msg("旧版分散库数据已合并进统一库")
+				Msg("旧版分散库数据已合并进工作台库")
 		}
 		if len(rep.Warnings) > 0 {
 			logger.Warn().Strs("warnings", rep.Warnings).Msg("迁移存在跳过项")

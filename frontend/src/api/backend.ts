@@ -162,7 +162,7 @@ export async function fetchTrendMeta(): Promise<TrendMeta> {
  * 按条件查询某个榜单的仓库列表。
  *
  * opt.date 传 YYYY-MM-DD 时查看该日历史快照；留空则看最新一天。
- * 所有数据（含历史）都来自 DuckDB。
+ * 所有数据（含历史）都来自工作台库。
  */
 export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListResult> {
   const raw = await ListTrendRepos(
@@ -179,7 +179,7 @@ export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListRe
 /**
  * 读取某榜每天的快照情况（升序），用于日历区分「有榜单 / 无数据」的日期。
  *
- * 日期与条数来自 DuckDB 的 snapshots 表，返回完整历史。
+ * 日期与条数来自工作台库的 snapshots 表，返回完整历史。
  */
 export async function fetchTrendCalendar(source: string): Promise<TrendCalendarDay[]> {
   const raw = await GetTrendCalendar(source)

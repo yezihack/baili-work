@@ -49,7 +49,7 @@ type App struct {
 	// names 进程中文标注解析器：内置字典 + 本地缓存 + 后台 AI 批量补全。
 	// 与 procs 解耦，AI 请求失败不会影响进程占用采集。
 	names *processNameResolver
-	// store 统一 SQLite 库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
+	// store 工作台库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
 	// 为 nil 时 AI 配置降级为只读配置文件，TODO / 收藏同样不可用。
 	store *store.Store
 	// todo 个人 TODO 服务，复用 store 的共享连接。为 nil 时 TODO 功能不可用。
@@ -199,15 +199,15 @@ func (a *App) Shutdown(ctx context.Context) {
 			a.log.Warn().Err(err).Msg("关闭收藏服务失败")
 		}
 	}
-	// 关闭统一 SQLite 库（共享连接的唯一拥有者，必须最后关）
+	// 关闭工作台库（共享连接的唯一拥有者，必须最后关）
 	if a.store != nil {
 		if err := a.store.Close(); err != nil {
-			a.log.Warn().Err(err).Msg("关闭统一 SQLite 库失败")
+			a.log.Warn().Err(err).Msg("关闭工作台库失败")
 		}
 	}
-	// 关闭 DuckDB 连接（若启用）；内部对未启用构建/未打开连接安全空操作
+	// 关闭工作台库连接（Service.Close 为空操作；实际连接由工作台库 store 拥有）
 	if err := a.ts.Close(); err != nil {
-		a.log.Warn().Err(err).Msg("关闭 DuckDB 连接失败")
+		a.log.Warn().Err(err).Msg("关闭工作台库连接失败")
 	}
 	a.log.Info().Msg("工作台正在退出")
 }
@@ -349,7 +349,7 @@ func (a *App) GetTrendShiftMeta() trendshift.Meta {
 // ListTrendRepos 按条件查询某个榜单的仓库列表。
 //
 // source 取值：daily / weekly / monthly / yearly / live-mentions / github-trending
-// date   取值：YYYY-MM-DD，空串表示最新一天；历史日期需 DuckDB 支持
+// date   取值：YYYY-MM-DD，空串表示最新一天；历史日期需工作台库支持
 // sortBy 取值：rank / repo / stars / stars_gained / score / language / times_listed
 // order  取值：asc / desc
 func (a *App) ListTrendRepos(source string, date string, keyword string, sortBy string, order string, onlyNew bool) (*trendshift.ListResult, error) {
@@ -375,7 +375,7 @@ func (a *App) ListTrendRepos(source string, date string, keyword string, sortBy 
 
 // GetTrendCalendar 返回某榜每天是否有快照及当天条数（升序），供前端日历高亮。
 //
-// 日期与条数全部来自 DuckDB 的 snapshots 表。
+// 日期与条数全部来自工作台库的 snapshots 表。
 func (a *App) GetTrendCalendar(source string) ([]trendshift.CalendarDay, error) {
 	days, err := a.ts.CalendarDays(source)
 	if err != nil {
@@ -395,7 +395,7 @@ func (a *App) GetTrendRepoDetail(repo string) (*trendshift.RepoDetail, error) {
 	return detail, nil
 }
 
-// RefreshTrendData 从 DuckDB 重新加载本地数据。
+// RefreshTrendData 从工作台库重新加载本地数据。
 //
 // 注意：这里只重读本地数据，不触发网络抓取——抓取由 UpdateTrendData 负责。
 func (a *App) RefreshTrendData() (trendshift.Meta, error) {
@@ -403,14 +403,14 @@ func (a *App) RefreshTrendData() (trendshift.Meta, error) {
 		a.log.Warn().Err(err).Msg("重新加载 TrendShift 榜单失败")
 		return a.ts.Meta(), err
 	}
-	a.log.Info().Msg("TrendShift 榜单已从 DuckDB 重新加载")
+	a.log.Info().Msg("TrendShift 榜单已从工作台库重新加载")
 	return a.ts.Meta(), nil
 }
 
-// UpdateTrendData 重新采集榜单数据并写入 DuckDB，然后重新加载。
+// UpdateTrendData 重新采集榜单数据并写入工作台库，然后重新加载。
 //
 // 这是「点击更新 / 自动更新」的核心：Go 直接抓取 trendshift.io 的六个榜、
-// 写入 DuckDB、刷新内存模型。全程不依赖外部 Python 进程，也不再写 JSON 快照。
+// 写入工作台库、刷新内存模型。全程不依赖外部 Python 进程，也不再写 JSON 快照。
 // 返回采集摘要与最新元信息供前端展示。
 func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -448,7 +448,7 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 // ListFavorites 返回全部收藏（按收藏时间倒序）。
 //
 // 顺带做一次「解读补齐」：早期版本收藏抓拍丢了中文解读字段，或用户先收藏、
-// 之后才生成解读，这类记录在收藏页只剩英文原文。这里按 repo 从 DuckDB 的
+// 之后才生成解读，这类记录在收藏页只剩英文原文。这里按 repo 从工作台库的
 // repo_profiles（唯一真相源）把空列补上并回写收藏表（只补空列），
 // 下次读取即可直接命中，无需重新收藏。
 // 补齐失败只记日志，不影响收藏列表本身。
@@ -955,16 +955,16 @@ type AIInterpretResult struct {
 // AIInterpretRepo 对榜单中的某个仓库生成中文解读。
 //
 // 生成成功后写入两处：
-//   - DuckDB 的 repo_profiles 表（唯一真相源，与仓库名同一行；写入失败即报错）；
+//   - 工作台库的 repo_profiles 表（唯一真相源，与仓库名同一行；写入失败即报错）；
 //   - 若该仓库已被收藏，把解读补进收藏记录（best-effort，只补空列）。
 //
-// 未启用 DuckDB 的默认构建无法持久化解读，这里在调用模型之前就明确报错，
+// 工作台库不可用时无法持久化解读，这里在调用模型之前就明确报错，
 // 不再静默写任何 JSON 文件、也不假装成功。
 //
 // 模型原始全文只在返回的 Text 里给弹窗展示，不落盘、不入库。
 func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (AIInterpretResult, error) {
 	if a.ts == nil || !a.ts.ProfileZHReady() {
-		return AIInterpretResult{}, fmt.Errorf("未启用 DuckDB，中文解读无法保存（请用 -tags duckdb 构建，或检查 DuckDB 库路径是否可写）")
+		return AIInterpretResult{}, fmt.Errorf("榜单数据不可用，中文解读无法保存（请检查工作台库路径是否可写）")
 	}
 	client, err := a.aiClient()
 	if err != nil {
@@ -980,7 +980,7 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	}
 
 	if err := a.ts.SetProfileZH(repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
-		a.log.Warn().Str("repo", repo).Err(err).Msg("写入 DuckDB 画像失败")
+		a.log.Warn().Str("repo", repo).Err(err).Msg("写入工作台库画像失败")
 		return AIInterpretResult{}, fmt.Errorf("保存中文解读到 repo_profiles 失败：%w", err)
 	}
 	a.syncFavoriteInterpretation(repo, interp.DescriptionZh, interp.ProblemSolvedZh)
@@ -1024,7 +1024,7 @@ type FillInterpretResult struct {
 // limit 为本次最多处理的仓库数（<=0 时按默认 20 条）。
 // 单个仓库失败不影响其余仓库，失败原因记入 Errors。
 //
-// 解读只持久化在 DuckDB 的 repo_profiles；写入失败即计入 Failed，
+// 解读只持久化在工作台库的 repo_profiles；写入失败即计入 Failed，
 // 不再有 JSON 文件可兜底。已收藏的同一仓库会顺带补空列，
 // 让「先收藏后解读」也能显示中文解读。
 func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error) {
@@ -1033,7 +1033,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 		limit = 20
 	}
 	if a.ts == nil || !a.ts.ProfileZHReady() {
-		return res, fmt.Errorf("未启用 DuckDB，中文解读无法保存（请用 -tags duckdb 构建，或检查 DuckDB 库路径是否可写）")
+		return res, fmt.Errorf("榜单数据不可用，中文解读无法保存（请检查工作台库路径是否可写）")
 	}
 
 	client, err := a.aiClient()
@@ -1070,7 +1070,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 		if err := a.ts.SetProfileZH(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh); err != nil {
 			res.Failed++
 			res.Errors[p.Repo] = "保存解读失败：" + err.Error()
-			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("写入 DuckDB 画像失败")
+			a.log.Warn().Str("repo", p.Repo).Err(err).Msg("写入工作台库画像失败")
 			continue
 		}
 		a.syncFavoriteInterpretation(p.Repo, interp.DescriptionZh, interp.ProblemSolvedZh)

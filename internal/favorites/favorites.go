@@ -1,13 +1,13 @@
 // Package favorites 提供「收藏」仓库的本地持久化能力。
 //
-// 设计要点（与 internal/todo 同构，共用统一 SQLite 库）：
+// 设计要点（与 internal/todo 同构，共用工作台库）：
 //   - 身份 = repo 名（owner/name），与来自哪个榜单无关（同仓只存一条）；
 //   - 纯快照语义：收藏时抓拍一份展示字段（repo_url / 语言 / 描述 / 解决了什么 / 标签 / 星标），
 //     即使该仓库日后跌出所有榜单，收藏卡片仍可完整渲染，不回查榜单实时数据；
 //     唯一例外是中文解读两列，允许在解读生成后由 FillInterpretation 补空（不覆盖、不回查榜单）；
 //   - 可附加用户自由备注 note，单独提供 SetNote 编辑，避免改备注时覆盖展示快照。
 //
-// 统一库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（data/workbench.db），
+// 工作台库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（data/workbench.db），
 // 本包只建 favorites 表，不再单独打开 workbench-favorites.db。
 package favorites
 
@@ -81,7 +81,7 @@ type Input struct {
 
 // Service 封装收藏的 SQLite 存储与全部读写逻辑。
 //
-// 统一库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
+// 工作台库模式下通过 NewWithDB 复用 store 的共享连接（ownsDB=false，不负责关闭）；
 // New(path) 仅供单测 / 独立使用，此时 Service 拥有并关闭自己的连接。
 type Service struct {
 	db     *sql.DB
@@ -89,7 +89,7 @@ type Service struct {
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
-// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用统一库连接。
+// 仅用于单测或独立运行；应用装配请用 NewWithDB 复用工作台库连接。
 func New(path string) (*Service, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -103,7 +103,7 @@ func New(path string) (*Service, error) {
 	return s, nil
 }
 
-// NewWithDB 复用已有的共享连接（统一库 data/workbench.db），只初始化收藏表结构，
+// NewWithDB 复用已有的共享连接（工作台库 data/workbench.db），只初始化收藏表结构，
 // 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
 func NewWithDB(db *sql.DB) (*Service, error) {
 	if db == nil {

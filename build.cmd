@@ -1,6 +1,6 @@
 @echo off
 REM workbench one-click build entry (double-click).
-REM Delegates to dev.cmd / dev.ps1, which handles CGO + DuckDB DLL deployment.
+REM Delegates to dev.cmd / dev.ps1 (pure-Go build, no CGO / DuckDB dependency).
 REM
 REM Usage:
 REM   build.cmd         build only

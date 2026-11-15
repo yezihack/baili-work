@@ -1,6 +1,6 @@
 // Package todo 个人 TODO 领域包：任务与子任务的树形管理 + 完成度统计。
 //
-// 持久化使用 modernc.org/sqlite（纯 Go，无 CGO）。统一库模式下通过 NewWithDB
+// 持久化使用 modernc.org/sqlite（纯 Go，无 CGO）。工作台库模式下通过 NewWithDB
 // 复用 store 的共享 *sql.DB，New(path) 仅供单测独立使用。
 // 时间戳统一以「unix 秒」整型落库，避免不同 locale 下日期解析的歧义。
 package todo

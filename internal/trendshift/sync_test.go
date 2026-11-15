@@ -8,8 +8,8 @@ import (
 
 // TestToSnapshotRowsNullSemantics 验证空值转 NULL 而非空串。
 //
-// 这是必须的：DuckDB 对空串转 DATE/TIMESTAMP 会直接报
-// 「invalid date field format: ""」，空串会让整批写入失败。
+// 统一用 NULL 表达「无值」更干净：SQLite 的 DATE/TIMESTAMP 列虽能容忍空串，
+// 但 NULL 避免了 "invalid date" 之类的歧义，也让数组列与标量列语义统一。
 func TestToSnapshotRowsNullSemantics(t *testing.T) {
 	recs := []collector.RepoRecord{{
 		Source:       "daily",
@@ -94,30 +94,30 @@ func TestSnapshotDateFormat(t *testing.T) {
 	}
 }
 
-// TestSyncWithoutDuckDB 未连接 DuckDB 时应返回明确错误。
+// TestSyncWithoutTrendDB 未连接工作台库时应返回明确错误。
 //
 // 没有数据库就没有地方落历史数据，也不再退化为写 JSON 文件。
-func TestSyncWithoutDuckDB(t *testing.T) {
+func TestSyncWithoutTrendDB(t *testing.T) {
 	s := &Service{byID: map[string]*Board{}}
 	_, err := s.Sync(nil, nil)
 	if err == nil {
-		t.Fatal("未连接 DuckDB 时 Sync 应返回错误")
+		t.Fatal("未连接工作台库时 Sync 应返回错误")
 	}
-	if !contains(err.Error(), "DuckDB") {
-		t.Errorf("错误信息应提到 DuckDB，实际 %q", err.Error())
+	if !contains(err.Error(), "工作台库") {
+		t.Errorf("错误信息应提到工作台库，实际 %q", err.Error())
 	}
 }
 
-// TestUpdateWithoutDuckDBFails 无 DuckDB 时「更新数据」必须明确失败，
+// TestUpdateWithoutTrendDBFails 无工作台库时「更新数据」必须明确失败，
 // 不再偷偷降级成写文件；cli 启动阶段本就会拒绝这种构建。
-func TestUpdateWithoutDuckDBFails(t *testing.T) {
+func TestUpdateWithoutTrendDBFails(t *testing.T) {
 	s := &Service{byID: map[string]*Board{}}
 	res := s.Update(nil)
 	if res.Success || res.Error == "" {
-		t.Fatalf("未连接 DuckDB 时 Update 应明确失败，实际 %+v", res)
+		t.Fatalf("未连接工作台库时 Update 应明确失败，实际 %+v", res)
 	}
-	if !contains(res.Error, "DuckDB") {
-		t.Errorf("错误信息应提到 DuckDB，实际 %q", res.Error)
+	if !contains(res.Error, "工作台库") {
+		t.Errorf("错误信息应提到工作台库，实际 %q", res.Error)
 	}
 }
 
