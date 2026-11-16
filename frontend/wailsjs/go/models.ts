@@ -112,6 +112,42 @@ export namespace app {
 	        this.message = source["message"];
 	    }
 	}
+	export class AppInfo {
+	    appName: string;
+	    appTitle: string;
+	    version: string;
+	    commit: string;
+	    buildTime: string;
+	    goVersion: string;
+	    osVersion: string;
+	    arch: string;
+	    debug: boolean;
+	    executablePath: string;
+	    databasePath: string;
+	    logPath: string;
+	    configPath: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AppInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.appName = source["appName"];
+	        this.appTitle = source["appTitle"];
+	        this.version = source["version"];
+	        this.commit = source["commit"];
+	        this.buildTime = source["buildTime"];
+	        this.goVersion = source["goVersion"];
+	        this.osVersion = source["osVersion"];
+	        this.arch = source["arch"];
+	        this.debug = source["debug"];
+	        this.executablePath = source["executablePath"];
+	        this.databasePath = source["databasePath"];
+	        this.logPath = source["logPath"];
+	        this.configPath = source["configPath"];
+	    }
+	}
 	export class ResourceBarSettings {
 	    showCpu: boolean;
 	    showMemory: boolean;
@@ -241,6 +277,58 @@ export namespace app {
 		    }
 		    return a;
 		}
+	}
+	export class DashboardSelf {
+	    available: boolean;
+	    message: string;
+	    name: string;
+	    pid: number;
+	    processCount: number;
+	    threadCount: number;
+	    cpuPercent: number;
+	    memoryBytes: number;
+	    privateBytes: number;
+	    memoryPercent: number;
+	    totalMemoryBytes: number;
+	    gpuAvailable: boolean;
+	    gpuPercent: number;
+	    dedicatedUsedBytes: number;
+	    dedicatedTotalBytes: number;
+	    vramPercent: number;
+	    goroutines: number;
+	    gomaxprocs: number;
+	    heapAllocMB: number;
+	    uptimeSec: number;
+	    warming: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardSelf(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.name = source["name"];
+	        this.pid = source["pid"];
+	        this.processCount = source["processCount"];
+	        this.threadCount = source["threadCount"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.privateBytes = source["privateBytes"];
+	        this.memoryPercent = source["memoryPercent"];
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.gpuAvailable = source["gpuAvailable"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.vramPercent = source["vramPercent"];
+	        this.goroutines = source["goroutines"];
+	        this.gomaxprocs = source["gomaxprocs"];
+	        this.heapAllocMB = source["heapAllocMB"];
+	        this.uptimeSec = source["uptimeSec"];
+	        this.warming = source["warming"];
+	    }
 	}
 	export class DashboardResources {
 	    available: boolean;
@@ -637,6 +725,7 @@ export namespace app {
 	    ports: DashboardPorts;
 	    gpu: DashboardGPU;
 	    resources: DashboardResources;
+	    self: DashboardSelf;
 	    warnings: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -651,6 +740,7 @@ export namespace app {
 	        this.ports = this.convertValues(source["ports"], DashboardPorts);
 	        this.gpu = this.convertValues(source["gpu"], DashboardGPU);
 	        this.resources = this.convertValues(source["resources"], DashboardResources);
+	        this.self = this.convertValues(source["self"], DashboardSelf);
 	        this.warnings = source["warnings"];
 	    }
 	
@@ -672,6 +762,7 @@ export namespace app {
 		    return a;
 		}
 	}
+	
 	
 	
 	

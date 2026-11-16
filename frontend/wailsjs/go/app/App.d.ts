@@ -28,6 +28,8 @@ export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;
 
 export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 
+export function GetAppInfo():Promise<app.AppInfo>;
+
 export function GetBootstrap():Promise<app.Bootstrap>;
 
 export function GetDashboard():Promise<app.Dashboard>;
@@ -69,6 +71,8 @@ export function LogMessage(arg1:string,arg2:string):Promise<void>;
 export function MinimizeToTray():Promise<void>;
 
 export function NotImplemented(arg1:string):Promise<string>;
+
+export function OpenAppPath(arg1:string):Promise<void>;
 
 export function OpenExternalLink(arg1:string):Promise<void>;
 

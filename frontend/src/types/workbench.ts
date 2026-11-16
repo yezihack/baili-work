@@ -40,6 +40,32 @@ export interface RuntimeInfo {
   debug: boolean
 }
 
+/** 「关于」页可定位的路径类型（对应 internal/app.OpenAppPath 的白名单） */
+export type AppPathKey = 'database' | 'log' | 'config' | 'executable'
+
+/** 「关于」页应用信息（对应 internal/app.AppInfo） */
+export interface AppInfo {
+  appName: string
+  appTitle: string
+  version: string
+  commit: string
+  buildTime: string
+  goVersion: string
+  /** 操作系统版本，例如 "Windows 11 专业版 24H2 (26100.2314)" */
+  osVersion: string
+  /** 处理器架构，例如 "amd64" */
+  arch: string
+  debug: boolean
+  /** 当前运行的二进制绝对路径 */
+  executablePath: string
+  /** 工作台库（业务数据 + 榜单数据）绝对路径 */
+  databasePath: string
+  /** 运行日志文件绝对路径 */
+  logPath: string
+  /** 实际加载的配置文件；空串表示全部使用内置默认值 */
+  configPath: string
+}
+
 /** 界面偏好（对应 internal/app.UIPreferences） */
 export interface UIPreferences {
   sidebarWidth: number

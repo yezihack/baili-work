@@ -5,7 +5,7 @@
  * 调试界面样式）。真正运行时一律以 Go 侧 internal/navigation 返回的导航树为准，
  * 本文件不参与正常业务流程。
  */
-import type { Bootstrap, MenuNode } from '@/types/workbench'
+import type { AppInfo, Bootstrap, MenuNode } from '@/types/workbench'
 
 export const PREVIEW_MENU: MenuNode[] = [
   {
@@ -153,4 +153,26 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
     theme: 'system',
   },
   menu: PREVIEW_MENU,
+}
+
+/**
+ * 「关于」页的预览数据。
+ *
+ * 浏览器预览没有真实后端，这里保留全部字段维度（含各文件落点），
+ * 让页面结构与真实环境一致，走查与截图时不出现空行。
+ */
+export const PREVIEW_APP_INFO: AppInfo = {
+  appName: 'workbench',
+  appTitle: '百里觅码工作台',
+  version: '0.1.0',
+  commit: 'preview',
+  buildTime: 'unknown',
+  goVersion: 'go1.26.0',
+  osVersion: 'Windows 11 专业版 24H2 (26100.2314)',
+  arch: 'amd64',
+  debug: true,
+  executablePath: 'C:\\workbench\\build\\bin\\Baili-work.exe',
+  databasePath: 'C:\\workbench\\data\\workbench.db',
+  logPath: 'C:\\Users\\demo\\AppData\\Local\\workbench\\logs\\workbench.log',
+  configPath: 'C:\\workbench\\configs\\config.yaml',
 }

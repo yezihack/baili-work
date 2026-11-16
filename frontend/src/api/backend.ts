@@ -9,6 +9,7 @@
  */
 import {
   DescribePage,
+  GetAppInfo,
   GetBootstrap,
   GetMenuTree,
   GetProcessMonitor,
@@ -19,6 +20,7 @@ import {
   ListListeningPorts,
   ListTrendRepos,
   LogMessage,
+  OpenAppPath,
   OpenExternalLink,
   RefreshTrendData,
   UpdateTrendData,
@@ -61,9 +63,13 @@ import {
   SetTheme as SetThemeRaw,
 } from '../../wailsjs/go/app/App'
 
-import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
+
+import { PREVIEW_APP_INFO } from '@/api/preview'
 
 import type {
+  AppInfo,
+  AppPathKey,
   Bootstrap,
   MenuNode,
   PageDescriptor,
@@ -576,5 +582,46 @@ export async function GetTheme(): Promise<string> {
 /** 切换并持久化主题模式，同时令原生窗口标题栏/边框跟随 */
 export async function SetTheme(theme: string): Promise<void> {
   await SetThemeRaw(theme)
+}
+
+// ---------------------------------------------------------------------------
+// 关于 / 应用信息
+// ---------------------------------------------------------------------------
+
+/**
+ * 读取「关于」页的应用信息：版本、构建时间、系统版本，以及二进制、
+ * 工作台库、日志、配置文件的确切落点。
+ *
+ * 浏览器预览下没有 Go 后端，返回结构一致的演示数据，
+ * 让关于页脱离 Wails 也能完整渲染（用于界面调试与截图）。
+ */
+export async function fetchAppInfo(): Promise<AppInfo> {
+  if (!isWailsRuntime()) return PREVIEW_APP_INFO
+  const raw = await GetAppInfo()
+  return raw as unknown as AppInfo
+}
+
+/**
+ * 在系统文件管理器中定位「关于」页展示的某个路径。
+ *
+ * 只传 key，路径由后端按白名单重新解析，前端不回传路径字符串——
+ * 即使渲染层被注入，也打不开磁盘上的任意目录。
+ */
+export async function openAppPath(key: AppPathKey): Promise<void> {
+  await OpenAppPath(key)
+}
+
+/**
+ * 复制文本到系统剪贴板。
+ *
+ * Wails 运行时走 runtime.ClipboardSetText（不依赖浏览器剪贴板权限）；
+ * 浏览器预览退回 navigator.clipboard。
+ */
+export async function copyText(text: string): Promise<void> {
+  if (isWailsRuntime()) {
+    await ClipboardSetText(text)
+    return
+  }
+  await navigator.clipboard.writeText(text)
 }
 
