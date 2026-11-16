@@ -8,10 +8,11 @@
  *    数字 + 一条相对本榜榜首的细条，一眼能看出「这个项目今天涨得有多猛」；
  *  - 「解决了什么」不再用「圆角卡 + 左彩色边条」的通用做法，
  *    改成一条发丝分隔 + 小标签，信息还在，视觉噪音拿掉；
- *  - 收藏 / AI 解读 / 打开 收进右侧操作区，hover 或键盘聚焦时才现身，
- *    已收藏时星标常亮（状态本身要随时可读）；三枚图标同一网格、同一线重。
- *  - 「复制仓库地址」不放进操作区，而是贴在仓库名右侧：读名字时顺手复制，
- *    距离越近越顺手（图标本身仍由 hover / 聚焦唤醒）。
+ *  - 收藏 / AI 解读 / 打开 与「复制仓库地址」同处仓库名右侧，连成一簇：
+ *    这四个动作都是「看着这个名字时想做的事」，离名字越近越顺；
+ *    常态隐形，hover 或键盘聚焦时整簇一起现身，已收藏时星标常亮
+ *    （状态本身要随时可读）；四枚图标同一网格、同一线重。
+ *  - 右侧读数带因此只剩读数：名次之外的信息一眼可读，不再与按钮抢位置。
  */
 import { computed } from 'vue'
 
@@ -136,8 +137,38 @@ const metas = computed(() => {
             {{ item.repo }}
           </button>
 
-          <!-- 复制地址：紧跟仓库名，hover / 聚焦才现身 -->
-          <CopyRepoButton class="repocopy -ml-1" :url="repoUrl" />
+          <!-- 复制地址 + 三枚动作：紧跟仓库名，hover / 聚焦才现身 -->
+          <span class="opcluster -ml-1">
+            <CopyRepoButton class="repocopy" :url="repoUrl" />
+            <button
+              type="button"
+              class="act"
+              :class="fav ? 'act-on' : ''"
+              :title="fav ? '取消收藏' : '收藏'"
+              :aria-pressed="fav"
+              @click="emit('fav', item, $event)"
+            >
+              <FavoriteStar :on="fav" :size="13" />
+            </button>
+            <button
+              type="button"
+              class="act"
+              title="在 zread.ai 查看 AI 解读"
+              @click="emit('ai', item)"
+            >
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M11.4 3.2 C11.4 7.3 12.6 9.2 16.6 10.6 C12.6 12 11.4 13.9 11.4 18 C11.4 13.9 10.2 12 6.2 10.6 C10.2 9.2 11.4 7.3 11.4 3.2 Z"
+                />
+                <path d="M18.5 3.1 L19.1 4.7 L20.7 5.3 L19.1 5.9 L18.5 7.5 L17.9 5.9 L16.3 5.3 L17.9 4.7 Z" />
+              </svg>
+            </button>
+            <button type="button" class="act" title="在浏览器打开仓库" @click="emit('open', item)">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
+              </svg>
+            </button>
+          </span>
 
           <span v-if="item.language" class="lang">{{ item.language }}</span>
 
@@ -179,8 +210,8 @@ const metas = computed(() => {
         </div>
       </div>
 
-      <!-- 右侧：读数带 + 操作 -->
-      <div class="flex w-[112px] shrink-0 flex-col items-end gap-1.5 pt-0.5">
+      <!-- 右侧：只留读数带（动作已上移到仓库名旁） -->
+      <div class="flex w-[112px] shrink-0 flex-col items-end pt-0.5">
         <div
           class="w-full"
           :title="`${gainLabel} ${fmt(gainValue)}（榜首 ${fmt(props.maxGain)}）`"
@@ -201,32 +232,6 @@ const metas = computed(() => {
               :style="{ width: `${gainPct}%` }"
             />
           </div>
-        </div>
-
-        <div class="actions flex items-center gap-0.5">
-          <button
-            type="button"
-            class="act"
-            :class="fav ? 'act-on' : ''"
-            :title="fav ? '取消收藏' : '收藏'"
-            :aria-pressed="fav"
-            @click="emit('fav', item, $event)"
-          >
-            <FavoriteStar :on="fav" :size="15" />
-          </button>
-          <button type="button" class="act" title="在 zread.ai 查看 AI 解读" @click="emit('ai', item)">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M11.4 3.2 C11.4 7.3 12.6 9.2 16.6 10.6 C12.6 12 11.4 13.9 11.4 18 C11.4 13.9 10.2 12 6.2 10.6 C10.2 9.2 11.4 7.3 11.4 3.2 Z"
-              />
-              <path d="M18.5 3.1 L19.1 4.7 L20.7 5.3 L19.1 5.9 L18.5 7.5 L17.9 5.9 L16.3 5.3 L17.9 4.7 Z" />
-            </svg>
-          </button>
-          <button type="button" class="act" title="在浏览器打开仓库" @click="emit('open', item)">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
-            </svg>
-          </button>
         </div>
       </div>
     </div>
@@ -313,8 +318,9 @@ const metas = computed(() => {
   text-decoration-color: rgb(var(--ac-brand-500) / 0.5);
 }
 
-/* 复制按钮常驻 DOM 但隐形，鼠标进到这一行或键盘落焦时唤醒；
-   仓库名很长被省略号截断时也不影响它待在名字右侧可点 */
+/* 动作簇常驻 DOM 但隐形，鼠标进到这一行或键盘落焦时整簇唤醒
+   （子组件 CopyRepoButton 的根节点继承本组件的 scope，这条能命中它）；
+   仓库名很长被省略号截断时也不影响它们待在名字右侧可点 */
 .trow:hover .repocopy,
 .trow:focus-within .repocopy {
   opacity: 1;
@@ -410,16 +416,21 @@ const metas = computed(() => {
 
 /* 操作区不能整体透明：那样父级 opacity 会把「已收藏」的星标一起藏掉，
    非 hover 时状态就完全不可读。改成每枚按钮各自淡入、已收藏那枚常显。 */
-.actions {
-  display: flex;
+/* 动作簇：复制 + 收藏 + AI 解读 + 打开，四枚同一 18px 网格、同一 1.5 线重。
+   包成一组，只跟仓库名贴一次；组内 1px 间距让它们读起来是一簇而不是四个散件。 */
+.opcluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
 }
 
 .act {
   display: grid;
   place-items: center;
-  height: 22px;
-  width: 22px;
-  border-radius: 5px;
+  height: 18px;
+  width: 18px;
+  border-radius: 4px;
   color: var(--c-placeholder);
   opacity: 0;
   transition:
@@ -438,10 +449,10 @@ const metas = computed(() => {
   color: var(--c-text);
 }
 
-/* 三枚自绘图标共用 24 网格与 1.5 线重，端点圆角，线感一致 */
+/* 自绘图标共用 24 网格与 1.5 线重，端点圆角，与复制图标同源 */
 .ico {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
