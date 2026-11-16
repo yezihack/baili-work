@@ -137,7 +137,8 @@ function clampPct(v: number): number {
 // ---------------------------------------------------------------------------
 
 const intervalMs = ref(1000)
-const windowSec = ref(3600)
+/** 默认 15 分钟：打开抽屉先看一小段近期走势，需要更长可自行切换 */
+const windowSec = ref(900)
 const scope = ref<'proc' | 'device'>('proc')
 const points = ref<GpuMonitorPoint[]>([])
 const state = ref<GpuMonitorState | null>(null)

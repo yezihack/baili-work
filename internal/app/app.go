@@ -1424,7 +1424,7 @@ func (a *App) KillGpuProcess(pid int) (gpu.KillResult, error) {
 // 采样在 Go 侧后台 goroutine 里跑，切走选项卡 / 隐藏窗口时曲线不断档；
 // 同一 PID 重复调用（改采样间隔或有效区间）保留已采到的历史，换 PID 则归档
 // 旧会话。intervalMS 默认 1000（下限 1000、上限 60000），
-// windowSec 默认 3600（下限 60、上限 86400）。
+// windowSec 默认 900（下限 60、上限 86400）。
 func (a *App) SetGpuMonitor(pid int, intervalMS int, windowSec int) gpu.MonitorState {
 	if a.gpu == nil {
 		return gpu.MonitorState{Message: "GPU 服务未初始化"}

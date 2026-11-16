@@ -29,8 +29,11 @@ const (
 	// MonitorMaxIntervalMS 上限 60 秒。
 	MonitorMaxIntervalMS = 60000
 
-	// MonitorDefaultWindowSec 默认有效区间 1 小时。
-	MonitorDefaultWindowSec = 3600
+	// MonitorDefaultWindowSec 默认有效区间 15 分钟。
+	//
+	// GPU 页面本身的实时曲线只有 60 秒，进程监控的默认区间取 15 分钟：
+	// 打开抽屉就能看到「刚才是怎么变化的」，又不会因为点太密而糊成一片。
+	MonitorDefaultWindowSec = 900
 	// MonitorMinWindowSec 最小 1 分钟。
 	MonitorMinWindowSec = 60
 	// MonitorMaxWindowSec 最大 24 小时。
