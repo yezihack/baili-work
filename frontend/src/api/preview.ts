@@ -47,6 +47,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。',
       },
       {
+        id: 'page.todo.calendar',
+        label: '日历',
+        icon: 'Calendar',
+        kind: 'page',
+        viewKey: 'todo-calendar',
+        description: '月历概览：有截止日期的任务铺在对应日期上，未设日期的不显示。',
+      },
+      {
         id: 'page.todo.stats',
         label: '统计',
         icon: 'DataLine',

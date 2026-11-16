@@ -18,19 +18,34 @@ const (
 //	done    已完成
 //	dropped 已放弃：中途不做了，不再计入完成度与挂起天数，可恢复
 //	frozen  已冻结：挂起封存，语义同放弃但不表示「不做」，可恢复
+//	failed  已失败：开始计时后计划时间用完仍未完成，用户判定失败，可恢复
 //
-// 只有 todo / done 参与完成度分母；dropped / frozen 单独折叠展示。
+// 只有 todo / done 参与完成度分母；dropped / frozen / failed 单独折叠展示。
+//
+// 「进行中」不是独立状态：仍是 status=todo，靠 started_at > 0 标记（见 Task.StartedAt），
+// 这样所有既有的「在办」查询、完成度口径、封存级联都不用改。
 const (
 	StatusTodo    = "todo"
 	StatusDone    = "done"
 	StatusDropped = "dropped"
 	StatusFrozen  = "frozen"
+	StatusFailed  = "failed"
+)
+
+// 进行中会话的参数。
+const (
+	// DefaultFocusSec 没有截止时刻时，开始任务给的默认计划时长（25 分钟番茄钟）。
+	DefaultFocusSec = int64(25 * 60)
+	// MinFocusSec 计划时长下限：截止只剩几秒时也至少给 1 分钟，避免一按开始就「到点」。
+	MinFocusSec = int64(60)
+	// MaxFocusExtendSec 单次追加时长的上限，防止误输入把倒计时推到几天后。
+	MaxFocusExtendSec = int64(12 * 60 * 60)
 )
 
 // IsValidStatus 判断状态取值是否合法。
 func IsValidStatus(s string) bool {
 	switch s {
-	case StatusTodo, StatusDone, StatusDropped, StatusFrozen:
+	case StatusTodo, StatusDone, StatusDropped, StatusFrozen, StatusFailed:
 		return true
 	}
 	return false
@@ -38,7 +53,7 @@ func IsValidStatus(s string) bool {
 
 // IsClosedStatus 判断是否为「不参与完成度」的封存类状态。
 func IsClosedStatus(s string) bool {
-	return s == StatusDropped || s == StatusFrozen
+	return s == StatusDropped || s == StatusFrozen || s == StatusFailed
 }
 
 // Task 单条待办。parent_id 为 0 表示根任务；子任务通过 parent_id 指向父任务形成树。
@@ -47,7 +62,7 @@ type Task struct {
 	ParentID  int64  `json:"parentId"`
 	Title     string `json:"title"`
 	Done      bool   `json:"done"`      // 由 Status 派生（status == done），保留以兼容前端既有渲染
-	Status    string `json:"status"`    // todo / done / dropped / frozen
+	Status    string `json:"status"`    // todo / done / dropped / frozen / failed
 	CreatedAt int64  `json:"createdAt"` // unix 秒
 	DoneAt    int64  `json:"doneAt"`    // unix 秒；0 表示未完成
 	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
@@ -56,6 +71,25 @@ type Task struct {
 	Priority  int    `json:"priority"`  // 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期
 	DroppedAt int64  `json:"droppedAt"` // 放弃时刻（unix 秒）；0 表示未放弃
 	FrozenAt  int64  `json:"frozenAt"`  // 冻结时刻（unix 秒）；0 表示未冻结
+	FailedAt  int64  `json:"failedAt"`  // 失败时刻（unix 秒）；0 表示未失败
+
+	// StartedAt / FocusSec 描述「进行中」会话：开始计时的时刻与本次计划总时长（秒）。
+	// StartedAt == 0 表示没在计时；进度与倒计时都由这两个值算，改截止日期不会打断已开始的会话。
+	StartedAt int64 `json:"startedAt"`
+	FocusSec  int64 `json:"focusSec"`
+}
+
+// Running 判断任务是否处于「进行中」（未完成且已开始计时）。
+func (t Task) Running() bool {
+	return t.StartedAt > 0 && t.Status == StatusTodo
+}
+
+// FocusExpiredAt 返回本次会话的到点时刻（unix 秒）；没在计时返回 0。
+func (t Task) FocusExpiredAt() int64 {
+	if !t.Running() || t.FocusSec <= 0 {
+		return 0
+	}
+	return t.StartedAt + t.FocusSec
 }
 
 // TaskNode 树形节点，前端递归渲染。
@@ -86,6 +120,8 @@ type Stats struct {
 	Unfinished          int          `json:"unfinished"`          // 未完成数（status=todo）
 	Dropped             int          `json:"dropped"`             // 已放弃数（不计入完成度）
 	Frozen              int          `json:"frozen"`              // 已冻结数（不计入完成度）
+	Failed              int          `json:"failed"`              // 已失败数（不计入完成度）
+	Running             int          `json:"running"`             // 进行中数（status=todo 且已开始计时）
 	CompletedYesterday  int          `json:"completedYesterday"`  // 昨日完成
 	CompletedLast7Days  int          `json:"completedLast7Days"`  // 近 7 天完成
 	CreatedLast7Days    int          `json:"createdLast7Days"`    // 近 7 天新建
@@ -105,6 +141,7 @@ type ListOptions struct {
 	HasDue     bool   `json:"has_due"`     // 仅设置了截止日期的任务
 	DueBefore  int64  `json:"due_before"`  // >0 时只取 due_at < 该时刻
 	DueAfter   int64  `json:"due_after"`   // >0 时只取 due_at > 该时刻
+	RunningOnly bool  `json:"running_only"` // 仅「进行中」（未完成且已开始计时）
 }
 
 // ReorderItem 一次拖拽后单条任务的新位置。前端提交受影响兄弟组的全量顺序，

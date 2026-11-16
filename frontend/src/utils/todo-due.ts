@@ -1,50 +1,68 @@
 /**
- * 截止时间的「档位」定义。
+ * 截止日期的「快捷档位」与日期换算。
  *
- * 原实现用日期选择器弹日历、精确到分钟；日常使用里绝大多数场景只是「几天内做完」，
- * 所以改为一排可直接点击的档位：点一下即写入 dueAt = 当前时刻 + N 天，
- * 不再需要打开日历、也不再弹二次确认。
+ * 日常使用里 90% 的截止就是「今天 / 明天 / 后天」这几档，所以给一排可直接点的
+ * 胶囊按钮，点一下即写入，不弹日历、不二次确认；确实要挑具体某天才展开日历。
  *
- * 语义注意：档位是「从点击时刻起算的滚动时长」，不是自然日边界。
- * 因此「1天内」= 现在 + 24 小时，而不是今天 23:59。
+ * 语义：档位按**自然日边界**算，取当天 23:59:59。
+ * 「今天」= 今晚 23:59 到期，而不是「现在 + 24 小时」——否则「今天」会比
+ * 「明天」晚同一时刻，两个按钮的差别说不清，也和列表的今日分桶口径对不上。
  */
-
-/** 一天对应的秒数 */
-export const DAY_SECONDS = 86400
 
 export interface DuePreset {
   /** 稳定标识，用于高亮当前档位 */
   key: string
   /** 按钮文案 */
   label: string
-  /** 起算天数 */
+  /** 相对今天的天数偏移 */
   days: number
 }
 
-/** 五档截止时间，顺序即展示顺序 */
+/** 三档快捷截止，顺序即展示顺序 */
 export const DUE_PRESETS: DuePreset[] = [
-  { key: 'd1', label: '1天内', days: 1 },
-  { key: 'd2', label: '2天内', days: 2 },
-  { key: 'd3', label: '3天内', days: 3 },
-  { key: 'w1', label: '1周内', days: 7 },
-  { key: 'm1', label: '1个月内', days: 30 },
+  { key: 'today', label: '今天', days: 0 },
+  { key: 'tomorrow', label: '明天', days: 1 },
+  { key: 'dayAfter', label: '后天', days: 2 },
 ]
 
-/** 由档位天数算出 dueAt（unix 秒），以 nowMs 为起算基准 */
-export function dueAtFromPreset(days: number, nowMs: number = Date.now()): number {
-  return Math.floor(nowMs / 1000) + days * DAY_SECONDS
+/** 把某个日期压到当天 23:59:59，返回 unix 秒 */
+function endOfDay(d: Date): number {
+  const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 0)
+  return Math.floor(end.getTime() / 1000)
 }
 
 /**
- * 判断某个 dueAt 当前落在哪一档：取「剩余天数 ≤ 档位天数」的第一个档位。
- * 已过期或未设置返回 null，表示不点亮任何档位。
+ * 由「相对今天的天数」算出 dueAt（unix 秒），落在目标日 23:59:59。
+ * 用 setDate 而不是加减 86400 秒，跨月 / 跨年由 Date 自己处理。
  */
-export function presetOfRemaining(dueAt: number, nowMs: number = Date.now()): string | null {
-  if (!dueAt) return null
-  const remainDays = (dueAt - Math.floor(nowMs / 1000)) / DAY_SECONDS
-  if (remainDays <= 0) return null
+export function dueAtFromDayOffset(days: number, nowMs: number = Date.now()): number {
+  const d = new Date(nowMs)
+  d.setDate(d.getDate() + days)
+  return endOfDay(d)
+}
+
+/** 由具体年月日算出 dueAt（unix 秒），落在该日 23:59:59 */
+export function dueAtFromDate(year: number, month: number, day: number): number {
+  return endOfDay(new Date(year, month - 1, day))
+}
+
+/** 同一天的判定键（年月日压成一个整数），避开时区与字符串格式差异 */
+export function dayKeyOfDate(d: Date): number {
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
+}
+
+/**
+ * 判断某个 dueAt 落在哪一档（按自然日比较，不看时分）。
+ * 不是今天 / 明天 / 后天（含已过期、更远的日子、未设置）返回 null，
+ * 表示三个快捷按钮都不点亮。
+ */
+export function presetOfDueAt(dueAt: number, nowMs: number = Date.now()): string | null {
+  if (!dueAt || dueAt <= 0) return null
+  const target = dayKeyOfDate(new Date(dueAt * 1000))
   for (const p of DUE_PRESETS) {
-    if (remainDays <= p.days) return p.key
+    const d = new Date(nowMs)
+    d.setDate(d.getDate() + p.days)
+    if (dayKeyOfDate(d) === target) return p.key
   }
   return null
 }

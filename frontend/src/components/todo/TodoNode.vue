@@ -6,30 +6,45 @@
  * 悬停才浮出操作区（备注 / 加子任务 / 删除），保持列表静态时干净。
  *
  * 交互：
+ *   - 开始计时：标题右侧浮出「开始」，点了进入「进行中」，行下出现进度条；
+ *   - 加子任务：点「＋」后内联输入框自动获得焦点，用户不必再点一次；
+ *   - 截止日期：今天 / 明天 / 后天 一键落盘，「选择日期」再展开日历挑具体某天，
+ *     「没有日期」清空；
  *   - 勾选：对勾描边由短到长「画」出来，同时标题划线与位置一起过渡；
  *   - 拖拽：落点按节点高度上 / 中 / 下三段，分别表示插到前面 / 成为子任务 /
  *     插到后面；前两者画一条会展开的细指示线，中间态给虚线框 + 文字角标。
  *
  * 事件一律上抛给 TodoView，节点自身不碰数据。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { ElIcon } from 'element-plus'
 import {
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
   Calendar,
   CircleClose,
-  Close,
   Delete,
   EditPen,
   Memo,
   Plus,
   RefreshLeft,
   VideoPause,
+  VideoPlay,
 } from '@element-plus/icons-vue'
+import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
+import { useTodoFocusStore } from '@/stores/todo-focus'
 import type { TodoDragHint, TodoDropPosition, TodoStatus, TodoTaskNode } from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
-import { DUE_PRESETS, dueAtFromPreset, presetOfRemaining } from '@/utils/todo-due'
+import { focusProgress, focusRemainText } from '@/utils/todo-focus'
+import {
+  DUE_PRESETS,
+  dayKeyOfDate,
+  dueAtFromDate,
+  dueAtFromDayOffset,
+  presetOfDueAt,
+} from '@/utils/todo-due'
 import { priorityMeta } from '@/utils/todo-priority'
 import { splitTags } from '@/utils/todo-tags'
 
@@ -57,6 +72,8 @@ const emit = defineEmits<{
   (e: 'due', payload: { id: number; dueAt: number }): void
   (e: 'status', payload: { id: number; status: TodoStatus }): void
   (e: 'restore', id: number): void
+  (e: 'start-focus', id: number): void
+  (e: 'stop-focus', id: number): void
   (e: 'tag', tag: string): void
   (e: 'drag-start', id: number): void
   (e: 'drag-hint', payload: TodoDragHint): void
@@ -66,6 +83,7 @@ const emit = defineEmits<{
 
 const adding = ref(false)
 const subTitle = ref('')
+const subInputEl = ref<HTMLInputElement | null>(null)
 const editingNote = ref(false)
 const noteDraft = ref('')
 const noteExpanded = ref(false)
@@ -73,16 +91,36 @@ const noteExpanded = ref(false)
 const editingTitle = ref(false)
 const titleDraft = ref('')
 const editingDue = ref(false)
+const pickingDate = ref(false)
 const pulse = ref(false)
 
 /** 封存态：不参与完成度、不走进度倒计时，行上另给「恢复」入口 */
 const isClosed = computed(
-  () => props.node.status === 'dropped' || props.node.status === 'frozen',
+  () =>
+    props.node.status === 'dropped' ||
+    props.node.status === 'frozen' ||
+    props.node.status === 'failed',
 )
-const closedLabel = computed(() => (props.node.status === 'frozen' ? '已冻结' : '已放弃'))
-const closedAt = computed(() =>
-  props.node.status === 'frozen' ? props.node.frozenAt : props.node.droppedAt,
-)
+const closedLabel = computed(() => {
+  switch (props.node.status) {
+    case 'frozen':
+      return '已冻结'
+    case 'failed':
+      return '已失败'
+    default:
+      return '已放弃'
+  }
+})
+const closedAt = computed(() => {
+  switch (props.node.status) {
+    case 'frozen':
+      return props.node.frozenAt
+    case 'failed':
+      return props.node.failedAt
+    default:
+      return props.node.droppedAt
+  }
+})
 
 /** 标题里的 #标签 拆出来单独渲染成 chip，标题只留正文 */
 const parsedTitle = computed(() => splitTags(props.node.title))
@@ -114,9 +152,26 @@ const countdown = computed(() =>
   props.node.done || isClosed.value ? null : dueCountdown(props.node.dueAt, now.value),
 )
 
-/** 当前截止时间落在哪一档，用来点亮对应的档位按钮；已过期或超过 1 个月则不点亮 */
+/** 进行中会话的进度；没在计时时为 null（进度只在行内出现，不进 title 区）
+ *  优先取全局 store 的 1 秒进度（与左侧卡片同一份），store 还没加载到这条时按本地时钟兜底 */
+const focusStore = useTodoFocusStore()
+const focus = computed(() => {
+  if (isClosed.value) return null
+  return (
+    focusStore.sessionOf(props.node.id)?.progress ?? focusProgress(props.node, now.value)
+  )
+})
+const focusing = computed(() => focus.value !== null)
+/** 进行中的剩余时间，直接挂在徽章上（比百分比更让人有紧迫感） */
+const focusRemain = computed(() => (focus.value ? focusRemainText(focus.value.remainSec) : ''))
+
+/** 当前截止落在今天 / 明天 / 后天 中的哪一档；更远的日子或已过期都不点亮 */
 const activePreset = computed(() =>
-  isClosed.value ? null : presetOfRemaining(props.node.dueAt, now.value),
+  isClosed.value ? null : presetOfDueAt(props.node.dueAt, now.value),
+)
+/** 有截止但不属于三档快捷 —— 说明是翻日历挑的，点亮「选择日期」以示来源 */
+const dueFromCalendar = computed(
+  () => !isClosed.value && props.node.dueAt > 0 && activePreset.value === null,
 )
 const countdownClass = computed(() => {
   switch (countdown.value?.tone) {
@@ -146,6 +201,11 @@ function onToggle(): void {
 function startAdd(): void {
   adding.value = true
   subTitle.value = ''
+  // 展开后立刻把光标送进输入框：一次点击就能开始打字，省掉二次定位。
+  // 等 nextTick 是因为输入框此刻还没渲染出来，拿不到 DOM。
+  void nextTick(() => {
+    subInputEl.value?.focus()
+  })
 }
 
 function submitSub(): void {
@@ -183,18 +243,114 @@ function cancelTitle(): void {
 }
 
 function startEditDue(): void {
-  editingDue.value = !editingDue.value
+  if (editingDue.value) {
+    closeDuePanel()
+    return
+  }
+  editingDue.value = true
 }
 
-/** 点档位即提交：dueAt = 当前时刻 + N 天，面板随即收起，不弹日历也不二次确认 */
-function applyDuePreset(days: number): void {
-  emit('due', { id: props.node.id, dueAt: dueAtFromPreset(days) })
+/** 收起整个截止面板（日历一起收），Esc 与再次点入口都走这里 */
+function closeDuePanel(): void {
   editingDue.value = false
+  pickingDate.value = false
+}
+
+/** 点档位即提交：落到那一档的 23:59，面板随即收起，不弹日历也不二次确认 */
+function applyDuePreset(days: number): void {
+  emit('due', { id: props.node.id, dueAt: dueAtFromDayOffset(days) })
+  closeDuePanel()
 }
 
 function clearDue(): void {
   emit('due', { id: props.node.id, dueAt: 0 })
-  editingDue.value = false
+  closeDuePanel()
+}
+
+// ---------------------------------------------------------------------------
+// 日历：只挑具体某天，时分统一落在当天 23:59
+// ---------------------------------------------------------------------------
+interface CalCell {
+  /** 渲染用 key：年月日，跨月格子也不会重复 */
+  key: string
+  day: number
+  year: number
+  month: number
+  /** 是否属于当前展示月份（非本月的首尾补白格子弱化） */
+  inMonth: boolean
+  today: boolean
+  selected: boolean
+  /** 今天之前的日子不可选：过去的时间点设了也没意义 */
+  disabled: boolean
+}
+
+const CAL_WEEK = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 日历当前翻到哪个月的 1 号（只用到年月，日恒为 1） */
+const calCursor = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+
+const calTitle = computed(
+  () => `${calCursor.value.getFullYear()} 年 ${calCursor.value.getMonth() + 1} 月`,
+)
+/** 不允许往前翻到本月之前 */
+const canPrevMonth = computed(() => {
+  const nowDate = new Date(now.value)
+  return (
+    calCursor.value.getFullYear() > nowDate.getFullYear() ||
+    (calCursor.value.getFullYear() === nowDate.getFullYear() &&
+      calCursor.value.getMonth() > nowDate.getMonth())
+  )
+})
+
+const calCells = computed<CalCell[]>(() => {
+  const cursor = calCursor.value
+  const year = cursor.getFullYear()
+  const month = cursor.getMonth()
+  const firstWeekday = new Date(year, month, 1).getDay()
+  const daysInMonth = new Date(year, month + 1, 0).getDate()
+  // 首尾补白凑整周，行数按需：5 行够就不留第 6 行空行
+  const total = Math.ceil((firstWeekday + daysInMonth) / 7) * 7
+
+  const todayKey = dayKeyOfDate(new Date(now.value))
+  const selectedKey = props.node.dueAt > 0 ? dayKeyOfDate(new Date(props.node.dueAt * 1000)) : 0
+
+  return Array.from({ length: total }, (_, i) => {
+    const date = new Date(year, month, 1 - firstWeekday + i)
+    const key = dayKeyOfDate(date)
+    return {
+      key: `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`,
+      day: date.getDate(),
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      inMonth: date.getMonth() === month,
+      today: key === todayKey,
+      selected: key === selectedKey,
+      disabled: key < todayKey,
+    }
+  })
+})
+
+function togglePicker(): void {
+  if (pickingDate.value) {
+    pickingDate.value = false
+    return
+  }
+  // 展开时翻到当前截止所在月；没有截止就回到本月
+  const base = props.node.dueAt > 0 ? new Date(props.node.dueAt * 1000) : new Date(now.value)
+  calCursor.value = new Date(base.getFullYear(), base.getMonth(), 1)
+  pickingDate.value = true
+}
+
+function shiftMonth(delta: number): void {
+  if (delta < 0 && !canPrevMonth.value) return
+  calCursor.value = new Date(calCursor.value.getFullYear(), calCursor.value.getMonth() + delta, 1)
+}
+
+/** 点格子即落盘：该日 23:59 为准，面板收起 */
+function pickDay(cell: CalCell): void {
+  if (cell.disabled) return
+  emit('due', { id: props.node.id, dueAt: dueAtFromDate(cell.year, cell.month, cell.day) })
+  closeDuePanel()
 }
 
 // ---------------------------------------------------------------------------
@@ -210,6 +366,15 @@ function onDropTask(): void {
 
 function onRestore(): void {
   emit('restore', props.node.id)
+}
+
+/** 开始 / 暂停计时：任务进入或离开「进行中」，进度由 store 侧统一算 */
+function onStartFocus(): void {
+  emit('start-focus', props.node.id)
+}
+
+function onStopFocus(): void {
+  emit('stop-focus', props.node.id)
 }
 
 function startEditNote(): void {
@@ -347,7 +512,10 @@ function onDragEnd(): void {
           <span
             v-else
             class="todo-title"
-            :class="[node.done ? 'is-done' : '', node.status === 'dropped' ? 'is-dropped' : '']"
+            :class="[
+              node.done ? 'is-done' : '',
+              node.status === 'dropped' || node.status === 'failed' ? 'is-dropped' : '',
+            ]"
             title="双击可改名"
             @dblclick="startEditTitle"
           >
@@ -372,6 +540,44 @@ function onDragEnd(): void {
           >
             {{ countdown.text }}
           </span>
+
+          <!-- 进行中：点一下即暂停，进度与剩余时间都在这里 -->
+          <button
+            v-if="focusing && focus"
+            type="button"
+            class="todo-focus-pill"
+            :class="focus.expired ? 'is-expired' : focus.urgent ? 'is-urgent' : ''"
+            :title="`进行中 · ${focus.expired ? '计划时间已到' : `剩余 ${focusRemain}`} · 点击暂停`"
+            @click.stop="onStopFocus"
+          >
+            <span class="todo-focus-pill__dot" aria-hidden="true" />
+            <span>进行中</span>
+            <span class="font-mono tabular-nums opacity-75">
+              {{ focus.expired ? '已到点' : focusRemain }}
+            </span>
+          </button>
+
+          <!-- 未开始的任务：悬停浮出「开始」，不打扰阅读 -->
+          <button
+            v-else-if="!isClosed && !node.done"
+            type="button"
+            class="todo-start"
+            title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
+            @click.stop="onStartFocus"
+          >
+            <el-icon :size="10"><VideoPlay /></el-icon>
+            开始
+          </button>
+        </div>
+
+        <!-- 进行中进度条：顶部标题下一条极窄的推进条，扫光效果见 TodoFocusBar -->
+        <div v-if="focusing && focus" class="mt-1.5 pr-1">
+          <TodoFocusBar
+            :percent="focus.percent"
+            size="sm"
+            :expired="focus.expired"
+            :urgent="focus.urgent"
+          />
         </div>
 
         <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-c-placeholder">
@@ -393,7 +599,9 @@ function onDragEnd(): void {
             :class="
               node.status === 'frozen'
                 ? 'bg-sky-400/[0.12] text-sky-300'
-                : 'bg-c-fill text-c-muted'
+                : node.status === 'failed'
+                  ? 'bg-rose-400/[0.12] text-rose-300'
+                  : 'bg-c-fill text-c-muted'
             "
             :title="`${closedLabel}于 ${relativeTime(closedAt)}`"
           >
@@ -421,30 +629,101 @@ function onDragEnd(): void {
           </span>
         </div>
 
-        <!-- 截止时间：五档直接点击，不再弹出日历 -->
-        <div v-if="editingDue" class="todo-editor">
-          <span class="shrink-0 text-[10.5px] text-c-placeholder">从现在起</span>
-          <button
-            v-for="p in DUE_PRESETS"
-            :key="p.key"
-            type="button"
-            class="todo-preset"
-            :class="activePreset === p.key ? 'is-on' : ''"
-            :title="`截止到 ${p.label.replace('内', '')}后（现在 + ${p.days} 天）`"
-            @click="applyDuePreset(p.days)"
-          >
-            {{ p.label }}
-          </button>
-          <button v-if="node.dueAt" type="button" class="todo-btn" @click="clearDue">清除</button>
-          <button type="button" class="todo-btn is-ghost" title="关闭" @click="editingDue = false">
-            <el-icon :size="12"><Close /></el-icon>
-          </button>
+        <!-- 截止日期：今天 / 明天 / 后天 一键，其余靠日历，或干脆没有日期 -->
+        <div
+          v-if="editingDue"
+          class="todo-due"
+          @keydown.esc="closeDuePanel"
+        >
+          <div class="todo-due-bar">
+            <button
+              v-for="p in DUE_PRESETS"
+              :key="p.key"
+              type="button"
+              class="todo-due-pill"
+              :class="activePreset === p.key ? 'is-on' : ''"
+              :title="`截止到${p.label} 23:59`"
+              @click="applyDuePreset(p.days)"
+            >
+              {{ p.label }}
+            </button>
+
+            <button
+              type="button"
+              class="todo-due-pill"
+              :class="[pickingDate ? 'is-open' : '', dueFromCalendar ? 'is-on' : '']"
+              :title="node.dueAt ? `当前截止 ${dueLabel} · 点开日历改选` : '点开日历挑具体某天'"
+              @click="togglePicker"
+            >
+              选择日期
+              <el-icon
+                class="todo-due-caret"
+                :class="pickingDate ? 'is-up' : ''"
+                :size="10"
+              >
+                <ArrowDown />
+              </el-icon>
+            </button>
+
+            <button
+              type="button"
+              class="todo-due-pill is-solid"
+              :class="node.dueAt ? '' : 'is-idle'"
+              :disabled="!node.dueAt"
+              :title="node.dueAt ? '清除截止日期' : '当前没有截止日期'"
+              @click="clearDue"
+            >
+              没有日期
+            </button>
+          </div>
+
+          <!-- 日历：点格子即落盘，时分统一 23:59 -->
+          <div v-if="pickingDate" class="todo-cal">
+            <div class="todo-cal__head">
+              <button
+                type="button"
+                class="todo-cal__nav"
+                :disabled="!canPrevMonth"
+                title="上个月"
+                @click="shiftMonth(-1)"
+              >
+                <el-icon :size="11"><ArrowLeft /></el-icon>
+              </button>
+              <span class="todo-cal__title">{{ calTitle }}</span>
+              <button type="button" class="todo-cal__nav" title="下个月" @click="shiftMonth(1)">
+                <el-icon :size="11"><ArrowRight /></el-icon>
+              </button>
+            </div>
+
+            <div class="todo-cal__week">
+              <span v-for="w in CAL_WEEK" :key="w">{{ w }}</span>
+            </div>
+
+            <div class="todo-cal__grid">
+              <button
+                v-for="cell in calCells"
+                :key="cell.key"
+                type="button"
+                class="todo-cal__day"
+                :class="[
+                  cell.inMonth ? '' : 'is-outside',
+                  cell.today ? 'is-today' : '',
+                  cell.selected ? 'is-selected' : '',
+                ]"
+                :disabled="cell.disabled"
+                @click="pickDay(cell)"
+              >
+                {{ cell.day }}
+              </button>
+            </div>
+          </div>
         </div>
 
         <!-- 内联加子任务 -->
         <div v-if="adding" class="todo-editor">
           <el-icon class="shrink-0 text-c-placeholder" :size="12"><ArrowRight /></el-icon>
           <input
+            ref="subInputEl"
             v-model="subTitle"
             type="text"
             placeholder="子任务标题，回车添加"
@@ -578,6 +857,8 @@ function onDragEnd(): void {
         @due="(p) => emit('due', p)"
         @status="(p) => emit('status', p)"
         @restore="(id) => emit('restore', id)"
+        @start-focus="(id) => emit('start-focus', id)"
+        @stop-focus="(id) => emit('stop-focus', id)"
         @tag="(t) => emit('tag', t)"
         @drag-start="(id) => emit('drag-start', id)"
         @drag-hint="(p) => emit('drag-hint', p)"
@@ -839,6 +1120,96 @@ function onDragEnd(): void {
   background: rgb(var(--ac-sky-300) / 0.2);
 }
 
+/* ----- 进行中 ----- */
+/* 徽章：一颗会呼吸的点 + 「进行中」 + 剩余时间；点一下暂停 */
+.todo-focus-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--ac-brand-400) / 0.35);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  padding: 0 6px;
+  font-size: 10px;
+  line-height: 15px;
+  color: rgb(var(--ac-brand-300));
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.todo-focus-pill:hover {
+  background: rgb(var(--ac-brand-400) / 0.22);
+}
+.todo-focus-pill.is-urgent {
+  border-color: rgb(var(--ac-amber-400) / 0.4);
+  background: rgb(var(--ac-amber-400) / 0.16);
+  color: rgb(var(--ac-amber-300));
+}
+.todo-focus-pill.is-expired {
+  border-color: rgb(var(--ac-rose-400) / 0.45);
+  background: rgb(var(--ac-rose-400) / 0.16);
+  color: rgb(var(--ac-rose-300));
+}
+
+.todo-focus-pill__dot {
+  position: relative;
+  height: 5px;
+  width: 5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.todo-focus-pill__dot::after {
+  content: '';
+  position: absolute;
+  inset: -2.5px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.55;
+  animation: todo-focus-wave 1.7s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes todo-focus-wave {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.55);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+/* 「开始」入口：默认只在悬停时浮出，避免每行都挂一个按钮 */
+.todo-start {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--c-placeholder);
+  opacity: 0.45;
+  transition:
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.todo-row:hover .todo-start,
+.todo-row:focus-within .todo-start {
+  opacity: 1;
+}
+.todo-start:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.4);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  color: rgb(var(--ac-brand-300));
+}
+
 /* ----- 操作区 ----- */
 .todo-actions {
   display: flex;
@@ -894,29 +1265,159 @@ function onDragEnd(): void {
   gap: 6px;
 }
 
-/* 截止时间档位：点一下即写入，没有保存步骤 */
-.todo-preset {
+/* ----- 截止日期：胶囊条 ----- */
+.todo-due {
+  margin-top: 8px;
+}
+
+/* 整条是一条浅底胶囊，内部按钮按需点亮（参考滴答式的一排快捷） */
+.todo-due-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   border-radius: 999px;
   border: 1px solid var(--c-border-soft);
   background: var(--c-fill-faint);
-  padding: 1px 9px;
-  font-size: 11px;
+  padding: 2px;
+}
+
+.todo-due-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 11.5px;
   line-height: 18px;
+  white-space: nowrap;
   color: var(--c-secondary);
   transition:
     background-color 140ms ease,
-    border-color 140ms ease,
     color 140ms ease;
 }
-.todo-preset:hover {
-  border-color: rgb(var(--ac-brand-400) / 0.5);
-  background: rgb(var(--ac-brand-400) / 0.1);
+.todo-due-pill:hover:not(:disabled) {
+  background: var(--c-fill);
   color: var(--c-strong);
 }
-.todo-preset.is-on {
-  border-color: rgb(var(--ac-brand-400) / 0.6);
+.todo-due-pill.is-on {
   background: rgb(var(--ac-brand-400) / 0.18);
   color: rgb(var(--ac-brand-300));
+}
+.todo-due-pill.is-open {
+  background: var(--c-fill);
+  color: var(--c-strong);
+}
+
+/* 「没有日期」是这一排的落点动作，实心到底；当前本来就没日期时降为不可点的浅态 */
+.todo-due-pill.is-solid {
+  background: rgb(var(--ac-brand-400) / 0.92);
+  color: #1a1206;
+}
+.todo-due-pill.is-solid:hover:not(:disabled) {
+  background: rgb(var(--ac-brand-400));
+  color: #1a1206;
+}
+.todo-due-pill.is-idle {
+  background: var(--c-fill);
+  color: var(--c-placeholder);
+  cursor: default;
+}
+
+.todo-due-caret {
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.todo-due-caret.is-up {
+  transform: rotate(180deg);
+}
+
+/* ----- 截止日期：日历（内联展开，不做浮层，免得被列表裁切） ----- */
+.todo-cal {
+  margin-top: 7px;
+  width: 250px;
+  border-radius: 9px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-surface);
+  padding: 7px 8px 8px;
+  box-shadow: 0 14px 30px -20px rgb(0 0 0 / 0.6);
+  animation: todo-fade-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.todo-cal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.todo-cal__title {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--c-strong);
+  font-variant-numeric: tabular-nums;
+}
+.todo-cal__nav {
+  display: flex;
+  height: 18px;
+  width: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.todo-cal__nav:hover:not(:disabled) {
+  background: var(--c-fill);
+  color: var(--c-strong);
+}
+.todo-cal__nav:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.todo-cal__week,
+.todo-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 1px;
+}
+.todo-cal__week {
+  margin-bottom: 2px;
+  font-size: 10px;
+  text-align: center;
+  color: var(--c-placeholder);
+}
+.todo-cal__day {
+  height: 24px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-secondary);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.todo-cal__day:hover:not(:disabled) {
+  background: var(--c-fill);
+  color: var(--c-strong);
+}
+.todo-cal__day.is-outside {
+  color: var(--c-placeholder);
+  opacity: 0.55;
+}
+/* 今天用一圈细描边，与「已选中」的实心底区分开 */
+.todo-cal__day.is-today {
+  box-shadow: inset 0 0 0 1px rgb(var(--ac-brand-400) / 0.55);
+  color: rgb(var(--ac-brand-300));
+}
+.todo-cal__day.is-selected {
+  background: rgb(var(--ac-brand-400) / 0.92);
+  color: #1a1206;
+  font-weight: 500;
+  box-shadow: none;
+}
+.todo-cal__day:disabled {
+  opacity: 0.26;
+  cursor: default;
 }
 .todo-inline-input {
   min-width: 0;
@@ -972,10 +1473,6 @@ function onDragEnd(): void {
 .todo-btn.is-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-.todo-btn.is-ghost {
-  border-color: transparent;
-  color: var(--c-placeholder);
 }
 
 /* ----- 子节点缩进 ----- */

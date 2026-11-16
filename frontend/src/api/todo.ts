@@ -8,6 +8,8 @@ import {
   TodoAdd,
   TodoAddWithPriority as GoTodoAddWithPriority,
   TodoDelete,
+  TodoExtendFocus as GoTodoExtendFocus,
+  TodoFailFocus as GoTodoFailFocus,
   TodoList,
   TodoReorder,
   TodoRestore as GoTodoRestore,
@@ -17,7 +19,9 @@ import {
   TodoSetPriority as GoTodoSetPriority,
   TodoSetStatus as GoTodoSetStatus,
   TodoSetTitle,
+  TodoStartFocus as GoTodoStartFocus,
   TodoStats as GoTodoStats,
+  TodoStopFocus as GoTodoStopFocus,
   TodoToggleDone,
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
@@ -193,6 +197,53 @@ export async function reorderTasks(items: TodoReorderItem[]): Promise<void> {
     return
   }
   previewTodoService.reorder(items)
+  emitLocalIfPreview()
+}
+
+// ---------------------------------------------------------------------------
+// 进行中（任务计时）
+// ---------------------------------------------------------------------------
+
+/**
+ * 开始任务计时。返回本次计划总时长（秒）：后端按「到截止的剩余时间」算，
+ * 没设截止或已逾期则退回默认 25 分钟，前端据此提示用户按什么节奏倒计时。
+ */
+export async function startTaskFocus(id: number): Promise<number> {
+  if (isWailsRuntime()) {
+    return await GoTodoStartFocus(id)
+  }
+  const span = previewTodoService.startFocus(id)
+  emitLocalIfPreview()
+  return span
+}
+
+/** 暂停计时（任务回到普通待办，进度清零） */
+export async function stopTaskFocus(id: number): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoStopFocus(id)
+    return
+  }
+  previewTodoService.stopFocus(id)
+  emitLocalIfPreview()
+}
+
+/** 追加倒计时（秒），到点确认弹窗里的「追加 10 / 30 分钟」走这里 */
+export async function extendTaskFocus(id: number, addSec: number): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoExtendFocus(id, addSec)
+    return
+  }
+  previewTodoService.extendFocus(id, addSec)
+  emitLocalIfPreview()
+}
+
+/** 到点仍未完成、用户判定失败：状态转为 failed（不计入完成度，可恢复） */
+export async function failTaskFocus(id: number): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoFailFocus(id)
+    return
+  }
+  previewTodoService.failFocus(id)
   emitLocalIfPreview()
 }
 

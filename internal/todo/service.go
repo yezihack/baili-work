@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS todos (
     due_at     INTEGER NOT NULL DEFAULT 0,
     priority   INTEGER NOT NULL DEFAULT 1,
     dropped_at INTEGER NOT NULL DEFAULT 0,
-    frozen_at  INTEGER NOT NULL DEFAULT 0
+    frozen_at  INTEGER NOT NULL DEFAULT 0,
+    failed_at  INTEGER NOT NULL DEFAULT 0,
+    started_at INTEGER NOT NULL DEFAULT 0,
+    focus_sec  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
@@ -84,6 +87,10 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		"ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'todo'",
 		"ALTER TABLE todos ADD COLUMN dropped_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE todos ADD COLUMN frozen_at INTEGER NOT NULL DEFAULT 0",
+		// 进行中计时：failed_at 记失败时刻，started_at/focus_sec 描述当前会话。
+		"ALTER TABLE todos ADD COLUMN failed_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE todos ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE todos ADD COLUMN focus_sec INTEGER NOT NULL DEFAULT 0",
 	} {
 		if _, err := db.Exec(migration); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column") {
@@ -213,8 +220,12 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 		where = append(where, "due_at > ?")
 		args = append(args, q.DueAfter)
 	}
+	// 「进行中」= 仍在办（todo）且已经点过开始计时，见 Task.StartedAt 的说明。
+	if q.RunningOnly {
+		where = append(where, "status = 'todo' AND started_at > 0")
+	}
 
-	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority, status, dropped_at, frozen_at FROM todos"
+	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority, status, dropped_at, frozen_at, failed_at, started_at, focus_sec FROM todos"
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -230,7 +241,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.Status, &t.DroppedAt, &t.FrozenAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.Status, &t.DroppedAt, &t.FrozenAt, &t.FailedAt, &t.StartedAt, &t.FocusSec); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
 		// 以 status 为准做归一化：空值兜底 todo；done 列残留的 1（迁移前旧数据）补成 done，
@@ -427,15 +438,18 @@ func (s *Service) ToggleDone(id int64) error {
 	return s.setStatusCascade(id, StatusDone, cur)
 }
 
-// SetStatus 把任务切到指定状态（放弃 / 冻结 / 标记完成），并按约定级联子孙。
+// SetStatus 把任务切到指定状态（放弃 / 冻结 / 标记完成 / 标记失败），并按约定级联子孙。
 //
 // 级联规则：
-//   - 切到 dropped / frozen：自身无条件切换；子孙里仍在办（status=todo）的跟随同状态，
+//   - 切到 dropped / frozen / failed：自身无条件切换；子孙里仍在办（status=todo）的跟随同状态，
 //     已完成的子孙保持完成不动；
 //   - 切到 done：整棵子树置为完成，与勾选完成的既有行为一致；
 //   - 从 done 回到 todo（取消完成）：整棵子树重新打开；
-//   - 从 dropped / frozen 恢复为 todo：自身恢复；子孙里「状态与自身原状态相同」的一并恢复，
+//   - 从 dropped / frozen / failed 恢复为 todo：自身恢复；子孙里「状态与自身原状态相同」的一并恢复，
 //     即只回滚当初被级联带走的那批，独立处于另一封存状态的子任务不受影响。
+//
+// 任何状态切换都会清掉「进行中」会话（started_at/focus_sec 归零）：任务一旦离场，
+// 倒计时就该停，不该在完成/失败之后继续走字。
 func (s *Service) SetStatus(id int64, status string) error {
 	if !IsValidStatus(status) {
 		return fmt.Errorf("未知的任务状态：%s", status)
@@ -473,7 +487,7 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 	now := time.Now().Unix()
 
 	// 只有目标状态对应的时刻非零，其余一律清零，语义上等价于「离开旧状态」。
-	var doneAt, droppedAt, frozenAt int64
+	var doneAt, droppedAt, frozenAt, failedAt int64
 	switch target {
 	case StatusDone:
 		doneAt = now
@@ -481,6 +495,8 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 		droppedAt = now
 	case StatusFrozen:
 		frozenAt = now
+	case StatusFailed:
+		failedAt = now
 	}
 
 	tx, err := s.db.Begin()
@@ -489,10 +505,15 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// 自身：无条件切到目标状态
+	// 自身：无条件切到目标状态；离开「在办」时顺手停表（恢复为待办则保留进行中会话）
+	selfSQL := "UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?"
+	if target != StatusTodo {
+		selfSQL += ", started_at = 0, focus_sec = 0"
+	}
+	selfSQL += " WHERE id = ?"
 	if _, err := tx.Exec(
-		"UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ? WHERE id = ?",
-		target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, id,
+		selfSQL,
+		target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt, id,
 	); err != nil {
 		return fmt.Errorf("更新任务 %d 状态失败: %w", id, err)
 	}
@@ -501,7 +522,7 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 	var cond string
 	var condArg any
 	switch {
-	case target == StatusDropped || target == StatusFrozen:
+	case IsClosedStatus(target):
 		// 只带走仍在办的子孙，已完成的保持完成
 		cond = "status = 'todo'"
 	case target == StatusDone:
@@ -512,7 +533,7 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 		case StatusDone:
 			// 取消完成：整棵子树重新打开（保持既有行为）
 			cond = "1 = 1"
-		case StatusDropped, StatusFrozen:
+		case StatusDropped, StatusFrozen, StatusFailed:
 			// 恢复封存：只回滚与自身原状态相同的子孙，独立处于另一封存状态的不受影响
 			cond = "status = ?"
 			condArg = from
@@ -529,9 +550,9 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 				UNION ALL
 				SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
 			)
-			UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?
+			UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?, started_at = 0, focus_sec = 0
 			WHERE id IN (SELECT id FROM sub) AND ` + cond
-		args := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt}
+		args := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt}
 		if condArg != nil {
 			args = append(args, condArg)
 		}
@@ -576,17 +597,19 @@ func (s *Service) Stats() (Stats, error) {
 	week0 := today0.AddDate(0, 0, -7)
 	days14Start := today0.AddDate(0, 0, -13)
 
-	// 口径：Total 只含 todo + done（在办），放弃 / 冻结单列，不进完成度分母。
-	var total, done, unfinished, dropped, frozen int
+	// 口径：Total 只含 todo + done（在办），放弃 / 冻结 / 失败单列，不进完成度分母。
+	var total, done, unfinished, dropped, frozen, failed, running int
 	if err := s.db.QueryRow(`
 		SELECT
 			COALESCE(SUM(CASE WHEN status IN ('todo','done') THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN status = 'done'    THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN status = 'todo'    THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'frozen'  THEN 1 ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN status = 'frozen'  THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'failed'  THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'todo' AND started_at > 0 THEN 1 ELSE 0 END), 0)
 		FROM todos
-	`).Scan(&total, &done, &unfinished, &dropped, &frozen); err != nil {
+	`).Scan(&total, &done, &unfinished, &dropped, &frozen, &failed, &running); err != nil {
 		return Stats{}, fmt.Errorf("统计总数失败: %w", err)
 	}
 
@@ -691,6 +714,8 @@ func (s *Service) Stats() (Stats, error) {
 		Unfinished:          unfinished,
 		Dropped:             dropped,
 		Frozen:              frozen,
+		Failed:              failed,
+		Running:             running,
 		CompletedYesterday:  completedYesterday,
 		CompletedLast7Days:  completedLast7,
 		CreatedLast7Days:    createdLast7,

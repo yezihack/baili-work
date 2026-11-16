@@ -52,6 +52,9 @@ function mk(
     priority,
     droppedAt: 0,
     frozenAt: 0,
+    failedAt: 0,
+    startedAt: 0,
+    focusSec: 0,
   }
 }
 
@@ -84,6 +87,10 @@ let tasks: TodoTask[] = [
 forceStatus(6, 'frozen')
 forceStatus(7, 'dropped')
 
+// 再留一条「进行中」样例，浏览器预览里也能看到左侧进行中卡片与进度条
+tasks.find((t) => t.id === 5)!.startedAt = nowSec() - 20 * 60
+tasks.find((t) => t.id === 5)!.focusSec = 45 * 60
+
 function computeStats(list: TodoTask[]): TodoStats {
   const now = nowSec()
   const today0 = (() => {
@@ -102,6 +109,8 @@ function computeStats(list: TodoTask[]): TodoStats {
   const unfinished = inPlay.filter((t) => t.status === 'todo').length
   const dropped = list.filter((t) => t.status === 'dropped').length
   const frozen = list.filter((t) => t.status === 'frozen').length
+  const failed = list.filter((t) => t.status === 'failed').length
+  const running = inPlay.filter((t) => t.status === 'todo' && t.startedAt > 0).length
 
   const completedYesterday = list.filter(
     (t) => t.status === 'done' && t.doneAt >= yest0 && t.doneAt < today0,
@@ -152,6 +161,8 @@ function computeStats(list: TodoTask[]): TodoStats {
     unfinished,
     dropped,
     frozen,
+    failed,
+    running,
     completedYesterday,
     completedLast7Days,
     createdLast7Days,
@@ -163,13 +174,17 @@ function computeStats(list: TodoTask[]): TodoStats {
   }
 }
 
-/** 把状态与三个时间戳一起写到任务上，保证 done 与 status 自洽（对齐后端语义） */
+/** 把状态与四个时间戳一起写到任务上，保证 done 与 status 自洽（对齐后端语义） */
 function applyStatusTo(t: TodoTask, status: TodoStatus, ts: number): void {
   t.status = status
   t.done = status === 'done'
   t.doneAt = status === 'done' ? ts : 0
   t.droppedAt = status === 'dropped' ? ts : 0
   t.frozenAt = status === 'frozen' ? ts : 0
+  t.failedAt = status === 'failed' ? ts : 0
+  // 任务离场就停表，与 Go 侧 setStatusCascade 一致
+  t.startedAt = 0
+  t.focusSec = 0
 }
 
 /** 按谓词把状态级联到子孙（谓词对每一层重新求值，与后端 SQL 的条件一致） */
@@ -255,7 +270,7 @@ export const previewTodoService = {
     const from = t.status
     const ts = nowSec()
     applyStatusTo(t, status, ts)
-    if (status === 'dropped' || status === 'frozen') {
+    if (status === 'dropped' || status === 'frozen' || status === 'failed') {
       // 封存：只带走仍在办的子孙，已完成的保持完成
       cascadeStatus(tasks, id, status, ts, (c) => c.status === 'todo')
     } else if (status === 'done') {
@@ -264,7 +279,7 @@ export const previewTodoService = {
     } else if (from === 'done') {
       // 取消完成：整棵子树重新打开
       cascadeStatus(tasks, id, status, ts, () => true)
-    } else if (from === 'dropped' || from === 'frozen') {
+    } else if (from === 'dropped' || from === 'frozen' || from === 'failed') {
       // 恢复封存：只回滚与自身原状态相同的子孙
       cascadeStatus(tasks, id, status, ts, (c) => c.status === from)
     }
@@ -281,6 +296,35 @@ export const previewTodoService = {
   setNote(id: number, note: string): void {
     const t = tasks.find((x) => x.id === id)
     if (t) t.note = note
+  },
+  /** 开始计时：计划时长按「到截止的剩余时间」，否则默认 25 分钟（对齐 Go 侧 StartFocus） */
+  startFocus(id: number): number {
+    const t = tasks.find((x) => x.id === id)
+    if (!t) throw new Error(`任务 ${id} 不存在`)
+    if (t.status === 'done') throw new Error('已完成的任务不能开始计时')
+    if (t.status !== 'todo') throw new Error('已封存的任务请先恢复再开始')
+    if (t.startedAt > 0 && t.focusSec > 0) return t.focusSec
+    const now = nowSec()
+    let span = 25 * 60
+    if (t.dueAt > now) span = t.dueAt - now
+    t.startedAt = now
+    t.focusSec = span
+    return span
+  },
+  stopFocus(id: number): void {
+    const t = tasks.find((x) => x.id === id)
+    if (!t) return
+    t.startedAt = 0
+    t.focusSec = 0
+  },
+  extendFocus(id: number, addSec: number): void {
+    const t = tasks.find((x) => x.id === id)
+    if (!t || t.startedAt <= 0) throw new Error(`任务 ${id} 不在进行中`)
+    if (addSec <= 0) throw new Error('追加时长必须大于 0')
+    t.focusSec += addSec
+  },
+  failFocus(id: number): void {
+    this.setStatus(id, 'failed')
   },
   stats(): TodoStats {
     return computeStats(tasks)

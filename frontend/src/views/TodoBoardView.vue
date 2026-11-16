@@ -11,7 +11,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Close, Refresh, Tickets, Timer } from '@element-plus/icons-vue'
+import { Close, Refresh, Tickets, Timer, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
 import {
   addTaskWithPriority,
   buildTree,
@@ -21,8 +22,10 @@ import {
   subscribeTodoEvents,
   toggleTask,
 } from '@/api/todo'
+import { useTodoFocusStore } from '@/stores/todo-focus'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
+import { focusRemainText, focusSpanText, type TodoFocusProgress } from '@/utils/todo-focus'
 import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
 import type { TodoPriority, TodoReminder, TodoTask, TodoTaskNode } from '@/types/todo'
 
@@ -34,6 +37,8 @@ interface ColumnCard {
   done: number
   /** 截止倒计时徽章（无截止或已完成时为 null） */
   badge: { text: string; cls: string; tip: string } | null
+  /** 进行中进度（没在计时为 null），用于卡片上的进度条与「进行中」标记 */
+  focus: TodoFocusProgress | null
 }
 
 const tasks = ref<TodoTask[]>([])
@@ -41,6 +46,9 @@ const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
 const reminder = ref<TodoReminder | null>(null)
+
+/** 进行中计时状态在全局 store 里：左侧卡片、行内徽章、本页卡片共用一份进度 */
+const focusStore = useTodoFocusStore()
 
 /** 每列底部的新增输入框内容，键为境界值 */
 const drafts = reactive<Record<number, string>>({ 3: '', 2: '', 1: '' })
@@ -77,7 +85,13 @@ const columns = computed(() =>
     for (const root of roots.value) {
       if (priorityMeta(root.priority).value !== meta.value) continue
       if (root.done && !showDone.value) continue
-      cards.push({ node: root, ...childProgress(root), badge: dueBadge(root.dueAt, root.done) })
+  cards.push({
+    node: root,
+    ...childProgress(root),
+    badge: dueBadge(root.dueAt, root.done),
+    // 进行中进度走全局 store 的 1 秒时钟（截止倒计时仍用 30 秒时钟，够用且不抖）
+    focus: root.done ? null : (focusStore.sessionOf(root.id)?.progress ?? null),
+  })
     }
     // 未完成在前；有截止日期的按时间升序（近的在前）；其余按创建时间倒序
     cards.sort((a, b) => {
@@ -182,6 +196,32 @@ async function onAdd(priority: TodoPriority): Promise<void> {
     await refresh()
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '新增失败')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 进行中：计时状态放在全局 store，卡片上的进度条与左侧卡片同源
+// ---------------------------------------------------------------------------
+async function onStartFocus(id: number): Promise<void> {
+  try {
+    const span = await focusStore.start(id)
+    ElMessage({
+      message: `已开始计时 · 计划 ${focusSpanText(span)}`,
+      type: 'success',
+      duration: 2400,
+    })
+    await refresh()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '开始计时失败')
+  }
+}
+
+async function onStopFocus(id: number): Promise<void> {
+  try {
+    await focusStore.stop(id)
+    await refresh()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '暂停计时失败')
   }
 }
 
@@ -377,9 +417,29 @@ onBeforeUnmount(() => {
                     {{ card.node.title }}
                   </p>
 
+                  <!-- 计时开关：进行中的卡片常显暂停键，其余悬停才浮出 -->
+                  <button
+                    v-if="card.focus"
+                    type="button"
+                    class="board-icon shrink-0 text-brand-300"
+                    title="暂停计时"
+                    @click="onStopFocus(card.node.id)"
+                  >
+                    <el-icon :size="12"><VideoPause /></el-icon>
+                  </button>
+                  <button
+                    v-else-if="!card.node.done"
+                    type="button"
+                    class="board-icon board-icon--hover shrink-0"
+                    title="开始计时（进入进行中）"
+                    @click="onStartFocus(card.node.id)"
+                  >
+                    <el-icon :size="12"><VideoPlay /></el-icon>
+                  </button>
+
                   <button
                     type="button"
-                    class="shrink-0 rounded p-0.5 text-c-placeholder opacity-0 transition-opacity hover:bg-c-fill hover:text-rose-300 group-hover:opacity-100"
+                    class="board-icon board-icon--hover shrink-0 hover:text-rose-300"
                     title="删除任务"
                     @click="onRemove(card.node.id)"
                   >
@@ -388,6 +448,25 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="mt-2 flex flex-wrap items-center gap-1.5 pl-6">
+                  <!-- 进行中标记：呼吸点 + 剩余时间，与左侧卡片同一套语言 -->
+                  <span
+                    v-if="card.focus"
+                    class="board-focus"
+                    :class="
+                      card.focus.expired
+                        ? 'is-expired'
+                        : card.focus.urgent
+                          ? 'is-urgent'
+                          : ''
+                    "
+                    :title="`进行中 · 计划剩余 ${focusRemainText(card.focus.remainSec)}`"
+                  >
+                    <span class="board-focus__dot" aria-hidden="true" />
+                    进行中
+                    <span class="font-mono tabular-nums opacity-80">
+                      {{ card.focus.expired ? '已到点' : focusRemainText(card.focus.remainSec) }}
+                    </span>
+                  </span>
                   <span
                     v-if="card.badge"
                     class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
@@ -418,6 +497,16 @@ onBeforeUnmount(() => {
                       @click="onChangePriority(card.node.id, p.value)"
                     />
                   </div>
+                </div>
+
+                <!-- 进行中：卡片底部一条推进条（扫光 / 告急 / 到点三种状态见 TodoFocusBar） -->
+                <div v-if="card.focus" class="mt-2 pl-6">
+                  <TodoFocusBar
+                    :percent="card.focus.percent"
+                    size="sm"
+                    :expired="card.focus.expired"
+                    :urgent="card.focus.urgent"
+                  />
                 </div>
               </article>
             </TransitionGroup>
@@ -483,6 +572,88 @@ onBeforeUnmount(() => {
 .board-card.is-dragging {
   opacity: 0.45;
   transform: scale(0.985);
+}
+
+/* 卡片上的小图标按钮：默认隐身，悬停卡片时浮出（进行中的暂停键一直可见） */
+.board-icon {
+  display: flex;
+  height: 18px;
+  width: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+.board-icon--hover {
+  opacity: 0;
+}
+.board-card:hover .board-icon--hover,
+.board-card:focus-within .board-icon--hover {
+  opacity: 1;
+}
+.board-icon:hover {
+  background: var(--c-fill);
+  color: var(--c-strong);
+}
+
+/* 「进行中」标记：呼吸点 + 剩余时间，与左侧卡片、任务行同一套语言 */
+.board-focus {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 4px;
+  border: 1px solid rgb(var(--ac-brand-400) / 0.35);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 15px;
+  color: rgb(var(--ac-brand-300));
+}
+.board-focus.is-urgent {
+  border-color: rgb(var(--ac-amber-400) / 0.4);
+  background: rgb(var(--ac-amber-400) / 0.16);
+  color: rgb(var(--ac-amber-300));
+}
+.board-focus.is-expired {
+  border-color: rgb(var(--ac-rose-400) / 0.45);
+  background: rgb(var(--ac-rose-400) / 0.16);
+  color: rgb(var(--ac-rose-300));
+}
+.board-focus__dot {
+  position: relative;
+  height: 5px;
+  width: 5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.board-focus__dot::after {
+  content: '';
+  position: absolute;
+  inset: -2.5px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.55;
+  animation: board-focus-wave 1.7s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes board-focus-wave {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.55);
+  }
+  75%,
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+/* 进行中的卡片整体泛一层极淡品牌色，扫一眼就知道「这张在计时」 */
+.board-card:has(.board-focus) {
+  box-shadow: inset 0 0 0 1px rgb(var(--ac-brand-400) / 0.18);
 }
 
 /* 对勾描边（与新增页同一个语言） */

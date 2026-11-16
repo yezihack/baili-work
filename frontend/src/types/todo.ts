@@ -15,8 +15,11 @@ export type TodoPriority = 1 | 2 | 3
  *   done    已完成
  *   dropped 已放弃（中途不做了，不计入完成度，可恢复）
  *   frozen  已冻结（挂起封存，不计入完成度，可恢复）
+ *   failed  已失败（开始计时后计划时间用完仍未完成，不计入完成度，可恢复）
+ *
+ * 「进行中」不是独立状态：仍是 todo，靠 startedAt > 0 标记。
  */
-export type TodoStatus = 'todo' | 'done' | 'dropped' | 'frozen'
+export type TodoStatus = 'todo' | 'done' | 'dropped' | 'frozen' | 'failed'
 
 /** 单条任务（含子任务，通过 parentId 形成树） */
 export interface TodoTask {
@@ -28,7 +31,7 @@ export interface TodoTask {
   title: string
   /** 是否已完成（由 status 派生） */
   done: boolean
-  /** 任务状态：todo / done / dropped / frozen */
+  /** 任务状态：todo / done / dropped / frozen / failed */
   status: TodoStatus
   /** 创建时刻（unix 秒） */
   createdAt: number
@@ -46,6 +49,12 @@ export interface TodoTask {
   droppedAt: number
   /** 冻结时刻（unix 秒）；0 表示未冻结 */
   frozenAt: number
+  /** 失败时刻（unix 秒）；0 表示未失败 */
+  failedAt: number
+  /** 本次计时开始时刻（unix 秒）；0 表示没在计时。>0 且未完成即「进行中」 */
+  startedAt: number
+  /** 本次计划总时长（秒）：进度条与倒计时都靠它 */
+  focusSec: number
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */
@@ -113,6 +122,10 @@ export interface TodoStats {
   dropped: number
   /** 已冻结数（不计入完成度） */
   frozen: number
+  /** 已失败数（不计入完成度） */
+  failed: number
+  /** 进行中数（todo 且已开始计时） */
+  running: number
   /** 昨日完成 */
   completedYesterday: number
   /** 近 7 天完成 */

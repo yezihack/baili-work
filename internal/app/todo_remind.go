@@ -28,6 +28,7 @@ func (a *App) startTodoReminder() {
 
 	a.remindMu.Lock()
 	a.reminded = make(map[int64]bool)
+	a.focusNotified = make(map[string]bool)
 	a.remindMu.Unlock()
 
 	stop := make(chan struct{})
@@ -64,10 +65,12 @@ func (a *App) stopTodoReminder() {
 	}
 }
 
-// checkTodoReminders 查一次临期任务并去重提醒。
+// checkTodoReminders 查一次临期任务并去重提醒，顺带检查「进行中」任务是否已到点。
 // reminded 只保留当前仍临期的任务，任务改期/完成后标记会被清掉，后续变更可再次提醒。
 func (a *App) checkTodoReminders() {
 	now := time.Now().Unix()
+	a.checkFocusExpired(now)
+
 	tasks, err := a.todo.DueSoon(now, todoRemindLead, todoRemindStale)
 	if err != nil {
 		a.log.Warn().Err(err).Msg("查询临期 TODO 失败")
@@ -115,4 +118,60 @@ func (a *App) checkTodoReminders() {
 			Overdue: overdue,
 		})
 	}
+}
+
+// checkFocusExpired 给「进行中」任务到点发一条系统通知（页面隐藏到托盘时也能收到）。
+//
+// 去重 key 用「任务 ID + 开始时刻」：同一次会话只提醒一次；追加时间或重新开始后
+// key 变了，下一次到点会再提醒。是否完成的确认由前端弹窗负责，这里只负责喊一声。
+func (a *App) checkFocusExpired(now int64) {
+	tasks, err := a.todo.ExpiredFocus(now)
+	if err != nil {
+		a.log.Warn().Err(err).Msg("查询到点的进行中 TODO 失败")
+		return
+	}
+
+	a.remindMu.Lock()
+	defer a.remindMu.Unlock()
+	if a.focusNotified == nil {
+		a.focusNotified = make(map[string]bool)
+	}
+	current := make(map[string]bool, len(tasks))
+	for _, t := range tasks {
+		key := fmt.Sprintf("%d-%d", t.ID, t.StartedAt)
+		current[key] = true
+		if a.focusNotified[key] {
+			continue
+		}
+		a.focusNotified[key] = true
+
+		if err := wailsruntime.SendNotification(a.ctx, wailsruntime.NotificationOptions{
+			ID:    "todo-focus-" + key,
+			Title: "任务时间到",
+			Body:  fmt.Sprintf("%s · 计划 %s 已用完，来看看是否已完成", t.Title, focusSpanText(t.FocusSec)),
+		}); err != nil {
+			a.log.Warn().Err(err).Int64("id", t.ID).Msg("发送计时到点通知失败")
+		}
+	}
+	// 已经不在到点集合里的（完成 / 追加 / 暂停）顺手清掉，避免 map 一直长
+	for key := range a.focusNotified {
+		if !current[key] {
+			delete(a.focusNotified, key)
+		}
+	}
+}
+
+// focusSpanText 把计划时长写成「25 分钟 / 1 小时 30 分」，只用在一句通知文案里。
+func focusSpanText(sec int64) string {
+	if sec < 60 {
+		return fmt.Sprintf("%d 秒", sec)
+	}
+	mins := sec / 60
+	if mins < 60 {
+		return fmt.Sprintf("%d 分钟", mins)
+	}
+	if mins%60 == 0 {
+		return fmt.Sprintf("%d 小时", mins/60)
+	}
+	return fmt.Sprintf("%d 小时 %d 分", mins/60, mins%60)
 }

@@ -7,6 +7,10 @@
  * 最多 2 秒自动生效，不需要额外的事件广播。
  *
  * 浏览器预览模式（无 Wails 运行时）用样例数据渲染，方便验证布局与开关。
+ *
+ * 左侧还嵌了「进行中」的一格摘要（计数 + 最该关注的一条 + 倒计时），数据直接
+ * 复用 todo-focus store 的 1 秒时钟，不额外轮询；点它跳到 TODO 页面。
+ * 侧栏卡片负责「看全部」，状态栏负责「随时瞥一眼」，两处共用同一份 sessions。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -18,6 +22,8 @@ import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
+import { useTodoFocusStore } from '@/stores/todo-focus'
+import { focusRemainText } from '@/utils/todo-focus'
 
 const POLL_MS = 2000
 const GB = 1024 ** 3
@@ -25,6 +31,7 @@ const GB = 1024 ** 3
 const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
+const focusStore = useTodoFocusStore()
 
 const previewMode = !isWailsRuntime()
 const overview = ref<ResourceOverview | null>(null)
@@ -70,6 +77,49 @@ const vramText = computed(() => {
     ? fmtPair(r.dedicatedUsedBytes, r.dedicatedTotalBytes)
     : '—'
 })
+
+// ---------------------------------------------------------------------------
+// 进行中摘要：直接读 todo-focus store（侧栏卡片已经在驱动它的 1 秒时钟）
+// ---------------------------------------------------------------------------
+const focusCount = computed(() => focusStore.sessions.length)
+/** 最该被看到的一条：已到点优先，其次最快到期 */
+const focusNext = computed(() => focusStore.nextDueSession)
+const focusExpired = computed(() => focusNext.value?.progress.expired ?? false)
+const focusUrgent = computed(() => focusNext.value?.progress.urgent ?? false)
+
+const focusTimeText = computed(() => {
+  const s = focusNext.value
+  if (!s) return ''
+  return s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)
+})
+
+/** 悬停时把全部进行中任务列出来，状态栏本身只放一条不占宽度 */
+const focusHint = computed(() => {
+  const list = focusStore.sessions
+  if (!list.length) return ''
+  const lines = list.map(
+    (s) => `· ${s.task.title}  ${s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)}`,
+  )
+  return `进行中 ${list.length} 个任务（点击打开 TODO）\n${lines.join('\n')}`
+})
+
+const focusDotClass = computed(() => {
+  if (focusExpired.value) return 'bg-rose-400'
+  if (focusUrgent.value) return 'bg-amber-400'
+  return 'bg-brand-400'
+})
+
+const focusTimeClass = computed(() => {
+  if (focusExpired.value) return 'text-rose-300'
+  if (focusUrgent.value) return 'text-amber-400'
+  return 'text-c-secondary'
+})
+
+function openTodoPage(): void {
+  const node = navStore.findByViewKey('todo')
+  if (!node) return
+  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
+}
 
 /** 预览样例：给一点周期性抖动，肉眼能确认数值确实在实时变化 */
 function previewOverview(): ResourceOverview {
@@ -130,6 +180,8 @@ async function onMinimize(): Promise<void> {
 onMounted(() => {
   void tick()
   timer = window.setInterval(() => void tick(), POLL_MS)
+  // 幂等：侧栏卡片通常已经加载过，这里只是保证状态栏不会先空一格
+  void focusStore.ensureLoaded()
 })
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
@@ -152,6 +204,26 @@ onBeforeUnmount(() => {
       <span class="hidden truncate sm:inline">当前视图：{{ activeTitle }}</span>
       <span class="hidden text-c-divider lg:inline">|</span>
       <span class="hidden shrink-0 lg:inline">已打开 {{ tabsStore.tabs.length }} 个选项卡</span>
+
+      <!-- 进行中摘要：计数 + 最该关注的一条 + 倒计时，点击进 TODO 页 -->
+      <template v-if="focusCount">
+        <span class="text-c-divider">|</span>
+        <button
+          type="button"
+          class="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 transition hover:bg-c-fill"
+          :title="focusHint"
+          @click="openTodoPage"
+        >
+          <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="focusDotClass" />
+          <span class="shrink-0">进行中 {{ focusCount }}</span>
+          <span v-if="focusNext" class="hidden min-w-0 max-w-[140px] truncate text-c-secondary sm:inline">
+            {{ focusNext?.task.title }}
+          </span>
+          <span v-if="focusNext" class="shrink-0 font-mono tabular-nums" :class="focusTimeClass">
+            {{ focusTimeText }}
+          </span>
+        </button>
+      </template>
     </div>
 
     <div class="flex shrink-0 items-center gap-2.5">

@@ -161,8 +161,8 @@ func (a *App) TodoSetDueAt(id int64, dueAt int64) error {
 	return nil
 }
 
-// TodoSetStatus 切换任务状态：todo / done / dropped / frozen，并按约定级联子任务。
-// 前端「放弃」「冻结」按钮走这里；「恢复」用 TodoRestore。
+// TodoSetStatus 切换任务状态：todo / done / dropped / frozen / failed，并按约定级联子任务。
+// 前端「放弃」「冻结」按钮走这里；「恢复」用 TodoRestore，「失败」用 TodoFailFocus。
 func (a *App) TodoSetStatus(id int64, status string) error {
 	if a.todo == nil {
 		return errTodoUnavailable
@@ -195,6 +195,63 @@ func (a *App) TodoReorder(items []todo.ReorderItem) error {
 	}
 	if err := a.todo.Reorder(items); err != nil {
 		a.log.Warn().Err(err).Int("count", len(items)).Msg("调整 TODO 顺序失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoStartFocus 开始任务计时（任务进入「进行中」）。
+//
+// 本次计划时长由后端算：截止时刻在未来就用到截止的剩余时间，否则退回默认 25 分钟；
+// 返回实际使用的秒数，前端据此提示「按 25 分钟倒计时」。任务已完成 / 已封存时返回错误。
+func (a *App) TodoStartFocus(id int64) (int64, error) {
+	if a.todo == nil {
+		return 0, errTodoUnavailable
+	}
+	span, err := a.todo.StartFocus(id)
+	if err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("开始 TODO 计时失败")
+		return 0, err
+	}
+	a.log.Debug().Int64("id", id).Int64("focusSec", span).Msg("开始 TODO 计时")
+	a.emitTodoUpdated()
+	return span, nil
+}
+
+// TodoStopFocus 暂停计时，任务回到普通待办（不清除已完成 / 封存等其它语义）。
+func (a *App) TodoStopFocus(id int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.StopFocus(id); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("暂停 TODO 计时失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoExtendFocus 追加倒计时（addSec 秒），到点确认弹窗里的「追加 10 / 30 分钟」走这里。
+func (a *App) TodoExtendFocus(id int64, addSec int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.ExtendFocus(id, addSec); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Int64("addSec", addSec).Msg("追加 TODO 倒计时失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoFailFocus 到点仍未完成、用户判定失败：状态转为 failed（不计入完成度，可恢复）。
+func (a *App) TodoFailFocus(id int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.FailFocus(id); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("标记 TODO 失败时出错")
 		return err
 	}
 	a.emitTodoUpdated()

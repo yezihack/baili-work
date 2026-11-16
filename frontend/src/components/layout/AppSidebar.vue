@@ -3,6 +3,7 @@ import { Search } from '@element-plus/icons-vue'
 import { computed, watch } from 'vue'
 
 import NavTree from '@/components/nav/NavTree.vue'
+import TodoFocusCard from '@/components/todo/TodoFocusCard.vue'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
@@ -81,6 +82,9 @@ watch(
         </el-tooltip>
       </div>
     </div>
+
+    <!-- TODO 进行中卡片：常驻在导航树下方，切页也能看见倒计时（同时也是到点弹窗的宿主） -->
+    <TodoFocusCard v-show="!appStore.sidebarCollapsed" />
 
     <div
       v-if="!appStore.sidebarCollapsed"

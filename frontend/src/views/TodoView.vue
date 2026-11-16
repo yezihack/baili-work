@@ -17,6 +17,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, List, Refresh, Search } from '@element-plus/icons-vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
 import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
+import TodoFocusStrip from '@/components/todo/TodoFocusStrip.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
 import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
 import {
@@ -37,6 +38,8 @@ import {
   toggleTask,
 } from '@/api/todo'
 import { useCountUp } from '@/utils/animate'
+import { useTodoFocusStore } from '@/stores/todo-focus'
+import { focusSpanText } from '@/utils/todo-focus'
 import { hasTag, splitTags } from '@/utils/todo-tags'
 import type {
   TodoBucket,
@@ -56,6 +59,7 @@ const error = ref('')
 const showDone = ref(false)
 const showFrozen = ref(false)
 const showDropped = ref(false)
+const showFailed = ref(false)
 
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
@@ -152,8 +156,8 @@ const doneTasks = computed(() => {
   return list
 })
 
-/** 封存分组：已冻结 / 已放弃。与已完成一样只列根任务，搜索与标签筛选同样生效 */
-function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped'>): TodoTaskNode[] {
+/** 封存分组：已冻结 / 已放弃 / 已失败。与已完成一样只列根任务，搜索与标签筛选同样生效 */
+function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped' | 'failed'>): TodoTaskNode[] {
   let list = tasks.value.filter((n) => n.status === status)
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
   if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
@@ -162,12 +166,13 @@ function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped'>): TodoTas
 
 const frozenTasks = computed(() => closedRoots('frozen'))
 const droppedTasks = computed(() => closedRoots('dropped'))
+const failedTasks = computed(() => closedRoots('failed'))
 
 /** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
 const emptyHint = computed(() => {
   if (bucket.value !== 'all') return '这个分区没有待办'
-  if (frozenTasks.value.length || droppedTasks.value.length) {
-    return '没有在办任务，已冻结 / 已放弃的分组在下方'
+  if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
+    return '没有在办任务，已冻结 / 已放弃 / 已失败的分组在下方'
   }
   return '当前筛选下没有待办'
 })
@@ -231,17 +236,21 @@ const status = computed(() => {
   const done = all.filter((t) => t.status === 'done').length
   const unfinished = all.filter((t) => t.status === 'todo').length
   const today = all.filter((t) => t.status === 'todo' && dueTodayOrOverdue(t)).length
+  // 进行中 = 未完成且已点开始（startedAt > 0），与左侧卡片同一口径
+  const running = all.filter((t) => t.status === 'todo' && t.startedAt > 0).length
   const rate = total ? Math.round((done / total) * 100) : 0
-  return { total, done, unfinished, today, rate }
+  return { total, done, unfinished, today, running, rate }
 })
 
 const unfinishedShown = useCountUp(computed(() => status.value.unfinished))
 const todayShown = useCountUp(computed(() => status.value.today))
+const runningShown = useCountUp(computed(() => status.value.running))
 const doneShown = useCountUp(computed(() => status.value.done))
 
 const stats = computed(() => [
   { key: 'unfinished', label: '未完成', value: unfinishedShown.value, cls: 'text-c-strong' },
   { key: 'today', label: '今日', value: todayShown.value, cls: 'text-amber-300' },
+  { key: 'running', label: '进行中', value: runningShown.value, cls: 'text-brand-300' },
   { key: 'done', label: '已完成', value: doneShown.value, cls: 'text-emerald-300' },
 ])
 
@@ -383,6 +392,32 @@ async function onDue(payload: { id: number; dueAt: number }): Promise<void> {
     await refresh()
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '设置截止日期失败')
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 进行中：计时状态放在全局 store（左侧卡片、看板、行内徽章共用同一份）
+// ---------------------------------------------------------------------------
+const focusStore = useTodoFocusStore()
+
+async function onStartFocus(id: number): Promise<void> {
+  try {
+    const span = await focusStore.start(id)
+    ElMessage({
+      message: `已开始计时 · 计划 ${focusSpanText(span)}，到点会提醒你是否完成`,
+      type: 'success',
+      duration: 2600,
+    })
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '开始计时失败')
+  }
+}
+
+async function onStopFocus(id: number): Promise<void> {
+  try {
+    await focusStore.stop(id)
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '暂停计时失败')
   }
 }
 
@@ -579,7 +614,7 @@ onBeforeUnmount(() => {
         <div class="flex items-baseline gap-2">
           <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">新增任务</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            自然语言录入 · 按日期分区 · 可冻结/放弃 · 到点提醒
+            自然语言录入 · 点「开始」进入进行中 · 计时到点确认 · 可冻结/放弃
           </span>
         </div>
       </div>
@@ -618,6 +653,9 @@ onBeforeUnmount(() => {
       <div class="mx-auto flex min-h-0 w-full max-w-[920px] flex-1 flex-col gap-3">
         <!-- 快速录入 -->
         <TodoComposer ref="composerEl" :busy="loading" @submit="onAdd" />
+
+        <!-- 进行中：大号进度条 + 倒计时，完成后自动收起 -->
+        <TodoFocusStrip />
 
         <!-- 提醒条 -->
         <div
@@ -757,6 +795,8 @@ onBeforeUnmount(() => {
                   @due="onDue"
                   @status="onStatus"
                   @restore="onRestore"
+                  @start-focus="onStartFocus"
+                  @stop-focus="onStopFocus"
                   @tag="onTag"
                   @drag-start="(id) => (draggingId = id)"
                   @drag-hint="(h) => (dropHint = h)"
@@ -815,6 +855,8 @@ onBeforeUnmount(() => {
                     @due="onDue"
                     @status="onStatus"
                     @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
                     @tag="onTag"
                   />
                 </TransitionGroup>
@@ -866,6 +908,8 @@ onBeforeUnmount(() => {
                     @due="onDue"
                     @status="onStatus"
                     @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
                     @tag="onTag"
                   />
                 </TransitionGroup>
@@ -917,6 +961,63 @@ onBeforeUnmount(() => {
                     @due="onDue"
                     @status="onStatus"
                     @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
+                    @tag="onTag"
+                  />
+                </TransitionGroup>
+              </div>
+
+              <!-- 已失败（计时到点未完成，不计入完成度） -->
+              <div
+                v-if="failedTasks.length"
+                class="mt-2 border-t border-dashed border-c-border pt-1.5"
+              >
+                <button
+                  type="button"
+                  class="todo-done-toggle"
+                  title="计时到点仍未完成、被判定失败的任务，不计入完成度，可随时恢复"
+                  @click="showFailed = !showFailed"
+                >
+                  <el-icon
+                    :size="11"
+                    class="transition-transform duration-200"
+                    :class="showFailed ? 'rotate-90' : ''"
+                  >
+                    <ArrowRight />
+                  </el-icon>
+                  已失败
+                  <span class="font-mono text-[10px] tabular-nums text-rose-300/80">
+                    {{ failedTasks.length }}
+                  </span>
+                </button>
+
+                <TransitionGroup
+                  v-if="showFailed"
+                  name="todo"
+                  tag="div"
+                  class="todo-list mt-1 space-y-[2px] opacity-75"
+                >
+                  <TodoNode
+                    v-for="(node, i) in failedTasks"
+                    :key="node.id"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="false"
+                    :dragging-id="null"
+                    :drop-hint="null"
+                    :highlight="null"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
                     @tag="onTag"
                   />
                 </TransitionGroup>

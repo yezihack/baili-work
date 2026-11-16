@@ -48,6 +48,14 @@ func DefaultTree() []*Node {
 					Description: "按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。",
 				},
 				{
+					ID:          "page.todo.calendar",
+					Label:       "日历",
+					Icon:        "Calendar",
+					Kind:        KindPage,
+					ViewKey:     "todo-calendar",
+					Description: "月历概览：有截止日期的任务铺在对应日期上，未设日期的不显示。",
+				},
+				{
 					ID:          "page.todo.stats",
 					Label:       "统计",
 					Icon:        "DataLine",
