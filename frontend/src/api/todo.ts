@@ -27,6 +27,7 @@ import {
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import { previewTodoService } from '@/api/preview-todo'
+import { normalizeTodoStats } from '@/utils/todo-stats'
 import type {
   TodoPriority,
   TodoReorderItem,
@@ -249,10 +250,12 @@ export async function failTaskFocus(id: number): Promise<void> {
 
 /** 拉取统计 */
 export async function loadStats(): Promise<TodoStats> {
+  // 响应先过兼容层：旧 dev 二进制缺少新派生字段时，页面仍可渲染已有数据，
+  // 不会在 computed / 模板里因 undefined.map / undefined.toFixed 整页空白。
   if (isWailsRuntime()) {
-    return (await GoTodoStats()) as unknown as TodoStats
+    return normalizeTodoStats(await GoTodoStats())
   }
-  return previewTodoService.stats()
+  return normalizeTodoStats(previewTodoService.stats())
 }
 
 function compareBy(sort: TodoSort): (a: TodoTaskNode, b: TodoTaskNode) => number {
