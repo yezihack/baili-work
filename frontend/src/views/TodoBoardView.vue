@@ -11,7 +11,16 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElIcon, ElInput, ElMessage, ElMessageBox } from 'element-plus'
-import { Close, Refresh, Tickets, Timer, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import {
+  ArrowDown,
+  Close,
+  Refresh,
+  Tickets,
+  Timer,
+  VideoPause,
+  VideoPlay,
+} from '@element-plus/icons-vue'
+import TodoBoardSubtasks from '@/components/todo/TodoBoardSubtasks.vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
 import {
   addTaskWithPriority,
@@ -55,6 +64,23 @@ const drafts = reactive<Record<number, string>>({ 3: '', 2: '', 1: '' })
 
 const draggingId = ref<number | null>(null)
 const dragOverPriority = ref<TodoPriority | null>(null)
+
+/**
+ * 手动折起来的卡片：只记「折叠」而不记「展开」，缺省即展开。
+ * 这样刷新 / 新增卡片时不用额外判断，有子任务的卡片天然是摊开的。
+ */
+const foldedCards = ref<Set<number>>(new Set())
+
+function isFolded(id: number): boolean {
+  return foldedCards.value.has(id)
+}
+
+function toggleFold(id: number): void {
+  const next = new Set(foldedCards.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  foldedCards.value = next
+}
 
 /** 看板只承载「在办 + 完成」，封存（冻结 / 放弃）任务留在新增页的折叠区处理 */
 const boardTasks = computed(() =>
@@ -476,13 +502,28 @@ onBeforeUnmount(() => {
                     <el-icon :size="9"><Timer /></el-icon>
                     {{ card.badge.text }}
                   </span>
-                  <span
+                  <!-- 子任务计数＝折叠开关：默认展开，点一下收起，箭头朝下/朝右表示当前状态 -->
+                  <button
                     v-if="card.total"
-                    class="rounded px-1.5 py-0.5 text-[10px]"
-                    :class="card.done === card.total ? 'bg-emerald-300/[0.12] text-emerald-300' : 'bg-c-fill text-c-muted'"
+                    type="button"
+                    class="sub-count"
+                    :class="
+                      card.done === card.total
+                        ? 'bg-emerald-300/[0.12] text-emerald-300'
+                        : 'bg-c-fill text-c-muted'
+                    "
+                    :title="isFolded(card.node.id) ? '展开子任务' : '折叠子任务'"
+                    @click.stop="toggleFold(card.node.id)"
                   >
                     子任务 {{ card.done }}/{{ card.total }}
-                  </span>
+                    <el-icon
+                      :size="8"
+                      class="sub-count__chev"
+                      :class="isFolded(card.node.id) ? '' : 'is-open'"
+                    >
+                      <ArrowDown />
+                    </el-icon>
+                  </button>
                   <span class="text-[10px] text-c-placeholder">{{ relativeTime(card.node.createdAt) }}</span>
 
                   <!-- 三色点：就地切境界 -->
@@ -506,6 +547,19 @@ onBeforeUnmount(() => {
                     size="sm"
                     :expired="card.focus.expired"
                     :urgent="card.focus.urgent"
+                  />
+                </div>
+
+                <!-- 子任务：递归展开所有层级，可勾选、可计时；计数徽章收起 -->
+                <div
+                  v-if="card.total && !isFolded(card.node.id)"
+                  class="sub-wrap mt-1.5 border-t border-c-border-soft pt-1 pl-3"
+                >
+                  <TodoBoardSubtasks
+                    :nodes="card.node.children"
+                    @toggle="onToggle"
+                    @start="onStartFocus"
+                    @stop="onStopFocus"
                   />
                 </div>
               </article>
@@ -666,6 +720,39 @@ onBeforeUnmount(() => {
   stroke-dashoffset: 0;
 }
 
+/* 子任务计数＝折叠开关：整块可点，箭头指示当前是展开还是收起 */
+.sub-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 10px;
+  line-height: 16px;
+  transition: filter 140ms ease;
+}
+.sub-count:hover {
+  filter: brightness(1.22);
+}
+.sub-count__chev {
+  transform: rotate(-90deg);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.sub-count__chev.is-open {
+  transform: rotate(0deg);
+}
+
+/* 子任务展开时淡入：卡片高度会被撑开，靠这层短动画把跳变糊过去 */
+.sub-wrap {
+  animation: sub-wrap-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes sub-wrap-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
 /* 列头计数变化时闪一下，提示「这一档动了」 */
 .col-count {
   border-radius: 4px;
@@ -733,8 +820,12 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .board-card,
   .board-empty,
-  .col-count {
+  .col-count,
+  .sub-wrap {
     animation: none;
+  }
+  .sub-count__chev {
+    transition: none;
   }
   .board-card:hover,
   .board-card.is-dragging {
