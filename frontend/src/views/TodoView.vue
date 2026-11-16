@@ -17,7 +17,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, List, Refresh, Search } from '@element-plus/icons-vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
 import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
-import TodoFocusStrip from '@/components/todo/TodoFocusStrip.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
 import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
 import {
@@ -653,9 +652,6 @@ onBeforeUnmount(() => {
       <div class="mx-auto flex min-h-0 w-full max-w-[920px] flex-1 flex-col gap-3">
         <!-- 快速录入 -->
         <TodoComposer ref="composerEl" :busy="loading" @submit="onAdd" />
-
-        <!-- 进行中：大号进度条 + 倒计时，完成后自动收起 -->
-        <TodoFocusStrip />
 
         <!-- 提醒条 -->
         <div
