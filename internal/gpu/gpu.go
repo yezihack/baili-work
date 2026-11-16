@@ -146,6 +146,12 @@ type Service struct {
 	lastPoint    Point
 	lastAt       time.Time
 	lastMessage  string
+
+	// 进程级监控会话（见 monitor.go）。独立互斥锁：StartGPUMonitor 要等旧
+	// goroutine 退出，而它每帧都会调 Snapshot 拿 s.mu，共用一把锁会互相等待。
+	monMu      sync.Mutex
+	mon        *gpuMonitor
+	monArchive map[int]*gpuMonitorHistory
 }
 
 // New 创建 GPU 服务。
@@ -183,7 +189,11 @@ func (s *Service) init() {
 }
 
 // Close 释放采集器持有的系统资源。
+//
+// 后台监控 goroutine 每帧都会读 PDH 计数器，必须先停掉它再释放句柄，
+// 否则会用到已关闭的查询句柄。
 func (s *Service) Close() error {
+	s.stopGPUMonitorForClose()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.collector == nil {

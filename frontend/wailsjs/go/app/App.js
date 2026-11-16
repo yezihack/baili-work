@@ -46,6 +46,10 @@ export function GetDashboard() {
   return window['go']['app']['App']['GetDashboard']();
 }
 
+export function GetGpuMonitor(arg1) {
+  return window['go']['app']['App']['GetGpuMonitor'](arg1);
+}
+
 export function GetGpuSnapshot() {
   return window['go']['app']['App']['GetGpuSnapshot']();
 }
@@ -130,6 +134,10 @@ export function RemoveFavorite(arg1) {
   return window['go']['app']['App']['RemoveFavorite'](arg1);
 }
 
+export function ResetGpuMonitor(arg1) {
+  return window['go']['app']['App']['ResetGpuMonitor'](arg1);
+}
+
 export function ResetProcessMonitor(arg1) {
   return window['go']['app']['App']['ResetProcessMonitor'](arg1);
 }
@@ -142,6 +150,10 @@ export function SetFavoriteNote(arg1, arg2) {
   return window['go']['app']['App']['SetFavoriteNote'](arg1, arg2);
 }
 
+export function SetGpuMonitor(arg1, arg2, arg3) {
+  return window['go']['app']['App']['SetGpuMonitor'](arg1, arg2, arg3);
+}
+
 export function SetProcessMonitor(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetProcessMonitor'](arg1, arg2, arg3);
 }
@@ -152,6 +164,10 @@ export function SetTheme(arg1) {
 
 export function ShowMainWindow() {
   return window['go']['app']['App']['ShowMainWindow']();
+}
+
+export function StopGpuMonitor() {
+  return window['go']['app']['App']['StopGpuMonitor']();
 }
 
 export function StopProcessMonitor() {
@@ -184,6 +200,14 @@ export function TodoAddWithPriority(arg1, arg2, arg3, arg4) {
 
 export function TodoDelete(arg1) {
   return window['go']['app']['App']['TodoDelete'](arg1);
+}
+
+export function TodoExtendFocus(arg1, arg2) {
+  return window['go']['app']['App']['TodoExtendFocus'](arg1, arg2);
+}
+
+export function TodoFailFocus(arg1) {
+  return window['go']['app']['App']['TodoFailFocus'](arg1);
 }
 
 export function TodoList() {
@@ -222,8 +246,16 @@ export function TodoSetTitle(arg1, arg2) {
   return window['go']['app']['App']['TodoSetTitle'](arg1, arg2);
 }
 
+export function TodoStartFocus(arg1) {
+  return window['go']['app']['App']['TodoStartFocus'](arg1);
+}
+
 export function TodoStats() {
   return window['go']['app']['App']['TodoStats']();
+}
+
+export function TodoStopFocus(arg1) {
+  return window['go']['app']['App']['TodoStopFocus'](arg1);
 }
 
 export function TodoToggleDone(arg1) {

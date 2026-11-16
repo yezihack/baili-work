@@ -61,11 +61,13 @@ type App struct {
 	autoRefreshStop chan struct{}
 
 	// TODO 到点提醒调度：stop/done 控制后台 goroutine 生命周期，
-	// reminded 记录本进程已提醒过的任务 ID，避免 30 秒一轮重复弹通知。
+	// reminded 记录本进程已提醒过的任务 ID，避免 30 秒一轮重复弹通知；
+	// focusNotified 记录已发过「计划时间到」的进行中会话（ID + 开始时刻）。
 	todoRemindStop chan struct{}
 	todoRemindDone chan struct{}
 	remindMu       sync.Mutex
 	reminded       map[int64]bool
+	focusNotified  map[string]bool
 
 	// startedAt 记录 Wails 启动回调的时刻，供仪表盘计算运行时长。
 	// Startup 之前为零值，此时 GetDashboard 会把 uptime 留空而不是显示 0。
@@ -1411,6 +1413,83 @@ func (a *App) KillGpuProcess(pid int) (gpu.KillResult, error) {
 		a.log.Warn().Int("pid", pid).Err(err).Msg("结束 GPU 进程失败")
 	}
 	return res, err
+}
+
+// ---------------------------------------------------------------------------
+// GPU 进程监控 API（GPU 监控页「占用 GPU 的程序」操作列）
+// ---------------------------------------------------------------------------
+
+// SetGpuMonitor 启动或重新配置某个进程的 GPU 监控。
+//
+// 采样在 Go 侧后台 goroutine 里跑，切走选项卡 / 隐藏窗口时曲线不断档；
+// 同一 PID 重复调用（改采样间隔或有效区间）保留已采到的历史，换 PID 则归档
+// 旧会话。intervalMS 默认 1000（下限 1000、上限 60000），
+// windowSec 默认 3600（下限 60、上限 86400）。
+func (a *App) SetGpuMonitor(pid int, intervalMS int, windowSec int) gpu.MonitorState {
+	if a.gpu == nil {
+		return gpu.MonitorState{Message: "GPU 服务未初始化"}
+	}
+	return a.gpu.StartGPUMonitor(pid, intervalMS, windowSec, a.gpuMonitorDeps())
+}
+
+// GetGpuMonitor 增量拉取 GPU 监控数据：只返回 since（Unix 毫秒）之后的采样点。
+func (a *App) GetGpuMonitor(since int64) gpu.MonitorData {
+	if a.gpu == nil {
+		return gpu.MonitorData{
+			State:  gpu.MonitorState{Message: "GPU 服务未初始化"},
+			Points: []gpu.MonitorPoint{},
+		}
+	}
+	return a.gpu.GPUMonitorData(since)
+}
+
+// StopGpuMonitor 暂停后台采样（关闭监控抽屉时调用），历史不清零。
+func (a *App) StopGpuMonitor() gpu.MonitorState {
+	if a.gpu == nil {
+		return gpu.MonitorState{Message: "GPU 服务未初始化"}
+	}
+	return a.gpu.StopGPUMonitor()
+}
+
+// ResetGpuMonitor 清空指定进程已采到的历史（前端「重新采样」）。
+func (a *App) ResetGpuMonitor(pid int) gpu.MonitorState {
+	if a.gpu == nil {
+		return gpu.MonitorState{Message: "GPU 服务未初始化"}
+	}
+	return a.gpu.ResetGPUMonitor(pid)
+}
+
+// gpuMonitorDeps 组装 GPU 监控所需的进程侧读数。
+//
+// 目标进程的 CPU / 内存来自 internal/processes 的聚合快照，与进程资源页共用
+// 同一份 CPU 差值基线；gpu 包本身不依赖进程包，因此以回调注入。
+// 顺带取一次物理内存总量与逻辑核数，作为仪表盘占比的分母。
+func (a *App) gpuMonitorDeps() gpu.MonitorDeps {
+	deps := gpu.MonitorDeps{}
+	if a.procs == nil {
+		return deps
+	}
+	snap := a.procs.Snapshot(a.processGPUContext())
+	deps.TotalMemoryBytes = snap.Host.TotalMemoryBytes
+	deps.LogicalCPUs = snap.Host.LogicalCPUs
+	deps.Proc = func(pid int) gpu.MonitorProc {
+		cur := a.procs.Snapshot(a.processGPUContext())
+		for i := range cur.Apps {
+			for _, d := range cur.Apps[i].Processes {
+				if d.PID == pid {
+					return gpu.MonitorProc{
+						Name:        cur.Apps[i].Name,
+						CPUPercent:  d.CPUPercent,
+						MemoryBytes: d.MemoryBytes,
+						Present:     true,
+					}
+				}
+			}
+		}
+		// 进程已退出：前端据此把进程级折线断开并归零
+		return gpu.MonitorProc{}
+	}
+	return deps
 }
 
 // ---------------------------------------------------------------------------

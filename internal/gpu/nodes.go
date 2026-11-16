@@ -17,6 +17,8 @@ func Nodes() []*navigation.Node {
 			ViewKey: ViewGPU,
 			Description: "实时查看显卡使用率、专用/共享显存、功耗、温度曲线，" +
 				"并列出占用 GPU 的进程（进程名 / PID / 使用率 / 显存）。" +
+				"进程行上的「监控」可按 PID 后台采样，用仪表盘与折线跟踪该进程的 " +
+				"GPU 使用率、显存、CPU、内存，以及整卡的功耗 / 温度 / 风扇。" +
 				"使用率与显存走 Windows WDDM 性能计数器，温度功耗风扇取 nvidia-smi。" +
 				"只在打开本页面时采样，离开即停止。",
 		},

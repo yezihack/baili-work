@@ -11,6 +11,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import GpuChart from '@/components/workbench/GpuChart.vue'
+import GpuMonitorDrawer from '@/components/workbench/GpuMonitorDrawer.vue'
 import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
@@ -34,6 +35,8 @@ const current = computed<GpuPoint | null>(() => snapshot.value?.current ?? null)
 const history = computed<GpuPoint[]>(() => snapshot.value?.history ?? [])
 const windowSec = computed(() => snapshot.value?.windowSec || 60)
 const processes = computed<GpuProcess[]>(() => snapshot.value?.processes ?? [])
+/** GPU 计数器是否可用：拿不到专用显存总量时，显存相关图表按「不可用」降级 */
+const gpuReady = computed(() => (device.value?.dedicatedTotalBytes ?? 0) > 0)
 
 /** 字节数转可读文案 */
 function fmtBytes(v: number): string {
@@ -249,6 +252,21 @@ async function doKill(pid: number): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 监控抽屉：按 PID 跟踪该进程的 GPU / 显存 / CPU / 内存趋势
+// ---------------------------------------------------------------------------
+
+const monitorOpen = ref(false)
+const monitorPid = ref(0)
+const monitorName = ref('')
+
+/** 打开监控抽屉；与「关闭进程」互不影响，进程被结束后抽屉会显示「进程已退出」 */
+function openMonitor(row: GpuProcess): void {
+  monitorPid.value = row.pid
+  monitorName.value = row.name
+  monitorOpen.value = true
+}
+
 /** 浏览器预览下的数据循环，只在 DEV 分支调用 */
 async function startPreviewLoop(): Promise<void> {
   const { previewGpuSnapshot } = await import('@/api/preview-gpu')
@@ -271,6 +289,17 @@ function syncHeight(): void {
 }
 
 onMounted(() => {
+  // DEV 预览可用 ?monitor=<pid> 直接展开监控抽屉，便于单独调试版式。
+  // 生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
+  if (import.meta.env.DEV && !isWailsRuntime()) {
+    const monitor = new URLSearchParams(window.location.search).get('monitor')
+    if (monitor) {
+      monitorPid.value = Number(monitor) || 0
+      monitorName.value = `PID ${monitor}`
+      monitorOpen.value = true
+    }
+  }
+
   syncHeight()
   if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
     observer = new ResizeObserver(syncHeight)
@@ -417,9 +446,18 @@ onBeforeUnmount(() => {
             stripe
             empty-text="当前没有进程占用 GPU"
           >
-            <el-table-column prop="name" label="进程" min-width="190" sortable>
+            <el-table-column prop="name" label="进程" min-width="200" sortable>
               <template #default="{ row }">
-                <span class="text-[12.5px] text-c-text">{{ row.name }}</span>
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="shrink-0 text-[12.5px] text-c-text">{{ row.name }}</span>
+                  <el-tag
+                    v-if="monitorOpen && row.pid === monitorPid"
+                    size="small"
+                    effect="light"
+                    type="success"
+                    class="shrink-0"
+                  >监控中</el-tag>
+                </div>
               </template>
             </el-table-column>
 
@@ -461,23 +499,39 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="104" fixed="right">
+            <el-table-column label="操作" width="188" fixed="right">
               <template #default="{ row }">
-                <el-button
-                  size="small"
-                  type="danger"
-                  plain
-                  :loading="killingPid === row.pid"
-                  :disabled="killingPid !== null"
-                  @click="confirmKill(row)"
-                >
-                  关闭进程
-                </el-button>
+                <div class="flex items-center gap-1.5">
+                  <el-button size="small" type="success" plain @click.stop="openMonitor(row)">
+                    监控
+                  </el-button>
+                  <el-button
+                    size="small"
+                    type="danger"
+                    plain
+                    :loading="killingPid === row.pid"
+                    :disabled="killingPid !== null"
+                    @click.stop="confirmKill(row)"
+                  >
+                    关闭进程
+                  </el-button>
+                </div>
               </template>
             </el-table-column>
           </el-table>
         </div>
       </section>
     </div>
+
+    <!-- 监控抽屉：仪表盘 + 多指标折线，关闭即暂停（历史按 PID 保留到应用退出） -->
+    <GpuMonitorDrawer
+      :open="monitorOpen"
+      :pid="monitorPid"
+      :name="monitorName"
+      :device="device"
+      :capabilities="snapshot?.capabilities ?? null"
+      :gpu-ready="gpuReady"
+      @close="monitorOpen = false"
+    />
   </div>
 </template>

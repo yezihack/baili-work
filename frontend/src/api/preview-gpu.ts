@@ -7,7 +7,13 @@
  * 为什么单独成文件：调用方用 `import.meta.env.DEV` 守卫 + 动态 import，
  * 生产构建时整块会被摇树移除，最终包里不含这些假数据。
  */
-import type { GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
+import type {
+  GpuMonitorPoint,
+  GpuMonitorState,
+  GpuPoint,
+  GpuProcess,
+  GpuSnapshot,
+} from '@/types/gpu'
 
 const GB = 1024 ** 3
 const MB = 1024 ** 2
@@ -91,5 +97,88 @@ export function previewGpuSnapshot(now = Date.now(), spanSec = 90): GpuSnapshot 
     sampledAt: new Date(now).toISOString(),
     elapsedMs: 96,
     message: '',
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 进程级 GPU 监控（「监控」抽屉）的预览数据
+// ---------------------------------------------------------------------------
+
+/** 预览机的物理内存总量与逻辑核数，与 GPU 页头部口径一致 */
+const TOTAL_MEMORY = 32 * GB
+const LOGICAL_CPUS = 16
+
+/** 某个进程在某一时刻的 CPU / 内存（按种子给的量级造一条有起伏的曲线） */
+function procAt(pid: number, t: number): { cpu: number; mem: number } {
+  const seed = PROCESS_SEEDS.find((s) => s.pid === pid)
+  const cpuBase = seed ? Math.min(48, seed.base * 6 + 3) : 1.5
+  const memBaseMB = seed ? 240 + seed.dedMB * 1.4 : 120
+  return {
+    cpu: Number(Math.max(0, cpuBase + wave(t, 5.2) * cpuBase * 0.35).toFixed(1)),
+    mem: Math.round(memBaseMB * MB * (1 + wave(t, 6.4) * 0.05)),
+  }
+}
+
+/** 生成某个 PID 在某一时刻的监控点 */
+export function previewGpuMonitorPoint(pid: number, t: number): GpuMonitorPoint {
+  const p = pointAt(t)
+  const target = processesAt(t).find((x) => x.pid === pid)
+  const proc = procAt(pid, t)
+  return {
+    ts: t,
+    gpuPercent: p.gpuPercent,
+    dedicatedUsedBytes: p.dedicatedUsedBytes,
+    sharedUsedBytes: p.sharedUsedBytes,
+    powerW: p.powerW,
+    powerLimitW: p.powerLimitW,
+    tempC: p.tempC,
+    fanPercent: p.fanPercent,
+    procGpuPercent: target?.gpuPercent ?? 0,
+    procDedicatedBytes: target?.dedicatedUsedBytes ?? 0,
+    procSharedBytes: target?.sharedUsedBytes ?? 0,
+    procCpuPercent: proc.cpu,
+    procMemoryBytes: proc.mem,
+    present: true,
+  }
+}
+
+/** 补满整个窗口的历史点，便于在浏览器里直接调版式 */
+export function previewGpuMonitorHistory(
+  pid: number,
+  intervalMs: number,
+  windowSec: number,
+  now = Date.now(),
+): GpuMonitorPoint[] {
+  const count = Math.min(Math.floor((windowSec * 1000) / intervalMs), 20000)
+  const out: GpuMonitorPoint[] = []
+  for (let i = count; i >= 0; i--) out.push(previewGpuMonitorPoint(pid, now - i * intervalMs))
+  return out
+}
+
+/** 预览用的监控状态 */
+export function previewGpuMonitorState(
+  pid: number,
+  name: string,
+  intervalMs: number,
+  windowSec: number,
+  pointCount: number,
+  now = Date.now(),
+): GpuMonitorState {
+  return {
+    active: true,
+    pid,
+    name: name || `进程 ${pid}`,
+    startedAt: now - windowSec * 1000,
+    intervalMs,
+    windowSec,
+    pointCount,
+    lastSampleAt: now,
+    message: '',
+    deviceName: 'NVIDIA GeForce RTX 4060 Ti（预览数据）',
+    dedicatedTotalBytes: DEDICATED_TOTAL,
+    sharedTotalBytes: SHARED_TOTAL,
+    totalMemoryBytes: TOTAL_MEMORY,
+    logicalCpus: LOGICAL_CPUS,
+    capabilities: { temperature: true, power: true, fan: true },
   }
 }

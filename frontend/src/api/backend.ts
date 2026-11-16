@@ -40,6 +40,10 @@ import {
   TestAllAICandidates,
   GetDashboard,
   GetGpuSnapshot,
+  GetGpuMonitor,
+  SetGpuMonitor,
+  StopGpuMonitor,
+  ResetGpuMonitor,
   GetResourceOverview,
   MinimizeToTray,
   ShowMainWindow,
@@ -77,7 +81,7 @@ import type {
 
 import type { PortSnapshot } from '@/types/ports'
 
-import type { GpuSnapshot, KillResult } from '@/types/gpu'
+import type { GpuMonitorData, GpuMonitorState, GpuSnapshot, KillResult } from '@/types/gpu'
 
 import type {
   ProcessMonitorData,
@@ -352,6 +356,39 @@ export async function fetchGpuSnapshot(): Promise<GpuSnapshot> {
 export async function killGpuProcess(pid: number): Promise<KillResult> {
   const raw = await KillGpuProcess(pid)
   return raw as unknown as KillResult
+}
+
+/**
+ * 启动或重新配置某个进程的 GPU 监控。
+ *
+ * 采样在 Go 侧后台 goroutine 里跑，切走选项卡 / 隐藏窗口时曲线不断档；
+ * 同一 PID 重复调用（改间隔或区间）保留已采到的历史，换 PID 则归档旧会话。
+ */
+export async function setGpuMonitor(
+  pid: number,
+  intervalMs: number,
+  windowSec: number,
+): Promise<GpuMonitorState> {
+  const raw = await SetGpuMonitor(pid, intervalMs, windowSec)
+  return raw as unknown as GpuMonitorState
+}
+
+/** 增量拉取 GPU 监控数据：只返回 since（Unix 毫秒）之后的采样点 */
+export async function fetchGpuMonitor(since: number): Promise<GpuMonitorData> {
+  const raw = await GetGpuMonitor(since)
+  return raw as unknown as GpuMonitorData
+}
+
+/** 暂停后台采样（关闭监控抽屉时调用）；历史按 PID 保留到应用退出 */
+export async function stopGpuMonitor(): Promise<GpuMonitorState> {
+  const raw = await StopGpuMonitor()
+  return raw as unknown as GpuMonitorState
+}
+
+/** 清空指定进程的监控历史（「重新采样」）；后台采样不停，下一帧即新曲线起点 */
+export async function resetGpuMonitor(pid: number): Promise<GpuMonitorState> {
+  const raw = await ResetGpuMonitor(pid)
+  return raw as unknown as GpuMonitorState
 }
 
 // ---------------------------------------------------------------------------

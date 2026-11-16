@@ -92,3 +92,53 @@ export interface GpuChartSpec {
   /** 悬停提示里的数值格式 */
   format: (v: number) => string
 }
+
+/**
+ * GPU 进程监控的一个采样点。
+ *
+ * 同时带「整卡」与「目标进程」两套读数：整卡口径的功耗 / 温度 / 风扇在进程
+ * 视角下没有对应物，只能整卡读；前端切换监控对象时不需要重新向后端要数据。
+ * present=false 表示该轮没找到这个 PID（已退出），进程级折线应断开而不是画 0。
+ */
+export interface GpuMonitorPoint {
+  /** Unix 毫秒时间戳 */
+  ts: number
+  gpuPercent: number
+  dedicatedUsedBytes: number
+  sharedUsedBytes: number
+  powerW: number
+  powerLimitW: number
+  tempC: number
+  fanPercent: number
+  procGpuPercent: number
+  procDedicatedBytes: number
+  procSharedBytes: number
+  procCpuPercent: number
+  procMemoryBytes: number
+  present: boolean
+}
+
+/** 监控运行状态与仪表盘分母 */
+export interface GpuMonitorState {
+  active: boolean
+  pid: number
+  name: string
+  startedAt: number
+  intervalMs: number
+  windowSec: number
+  pointCount: number
+  lastSampleAt: number
+  message: string
+  deviceName: string
+  dedicatedTotalBytes: number
+  sharedTotalBytes: number
+  totalMemoryBytes: number
+  logicalCpus: number
+  capabilities: GpuCapabilities
+}
+
+/** 增量拉取结果 */
+export interface GpuMonitorData {
+  state: GpuMonitorState
+  points: GpuMonitorPoint[]
+}

@@ -890,6 +890,136 @@ export namespace gpu {
 	        this.message = source["message"];
 	    }
 	}
+	export class MonitorPoint {
+	    ts: number;
+	    gpuPercent: number;
+	    dedicatedUsedBytes: number;
+	    sharedUsedBytes: number;
+	    powerW: number;
+	    powerLimitW: number;
+	    tempC: number;
+	    fanPercent: number;
+	    procGpuPercent: number;
+	    procDedicatedBytes: number;
+	    procSharedBytes: number;
+	    procCpuPercent: number;
+	    procMemoryBytes: number;
+	    present: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ts = source["ts"];
+	        this.gpuPercent = source["gpuPercent"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.sharedUsedBytes = source["sharedUsedBytes"];
+	        this.powerW = source["powerW"];
+	        this.powerLimitW = source["powerLimitW"];
+	        this.tempC = source["tempC"];
+	        this.fanPercent = source["fanPercent"];
+	        this.procGpuPercent = source["procGpuPercent"];
+	        this.procDedicatedBytes = source["procDedicatedBytes"];
+	        this.procSharedBytes = source["procSharedBytes"];
+	        this.procCpuPercent = source["procCpuPercent"];
+	        this.procMemoryBytes = source["procMemoryBytes"];
+	        this.present = source["present"];
+	    }
+	}
+	export class MonitorState {
+	    active: boolean;
+	    pid: number;
+	    name: string;
+	    startedAt: number;
+	    intervalMs: number;
+	    windowSec: number;
+	    pointCount: number;
+	    lastSampleAt: number;
+	    message: string;
+	    deviceName: string;
+	    dedicatedTotalBytes: number;
+	    sharedTotalBytes: number;
+	    totalMemoryBytes: number;
+	    logicalCpus: number;
+	    capabilities: Capabilities;
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.active = source["active"];
+	        this.pid = source["pid"];
+	        this.name = source["name"];
+	        this.startedAt = source["startedAt"];
+	        this.intervalMs = source["intervalMs"];
+	        this.windowSec = source["windowSec"];
+	        this.pointCount = source["pointCount"];
+	        this.lastSampleAt = source["lastSampleAt"];
+	        this.message = source["message"];
+	        this.deviceName = source["deviceName"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.sharedTotalBytes = source["sharedTotalBytes"];
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.logicalCpus = source["logicalCpus"];
+	        this.capabilities = this.convertValues(source["capabilities"], Capabilities);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MonitorData {
+	    state: MonitorState;
+	    points: MonitorPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MonitorData(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = this.convertValues(source["state"], MonitorState);
+	        this.points = this.convertValues(source["points"], MonitorPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 	export class Point {
 	    time: number;
 	    gpuPercent: number;
@@ -1557,6 +1687,8 @@ export namespace todo {
 	    unfinished: number;
 	    dropped: number;
 	    frozen: number;
+	    failed: number;
+	    running: number;
 	    completedYesterday: number;
 	    completedLast7Days: number;
 	    createdLast7Days: number;
@@ -1577,6 +1709,8 @@ export namespace todo {
 	        this.unfinished = source["unfinished"];
 	        this.dropped = source["dropped"];
 	        this.frozen = source["frozen"];
+	        this.failed = source["failed"];
+	        this.running = source["running"];
 	        this.completedYesterday = source["completedYesterday"];
 	        this.completedLast7Days = source["completedLast7Days"];
 	        this.createdLast7Days = source["createdLast7Days"];
@@ -1619,6 +1753,9 @@ export namespace todo {
 	    priority: number;
 	    droppedAt: number;
 	    frozenAt: number;
+	    failedAt: number;
+	    startedAt: number;
+	    focusSec: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -1639,6 +1776,9 @@ export namespace todo {
 	        this.priority = source["priority"];
 	        this.droppedAt = source["droppedAt"];
 	        this.frozenAt = source["frozenAt"];
+	        this.failedAt = source["failedAt"];
+	        this.startedAt = source["startedAt"];
+	        this.focusSec = source["focusSec"];
 	    }
 	}
 

@@ -32,6 +32,8 @@ export function GetBootstrap():Promise<app.Bootstrap>;
 
 export function GetDashboard():Promise<app.Dashboard>;
 
+export function GetGpuMonitor(arg1:number):Promise<gpu.MonitorData>;
+
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetMenuTree():Promise<Array<navigation.Node>>;
@@ -74,17 +76,23 @@ export function RefreshTrendData():Promise<trendshift.Meta>;
 
 export function RemoveFavorite(arg1:string):Promise<void>;
 
+export function ResetGpuMonitor(arg1:number):Promise<gpu.MonitorState>;
+
 export function ResetProcessMonitor(arg1:string):Promise<processes.MonitorState>;
 
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
 
+export function SetGpuMonitor(arg1:number,arg2:number,arg3:number):Promise<gpu.MonitorState>;
+
 export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<processes.MonitorState>;
 
 export function SetTheme(arg1:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
+
+export function StopGpuMonitor():Promise<gpu.MonitorState>;
 
 export function StopProcessMonitor():Promise<processes.MonitorState>;
 
@@ -101,6 +109,10 @@ export function TodoAdd(arg1:string,arg2:number,arg3:number):Promise<todo.Task>;
 export function TodoAddWithPriority(arg1:string,arg2:number,arg3:number,arg4:number):Promise<todo.Task>;
 
 export function TodoDelete(arg1:number):Promise<void>;
+
+export function TodoExtendFocus(arg1:number,arg2:number):Promise<void>;
+
+export function TodoFailFocus(arg1:number):Promise<void>;
 
 export function TodoList():Promise<Array<todo.Task>>;
 
@@ -120,7 +132,11 @@ export function TodoSetStatus(arg1:number,arg2:string):Promise<void>;
 
 export function TodoSetTitle(arg1:number,arg2:string):Promise<void>;
 
+export function TodoStartFocus(arg1:number):Promise<number>;
+
 export function TodoStats():Promise<todo.Stats>;
+
+export function TodoStopFocus(arg1:number):Promise<void>;
 
 export function TodoToggleDone(arg1:number):Promise<void>;
 
