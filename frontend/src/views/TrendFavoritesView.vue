@@ -26,6 +26,7 @@ import { SOURCE_LABELS, type Favorite } from '@/types/favorites'
 import type { TabItem } from '@/types/tab'
 import FavStamp from '@/components/workbench/FavStamp.vue'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
+import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
 
 defineProps<{ tab?: TabItem }>()
 
@@ -312,6 +313,12 @@ onMounted(() => {
                   {{ f.repo }}
                 </button>
 
+                <!-- 与榜单页同一处手势：仓库名右侧，hover / 聚焦才现身 -->
+                <CopyRepoButton
+                  class="repocopy -ml-1"
+                  :url="f.repo_url || `https://github.com/${f.repo}`"
+                />
+
                 <span class="source">{{ sourceLabel(f.source) }}</span>
 
                 <span v-if="f.language" class="lang">{{ f.language }}</span>
@@ -459,6 +466,12 @@ onMounted(() => {
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: rgb(var(--ac-brand-500) / 0.5);
+}
+
+/* 复制按钮：常态隐形，与榜单页同一套唤醒规则 */
+.frow:hover .repocopy,
+.frow:focus-within .repocopy {
+  opacity: 1;
 }
 
 .source {

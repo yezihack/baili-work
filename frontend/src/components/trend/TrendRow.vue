@@ -10,11 +10,14 @@
  *    改成一条发丝分隔 + 小标签，信息还在，视觉噪音拿掉；
  *  - 收藏 / AI 解读 / 打开 收进右侧操作区，hover 或键盘聚焦时才现身，
  *    已收藏时星标常亮（状态本身要随时可读）；三枚图标同一网格、同一线重。
+ *  - 「复制仓库地址」不放进操作区，而是贴在仓库名右侧：读名字时顺手复制，
+ *    距离越近越顺手（图标本身仍由 hover / 聚焦唤醒）。
  */
 import { computed } from 'vue'
 
 import type { TrendItem } from '@/types/trendshift'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
+import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
 
 const props = defineProps<{
   item: TrendItem
@@ -34,6 +37,9 @@ const emit = defineEmits<{
 
 /** 实时提及榜看的是讨论热度，读数带换成点赞数 */
 const isMention = computed(() => props.item.mention_platforms.length > 0)
+
+/** 完整仓库地址：后端下发优先，缺失时按 owner/name 拼 GitHub 地址 */
+const repoUrl = computed(() => props.item.repo_url || `https://github.com/${props.item.repo}`)
 
 const gainValue = computed(() => (isMention.value ? props.item.like_count : props.item.stars_gained))
 
@@ -126,9 +132,12 @@ const metas = computed(() => {
       <!-- 主体 -->
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <button type="button" class="repo" :title="item.repo_url" @click="emit('open', item)">
+          <button type="button" class="repo" :title="repoUrl" @click="emit('open', item)">
             {{ item.repo }}
           </button>
+
+          <!-- 复制地址：紧跟仓库名，hover / 聚焦才现身 -->
+          <CopyRepoButton class="repocopy -ml-1" :url="repoUrl" />
 
           <span v-if="item.language" class="lang">{{ item.language }}</span>
 
@@ -302,6 +311,13 @@ const metas = computed(() => {
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   text-decoration-color: rgb(var(--ac-brand-500) / 0.5);
+}
+
+/* 复制按钮常驻 DOM 但隐形，鼠标进到这一行或键盘落焦时唤醒；
+   仓库名很长被省略号截断时也不影响它待在名字右侧可点 */
+.trow:hover .repocopy,
+.trow:focus-within .repocopy {
+  opacity: 1;
 }
 
 .lang {
