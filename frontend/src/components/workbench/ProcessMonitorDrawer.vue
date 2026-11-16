@@ -34,6 +34,10 @@ import type {
   ProcessMonitorState,
 } from '@/types/processes'
 import { useChartColors } from '@/utils/chartColors'
+import { downsampleSeries } from '@/utils/series-downsample'
+
+/** 图表绘制点上限：原始点全留在前端供峰值/悬停使用，仅绘制时抽稀 */
+const CHART_MAX_POINTS = 600
 
 const props = defineProps<{
   open: boolean
@@ -225,7 +229,14 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
 
   const end = list[list.length - 1].ts
   const start = end - windowSec.value * 1000
-  const data: [number, number | null][] = list.map((p) => [
+  // 每秒对最多 20000 点建完整 series 再 setOption 是 GPU 进程常驻内存的主要来源。
+  // 先抽稀到 600 点：峰值/断点/首末点都保留，卡片数值与峰值仍取全量点计算。
+  const drawn = downsampleSeries(
+    list,
+    (p) => (scope.value === 'app' && !p.present ? null : spec.pick(p)),
+    CHART_MAX_POINTS,
+  )
+  const data: [number, number | null][] = drawn.map((p) => [
     p.ts,
     scope.value === 'app' && !p.present ? null : spec.pick(p),
   ])

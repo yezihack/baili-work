@@ -27,6 +27,10 @@ import {
 import type { EChartsCoreOption } from 'echarts/core'
 import type { GpuCapabilities, GpuDevice, GpuMonitorPoint, GpuMonitorState } from '@/types/gpu'
 import { useChartColors } from '@/utils/chartColors'
+import { downsampleSeries } from '@/utils/series-downsample'
+
+/** 图表绘制点上限：原始点全留在前端供峰值/悬停使用，仅绘制时抽稀 */
+const CHART_MAX_POINTS = 600
 
 const props = defineProps<{
   open: boolean
@@ -533,7 +537,14 @@ function lineOption(spec: StripSpec, maxVal: number, maxTs: number): EChartsCore
   const end = list[list.length - 1].ts
   const start = end - windowSec.value * 1000
   const procSeries = spec.key.startsWith('proc-')
-  const data: [number, number | null][] = list.map((p) => [
+  // 同 ProcessMonitorDrawer：每秒最多 8 条 strip × 20000 点重建会撑高 GPU 进程
+  // 常驻内存。抽稀到 600 点，保留峰值与「进程已退出」断点，卡片仍取全量点。
+  const drawn = downsampleSeries(
+    list,
+    (p) => (procSeries && !p.present ? null : spec.pick(p)),
+    CHART_MAX_POINTS,
+  )
+  const data: [number, number | null][] = drawn.map((p) => [
     p.ts,
     procSeries && !p.present ? null : spec.pick(p),
   ])
