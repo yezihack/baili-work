@@ -12,6 +12,9 @@ import type {
   TodoStatus,
   TodoAgeBucket,
   TodoDailyCount,
+  TodoDueBucket,
+  TodoHeatCell,
+  TodoPriorityBucket,
   TodoReorderItem,
 } from '@/types/todo'
 
@@ -68,8 +71,9 @@ function forceStatus(id: number, status: TodoStatus): void {
 let seq = 1000
 let tasks: TodoTask[] = [
   mk(1, 0, '完成 WorkBuddy TODO 模块', true, 6, 1, 0, 3),
-  mk(11, 1, '设计数据模型与 API', true, 6, 2, 0, 3),
-  mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5, 0, 3),
+  // 两条已完成任务带截止日期：一条按时、一条逾期，预览里守约率才有样本
+  mk(11, 1, '设计数据模型与 API', true, 6, 2, at(-1, 18), 3),
+  mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5, at(-3, 18), 3),
   mk(13, 1, '实现前端视图与图表', true, 4, 0.5, 0, 3),
   mk(2, 0, '准备周会演示', false, 2, 0, at(0, 18, 0), 3),
   mk(21, 2, '整理功能截图', false, 1, 0, 0, 2),
@@ -91,32 +95,71 @@ forceStatus(7, 'dropped')
 tasks.find((t) => t.id === 5)!.startedAt = nowSec() - 20 * 60
 tasks.find((t) => t.id === 5)!.focusSec = 45 * 60
 
+/** 本地自然日 00:00（unix 秒） */
+function dayStartOf(ts: number): number {
+  const d = new Date(ts * 1000)
+  d.setHours(0, 0, 0, 0)
+  return Math.floor(d.getTime() / 1000)
+}
+
+/** 在「某天 00:00」的基础上加减天数，规避夏令时偏移 */
+function addDays(ts: number, n: number): number {
+  const d = new Date(ts * 1000)
+  d.setDate(d.getDate() + n)
+  return Math.floor(d.getTime() / 1000)
+}
+
+/** MM-DD 标签 */
+function mdLabel(ts: number): string {
+  const d = new Date(ts * 1000)
+  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** YYYY-MM-DD 标签（热力图用） */
+function ymdLabel(ts: number): string {
+  const d = new Date(ts * 1000)
+  return `${d.getFullYear()}-${mdLabel(ts)}`
+}
+
+/**
+ * 与 Go 侧 todo.Service.Stats 同口径的本地实现。
+ * 浏览器预览没有后端，这里必须逐项对齐，否则「预览好看、真实数据不对」。
+ */
 function computeStats(list: TodoTask[]): TodoStats {
   const now = nowSec()
-  const today0 = (() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return Math.floor(d.getTime() / 1000)
-  })()
-  const yest0 = today0 - DAY
-  const week0 = today0 - 7 * DAY
-  const days14Start = today0 - 13 * DAY
+  const today0 = dayStartOf(now)
+  const tomorrow0 = addDays(today0, 1)
+  const yest0 = addDays(today0, -1)
+  const week0 = addDays(today0, -7)
+  const prev0 = addDays(today0, -14)
+  const days14Start = addDays(today0, -13)
+  const nowDate = new Date(today0 * 1000)
 
-  // 口径与后端一致：只在办（todo + done）参与完成度，封存状态单列
-  const inPlay = list.filter((t) => t.status === 'todo' || t.status === 'done')
-  const total = inPlay.length
-  const done = inPlay.filter((t) => t.status === 'done').length
-  const unfinished = inPlay.filter((t) => t.status === 'todo').length
-  const dropped = list.filter((t) => t.status === 'dropped').length
-  const frozen = list.filter((t) => t.status === 'frozen').length
-  const failed = list.filter((t) => t.status === 'failed').length
-  const running = inPlay.filter((t) => t.status === 'todo' && t.startedAt > 0).length
+  // 热力图范围：本周一往前 52 周 → 本周日（一年 53 列）
+  const weekdayOffset = (nowDate.getDay() + 6) % 7
+  const monday = addDays(today0, -weekdayOffset)
+  const heatStart = addDays(monday, -7 * 52)
+  const heatEnd = addDays(monday, 6)
 
-  const completedYesterday = list.filter(
-    (t) => t.status === 'done' && t.doneAt >= yest0 && t.doneAt < today0,
-  ).length
-  const completedLast7Days = list.filter((t) => t.status === 'done' && t.doneAt >= week0).length
-  const createdLast7Days = list.filter((t) => t.createdAt >= week0).length
+  let total = 0
+  let done = 0
+  let unfinished = 0
+  let dropped = 0
+  let frozen = 0
+  let failed = 0
+  let running = 0
+  let completedYesterday = 0
+  let createdYesterday = 0
+  let completedLast7Days = 0
+  let completedPrev7Days = 0
+  let createdLast7Days = 0
+  let within3 = 0
+  let within7 = 0
+  let within30 = 0
+  let overdueUnfinished = 0
+  let ageSum = 0
+  let dueDone = 0
+  let onTimeDone = 0
 
   const buckets: TodoAgeBucket[] = [
     { label: '1天内', count: 0 },
@@ -125,35 +168,123 @@ function computeStats(list: TodoTask[]): TodoStats {
     { label: '7–30天', count: 0 },
     { label: '30天以上', count: 0 },
   ]
-  let within3 = 0
-  let within7 = 0
-  let within30 = 0
+  const dueHealth: TodoDueBucket[] = [
+    { key: 'overdue', label: '已逾期', count: 0 },
+    { key: 'today', label: '今天', count: 0 },
+    { key: 'd3', label: '3天内', count: 0 },
+    { key: 'd7', label: '7天内', count: 0 },
+    { key: 'later', label: '更远', count: 0 },
+    { key: 'none', label: '无期限', count: 0 },
+  ]
+  const prioTotal = new Map<number, number>()
+  const prioDone = new Map<number, number>()
+  const doneDays = new Set<number>()
+  const dailyDone = new Map<number, number>()
+  const dailyCreated = new Map<number, number>()
+  const heatDone = new Map<number, number>()
+  const cycles: number[] = []
+
   for (const t of list) {
-    if (t.status !== 'todo') continue
-    const age = (now - t.createdAt) / DAY
-    if (age < 1) buckets[0].count++
-    else if (age < 3) buckets[1].count++
-    else if (age < 7) buckets[2].count++
-    else if (age < 30) buckets[3].count++
-    else buckets[4].count++
-    if (age <= 3) within3++
-    if (age <= 7) within7++
-    if (age <= 30) within30++
+    // 新建口径：任何状态都算
+    if (t.createdAt >= yest0 && t.createdAt < today0) createdYesterday++
+    if (t.createdAt >= week0) createdLast7Days++
+    if (t.createdAt >= days14Start && t.createdAt < tomorrow0) {
+      const k = dayStartOf(t.createdAt)
+      dailyCreated.set(k, (dailyCreated.get(k) ?? 0) + 1)
+    }
+
+    if (t.status === 'done') {
+      total++
+      done++
+      prioTotal.set(t.priority, (prioTotal.get(t.priority) ?? 0) + 1)
+      prioDone.set(t.priority, (prioDone.get(t.priority) ?? 0) + 1)
+      if (t.doneAt > 0) {
+        const day = dayStartOf(t.doneAt)
+        doneDays.add(day)
+        if (t.doneAt >= yest0 && t.doneAt < today0) completedYesterday++
+        if (t.doneAt >= week0) completedLast7Days++
+        else if (t.doneAt >= prev0) completedPrev7Days++
+        if (t.doneAt >= days14Start && t.doneAt < tomorrow0) {
+          dailyDone.set(day, (dailyDone.get(day) ?? 0) + 1)
+        }
+        if (t.doneAt >= heatStart && t.doneAt <= addDays(heatEnd, 1)) {
+          heatDone.set(day, (heatDone.get(day) ?? 0) + 1)
+        }
+        if (t.doneAt > t.createdAt) cycles.push((t.doneAt - t.createdAt) / 3600)
+        if (t.dueAt > 0) {
+          dueDone++
+          if (t.doneAt <= t.dueAt) onTimeDone++
+        }
+      }
+      continue
+    }
+
+    if (t.status === 'todo') {
+      total++
+      unfinished++
+      prioTotal.set(t.priority, (prioTotal.get(t.priority) ?? 0) + 1)
+      if (t.startedAt > 0) running++
+
+      const age = (now - t.createdAt) / DAY
+      ageSum += age
+      if (age < 1) buckets[0].count++
+      else if (age < 3) buckets[1].count++
+      else if (age < 7) buckets[2].count++
+      else if (age < 30) buckets[3].count++
+      else buckets[4].count++
+      if (age <= 3) within3++
+      if (age <= 7) within7++
+      if (age <= 30) within30++
+
+      if (t.dueAt <= 0) dueHealth[5].count++
+      else if (t.dueAt < now) {
+        dueHealth[0].count++
+        overdueUnfinished++
+      } else if (t.dueAt < tomorrow0) dueHealth[1].count++
+      else if ((t.dueAt - now) / DAY <= 3) dueHealth[2].count++
+      else if ((t.dueAt - now) / DAY <= 7) dueHealth[3].count++
+      else dueHealth[4].count++
+      continue
+    }
+
+    if (t.status === 'dropped') dropped++
+    else if (t.status === 'frozen') frozen++
+    else if (t.status === 'failed') failed++
   }
 
-  const dailyMap = new Map<string, number>()
-  for (const t of list) {
-    if (t.status !== 'done' || t.doneAt < days14Start) continue
-    const d = new Date(t.doneAt * 1000)
-    const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    dailyMap.set(key, (dailyMap.get(key) ?? 0) + 1)
-  }
   const dailyCompleted: TodoDailyCount[] = []
+  const dailyCreatedList: TodoDailyCount[] = []
   for (let i = 0; i < 14; i++) {
-    const d = new Date((days14Start + i * DAY) * 1000)
-    const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    dailyCompleted.push({ date: key, count: dailyMap.get(key) ?? 0 })
+    const ts = addDays(days14Start, i)
+    dailyCompleted.push({ date: mdLabel(ts), count: dailyDone.get(ts) ?? 0 })
+    dailyCreatedList.push({ date: mdLabel(ts), count: dailyCreated.get(ts) ?? 0 })
   }
+
+  const heatmap: TodoHeatCell[] = []
+  for (let ts = heatStart; ts <= heatEnd; ts = addDays(ts, 1)) {
+    heatmap.push({ date: ymdLabel(ts), count: heatDone.get(ts) ?? 0 })
+  }
+
+  const byPriority: TodoPriorityBucket[] = [1, 2, 3].map((p) => {
+    const all = prioTotal.get(p) ?? 0
+    const ok = prioDone.get(p) ?? 0
+    return { priority: p, total: all, done: ok, todo: all - ok }
+  })
+
+  let activeDays30 = 0
+  for (let ts = addDays(today0, -29); ts <= today0; ts = addDays(ts, 1)) {
+    if (doneDays.has(ts)) activeDays30++
+  }
+
+  cycles.sort((a, b) => a - b)
+  const avgCycleHours = cycles.length ? cycles.reduce((s, h) => s + h, 0) / cycles.length : 0
+  const medianCycleHours = cycles.length
+    ? cycles.length % 2 === 1
+      ? cycles[(cycles.length - 1) / 2]
+      : (cycles[cycles.length / 2 - 1] + cycles[cycles.length / 2]) / 2
+    : 0
+
+  const { current, best } = streakOf(doneDays, today0)
 
   return {
     total,
@@ -164,14 +295,56 @@ function computeStats(list: TodoTask[]): TodoStats {
     failed,
     running,
     completedYesterday,
+    createdYesterday,
     completedLast7Days,
+    completedPrev7Days,
     createdLast7Days,
     unfinishedByAge: buckets,
     unfinishedWithin3d: within3,
     unfinishedWithin7d: within7,
     unfinishedWithin30d: within30,
+    avgAgeDays: unfinished ? ageSum / unfinished : 0,
     dailyCompleted,
+    dailyCreated: dailyCreatedList,
+    heatmap,
+    heatStart: ymdLabel(heatStart),
+    heatEnd: ymdLabel(heatEnd),
+    byPriority,
+    dueHealth,
+    overdueUnfinished,
+    currentStreak: current,
+    bestStreak: best,
+    activeDays30,
+    avgCycleHours,
+    medianCycleHours,
+    dueDone,
+    onTimeDone,
+    onTimeRate: dueDone ? onTimeDone / dueDone : 0,
   }
+}
+
+/** 连续完成天数：今天还没完成不算断档，从昨天往前数 */
+function streakOf(days: Set<number>, today0: number): { current: number; best: number } {
+  if (days.size === 0) return { current: 0, best: 0 }
+  const keys = [...days].sort((a, b) => a - b)
+  let run = 1
+  let best = 1
+  for (let i = 1; i < keys.length; i++) {
+    if (addDays(keys[i - 1], 1) === keys[i]) {
+      run++
+      if (run > best) best = run
+    } else {
+      run = 1
+    }
+  }
+  let cursor = today0
+  if (!days.has(cursor)) cursor = addDays(cursor, -1)
+  let current = 0
+  while (days.has(cursor)) {
+    current++
+    cursor = addDays(cursor, -1)
+  }
+  return { current, best }
 }
 
 /** 把状态与四个时间戳一起写到任务上，保证 done 与 status 自洽（对齐后端语义） */

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -586,127 +587,230 @@ func (s *Service) Delete(id int64) error {
 // Stats 计算全部统计指标。
 //
 // 关键口径：
-//   - 「昨天完成」以本地时区的自然日边界为准（done_at 落在昨天 00:00 ~ 今天 00:00）；
+//   - 「昨天完成 / 昨天新建」以本地时区的自然日边界为准（落在昨天 00:00 ~ 今天 00:00）；
 //   - 「未完成按挂起天数」按 (现在 - 创建时刻) 计算 age，再分桶；
-//   - 「N 天内未完成」指未完成且 age ≤ N 天。
+//   - 「N 天内未完成」指未完成且 age ≤ N 天；
+//   - 连续完成天数按「有完成记录的自然日」衡量；今天还没完成不算断档，从昨天往前数；
+//   - 守约率只统计「设了截止日期且已完成」的任务，没设截止的不参与，避免虚高；
+//   - 周转时长只统计 done_at > created_at 的任务，异常数据（时钟回拨）不会拉低均值。
+//
+// 实现上一次性把统计要用的六列扫进内存再算：todos 是个人量级的小表，
+// 单次扫描比七八条聚合 SQL 更好读，也更容易保证各指标口径一致。
 func (s *Service) Stats() (Stats, error) {
 	now := time.Now()
 	loc := now.Location()
 	today0 := startOfDay(now, loc)
+	tomorrow0 := today0.AddDate(0, 0, 1)
 	yest0 := today0.AddDate(0, 0, -1)
 	week0 := today0.AddDate(0, 0, -7)
+	prev0 := today0.AddDate(0, 0, -14)
 	days14Start := today0.AddDate(0, 0, -13)
-
-	// 口径：Total 只含 todo + done（在办），放弃 / 冻结 / 失败单列，不进完成度分母。
-	var total, done, unfinished, dropped, frozen, failed, running int
-	if err := s.db.QueryRow(`
-		SELECT
-			COALESCE(SUM(CASE WHEN status IN ('todo','done') THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'done'    THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'todo'    THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'frozen'  THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'failed'  THEN 1 ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN status = 'todo' AND started_at > 0 THEN 1 ELSE 0 END), 0)
-		FROM todos
-	`).Scan(&total, &done, &unfinished, &dropped, &frozen, &failed, &running); err != nil {
-		return Stats{}, fmt.Errorf("统计总数失败: %w", err)
-	}
-
-	var completedYesterday, completedLast7, createdLast7 int
-	if err := s.db.QueryRow(
-		"SELECT COUNT(*) FROM todos WHERE status='done' AND done_at >= ? AND done_at < ?",
-		yest0.Unix(), today0.Unix(),
-	).Scan(&completedYesterday); err != nil {
-		return Stats{}, fmt.Errorf("统计昨日完成失败: %w", err)
-	}
-	if err := s.db.QueryRow(
-		"SELECT COUNT(*) FROM todos WHERE status='done' AND done_at >= ?", week0.Unix(),
-	).Scan(&completedLast7); err != nil {
-		return Stats{}, fmt.Errorf("统计近7天完成失败: %w", err)
-	}
-	if err := s.db.QueryRow(
-		"SELECT COUNT(*) FROM todos WHERE created_at >= ?", week0.Unix(),
-	).Scan(&createdLast7); err != nil {
-		return Stats{}, fmt.Errorf("统计近7天新建失败: %w", err)
-	}
-
-	// 拉取全部在办任务（status=todo），在内存里算年龄分桶与各个时间窗；
-	// 放弃 / 冻结的长期任务不会污染「挂起天数」。
-	rows, err := s.db.Query("SELECT created_at FROM todos WHERE status = 'todo'")
-	if err != nil {
-		return Stats{}, fmt.Errorf("查询未完成任务失败: %w", err)
-	}
 	nowSec := now.Unix()
-	buckets := []AgeBucket{
-		{Label: "1天内", Count: 0},
-		{Label: "1–3天", Count: 0},
-		{Label: "3–7天", Count: 0},
-		{Label: "7–30天", Count: 0},
-		{Label: "30天以上", Count: 0},
-	}
-	var within3, within7, within30 int
-	for rows.Next() {
-		var created int64
-		if err := rows.Scan(&created); err != nil {
-			rows.Close()
-			return Stats{}, fmt.Errorf("读取未完成任务失败: %w", err)
-		}
-		ageDays := float64(nowSec-created) / 86400.0
-		switch {
-		case ageDays < 1:
-			buckets[0].Count++
-		case ageDays < 3:
-			buckets[1].Count++
-		case ageDays < 7:
-			buckets[2].Count++
-		case ageDays < 30:
-			buckets[3].Count++
-		default:
-			buckets[4].Count++
-		}
-		if ageDays <= 3 {
-			within3++
-		}
-		if ageDays <= 7 {
-			within7++
-		}
-		if ageDays <= 30 {
-			within30++
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return Stats{}, fmt.Errorf("遍历未完成任务失败: %w", err)
-	}
 
-	// 近 14 天每日完成数：一次查出后按本地日聚合
-	doneRows, err := s.db.Query(
-		"SELECT done_at FROM todos WHERE status='done' AND done_at >= ?", days14Start.Unix(),
+	// 热力图范围：本周一往前 52 周 → 本周日（一年 53 列，与 GitHub 贡献图同构）。
+	// ECharts calendar 按整周渲染，补齐首尾整周可以避免最后一行只画几个格子。
+	weekdayOffset := (int(today0.Weekday()) + 6) % 7 // 周一 = 0
+	monday := today0.AddDate(0, 0, -weekdayOffset)
+	heatStart := monday.AddDate(0, 0, -7*52)
+	heatEnd := monday.AddDate(0, 0, 6)
+
+	rows, err := s.db.Query(
+		"SELECT created_at, done_at, status, priority, due_at, started_at FROM todos",
 	)
 	if err != nil {
-		return Stats{}, fmt.Errorf("查询完成记录失败: %w", err)
+		return Stats{}, fmt.Errorf("查询统计样本失败: %w", err)
 	}
-	dailyMap := map[string]int{}
-	for doneRows.Next() {
-		var ts int64
-		if err := doneRows.Scan(&ts); err != nil {
-			doneRows.Close()
-			return Stats{}, fmt.Errorf("读取完成记录失败: %w", err)
+	defer rows.Close()
+
+	buckets := []AgeBucket{
+		{Label: "1天内"},
+		{Label: "1–3天"},
+		{Label: "3–7天"},
+		{Label: "7–30天"},
+		{Label: "30天以上"},
+	}
+	dueBuckets := []DueBucket{
+		{Key: "overdue", Label: "已逾期"},
+		{Key: "today", Label: "今天"},
+		{Key: "d3", Label: "3天内"},
+		{Key: "d7", Label: "7天内"},
+		{Key: "later", Label: "更远"},
+		{Key: "none", Label: "无期限"},
+	}
+	prioTotal := map[int]int{}
+	prioDone := map[int]int{}
+	doneDays := map[int64]bool{}
+	dailyDone := map[int64]int{}
+	dailyCreated := map[int64]int{}
+	heatDone := map[int64]int{}
+	var cycles []float64
+
+	var total, done, unfinished, dropped, frozen, failed, running int
+	var completedYesterday, createdYesterday int
+	var completedLast7, completedPrev7, createdLast7 int
+	var within3, within7, within30, overdueUnfinished int
+	var ageSum float64
+	var dueDone, onTimeDone int
+
+	for rows.Next() {
+		var created, doneAt, dueAt, startedAt int64
+		var status string
+		var priority int
+		if err := rows.Scan(&created, &doneAt, &status, &priority, &dueAt, &startedAt); err != nil {
+			return Stats{}, fmt.Errorf("读取统计样本失败: %w", err)
 		}
-		key := time.Unix(ts, 0).In(loc).Format("01-02")
-		dailyMap[key]++
+
+		// 新建口径：任何状态都算，反映「进来多少活」。
+		if created >= yest0.Unix() && created < today0.Unix() {
+			createdYesterday++
+		}
+		if created >= week0.Unix() {
+			createdLast7++
+		}
+		if created >= days14Start.Unix() && created < tomorrow0.Unix() {
+			dailyCreated[localDayStart(created, loc)]++
+		}
+
+		switch status {
+		case StatusDone:
+			total++
+			done++
+			prioTotal[priority]++
+			prioDone[priority]++
+			if doneAt > 0 {
+				day := localDayStart(doneAt, loc)
+				doneDays[day] = true
+				if doneAt >= yest0.Unix() && doneAt < today0.Unix() {
+					completedYesterday++
+				}
+				switch {
+				case doneAt >= week0.Unix():
+					completedLast7++
+				case doneAt >= prev0.Unix():
+					completedPrev7++
+				}
+				if doneAt >= days14Start.Unix() && doneAt < tomorrow0.Unix() {
+					dailyDone[day]++
+				}
+				if doneAt >= heatStart.Unix() && doneAt <= heatEnd.AddDate(0, 0, 1).Unix() {
+					heatDone[day]++
+				}
+				if doneAt > created {
+					cycles = append(cycles, float64(doneAt-created)/3600.0)
+				}
+				if dueAt > 0 {
+					dueDone++
+					if doneAt <= dueAt {
+						onTimeDone++
+					}
+				}
+			}
+
+		case StatusTodo:
+			total++
+			unfinished++
+			prioTotal[priority]++
+			if startedAt > 0 {
+				running++
+			}
+
+			ageDays := float64(nowSec-created) / 86400.0
+			ageSum += ageDays
+			switch {
+			case ageDays < 1:
+				buckets[0].Count++
+			case ageDays < 3:
+				buckets[1].Count++
+			case ageDays < 7:
+				buckets[2].Count++
+			case ageDays < 30:
+				buckets[3].Count++
+			default:
+				buckets[4].Count++
+			}
+			if ageDays <= 3 {
+				within3++
+			}
+			if ageDays <= 7 {
+				within7++
+			}
+			if ageDays <= 30 {
+				within30++
+			}
+
+			// 截止健康度：已逾期 / 今天 / 3天内 / 7天内 / 更远 / 无期限
+			switch {
+			case dueAt <= 0:
+				dueBuckets[5].Count++
+			case dueAt < nowSec:
+				dueBuckets[0].Count++
+				overdueUnfinished++
+			case dueAt < tomorrow0.Unix():
+				dueBuckets[1].Count++
+			case float64(dueAt-nowSec)/86400.0 <= 3:
+				dueBuckets[2].Count++
+			case float64(dueAt-nowSec)/86400.0 <= 7:
+				dueBuckets[3].Count++
+			default:
+				dueBuckets[4].Count++
+			}
+
+		case StatusDropped:
+			dropped++
+		case StatusFrozen:
+			frozen++
+		case StatusFailed:
+			failed++
+		}
 	}
-	doneRows.Close()
-	if err := doneRows.Err(); err != nil {
-		return Stats{}, fmt.Errorf("遍历完成记录失败: %w", err)
+	if err := rows.Err(); err != nil {
+		return Stats{}, fmt.Errorf("遍历统计样本失败: %w", err)
 	}
 
-	daily := make([]DailyCount, 0, 14)
+	// 近 14 天：完成 / 新建两条序列，日期标签仍用 MM-DD
+	dailyCompleted := make([]DailyCount, 0, 14)
+	dailyCreatedList := make([]DailyCount, 0, 14)
 	for i := 0; i < 14; i++ {
 		d := days14Start.AddDate(0, 0, i)
-		daily = append(daily, DailyCount{Date: d.Format("01-02"), Count: dailyMap[d.Format("01-02")]})
+		key := startOfDay(d, loc).Unix()
+		label := d.Format("01-02")
+		dailyCompleted = append(dailyCompleted, DailyCount{Date: label, Count: dailyDone[key]})
+		dailyCreatedList = append(dailyCreatedList, DailyCount{Date: label, Count: dailyCreated[key]})
 	}
+
+	heat := make([]HeatCell, 0, 84)
+	for d := heatStart; !d.After(heatEnd); d = d.AddDate(0, 0, 1) {
+		heat = append(heat, HeatCell{Date: d.Format("2006-01-02"), Count: heatDone[d.Unix()]})
+	}
+
+	byPriority := make([]PriorityBucket, 0, 3)
+	for p := PriorityQi; p <= PriorityYuanying; p++ {
+		byPriority = append(byPriority, PriorityBucket{
+			Priority: p,
+			Total:    prioTotal[p],
+			Done:     prioDone[p],
+			Todo:     prioTotal[p] - prioDone[p],
+		})
+	}
+
+	// 近 30 天活跃天数（有完成记录的天数），用来衡量「是不是一阵一阵地做」
+	active30 := 0
+	for d := today0.AddDate(0, 0, -29); !d.After(today0); d = d.AddDate(0, 0, 1) {
+		if doneDays[d.Unix()] {
+			active30++
+		}
+	}
+
+	avgAge := 0.0
+	if unfinished > 0 {
+		avgAge = ageSum / float64(unfinished)
+	}
+	avgCycle, medianCycle := cycleSummary(cycles)
+	onTimeRate := 0.0
+	if dueDone > 0 {
+		onTimeRate = float64(onTimeDone) / float64(dueDone)
+	}
+	currentStreak, bestStreak := streakOf(doneDays, today0)
 
 	return Stats{
 		Total:               total,
@@ -717,14 +821,92 @@ func (s *Service) Stats() (Stats, error) {
 		Failed:              failed,
 		Running:             running,
 		CompletedYesterday:  completedYesterday,
+		CreatedYesterday:    createdYesterday,
 		CompletedLast7Days:  completedLast7,
+		CompletedPrev7Days:  completedPrev7,
 		CreatedLast7Days:    createdLast7,
 		UnfinishedByAge:     buckets,
 		UnfinishedWithin3d:  within3,
 		UnfinishedWithin7d:  within7,
 		UnfinishedWithin30d: within30,
-		DailyCompleted:      daily,
+		AvgAgeDays:          avgAge,
+		DailyCompleted:      dailyCompleted,
+		DailyCreated:        dailyCreatedList,
+		Heatmap:             heat,
+		HeatStart:           heatStart.Format("2006-01-02"),
+		HeatEnd:             heatEnd.Format("2006-01-02"),
+		ByPriority:          byPriority,
+		DueHealth:           dueBuckets,
+		OverdueUnfinished:   overdueUnfinished,
+		CurrentStreak:       currentStreak,
+		BestStreak:          bestStreak,
+		ActiveDays30:        active30,
+		AvgCycleHours:       avgCycle,
+		MedianCycleHours:    medianCycle,
+		DueDone:             dueDone,
+		OnTimeDone:          onTimeDone,
+		OnTimeRate:          onTimeRate,
 	}, nil
+}
+
+// localDayStart 返回 ts 所在本地自然日的 00:00（unix 秒），用于按天聚合。
+func localDayStart(ts int64, loc *time.Location) int64 {
+	return startOfDay(time.Unix(ts, 0), loc).Unix()
+}
+
+// cycleSummary 返回耗时（小时）的均值与中位数；样本为空时都为 0。
+func cycleSummary(hours []float64) (avg, median float64) {
+	if len(hours) == 0 {
+		return 0, 0
+	}
+	var sum float64
+	for _, h := range hours {
+		sum += h
+	}
+	avg = sum / float64(len(hours))
+	sort.Float64s(hours)
+	mid := len(hours) / 2
+	if len(hours)%2 == 1 {
+		return avg, hours[mid]
+	}
+	return avg, (hours[mid-1] + hours[mid]) / 2
+}
+
+// streakOf 从「有完成记录的自然日」集合算出当前连续天数与历史最长连续天数。
+// 今天还没完成不算断档：从昨天往前数，避免早上刚打开统计页就看到 0 天。
+func streakOf(days map[int64]bool, today time.Time) (current, best int) {
+	if len(days) == 0 {
+		return 0, 0
+	}
+	keys := make([]int64, 0, len(days))
+	for k := range days {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+
+	run := 1
+	best = 1
+	for i := 1; i < len(keys); i++ {
+		prev := time.Unix(keys[i-1], 0)
+		if prev.AddDate(0, 0, 1).Unix() == keys[i] {
+			run++
+			if run > best {
+				best = run
+			}
+		} else {
+			run = 1
+		}
+	}
+
+	cursor := today
+	if !days[cursor.Unix()] {
+		cursor = cursor.AddDate(0, 0, -1)
+	}
+	for days[cursor.Unix()] {
+		current++
+		cursor = cursor.AddDate(0, 0, -1)
+	}
+	return current, best
 }
 
 // startOfDay 返回 t 所在本地时区的当天 00:00:00。

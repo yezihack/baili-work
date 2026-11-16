@@ -104,32 +104,79 @@ type AgeBucket struct {
 	Count int    `json:"count"`
 }
 
-// DailyCount 某一天的完成数，用于趋势折线。
+// DailyCount 某一天的计数（完成 / 新建），用于趋势折线。
 type DailyCount struct {
 	Date  string `json:"date"` // MM-DD
 	Count int    `json:"count"`
 }
 
+// HeatCell 热力图的单日数据。date 用 YYYY-MM-DD，供 ECharts calendar 直接消费。
+type HeatCell struct {
+	Date  string `json:"date"` // YYYY-MM-DD
+	Count int    `json:"count"`
+}
+
+// PriorityBucket 按优先级（境界）统计在办任务的完成情况，供堆叠柱状图使用。
+type PriorityBucket struct {
+	Priority int `json:"priority"` // 1 练气期 / 2 结丹期 / 3 元婴期
+	Total    int `json:"total"`    // 该境界在办任务数（todo + done）
+	Done     int `json:"done"`     // 其中已完成
+	Todo     int `json:"todo"`     // 其中待办
+}
+
+// DueBucket 未完成任务的截止健康度分组：按「距现在还剩多久」分档，
+// 已逾期单列，让「今天到期」与「早就该做完的」不会糊在一起。
+type DueBucket struct {
+	Key   string `json:"key"` // overdue / today / d3 / d7 / later / none
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
 // Stats 统计聚合结果，供前端图表直接使用。
 //
-// 口径：Total = todo + done，只统计「在办」任务；Dropped / Frozen 单列，
-// 既不进完成度分母，也不进「未完成挂起天数」分桶。
+// 口径：Total = todo + done，只统计「在办」任务；Dropped / Frozen / Failed 单列，
+// 既不进完成度分母，也不进「未完成挂起天数」分桶。比率类指标（OnTimeRate 等）
+// 全部在 0~1 区间，前端自行乘 100 展示，避免一个字段两种含义。
 type Stats struct {
-	Total               int          `json:"total"`               // 任务总数（todo + done，含子任务）
-	Done                int          `json:"done"`                // 已完成数
-	Unfinished          int          `json:"unfinished"`          // 未完成数（status=todo）
-	Dropped             int          `json:"dropped"`             // 已放弃数（不计入完成度）
-	Frozen              int          `json:"frozen"`              // 已冻结数（不计入完成度）
-	Failed              int          `json:"failed"`              // 已失败数（不计入完成度）
-	Running             int          `json:"running"`             // 进行中数（status=todo 且已开始计时）
-	CompletedYesterday  int          `json:"completedYesterday"`  // 昨日完成
-	CompletedLast7Days  int          `json:"completedLast7Days"`  // 近 7 天完成
-	CreatedLast7Days    int          `json:"createdLast7Days"`    // 近 7 天新建
+	Total              int `json:"total"`              // 任务总数（todo + done，含子任务）
+	Done               int `json:"done"`               // 已完成数
+	Unfinished         int `json:"unfinished"`         // 未完成数（status=todo）
+	Dropped            int `json:"dropped"`            // 已放弃数（不计入完成度）
+	Frozen             int `json:"frozen"`             // 已冻结数（不计入完成度）
+	Failed             int `json:"failed"`             // 已失败数（不计入完成度）
+	Running            int `json:"running"`            // 进行中数（status=todo 且已开始计时）
+	CompletedYesterday int `json:"completedYesterday"` // 昨日完成
+	CreatedYesterday   int `json:"createdYesterday"`   // 昨日新建
+	CompletedLast7Days int `json:"completedLast7Days"` // 近 7 天完成
+	CompletedPrev7Days int `json:"completedPrev7Days"` // 前 7 天完成（用于环比）
+	CreatedLast7Days   int `json:"createdLast7Days"`   // 近 7 天新建
+
 	UnfinishedByAge     []AgeBucket  `json:"unfinishedByAge"`     // 未完成按挂起天数分桶
 	UnfinishedWithin3d  int          `json:"unfinishedWithin3d"`  // 未完成且挂起 ≤3 天
 	UnfinishedWithin7d  int          `json:"unfinishedWithin7d"`  // 未完成且挂起 ≤7 天
 	UnfinishedWithin30d int          `json:"unfinishedWithin30d"` // 未完成且挂起 ≤30 天
+	AvgAgeDays          float64      `json:"avgAgeDays"`          // 未完成任务的平均挂起天数
 	DailyCompleted      []DailyCount `json:"dailyCompleted"`      // 近 14 天每日完成数
+	DailyCreated        []DailyCount `json:"dailyCreated"`        // 近 14 天每日新建数
+
+	Heatmap   []HeatCell `json:"heatmap"`   // 近一年（53 周）每日完成数，按周对齐到周日
+	HeatStart string     `json:"heatStart"` // 热力图起始日 YYYY-MM-DD
+	HeatEnd   string     `json:"heatEnd"`   // 热力图结束日 YYYY-MM-DD
+
+	ByPriority []PriorityBucket `json:"byPriority"` // 按境界统计在办任务
+	DueHealth  []DueBucket      `json:"dueHealth"`  // 未完成任务的截止健康度
+	// OverdueUnfinished 已逾期未完成数（DueHealth 里 overdue 档的重复字段，方便前端直接取）。
+	OverdueUnfinished int `json:"overdueUnfinished"`
+
+	CurrentStreak int     `json:"currentStreak"` // 当前连续完成天数（今天没完成则从昨天起算）
+	BestStreak    int     `json:"bestStreak"`    // 历史最长连续完成天数
+	ActiveDays30  int     `json:"activeDays30"`  // 近 30 天里有完成记录的天数
+	AvgCycleHours float64 `json:"avgCycleHours"` // 已完成任务「创建→完成」平均耗时（小时）
+	// MedianCycleHours 同一批任务耗时中位数，抗极端值，和平均值一起看更有说服力。
+	MedianCycleHours float64 `json:"medianCycleHours"`
+	DueDone          int     `json:"dueDone"`     // 设了截止日期且已完成的样本数
+	OnTimeDone       int     `json:"onTimeDone"`  // 其中在截止前完成（守约）
+	OnTimeRate       float64 `json:"onTimeRate"`  // 守约率 = OnTimeDone / DueDone（0~1）
 }
 
 // ListOptions 任务查询条件，零值表示全部返回。由 List(opts...) 使用，

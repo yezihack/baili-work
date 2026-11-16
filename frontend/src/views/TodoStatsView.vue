@@ -1,17 +1,21 @@
 <script setup lang="ts">
 /**
- * TODO · 统计页。
+ * TODO · 统计页（全图表版）。
  *
- * 由原「TODO 清单」页右侧的统计区独立而来，沿用同一套统计口径：
- * 4 张概览卡片 + 4 个 ECharts（昨日完成仪表盘、未完成时间窗玫瑰图、
- * 未完成按挂起天数分桶柱状图、近 14 天每日完成趋势折线）。
+ * 三组视角，全部用图表表达：
+ *   1) 基础盘：6 张 KPI 卡，每张带一条进度条，讲清「有多少、完成多少、在哪个状态」；
+ *   2) 结构：状态环形饼、境界堆叠柱、截止健康度柱、挂起时长玫瑰图；
+ *   3) 节奏与健康度：完成率 / 守约率 / 积压新鲜度三个仪表盘，近 14 天「新建 vs 完成」
+ *      双折线、累计积压折线，以及近 12 周完成热力图。
  *
- * 数据全部走 api/todo 的 loadStats（Wails 运行时走 Go 后端，浏览器预览走本地 mock）。
+ * 口径全部由后端 todo.Service.Stats 一次算好（前端只负责画），浏览器预览时
+ * 由 api/preview-todo 的同名实现镜像同一套口径。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import { ElButton, ElIcon } from 'element-plus'
-import { Refresh, List, Checked, Loading, DataLine } from '@element-plus/icons-vue'
+import { Box, Clock, DataLine, List, Refresh, TrendCharts, Trophy } from '@element-plus/icons-vue'
 import EChart from '@/components/workbench/EChart.vue'
+import StatsPanel from '@/components/todo/StatsPanel.vue'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 import type { EChartsCoreOption } from 'echarts/core'
 import { loadStats, subscribeTodoEvents } from '@/api/todo'
@@ -34,190 +38,672 @@ async function refresh(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 概览卡片
-// ---------------------------------------------------------------------------
-
 const colors = useChartColors()
-
-/**
- * 计数滚动：数字只在「值真的变了」时翻滚（切页回来 / 勾完任务刷新），
- * 不做常驻自播；缓动与列表、环保持一致，避免页内出现第二套动效语言。
- */
-const totalShown = useCountUp(computed(() => stats.value?.total ?? 0))
-const doneShown = useCountUp(computed(() => stats.value?.done ?? 0))
-const unfinishedShown = useCountUp(computed(() => stats.value?.unfinished ?? 0))
-const yesterdayShown = useCountUp(computed(() => stats.value?.completedYesterday ?? 0))
-
-const summary = computed(() => {
-  const s = stats.value
-  if (!s) return []
-  return [
-    { label: '总任务', value: totalShown.value, color: colors.value.textSecondary, icon: List },
-    { label: '已完成', value: doneShown.value, color: colors.value.emerald, icon: Checked },
-    { label: '未完成', value: unfinishedShown.value, color: colors.value.rose, icon: Loading },
-    { label: '昨日完成', value: yesterdayShown.value, color: colors.value.brand, icon: DataLine },
-  ]
-})
 
 /** 首屏还没拿到数据时先用骨架占位，避免「暂无数据」闪一下再跳成图表 */
 const showSkeleton = computed(() => !stats.value && loading.value)
 
 // ---------------------------------------------------------------------------
-// 图表
+// 小工具：比率与时长文案
 // ---------------------------------------------------------------------------
 
-const gaugeOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
+/** 夹紧到 0~1，避免「承接率 300%」这种没意义的进度条 */
+function ratio(part: number, whole: number): number {
+  if (!whole || whole <= 0) return 0
+  return Math.max(0, Math.min(1, part / whole))
+}
+
+function percent(part: number, whole: number): number {
+  return Math.round(ratio(part, whole) * 100)
+}
+
+/** 不做夹紧的百分比：承接率可能超过 100%（在还历史账），进度条才需要夹紧 */
+function rawPercent(part: number, whole: number): number {
+  if (!whole || whole <= 0) return 0
+  return Math.round((part / whole) * 100)
+}
+
+/** 小时数转人读文案：不足 1 小时给分钟，超过 2 天给天 */
+function hoursText(hours: number): string {
+  if (!hours || hours <= 0) return '—'
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} 分`
+  if (hours < 48) return `${hours.toFixed(1)} 小时`
+  return `${(hours / 24).toFixed(1)} 天`
+}
+
+/** 竖向渐变填充，让面积图有「从线往底淡出」的层次 */
+function verticalFade(color: string, from = 0.3): Record<string, unknown> {
+  return {
+    type: 'linear',
+    x: 0,
+    y: 0,
+    x2: 0,
+    y2: 1,
+    colorStops: [
+      { offset: 0, color: withAlpha(color, from) },
+      { offset: 1, color: withAlpha(color, 0.02) },
+    ],
+  }
+}
+
+/** 统一的坐标轴文字样式，少写几十行重复配置 */
+function axisLabelStyle(): Record<string, unknown> {
+  return { color: colors.value.label, fontSize: 10.5 }
+}
+
+// ---------------------------------------------------------------------------
+// 基础盘：6 张带进度条的 KPI
+// ---------------------------------------------------------------------------
+
+interface KpiCard {
+  key: string
+  label: string
+  value: number
+  /** 0~1，进度条长度 */
+  progress: number
+  color: string
+  icon: Component
+  hint: string
+}
+
+/**
+ * 计数滚动：只在「值真的变了」时翻滚（切页回来 / 勾完任务刷新），
+ * 不做常驻自播；缓动与列表、环保持一致，避免页内出现第二套动效语言。
+ */
+const totalShown = useCountUp(computed(() => stats.value?.total ?? 0))
+const unfinishedShown = useCountUp(computed(() => stats.value?.unfinished ?? 0))
+const archivedShown = useCountUp(
+  computed(() => {
+    const s = stats.value
+    return s ? s.dropped + s.frozen + s.failed : 0
+  }),
+)
+const weekShown = useCountUp(computed(() => stats.value?.completedLast7Days ?? 0))
+const streakShown = useCountUp(computed(() => stats.value?.currentStreak ?? 0))
+const yesterdayShown = useCountUp(computed(() => stats.value?.completedYesterday ?? 0))
+
+const kpis = computed<KpiCard[]>(() => {
   const s = stats.value
-  const max = Math.max(10, s.completedLast7Days, ...s.dailyCompleted.map((d) => d.count))
+  if (!s) return []
+  const c = colors.value
+  const archived = s.dropped + s.frozen + s.failed
+  const allRows = s.total + archived
+  // 昨日完成对比近 14 天单日峰值，进度条才有参照系
+  const peak14 = Math.max(1, ...s.dailyCompleted.map((d) => d.count))
+  const takeRate = s.createdLast7Days > 0 ? rawPercent(s.completedLast7Days, s.createdLast7Days) : null
+  return [
+    {
+      key: 'total',
+      label: '总任务',
+      value: totalShown.value,
+      progress: ratio(s.done, s.total),
+      color: c.brand,
+      icon: List,
+      hint: `已完成 ${s.done} · 完成率 ${percent(s.done, s.total)}%`,
+    },
+    {
+      key: 'unfinished',
+      label: '未完成',
+      value: unfinishedShown.value,
+      progress: ratio(s.unfinished, s.total),
+      color: c.rose,
+      icon: Clock,
+      hint: `进行中 ${s.running} · 已逾期 ${s.overdueUnfinished}`,
+    },
+    {
+      key: 'archived',
+      label: '封存',
+      value: archivedShown.value,
+      progress: ratio(archived, allRows),
+      color: c.violet,
+      icon: Box,
+      hint: `放弃 ${s.dropped} · 冻结 ${s.frozen} · 失败 ${s.failed}`,
+    },
+    {
+      key: 'week',
+      label: '近 7 天完成',
+      value: weekShown.value,
+      progress: ratio(s.completedLast7Days, Math.max(s.createdLast7Days, s.completedLast7Days)),
+      color: c.emerald,
+      icon: TrendCharts,
+      hint:
+        takeRate === null
+          ? `新建 0 · 全在还历史账`
+          : `新建 ${s.createdLast7Days} · 承接 ${takeRate}%`,
+    },
+    {
+      key: 'streak',
+      label: '连续完成',
+      value: streakShown.value,
+      progress: ratio(s.currentStreak, Math.max(s.bestStreak, 1)),
+      color: c.amber,
+      icon: Trophy,
+      hint: `最长 ${s.bestStreak} 天 · 近 30 天活跃 ${s.activeDays30} 天`,
+    },
+    {
+      key: 'yesterday',
+      label: '昨日完成',
+      value: yesterdayShown.value,
+      progress: ratio(s.completedYesterday, peak14),
+      color: c.sky,
+      icon: DataLine,
+      hint: `新建 ${s.createdYesterday} · 14 天峰值 ${peak14}`,
+    },
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// 仪表盘：三个比率
+// ---------------------------------------------------------------------------
+
+function buildGauge(value: number, name: string, color: string): EChartsCoreOption {
+  const c = colors.value
   return {
     backgroundColor: 'transparent',
     series: [
       {
         type: 'gauge',
-        radius: '92%',
-        center: ['50%', '60%'],
-        startAngle: 210,
-        endAngle: -30,
+        radius: '94%',
+        center: ['50%', '62%'],
+        startAngle: 205,
+        endAngle: -25,
         min: 0,
-        max,
-        progress: { show: true, width: 14, itemStyle: { color: colors.value.brand } },
-        axisLine: { lineStyle: { width: 14, color: [[1, colors.value.split]] } },
+        max: 100,
+        progress: { show: true, width: 11, roundCap: true, itemStyle: { color } },
+        axisLine: { lineStyle: { width: 11, color: [[1, c.split]] } },
         axisTick: { show: false },
         splitLine: { show: false },
         axisLabel: { show: false },
         pointer: { show: false },
         anchor: { show: false },
-        title: { show: true, offsetCenter: [0, '36%'], color: colors.value.label, fontSize: 12 },
+        title: { offsetCenter: [0, '48%'], color: c.label, fontSize: 11 },
         detail: {
           valueAnimation: true,
-          offsetCenter: [0, '-4%'],
-          fontSize: 38,
+          offsetCenter: [0, '4%'],
+          fontSize: 24,
           fontWeight: 700,
-          color: colors.value.brand,
-          formatter: '{value}',
+          color,
+          formatter: (v: number) => `${Math.round(v)}%`,
         },
-        data: [{ value: s.completedYesterday, name: '昨日完成' }],
+        data: [{ value, name }],
       },
     ],
   }
-})
+}
 
-const roseOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
+const completionGauge = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
-  const earlier = Math.max(0, s.unfinished - s.unfinishedWithin30d)
-  return {
-    backgroundColor: 'transparent',
-    tooltip: { trigger: 'item', formatter: '{b}: {c} 个 ({d}%)' },
-    legend: { bottom: 0, textStyle: { color: colors.value.label, fontSize: 11 }, icon: 'circle' },
-    series: [
-      {
-        type: 'pie',
-        roseType: 'area',
-        radius: ['26%', '72%'],
-        center: ['50%', '47%'],
-        itemStyle: { borderRadius: 6, borderColor: colors.value.surface, borderWidth: 2 },
-        label: { color: colors.value.textSecondary, fontSize: 11, formatter: '{b}\n{c}' },
-        labelLine: { lineStyle: { color: colors.value.splitStrong } },
-        data: [
-          { name: '3天内', value: s.unfinishedWithin3d, itemStyle: { color: colors.value.emerald } },
-          { name: '一周内', value: s.unfinishedWithin7d, itemStyle: { color: colors.value.sky } },
-          { name: '一月内', value: s.unfinishedWithin30d, itemStyle: { color: colors.value.brand } },
-          { name: '更早', value: earlier, itemStyle: { color: colors.value.rose } },
-        ],
-      },
-    ],
-  }
+  if (!s) return null
+  return buildGauge(percent(s.done, s.total), '完成率', colors.value.brand)
 })
 
-const barOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const buckets = stats.value.unfinishedByAge
-  const palette = [colors.value.emerald, colors.value.sky, colors.value.brand, colors.value.orange, colors.value.rose]
-  return {
-    backgroundColor: 'transparent',
-    grid: { left: 4, right: 16, top: 12, bottom: 4, containLabel: true },
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-    xAxis: {
-      type: 'category',
-      data: buckets.map((b) => b.label),
-      axisLine: { lineStyle: { color: colors.value.axis } },
-      axisTick: { show: false },
-      axisLabel: { color: colors.value.label, fontSize: 11 },
-    },
-    yAxis: {
-      type: 'value',
-      // 计数是整数，别让 ECharts 拉出 1.5 / 2.5 这种刻度
-      minInterval: 1,
-      splitLine: { lineStyle: { color: colors.value.split } },
-      axisLabel: { color: colors.value.label, fontSize: 11 },
-    },
-    series: [
-      {
-        type: 'bar',
-        barWidth: '46%',
-        data: buckets.map((b, i) => ({
-          value: b.count,
-          itemStyle: { borderRadius: [5, 5, 0, 0], color: palette[i % palette.length] },
-        })),
-        label: { show: true, position: 'top', color: colors.value.textSecondary, fontSize: 11 },
-      },
-    ],
-  }
+const onTimeGauge = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s || s.dueDone === 0) return null
+  return buildGauge(Math.round(s.onTimeRate * 100), '守约率', colors.value.emerald)
 })
 
-const lineOption = computed<EChartsCoreOption | null>(() => {
-  if (!stats.value) return null
-  const d = stats.value.dailyCompleted
+const freshGauge = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s || s.unfinished === 0) return null
+  return buildGauge(percent(s.unfinishedWithin30d, s.unfinished), '新鲜度', colors.value.sky)
+})
+
+// ---------------------------------------------------------------------------
+// 节奏：新建 vs 完成、累计积压
+// ---------------------------------------------------------------------------
+
+const trendOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  const dates = s.dailyCompleted.map((d) => d.date)
+  const doneData = s.dailyCompleted.map((d) => d.count)
+  const createdData = s.dailyCreated.map((d) => d.count)
+
   return {
     backgroundColor: 'transparent',
-    grid: { left: 4, right: 12, top: 12, bottom: 4, containLabel: true },
-    tooltip: { trigger: 'axis' },
+    grid: { left: 4, right: 14, top: 34, bottom: 2, containLabel: true },
+    tooltip: {
+      ...c.tooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'line', lineStyle: { color: c.splitStrong, width: 1 } },
+    },
+    legend: {
+      top: 2,
+      right: 4,
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 12,
+      textStyle: { color: c.label, fontSize: 10.5 },
+      data: ['完成', '新建'],
+    },
     xAxis: {
       type: 'category',
-      data: d.map((x) => x.date),
+      data: dates,
       boundaryGap: false,
-      axisLine: { lineStyle: { color: colors.value.axis } },
+      axisLine: { lineStyle: { color: c.axis } },
       axisTick: { show: false },
-      axisLabel: { color: colors.value.label, fontSize: 10 },
+      axisLabel: axisLabelStyle(),
     },
     yAxis: {
       type: 'value',
       // 计数是整数，别让 ECharts 拉出 1.5 / 2.5 这种刻度
       minInterval: 1,
-      splitLine: { lineStyle: { color: colors.value.split } },
-      axisLabel: { color: colors.value.label, fontSize: 11 },
+      splitLine: { lineStyle: { color: c.split } },
+      axisLabel: axisLabelStyle(),
+    },
+    series: [
+      {
+        name: '完成',
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 6,
+        data: doneData,
+        lineStyle: { width: 2.4, color: c.brand },
+        itemStyle: { color: c.brand },
+        areaStyle: { color: verticalFade(c.brand, 0.32) },
+      },
+      {
+        name: '新建',
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        data: createdData,
+        lineStyle: { width: 2, color: c.sky, type: 'dashed' },
+        itemStyle: { color: c.sky },
+      },
+    ],
+  }
+})
+
+const backlogOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  const dates = s.dailyCompleted.map((d) => d.date)
+  let acc = 0
+  const data = s.dailyCompleted.map((d, i) => {
+    acc += (s.dailyCreated[i]?.count ?? 0) - d.count
+    return acc
+  })
+  const end = data.length ? (data[data.length - 1] as number) : 0
+  // 积压在涨用玫红，在还账用翠绿：颜色本身就是结论
+  const tone = end > 0 ? c.rose : c.emerald
+
+  return {
+    backgroundColor: 'transparent',
+    grid: { left: 4, right: 14, top: 16, bottom: 2, containLabel: true },
+    tooltip: {
+      ...c.tooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'line', lineStyle: { color: c.splitStrong, width: 1 } },
+      formatter: (params: any) => {
+        const list = Array.isArray(params) ? params : [params]
+        const p = list[0]
+        const net = (s.dailyCreated[p.dataIndex]?.count ?? 0) - (s.dailyCompleted[p.dataIndex]?.count ?? 0)
+        const sign = net > 0 ? '+' : ''
+        return `${p.axisValue}<br/>当日净增 ${sign}${net}<br/>累计 ${p.value > 0 ? '+' : ''}${p.value}`
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      boundaryGap: false,
+      axisLine: { lineStyle: { color: c.axis } },
+      axisTick: { show: false },
+      axisLabel: axisLabelStyle(),
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: c.split } },
+      axisLabel: axisLabelStyle(),
     },
     series: [
       {
         type: 'line',
         smooth: true,
         symbol: 'circle',
-        symbolSize: 7,
-        data: d.map((x) => x.count),
-        lineStyle: { width: 2.5, color: colors.value.brand },
-        itemStyle: { color: colors.value.brand },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: withAlpha(colors.value.brand, 0.35) },
-              { offset: 1, color: withAlpha(colors.value.brand, 0.02) },
-            ],
+        symbolSize: 6,
+        data,
+        lineStyle: { width: 2.4, color: tone },
+        itemStyle: { color: tone },
+        areaStyle: { color: verticalFade(tone, 0.26) },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          label: { show: false },
+          lineStyle: { color: c.splitStrong, type: 'dashed', width: 1 },
+          data: [{ yAxis: 0 }],
+        },
+        markPoint: {
+          symbol: 'circle',
+          symbolSize: 24,
+          itemStyle: { color: tone },
+          label: {
+            show: true,
+            formatter: (p: any) => `${p.value > 0 ? '+' : ''}${p.value}`,
+            color: c.surface,
+            fontSize: 10,
+            fontWeight: 600,
           },
+          data: data.length ? [{ coord: [dates[data.length - 1], end] }] : [],
         },
       },
     ],
   }
 })
 
-// 事件驱动刷新：后端任何 TODO 写操作都会广播 todo:updated，不再 15 秒轮询。
+// ---------------------------------------------------------------------------
+// 结构：状态环形饼、境界堆叠柱、截止健康度、挂起时长
+// ---------------------------------------------------------------------------
+
+const statusPieOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  const rows = [
+    { name: '已完成', value: s.done, color: c.emerald },
+    // 「进行中」是未完成的子集，拆出来单列，饼图各块才互斥
+    { name: '进行中', value: s.running, color: c.brand },
+    { name: '待办', value: Math.max(0, s.unfinished - s.running), color: c.sky },
+    { name: '已放弃', value: s.dropped, color: c.rose },
+    { name: '已冻结', value: s.frozen, color: c.violet },
+    { name: '已失败', value: s.failed, color: c.orange },
+  ].filter((r) => r.value > 0)
+  const all = s.total + s.dropped + s.frozen + s.failed
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: { ...c.tooltip, trigger: 'item', formatter: '{b}：{c} 个（{d}%）' },
+    legend: {
+      bottom: 0,
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 10,
+      textStyle: { color: c.label, fontSize: 10.5 },
+    },
+    title: {
+      text: String(all),
+      subtext: '全部任务',
+      left: '50%',
+      top: '30%',
+      textAlign: 'center',
+      textStyle: { color: c.strong, fontSize: 21, fontWeight: 700 },
+      subtextStyle: { color: c.label, fontSize: 10.5 },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['50%', '72%'],
+        center: ['50%', '40%'],
+        itemStyle: { borderRadius: 5, borderColor: c.surface, borderWidth: 2 },
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: { scaleSize: 4 },
+        data: rows.map((r) => ({ name: r.name, value: r.value, itemStyle: { color: r.color } })),
+      },
+    ],
+  }
+})
+
+const priorityBarOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  // 1 练气期 / 2 结丹期 / 3 元婴期：y 轴自下而上，元婴期排最上
+  const names = ['练气期', '结丹期', '元婴期']
+  const rows = [...s.byPriority].sort((a, b) => a.priority - b.priority)
+  return {
+    backgroundColor: 'transparent',
+    grid: { left: 4, right: 30, top: 30, bottom: 2, containLabel: true },
+    tooltip: {
+      ...c.tooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'shadow', shadowStyle: { color: c.axisShadow } },
+    },
+    legend: {
+      top: 2,
+      right: 4,
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 12,
+      textStyle: { color: c.label, fontSize: 10.5 },
+      data: ['已完成', '待办'],
+    },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: c.split } },
+      axisLabel: axisLabelStyle(),
+    },
+    yAxis: {
+      type: 'category',
+      data: rows.map((r) => names[r.priority - 1] ?? `P${r.priority}`),
+      axisLine: { lineStyle: { color: c.axis } },
+      axisTick: { show: false },
+      axisLabel: { ...axisLabelStyle(), fontSize: 11 },
+    },
+    series: [
+      {
+        name: '已完成',
+        type: 'bar',
+        stack: 'p',
+        barWidth: 16,
+        itemStyle: { color: c.emerald, borderRadius: [4, 0, 0, 4] },
+        label: {
+          show: true,
+          position: 'inside',
+          color: c.surface,
+          fontSize: 10,
+          formatter: (p: any) => (p.value ? String(p.value) : ''),
+        },
+        data: rows.map((r) => r.done),
+      },
+      {
+        name: '待办',
+        type: 'bar',
+        stack: 'p',
+        barWidth: 16,
+        itemStyle: { color: c.brand, borderRadius: [0, 4, 4, 0] },
+        label: {
+          show: true,
+          position: 'inside',
+          color: c.surface,
+          fontSize: 10,
+          formatter: (p: any) => (p.value ? String(p.value) : ''),
+        },
+        data: rows.map((r) => r.todo),
+      },
+    ],
+  }
+})
+
+const dueBarOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  const palette: Record<string, string> = {
+    overdue: c.rose,
+    today: c.orange,
+    d3: c.amber,
+    d7: c.sky,
+    later: c.emerald,
+    none: c.other,
+  }
+  return {
+    backgroundColor: 'transparent',
+    grid: { left: 4, right: 12, top: 22, bottom: 2, containLabel: true },
+    tooltip: {
+      ...c.tooltip,
+      trigger: 'axis',
+      axisPointer: { type: 'shadow', shadowStyle: { color: c.axisShadow } },
+      formatter: (params: any) => {
+        const p = Array.isArray(params) ? params[0] : params
+        const whole = s.unfinished || 1
+        return `${p.axisValue}：${p.value} 个（${Math.round((p.value / whole) * 100)}% 的未完成）`
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: s.dueHealth.map((b) => b.label),
+      axisLine: { lineStyle: { color: c.axis } },
+      axisTick: { show: false },
+      axisLabel: axisLabelStyle(),
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: c.split } },
+      axisLabel: axisLabelStyle(),
+    },
+    series: [
+      {
+        type: 'bar',
+        barWidth: '44%',
+        data: s.dueHealth.map((b) => ({
+          value: b.count,
+          itemStyle: { color: palette[b.key] ?? c.other, borderRadius: [5, 5, 0, 0] },
+        })),
+        label: {
+          show: true,
+          position: 'top',
+          color: c.textSecondary,
+          fontSize: 10.5,
+          formatter: (p: any) => (p.value ? String(p.value) : ''),
+        },
+      },
+    ],
+  }
+})
+
+const ageRoseOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s) return null
+  const c = colors.value
+  // 四个时间窗做成互斥区间（原口径是累计，饼图会重复计面积）
+  const rows = [
+    { name: '3天内', value: s.unfinishedWithin3d, color: c.emerald },
+    { name: '4–7天', value: Math.max(0, s.unfinishedWithin7d - s.unfinishedWithin3d), color: c.sky },
+    { name: '8–30天', value: Math.max(0, s.unfinishedWithin30d - s.unfinishedWithin7d), color: c.brand },
+    { name: '30天以上', value: Math.max(0, s.unfinished - s.unfinishedWithin30d), color: c.rose },
+  ].filter((r) => r.value > 0)
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: { ...c.tooltip, trigger: 'item', formatter: '{b}：{c} 个（{d}%）' },
+    legend: {
+      bottom: 0,
+      icon: 'circle',
+      itemWidth: 8,
+      itemHeight: 8,
+      itemGap: 10,
+      textStyle: { color: c.label, fontSize: 10.5 },
+    },
+    series: [
+      {
+        type: 'pie',
+        roseType: 'area',
+        radius: ['24%', '70%'],
+        center: ['50%', '42%'],
+        itemStyle: { borderRadius: 6, borderColor: c.surface, borderWidth: 2 },
+        label: { color: c.textSecondary, fontSize: 10.5, formatter: '{b}\n{c}' },
+        labelLine: { lineStyle: { color: c.splitStrong }, length: 6, length2: 6 },
+        data: rows.map((r) => ({ name: r.name, value: r.value, itemStyle: { color: r.color } })),
+      },
+    ],
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 热力图：近 12 周完成密度
+// ---------------------------------------------------------------------------
+
+const heatOption = computed<EChartsCoreOption | null>(() => {
+  const s = stats.value
+  if (!s || s.heatmap.length === 0) return null
+  const c = colors.value
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      ...c.tooltip,
+      formatter: (p: any) => `${p.value[0]}：完成 ${p.value[1]} 个`,
+    },
+    visualMap: {
+      type: 'piecewise',
+      // 不画图例：面板标题已说明颜色含义，图例会把一年的格子挤扁
+      show: false,
+      pieces: [
+        { min: 4, label: '4+', color: c.brand },
+        { min: 2, max: 3, label: '2–3', color: withAlpha(c.brand, 0.62) },
+        { min: 1, max: 1, label: '1', color: withAlpha(c.brand, 0.34) },
+        { min: 0, max: 0, label: '0', color: c.idleSoft },
+      ],
+    },
+    calendar: {
+      range: [s.heatStart, s.heatEnd],
+      left: 34,
+      right: 10,
+      top: 26,
+      bottom: 26,
+      cellSize: ['auto', 14],
+      orient: 'horizontal',
+      dayLabel: {
+        firstDay: 1,
+        nameMap: ['一', '二', '三', '四', '五', '六', '日'],
+        color: c.label,
+        fontSize: 10,
+      },
+      monthLabel: { nameMap: 'ZH', color: c.label, fontSize: 10 },
+      yearLabel: { show: false },
+      itemStyle: { color: 'transparent', borderColor: c.grid, borderWidth: 1 },
+      splitLine: { show: false },
+    },
+    series: [
+      {
+        type: 'heatmap',
+        coordinateSystem: 'calendar',
+        data: s.heatmap.map((cell) => [cell.date, cell.count]),
+      },
+    ],
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 空态判定（比「有没有 stats」更细：有数据但这张图没有样本）
+// ---------------------------------------------------------------------------
+
+const trendEmpty = computed(() => {
+  const s = stats.value
+  return !!s && s.dailyCompleted.every((d) => d.count === 0) && s.dailyCreated.every((d) => d.count === 0)
+})
+const statusEmpty = computed(() => {
+  const s = stats.value
+  return !!s && s.total + s.dropped + s.frozen + s.failed === 0
+})
+const priorityEmpty = computed(() => {
+  const s = stats.value
+  return !!s && s.byPriority.every((b) => b.total === 0)
+})
+
+/** 平均周转与单日峰值放在节奏面板的说明里，不单独占一张图 */
+const cycleHint = computed(() => {
+  const s = stats.value
+  if (!s) return ''
+  const avg = hoursText(s.avgCycleHours)
+  const median = hoursText(s.medianCycleHours)
+  const peak = Math.max(0, ...s.dailyCompleted.map((d) => d.count))
+  const peakAt = peak > 0 ? (s.dailyCompleted.find((d) => d.count === peak)?.date ?? '') : ''
+  return `平均周转 ${avg} · 中位 ${median} · 单日峰值 ${peak}${peakAt ? `（${peakAt}）` : ''}`
+})
+
+// 事件驱动刷新：后端任何 TODO 写操作都会广播 todo:updated，不再轮询。
 // 窗口从托盘恢复（visibilitychange）时也补拉一次，避免隐藏期间漏掉的事件。
 let unsubscribe: (() => void) | undefined
 function onVisible(): void {
@@ -240,11 +726,11 @@ onBeforeUnmount(() => {
     <!-- 顶栏 -->
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex items-center justify-between gap-3">
-        <div>
+        <div class="min-w-0">
           <p class="wb-eyebrow">TODO</p>
           <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">统计</h1>
-          <p class="mt-0.5 text-[11px] text-c-placeholder">
-            昨日完成、未完成挂起时长分布与近 14 天完成趋势。
+          <p class="mt-0.5 truncate text-[11px] text-c-placeholder">
+            结构 · 节奏 · 健康度：完成率、守约率、积压新鲜度、新建与完成对比、境界与截止分布、近一年完成热力。
           </p>
         </div>
         <el-button size="small" :loading="loading" @click="refresh">
@@ -257,112 +743,189 @@ onBeforeUnmount(() => {
     <el-alert v-if="error" type="error" :closable="false" :title="error" class="m-4 mb-0" />
 
     <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-      <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-4">
-        <!-- 概览卡片：数字滚动 + 顶部细线在悬停时展开 -->
-        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="mx-auto flex w-full max-w-[1440px] flex-col gap-4">
+        <!-- 一、基础盘：6 张带进度条的 KPI -->
+        <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <template v-if="showSkeleton">
             <div
-              v-for="i in 4"
+              v-for="i in 6"
               :key="`sk-${i}`"
-              class="wb-panel h-[70px] animate-pulse bg-c-fill-faint"
+              class="wb-panel h-[104px] animate-pulse bg-c-fill-faint"
             />
           </template>
           <template v-else>
             <div
-              v-for="(card, i) in summary"
-              :key="card.label"
-              class="stat-card wb-panel relative flex items-center gap-3 overflow-hidden px-4 py-3.5"
+              v-for="(card, i) in kpis"
+              :key="card.key"
+              class="stat-card wb-panel relative overflow-hidden px-3.5 py-3"
               :style="{ '--i': i }"
             >
               <span class="stat-card__rule" :style="{ background: card.color }" />
-              <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
-                :style="{ background: card.color + '1f', color: card.color }"
-              >
-                <el-icon :size="19"><component :is="card.icon" /></el-icon>
+              <div class="flex items-center gap-2">
+                <span
+                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md"
+                  :style="{ background: card.color + '1f', color: card.color }"
+                >
+                  <el-icon :size="13"><component :is="card.icon" /></el-icon>
+                </span>
+                <span class="truncate text-[11px] text-c-muted">{{ card.label }}</span>
               </div>
-              <div class="min-w-0">
-                <div
-                  class="font-mono text-2xl font-semibold leading-none tabular-nums"
+              <div class="mt-2 flex items-baseline gap-1">
+                <span
+                  class="font-mono text-[22px] font-semibold leading-none tabular-nums"
                   :style="{ color: card.color }"
                 >
                   {{ card.value }}
-                </div>
-                <div class="mt-1 text-[11px] text-c-muted">{{ card.label }}</div>
+                </span>
               </div>
+              <!-- 进度条：把「占比」这种最基础的关系画出来，而不是只给个数字 -->
+              <div class="mt-2 h-1 w-full overflow-hidden rounded-full bg-c-fill-faint">
+                <span
+                  class="block h-full rounded-full"
+                  :style="{ width: `${(card.progress * 100).toFixed(1)}%`, background: card.color }"
+                />
+              </div>
+              <p class="mt-1.5 truncate text-[10px] text-c-placeholder" :title="card.hint">
+                {{ card.hint }}
+              </p>
             </div>
           </template>
         </div>
 
-        <!-- 图表：标题提到 DOM 里，图表本身只负责画数据（不再随缩放抖动） -->
+        <!-- 二、三个比率仪表盘 -->
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <StatsPanel
+            title="完成率"
+            hint="已完成 ÷ 在办任务（不含放弃/冻结/失败）"
+            :dot="colors.brand"
+            :index="0"
+            :skeleton="showSkeleton"
+            :empty="!stats"
+            min-height="196px"
+          >
+            <EChart v-if="completionGauge" :option="completionGauge" />
+          </StatsPanel>
+
+          <StatsPanel
+            title="守约率"
+            hint="设了截止日期的已完成任务中，按时完成的比例"
+            :dot="colors.emerald"
+            :index="1"
+            :skeleton="showSkeleton"
+            :empty="!stats || stats.dueDone === 0"
+            min-height="196px"
+          >
+            <EChart v-if="onTimeGauge" :option="onTimeGauge" />
+          </StatsPanel>
+
+          <StatsPanel
+            title="积压新鲜度"
+            hint="未完成里挂起不超过 30 天的占比，越低说明陈账越多"
+            :dot="colors.sky"
+            :index="2"
+            :skeleton="showSkeleton"
+            :empty="!stats || stats.unfinished === 0"
+            min-height="196px"
+          >
+            <EChart v-if="freshGauge" :option="freshGauge" />
+          </StatsPanel>
+        </div>
+
+        <!-- 三、节奏：新建 vs 完成 + 累计积压 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <section
-            class="chart-panel wb-panel flex min-h-[300px] flex-col"
-            :style="{ '--i': 0 }"
+          <StatsPanel
+            title="近 14 天 · 新建 vs 完成"
+            :hint="cycleHint"
+            :dot="colors.brand"
+            :index="3"
+            :skeleton="showSkeleton"
+            :empty="trendEmpty"
+            min-height="300px"
           >
-            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
-              <h2 class="text-[12px] font-semibold text-c-secondary">昨日完成</h2>
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.brand }" />
-            </header>
-            <div class="min-h-0 flex-1 pb-1">
-              <EChart v-if="gaugeOption" :option="gaugeOption" />
-              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
-              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
-                暂无数据
-              </div>
-            </div>
-          </section>
+            <EChart v-if="trendOption" :option="trendOption" />
+          </StatsPanel>
 
-          <section
-            class="chart-panel wb-panel flex min-h-[300px] flex-col"
-            :style="{ '--i': 1 }"
+          <StatsPanel
+            title="近 14 天 · 累计积压"
+            hint="以 14 天前为 0 累加「新建 − 完成」，向上代表积压在变多"
+            :dot="colors.rose"
+            :index="4"
+            :skeleton="showSkeleton"
+            :empty="trendEmpty"
+            min-height="300px"
           >
-            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
-              <h2 class="text-[12px] font-semibold text-c-secondary">未完成 · 时间窗</h2>
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.sky }" />
-            </header>
-            <div class="min-h-0 flex-1 pb-1">
-              <EChart v-if="roseOption" :option="roseOption" />
-              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
-              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
-                暂无数据
-              </div>
-            </div>
-          </section>
+            <EChart v-if="backlogOption" :option="backlogOption" />
+          </StatsPanel>
+        </div>
 
-          <section
-            class="chart-panel wb-panel flex min-h-[280px] flex-col xl:col-span-2"
-            :style="{ '--i': 2 }"
+        <!-- 四、结构：状态构成 + 境界分布 -->
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <StatsPanel
+            title="任务状态构成"
+            hint="全部任务按状态拆分，进行中是未完成里已开表的部分"
+            :dot="colors.emerald"
+            :index="5"
+            :skeleton="showSkeleton"
+            :empty="statusEmpty"
+            min-height="320px"
           >
-            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
-              <h2 class="text-[12px] font-semibold text-c-secondary">未完成 · 按挂起天数</h2>
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.orange }" />
-            </header>
-            <div class="min-h-0 flex-1 px-1 pb-2">
-              <EChart v-if="barOption" :option="barOption" />
-              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
-              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
-                暂无数据
-              </div>
-            </div>
-          </section>
+            <EChart v-if="statusPieOption" :option="statusPieOption" />
+          </StatsPanel>
 
-          <section
-            class="chart-panel wb-panel flex min-h-[280px] flex-col xl:col-span-2"
-            :style="{ '--i': 3 }"
+          <StatsPanel
+            title="境界分布 · 完成进度"
+            hint="每档里已完成与待办的比例，看哪一档在堆积"
+            :dot="colors.violet"
+            :index="6"
+            :skeleton="showSkeleton"
+            :empty="priorityEmpty"
+            min-height="320px"
           >
-            <header class="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5">
-              <h2 class="text-[12px] font-semibold text-c-secondary">近 14 天 · 每日完成</h2>
-              <span class="h-1.5 w-1.5 shrink-0 rounded-full" :style="{ background: colors.brand }" />
-            </header>
-            <div class="min-h-0 flex-1 px-1 pb-2">
-              <EChart v-if="lineOption" :option="lineOption" />
-              <div v-else-if="showSkeleton" class="chart-skeleton h-full" />
-              <div v-else class="grid h-full place-items-center text-sm text-c-placeholder">
-                暂无数据
-              </div>
-            </div>
-          </section>
+            <EChart v-if="priorityBarOption" :option="priorityBarOption" />
+          </StatsPanel>
+        </div>
+
+        <!-- 五、健康度：截止距离 + 挂起时长 -->
+        <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <StatsPanel
+            :title="`截止健康度 · 逾期 ${stats?.overdueUnfinished ?? 0} 个`"
+            hint="未完成任务的截止距离，逾期越多说明计划在失真"
+            :dot="colors.orange"
+            :index="7"
+            :skeleton="showSkeleton"
+            :empty="!stats || stats.unfinished === 0"
+            min-height="290px"
+          >
+            <EChart v-if="dueBarOption" :option="dueBarOption" />
+          </StatsPanel>
+
+          <StatsPanel
+            :title="`挂起时长 · 平均 ${stats ? stats.avgAgeDays.toFixed(1) : 0} 天`"
+            hint="未完成任务按挂起天数分布，越靠外圈说明拖得越久"
+            :dot="colors.rose"
+            :index="8"
+            :skeleton="showSkeleton"
+            :empty="!stats || stats.unfinished === 0"
+            min-height="290px"
+          >
+            <EChart v-if="ageRoseOption" :option="ageRoseOption" />
+          </StatsPanel>
+        </div>
+
+        <!-- 六、热力：近 12 周完成密度。外面套一层 grid：
+             直接作为 flex-col 的子项时高度是 auto，内部 flex-1 会塌成 0，图表拿不到尺寸 -->
+        <div class="grid grid-cols-1 gap-4">
+          <StatsPanel
+            title="近一年 · 完成热力"
+            hint="每格一天，越亮当天完成越多；深色空格代表那天没有完成任何任务"
+            :dot="colors.brand"
+            :index="9"
+            :skeleton="showSkeleton"
+            :empty="!stats || !stats.heatmap.length"
+            min-height="266px"
+          >
+            <EChart v-if="heatOption" :option="heatOption" />
+          </StatsPanel>
         </div>
       </div>
     </div>
@@ -370,7 +933,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 入场：卡片与面板各错峰 40ms，只播一次（backwards 填充，播完不占用 transform，
+/* 入场：卡片错峰 40ms，只播一次（backwards 填充，播完不占用 transform，
    否则会盖掉悬停的位移） */
 .stat-card {
   animation: stat-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -403,11 +966,6 @@ onBeforeUnmount(() => {
   transform: scaleX(1);
 }
 
-.chart-panel {
-  animation: stat-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  animation-delay: calc(120ms + var(--i, 0) * 40ms);
-}
-
 @keyframes stat-in {
   from {
     opacity: 0;
@@ -415,22 +973,8 @@ onBeforeUnmount(() => {
   }
 }
 
-.chart-skeleton {
-  margin: 12px 16px 16px;
-  border-radius: 8px;
-  background: var(--c-fill-faint);
-  animation: stat-pulse 1400ms ease-in-out infinite;
-}
-@keyframes stat-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .stat-card,
-  .chart-panel,
-  .chart-skeleton {
+  .stat-card {
     animation: none;
   }
   .stat-card:hover {

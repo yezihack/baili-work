@@ -1665,6 +1665,54 @@ export namespace todo {
 	        this.count = source["count"];
 	    }
 	}
+	export class DueBucket {
+	    key: string;
+	    label: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DueBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.count = source["count"];
+	    }
+	}
+	export class HeatCell {
+	    date: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HeatCell(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	    }
+	}
+	export class PriorityBucket {
+	    priority: number;
+	    total: number;
+	    done: number;
+	    todo: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PriorityBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.priority = source["priority"];
+	        this.total = source["total"];
+	        this.done = source["done"];
+	        this.todo = source["todo"];
+	    }
+	}
 	export class ReorderItem {
 	    id: number;
 	    parent_id: number;
@@ -1690,13 +1738,31 @@ export namespace todo {
 	    failed: number;
 	    running: number;
 	    completedYesterday: number;
+	    createdYesterday: number;
 	    completedLast7Days: number;
+	    completedPrev7Days: number;
 	    createdLast7Days: number;
 	    unfinishedByAge: AgeBucket[];
 	    unfinishedWithin3d: number;
 	    unfinishedWithin7d: number;
 	    unfinishedWithin30d: number;
+	    avgAgeDays: number;
 	    dailyCompleted: DailyCount[];
+	    dailyCreated: DailyCount[];
+	    heatmap: HeatCell[];
+	    heatStart: string;
+	    heatEnd: string;
+	    byPriority: PriorityBucket[];
+	    dueHealth: DueBucket[];
+	    overdueUnfinished: number;
+	    currentStreak: number;
+	    bestStreak: number;
+	    activeDays30: number;
+	    avgCycleHours: number;
+	    medianCycleHours: number;
+	    dueDone: number;
+	    onTimeDone: number;
+	    onTimeRate: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Stats(source);
@@ -1712,13 +1778,31 @@ export namespace todo {
 	        this.failed = source["failed"];
 	        this.running = source["running"];
 	        this.completedYesterday = source["completedYesterday"];
+	        this.createdYesterday = source["createdYesterday"];
 	        this.completedLast7Days = source["completedLast7Days"];
+	        this.completedPrev7Days = source["completedPrev7Days"];
 	        this.createdLast7Days = source["createdLast7Days"];
 	        this.unfinishedByAge = this.convertValues(source["unfinishedByAge"], AgeBucket);
 	        this.unfinishedWithin3d = source["unfinishedWithin3d"];
 	        this.unfinishedWithin7d = source["unfinishedWithin7d"];
 	        this.unfinishedWithin30d = source["unfinishedWithin30d"];
+	        this.avgAgeDays = source["avgAgeDays"];
 	        this.dailyCompleted = this.convertValues(source["dailyCompleted"], DailyCount);
+	        this.dailyCreated = this.convertValues(source["dailyCreated"], DailyCount);
+	        this.heatmap = this.convertValues(source["heatmap"], HeatCell);
+	        this.heatStart = source["heatStart"];
+	        this.heatEnd = source["heatEnd"];
+	        this.byPriority = this.convertValues(source["byPriority"], PriorityBucket);
+	        this.dueHealth = this.convertValues(source["dueHealth"], DueBucket);
+	        this.overdueUnfinished = source["overdueUnfinished"];
+	        this.currentStreak = source["currentStreak"];
+	        this.bestStreak = source["bestStreak"];
+	        this.activeDays30 = source["activeDays30"];
+	        this.avgCycleHours = source["avgCycleHours"];
+	        this.medianCycleHours = source["medianCycleHours"];
+	        this.dueDone = source["dueDone"];
+	        this.onTimeDone = source["onTimeDone"];
+	        this.onTimeRate = source["onTimeRate"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

@@ -20,6 +20,7 @@ import {
   GridComponent,
   LegendComponent,
   LegendScrollComponent,
+  MarkLineComponent,
   MarkPointComponent,
   TitleComponent,
   TooltipComponent,
@@ -35,9 +36,10 @@ use([
   HeatmapChart,
   GridComponent,
   TooltipComponent,
-  // 折线图悬停十字准线与「峰值」标注需要单独注册
+  // 折线图悬停十字准线与「峰值」标注需要单独注册；累计积压图用 markLine 画零轴
   AxisPointerComponent,
   MarkPointComponent,
+  MarkLineComponent,
   LegendComponent,
   // 环图 / 玫瑰图用了 type:'scroll' 的图例，ECharts 6 需单独注册
   LegendScrollComponent,

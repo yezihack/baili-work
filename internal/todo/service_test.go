@@ -555,3 +555,134 @@ func TestDueSoonSkipsClosedStatuses(t *testing.T) {
 		t.Fatalf("提醒应只覆盖在办任务，实际 %+v", dueSoon)
 	}
 }
+
+// TestStatsDerivedMetrics 覆盖统计页新增的派生指标：连续天数、周转时长、
+// 守约率、境界分布、截止健康度与热力图范围。所有样本都用 SQL 直接插入，
+// 便于精确控制时间戳。
+func TestStatsDerivedMetrics(t *testing.T) {
+	svc := newTestService(t)
+
+	now := time.Now()
+	today0 := startOfDay(now, time.Local)
+	tomorrow0 := today0.AddDate(0, 0, 1)
+	// 「今天到期」取 now 与明日零点中点，无论当前几点都落在 [now, 明日零点)
+	todayDue := (now.Unix() + tomorrow0.Unix()) / 2
+
+	insert := func(title, status string, priority int, created, doneAt, dueAt int64) {
+		t.Helper()
+		if _, err := svc.db.Exec(
+			`INSERT INTO todos(parent_id, title, done, status, created_at, done_at, order_no, priority, due_at)
+			 VALUES(0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			title, boolToInt(status == StatusDone), status, created, doneAt, created, priority, dueAt,
+		); err != nil {
+			t.Fatalf("插入样本 %s 失败: %v", title, err)
+		}
+	}
+
+	// 已完成：今天 2h / 昨天 3h / 前天 5h / 十天前 1h（最后一条打断连续段）
+	insert("今日完成", StatusDone, 3, now.Unix()-7200, now.Unix(), now.Unix()+3600)
+	insert("昨日完成", StatusDone, 1, today0.AddDate(0, 0, -1).Unix()-3*3600,
+		today0.AddDate(0, 0, -1).Unix(), 0)
+	insert("前日完成", StatusDone, 2, today0.AddDate(0, 0, -2).Unix()-5*3600,
+		today0.AddDate(0, 0, -2).Unix(), today0.AddDate(0, 0, -2).Unix()-3600) // 逾期完成
+	insert("十天前完成", StatusDone, 1, today0.AddDate(0, 0, -10).Unix()-3600,
+		today0.AddDate(0, 0, -10).Unix(), 0)
+
+	// 未完成：一条逾期、一条今天到期、一条无期限
+	insert("逾期未完成", StatusTodo, 1, now.Unix()-4*86400, 0, now.Unix()-3600)
+	insert("今日到期", StatusTodo, 1, now.Unix()-86400, 0, todayDue)
+	insert("无期限", StatusTodo, 3, now.Unix()-86400, 0, 0)
+
+	st, err := svc.Stats()
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+
+	if st.Total != 7 || st.Done != 4 || st.Unfinished != 3 {
+		t.Fatalf("基础计数错误: total=%d done=%d unfinished=%d", st.Total, st.Done, st.Unfinished)
+	}
+
+	// 连续完成天数：今天、昨天、前天三段连续，十天前单独一天
+	if st.CurrentStreak != 3 {
+		t.Fatalf("当前连续天数应为 3，实际 %d", st.CurrentStreak)
+	}
+	if st.BestStreak != 3 {
+		t.Fatalf("最长连续天数应为 3，实际 %d", st.BestStreak)
+	}
+	if st.ActiveDays30 != 4 {
+		t.Fatalf("近 30 天活跃天数应为 4，实际 %d", st.ActiveDays30)
+	}
+
+	// 周转时长：2h / 3h / 5h / 1h → 均值 2.75，中位数 2.5
+	if diff := st.AvgCycleHours - 2.75; diff > 0.01 || diff < -0.01 {
+		t.Fatalf("平均周转应为 2.75 小时，实际 %.3f", st.AvgCycleHours)
+	}
+	if diff := st.MedianCycleHours - 2.5; diff > 0.01 || diff < -0.01 {
+		t.Fatalf("中位周转应为 2.5 小时，实际 %.3f", st.MedianCycleHours)
+	}
+
+	// 守约率：只有「今日完成」「前日完成」设了截止，前者按时、后者逾期
+	if st.DueDone != 2 || st.OnTimeDone != 1 {
+		t.Fatalf("守约样本错误: dueDone=%d onTimeDone=%d", st.DueDone, st.OnTimeDone)
+	}
+	if diff := st.OnTimeRate - 0.5; diff > 0.001 || diff < -0.001 {
+		t.Fatalf("守约率应为 0.5，实际 %.3f", st.OnTimeRate)
+	}
+
+	// 境界分布：练气期 4（昨日 + 十天前完成，加两条 todo）/ 结丹期 1 done /
+	// 元婴期 2（今日完成 + 无期限 todo）
+	wantPrio := map[int][3]int{1: {4, 2, 2}, 2: {1, 1, 0}, 3: {2, 1, 1}}
+	if len(st.ByPriority) != 3 {
+		t.Fatalf("境界分组应固定 3 档，实际 %d", len(st.ByPriority))
+	}
+	for _, b := range st.ByPriority {
+		want := wantPrio[b.Priority]
+		if b.Total != want[0] || b.Done != want[1] || b.Todo != want[2] {
+			t.Fatalf("境界 %d 分布错误: %+v，期望 total=%d done=%d todo=%d",
+				b.Priority, b, want[0], want[1], want[2])
+		}
+	}
+
+	// 截止健康度：逾期 1 / 今天 1 / 无期限 1，其余为 0
+	wantDue := map[string]int{"overdue": 1, "today": 1, "d3": 0, "d7": 0, "later": 0, "none": 1}
+	if len(st.DueHealth) != 6 {
+		t.Fatalf("截止健康度应固定 6 档，实际 %d", len(st.DueHealth))
+	}
+	for _, b := range st.DueHealth {
+		if b.Count != wantDue[b.Key] {
+			t.Fatalf("截止健康度 %s 应为 %d，实际 %d", b.Key, wantDue[b.Key], b.Count)
+		}
+	}
+	if st.OverdueUnfinished != 1 {
+		t.Fatalf("逾期未完成应为 1，实际 %d", st.OverdueUnfinished)
+	}
+
+	// 趋势序列与热力图范围：14 天两条序列；热力图一年（53 周 × 7 天）且从周一开始
+	if len(st.DailyCompleted) != 14 || len(st.DailyCreated) != 14 {
+		t.Fatalf("趋势序列应为 14 天: completed=%d created=%d",
+			len(st.DailyCompleted), len(st.DailyCreated))
+	}
+	if len(st.Heatmap) != 371 {
+		t.Fatalf("热力图应为 371 天（53 周），实际 %d", len(st.Heatmap))
+	}
+	start, err := time.ParseInLocation("2006-01-02", st.HeatStart, time.Local)
+	if err != nil {
+		t.Fatalf("解析热力图起始日失败: %v", err)
+	}
+	if start.Weekday() != time.Monday {
+		t.Fatalf("热力图应从周一开始，实际 %s", start.Weekday())
+	}
+	if last := st.Heatmap[len(st.Heatmap)-1].Date; last != st.HeatEnd {
+		t.Fatalf("热力图最后一天应为 %s，实际 %s", st.HeatEnd, last)
+	}
+	todayKey := now.Format("2006-01-02")
+	for _, cell := range st.Heatmap {
+		if cell.Date == todayKey {
+			if cell.Count < 1 {
+				t.Fatalf("今天 %s 的热力值应 ≥1，实际 %d", todayKey, cell.Count)
+			}
+			return
+		}
+	}
+	t.Fatalf("热力图缺少今天 %s 的格子", todayKey)
+}

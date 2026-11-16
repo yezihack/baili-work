@@ -104,9 +104,30 @@ export interface TodoAgeBucket {
   count: number
 }
 
-/** 某一天的完成数（趋势用） */
+/** 某个自然日的计数（完成 / 新建，趋势折线用） */
 export interface TodoDailyCount {
   date: string
+  count: number
+}
+
+/** 热力图单日数据，date 为 YYYY-MM-DD（ECharts calendar 直接消费） */
+export interface TodoHeatCell {
+  date: string
+  count: number
+}
+
+/** 按优先级（境界）分组的在办任务完成情况 */
+export interface TodoPriorityBucket {
+  priority: number
+  total: number
+  done: number
+  todo: number
+}
+
+/** 未完成任务的截止健康度分档 */
+export interface TodoDueBucket {
+  key: 'overdue' | 'today' | 'd3' | 'd7' | 'later' | 'none'
+  label: string
   count: number
 }
 
@@ -128,8 +149,12 @@ export interface TodoStats {
   running: number
   /** 昨日完成 */
   completedYesterday: number
+  /** 昨日新建 */
+  createdYesterday: number
   /** 近 7 天完成 */
   completedLast7Days: number
+  /** 前 7 天完成（环比用） */
+  completedPrev7Days: number
   /** 近 7 天新建 */
   createdLast7Days: number
   /** 未完成按挂起天数分桶 */
@@ -140,6 +165,38 @@ export interface TodoStats {
   unfinishedWithin7d: number
   /** 未完成且挂起 ≤30 天 */
   unfinishedWithin30d: number
+  /** 未完成平均挂起天数 */
+  avgAgeDays: number
   /** 近 14 天每日完成数 */
   dailyCompleted: TodoDailyCount[]
+  /** 近 14 天每日新建数 */
+  dailyCreated: TodoDailyCount[]
+  /** 近 12 周每日完成数（按周对齐） */
+  heatmap: TodoHeatCell[]
+  /** 热力图起始日 YYYY-MM-DD */
+  heatStart: string
+  /** 热力图结束日 YYYY-MM-DD */
+  heatEnd: string
+  /** 按境界统计在办任务 */
+  byPriority: TodoPriorityBucket[]
+  /** 未完成任务的截止健康度 */
+  dueHealth: TodoDueBucket[]
+  /** 已逾期未完成数 */
+  overdueUnfinished: number
+  /** 当前连续完成天数 */
+  currentStreak: number
+  /** 历史最长连续完成天数 */
+  bestStreak: number
+  /** 近 30 天有完成记录的天数 */
+  activeDays30: number
+  /** 已完成任务平均周转时长（小时） */
+  avgCycleHours: number
+  /** 已完成任务周转中位数（小时） */
+  medianCycleHours: number
+  /** 设了截止且已完成的样本数 */
+  dueDone: number
+  /** 其中按时完成数 */
+  onTimeDone: number
+  /** 守约率 0~1 */
+  onTimeRate: number
 }
