@@ -11,7 +11,9 @@
  *   - 后台自动采集完成时会收到 trend:updated 事件并自动刷新（自身更新）；
  *   - 每条仓库的「AI 解读」：用系统浏览器打开 zread.ai 上该仓库的解读页（外链，不依赖本地模型）；
  *   - 「收藏」：新增成功时从星标按钮处爆开一簇花瓣，标题行末尾盖上「已收藏」方印；
- *   - 「历史日历」：按日期查看任意一天有快照的榜单，日历对有数据的日期着色区分。
+ *   - 「历史日历」：按日期查看任意一天有快照的榜单，日历对有数据的日期着色区分；
+ *   - 「快照翻页」：列表右下角浮动的 上一天 / 下一天，只在有快照的日期之间前后跳，
+ *     并支持键盘 ←/→（焦点不在输入框、且本页可见时才响应）。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -68,6 +70,12 @@ const updating = ref(false)
 const error = ref('')
 const meta = ref<TrendMeta | null>(null)
 const result = ref<TrendListResult | null>(null)
+
+/** 本页根节点：键盘守卫用它判断「本页当前是否真的可见」（未激活的标签页用 v-show 隐藏） */
+const rootEl = ref<HTMLElement | null>(null)
+
+/** 列表请求序号：连点翻页时丢弃过期响应，避免旧日期的结果盖掉新选中的日期 */
+let loadSeq = 0
 
 // 历史日历：有快照的日期 + 当前选中的历史日期（空串 = 看最新一天）
 const calendarDays = ref<TrendCalendarDay[]>([])
@@ -237,6 +245,7 @@ async function loadCalendar(): Promise<void> {
 
 async function loadList(): Promise<void> {
   if (!source.value) return
+  const seq = (loadSeq += 1)
   loading.value = true
   error.value = ''
   try {
@@ -248,28 +257,105 @@ async function loadList(): Promise<void> {
       order: order.value,
       onlyNew: onlyNew.value,
     }
-    result.value = previewMode ? (await previewTrend()).previewTrendList(opts) : await fetchTrendList(opts)
+    const res = previewMode ? (await previewTrend()).previewTrendList(opts) : await fetchTrendList(opts)
+    // 期间又发了新请求：本次结果已过期，直接丢弃（loading 交给最新那次收尾）
+    if (seq !== loadSeq) return
+    result.value = res
   } catch (err) {
+    if (seq !== loadSeq) return
     error.value = err instanceof Error ? err.message : String(err)
     result.value = null
     logger.error('查询榜单失败', source.value, selectedDate.value, error.value)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
+}
+
+/** 跳到指定日期（传最新一天时用空串表示「跟随最新」，与日历选中逻辑一致） */
+function jumpToDate(date: string): void {
+  const latest = activeBoard.value?.latest_date || meta.value?.latest_date || ''
+  selectedDate.value = date === latest ? '' : date
+  void loadList()
 }
 
 /** 日历选中有快照的日期 → 切换到该日历史榜单 */
 function onPickDate(date: string): void {
-  const latest = activeBoard.value?.latest_date || meta.value?.latest_date || ''
-  selectedDate.value = date === latest ? '' : date
+  jumpToDate(date)
   calendarOpen.value = false
-  void loadList()
 }
 
 /** 回到最新一天的榜单 */
 function backToLatest(): void {
   selectedDate.value = ''
   void loadList()
+}
+
+// ---------------------------------------------------------------------------
+// 快照翻页：只在「有快照的日期」之间前后移动
+// ---------------------------------------------------------------------------
+
+/** 当前榜单有快照的日期（升序）；后端已按日期升序下发，这里再兜一层 */
+const snapshotDates = computed(() =>
+  calendarDays.value.map((d) => d.date).slice().sort(),
+)
+
+/** 当前查看日期在快照序列里的下标；不在序列中（元信息刚刷新、日历没加载完）时为 -1 */
+const viewingIndex = computed(() => snapshotDates.value.indexOf(viewingDate.value))
+
+/** 上一份 / 下一份快照的日期；空串表示已到头，按钮置灰 */
+const prevDate = computed(() => {
+  const i = viewingIndex.value
+  return i > 0 ? snapshotDates.value[i - 1] : ''
+})
+
+const nextDate = computed(() => {
+  const i = viewingIndex.value
+  return i >= 0 && i < snapshotDates.value.length - 1 ? snapshotDates.value[i + 1] : ''
+})
+
+/** 翻页条只在「至少有 2 天快照」时出现：只有一天时前后都是空的，留着反而碍眼 */
+const canStep = computed(() => snapshotDates.value.length > 1)
+
+/** 位置读数，如 3 / 12 */
+const positionText = computed(() =>
+  viewingIndex.value < 0
+    ? `— / ${snapshotDates.value.length}`
+    : `${viewingIndex.value + 1} / ${snapshotDates.value.length}`,
+)
+
+/** 前/后移动一格；越界或当前日期不在序列中时什么都不做 */
+function stepSnapshot(delta: number): void {
+  const i = viewingIndex.value
+  if (i < 0) return
+  const target = snapshotDates.value[i + delta]
+  if (!target) return
+  jumpToDate(target)
+}
+
+/** 焦点在输入类控件里时不抢按键（搜索框要能正常移光标） */
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+}
+
+/**
+ * ←/→ 翻上一份 / 下一份快照。
+ *
+ * 视图容器用 v-show 保留所有打开的标签页，隐藏页依然挂着监听，
+ * 所以必须双重守卫：① 本页根节点可见（offsetParent 为 null 即被 display:none 隐藏）；
+ * ② 日历/更新弹窗打开时不响应，避免背景列表跟着翻。
+ */
+function onHotkey(e: KeyboardEvent): void {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  if (calendarOpen.value || updateDialog.value) return
+  if (isTypingTarget(e.target)) return
+  if (!rootEl.value || rootEl.value.offsetParent === null) return
+  if (!canStep.value) return
+  e.preventDefault()
+  stepSnapshot(e.key === 'ArrowLeft' ? -1 : 1)
 }
 
 /** 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（期间展示实时日志进度） */
@@ -515,9 +601,10 @@ watch(keyword, () => {
   void loadList()
 })
 
-// 切换榜单：各榜可用的快照日期不同，清空历史选择后重拉日历与列表
+// 切换榜单：各榜可用的快照日期不同，清空历史选择与旧日历后重拉日历与列表
 watch(source, () => {
   selectedDate.value = ''
+  calendarDays.value = []
   void loadCalendar()
   void loadList()
 })
@@ -551,9 +638,11 @@ onMounted(() => {
       }
     })
   }
+  document.addEventListener('keydown', onHotkey)
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', onHotkey)
   offTrendUpdated?.()
   offTrendUpdateLog?.()
   if (updateTimer) {
@@ -564,7 +653,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div ref="rootEl" class="flex h-full min-h-0 flex-col">
     <!-- 顶部：榜单控制台（标识 / 读数 / 操作 / 工具条） -->
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 pb-3 pt-4">
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -750,55 +839,99 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <!-- 主体：仓库列表 -->
-    <div class="min-h-0 flex-1 overflow-auto px-6 py-4">
-      <!-- 骨架：形状对齐真实行，加载完不跳版 -->
-      <div v-if="loading && items.length === 0" class="space-y-1.5">
-        <div v-for="k in 6" :key="k" class="skeleton-row">
-          <div class="sk-rank" />
-          <div class="min-w-0 flex-1 space-y-2">
-            <div class="sk-line w-1/3" />
-            <div class="sk-line w-4/5" />
-            <div class="sk-line w-2/3" />
+    <!-- 主体：仓库列表（右下角浮着快照翻页条） -->
+    <div class="relative min-h-0 flex-1">
+      <div class="h-full overflow-auto px-6 pt-4" :class="canStep ? 'pb-20' : 'pb-4'">
+        <!-- 骨架：形状对齐真实行，加载完不跳版 -->
+        <div v-if="loading && items.length === 0" class="space-y-1.5">
+          <div v-for="k in 6" :key="k" class="skeleton-row">
+            <div class="sk-rank" />
+            <div class="min-w-0 flex-1 space-y-2">
+              <div class="sk-line w-1/3" />
+              <div class="sk-line w-4/5" />
+              <div class="sk-line w-2/3" />
+            </div>
           </div>
+        </div>
+
+        <div v-else-if="error" class="empty">
+          <p class="text-[12.5px] text-c-secondary">{{ error }}</p>
+          <button type="button" class="tb mt-3" @click="loadList">重试</button>
+        </div>
+
+        <div v-else-if="items.length === 0" class="empty">
+          <p class="text-[12.5px] text-c-secondary">
+            {{ keyword || onlyNew ? '没有符合条件的仓库' : '这一天没有采集到榜单条目' }}
+          </p>
+          <p class="mt-1 text-[11px] text-c-placeholder">
+            {{ keyword || onlyNew ? '试试换个关键词，或关掉「只看首次上榜」' : '点右上角「更新数据」采集一次，或换一天查看历史快照' }}
+          </p>
+          <button
+            v-if="keyword || onlyNew"
+            type="button"
+            class="tb mt-3"
+            @click="keyword = ''; onlyNew = false"
+          >
+            清空筛选条件
+          </button>
+        </div>
+
+        <!-- 榜单行：名次 / 简介 / 涨星读数带 + 操作 -->
+        <div v-else class="space-y-1.5">
+          <TrendRow
+            v-for="(item, i) in items"
+            :key="`${item.repo}-${item.rank}`"
+            :item="item"
+            :index="i"
+            :max-gain="maxGain"
+            :fav="isFav(item.repo)"
+            @open="onOpenRepo"
+            @fav="toggleFav"
+            @ai="onAIInterpret"
+          />
         </div>
       </div>
 
-      <div v-else-if="error" class="empty">
-        <p class="text-[12.5px] text-c-secondary">{{ error }}</p>
-        <button type="button" class="tb mt-3" @click="loadList">重试</button>
-      </div>
+      <!-- 快照翻页：浮在右下角，只在有快照的日期之间前后走；键盘 ←/→ 同步可用 -->
+      <div
+        v-if="canStep"
+        class="pointer-events-none absolute inset-x-0 bottom-0 flex justify-end px-5 pb-3"
+      >
+        <div class="stepbar pointer-events-auto">
+          <button
+            type="button"
+            class="step-btn"
+            :disabled="!prevDate"
+            :title="prevDate ? `上一份快照 ${prevDate}（←）` : '已经是最早一份快照'"
+            @click="stepSnapshot(-1)"
+          >
+            <el-icon><ArrowLeft /></el-icon>
+            <span>上一天</span>
+          </button>
 
-      <div v-else-if="items.length === 0" class="empty">
-        <p class="text-[12.5px] text-c-secondary">
-          {{ keyword || onlyNew ? '没有符合条件的仓库' : '这一天没有采集到榜单条目' }}
-        </p>
-        <p class="mt-1 text-[11px] text-c-placeholder">
-          {{ keyword || onlyNew ? '试试换个关键词，或关掉「只看首次上榜」' : '点右上角「更新数据」采集一次，或换一天查看历史快照' }}
-        </p>
-        <button
-          v-if="keyword || onlyNew"
-          type="button"
-          class="tb mt-3"
-          @click="keyword = ''; onlyNew = false"
-        >
-          清空筛选条件
-        </button>
-      </div>
+          <button
+            type="button"
+            class="step-mid"
+            :title="`当前查看 ${viewingDate || '—'} · 点开历史日历`"
+            @click="calendarOpen = true"
+          >
+            <span class="step-date" :class="isHistoricalView ? 'is-hist' : ''">
+              {{ viewingDate || '—' }}
+            </span>
+            <span class="step-pos">{{ positionText }}</span>
+          </button>
 
-      <!-- 榜单行：名次 / 简介 / 涨星读数带 + 操作 -->
-      <div v-else class="space-y-1.5">
-        <TrendRow
-          v-for="(item, i) in items"
-          :key="`${item.repo}-${item.rank}`"
-          :item="item"
-          :index="i"
-          :max-gain="maxGain"
-          :fav="isFav(item.repo)"
-          @open="onOpenRepo"
-          @fav="toggleFav"
-          @ai="onAIInterpret"
-        />
+          <button
+            type="button"
+            class="step-btn"
+            :disabled="!nextDate"
+            :title="nextDate ? `下一份快照 ${nextDate}（→）` : '已经是最新一份快照'"
+            @click="stepSnapshot(1)"
+          >
+            <span>下一天</span>
+            <el-icon><ArrowRight /></el-icon>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -943,6 +1076,86 @@ onUnmounted(() => {
   border-color: rgb(var(--ac-rose-500) / 0.55);
   background: rgb(var(--ac-rose-500) / 0.1);
   color: rgb(var(--ac-rose-400));
+}
+
+/* 快照翻页条：浮在列表右下角，一枚克制的仪表按钮组 */
+.stepbar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--c-elevated);
+  box-shadow:
+    0 14px 32px -16px rgb(0 0 0 / 0.55),
+    0 1px 0 rgb(255 255 255 / 0.03) inset;
+}
+
+.step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  border-radius: 999px;
+  padding: 0 9px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--c-muted);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    opacity 140ms ease;
+}
+
+.step-btn:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-text);
+}
+
+.step-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.step-btn .el-icon {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* 中间的日期读数：点一下开历史日历，与右上角入口同义 */
+.step-mid {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 24px;
+  border-radius: 999px;
+  padding: 0 10px;
+  transition: background-color 140ms ease;
+}
+
+.step-mid:hover {
+  background: var(--c-hover);
+}
+
+.step-date {
+  font-family:
+    'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  color: var(--c-secondary);
+}
+
+/* 历史视图下日期转琥珀，与头部「历史快照」小签呼应 */
+.step-date.is-hist {
+  color: rgb(var(--ac-amber-300));
+}
+
+.step-pos {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-placeholder);
 }
 
 /* 历史快照标记：细描边小签，不抢标题 */
