@@ -9,6 +9,15 @@
  */
 export type TodoPriority = 1 | 2 | 3
 
+/**
+ * 任务状态。status 是唯一真相源，done 只是它的派生镜像。
+ *   todo    待办
+ *   done    已完成
+ *   dropped 已放弃（中途不做了，不计入完成度，可恢复）
+ *   frozen  已冻结（挂起封存，不计入完成度，可恢复）
+ */
+export type TodoStatus = 'todo' | 'done' | 'dropped' | 'frozen'
+
 /** 单条任务（含子任务，通过 parentId 形成树） */
 export interface TodoTask {
   /** 任务 ID */
@@ -17,8 +26,10 @@ export interface TodoTask {
   parentId: number
   /** 标题 */
   title: string
-  /** 是否已完成 */
+  /** 是否已完成（由 status 派生） */
   done: boolean
+  /** 任务状态：todo / done / dropped / frozen */
+  status: TodoStatus
   /** 创建时刻（unix 秒） */
   createdAt: number
   /** 完成时刻（unix 秒）；0 表示未完成 */
@@ -31,6 +42,10 @@ export interface TodoTask {
   dueAt: number
   /** 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期 */
   priority: TodoPriority
+  /** 放弃时刻（unix 秒）；0 表示未放弃 */
+  droppedAt: number
+  /** 冻结时刻（unix 秒）；0 表示未冻结 */
+  frozenAt: number
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */
@@ -86,14 +101,18 @@ export interface TodoDailyCount {
   count: number
 }
 
-/** TODO 统计聚合结果 */
+/** TODO 统计聚合结果（口径：total = todo + done，封存状态单列） */
 export interface TodoStats {
-  /** 任务总数（含子任务） */
+  /** 任务总数（todo + done，含子任务） */
   total: number
   /** 已完成数 */
   done: number
-  /** 未完成数 */
+  /** 未完成数（status=todo） */
   unfinished: number
+  /** 已放弃数（不计入完成度） */
+  dropped: number
+  /** 已冻结数（不计入完成度） */
+  frozen: number
   /** 昨日完成 */
   completedYesterday: number
   /** 近 7 天完成 */

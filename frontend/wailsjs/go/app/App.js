@@ -194,6 +194,10 @@ export function TodoReorder(arg1) {
   return window['go']['app']['App']['TodoReorder'](arg1);
 }
 
+export function TodoRestore(arg1) {
+  return window['go']['app']['App']['TodoRestore'](arg1);
+}
+
 export function TodoSearch(arg1, arg2) {
   return window['go']['app']['App']['TodoSearch'](arg1, arg2);
 }
@@ -208,6 +212,10 @@ export function TodoSetNote(arg1, arg2) {
 
 export function TodoSetPriority(arg1, arg2) {
   return window['go']['app']['App']['TodoSetPriority'](arg1, arg2);
+}
+
+export function TodoSetStatus(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetStatus'](arg1, arg2);
 }
 
 export function TodoSetTitle(arg1, arg2) {

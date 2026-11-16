@@ -84,10 +84,11 @@ func TestAddListToggleCascadeAndStats(t *testing.T) {
 		t.Fatalf("stats 基础计数错误: total=%d done=%d unfinished=%d", st.Total, st.Done, st.Unfinished)
 	}
 
-	// 直接插入一个“昨天完成”的任务，验证昨日完成统计
+	// 直接插入一个“昨天完成”的任务，验证昨日完成统计。
+	// status 必须一并写入：统计口径以 status 为准，done 只是兼容镜像。
 	yest := time.Now().AddDate(0, 0, -1)
 	_, _ = svc.db.Exec(
-		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no) VALUES(0, '昨日完成', 1, ?, ?, ?)",
+		"INSERT INTO todos(parent_id, title, done, status, created_at, done_at, order_no) VALUES(0, '昨日完成', 1, 'done', ?, ?, ?)",
 		yest.Add(-2*time.Hour).Unix(), yest.Unix(), yest.Unix(),
 	)
 	st, _ = svc.Stats()
@@ -263,7 +264,7 @@ func TestDueAtTitleListOptionsAndReorder(t *testing.T) {
 	}
 }
 
-func TestMigrateLegacySchemaAddsDueAt(t *testing.T) {
+func TestMigrateLegacySchemaAddsNewColumns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -280,11 +281,18 @@ func TestMigrateLegacySchemaAddsDueAt(t *testing.T) {
 	)`); err != nil {
 		t.Fatalf("create legacy table: %v", err)
 	}
+	// 一条未完成 + 一条已完成，用于验证 status 列的默认值与回填
 	if _, err := db.Exec(
 		"INSERT INTO todos(parent_id,title,done,created_at,done_at,order_no) VALUES(0,'旧任务',0,?,0,?)",
 		time.Now().Unix(), time.Now().Unix(),
 	); err != nil {
 		t.Fatalf("insert legacy row: %v", err)
+	}
+	if _, err := db.Exec(
+		"INSERT INTO todos(parent_id,title,done,created_at,done_at,order_no) VALUES(0,'旧完成任务',1,?,?,?)",
+		time.Now().Unix(), time.Now().Unix(), time.Now().Unix(),
+	); err != nil {
+		t.Fatalf("insert legacy done row: %v", err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close legacy db: %v", err)
@@ -299,8 +307,32 @@ func TestMigrateLegacySchemaAddsDueAt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("迁移后查询失败: %v", err)
 	}
-	if len(list) != 1 || list[0].Title != "旧任务" || list[0].DueAt != 0 || list[0].Note != "" || list[0].Priority != PriorityQi {
-		t.Fatalf("旧库数据/新列不符合预期: %+v", list)
+	if len(list) != 2 {
+		t.Fatalf("迁移后应有 2 条任务，实际 %d", len(list))
+	}
+	byTitle := map[string]Task{}
+	for _, tk := range list {
+		byTitle[tk.Title] = tk
+	}
+	pending, ok := byTitle["旧任务"]
+	if !ok || pending.DueAt != 0 || pending.Note != "" || pending.Priority != PriorityQi {
+		t.Fatalf("旧库数据/新列不符合预期: %+v", pending)
+	}
+	if pending.Status != StatusTodo || pending.Done || pending.DroppedAt != 0 || pending.FrozenAt != 0 {
+		t.Fatalf("旧任务状态应为 todo: %+v", pending)
+	}
+	finished, ok := byTitle["旧完成任务"]
+	if !ok || finished.Status != StatusDone || !finished.Done {
+		t.Fatalf("done=1 的旧数据应回填为 status=done: %+v", finished)
+	}
+
+	// 回填后统计口径应立即生效：「总任务」含 todo+done，已完成计 1
+	st, err := svc.Stats()
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	if st.Total != 2 || st.Done != 1 || st.Unfinished != 1 {
+		t.Fatalf("迁移后统计口径错误: total=%d done=%d unfinished=%d", st.Total, st.Done, st.Unfinished)
 	}
 }
 
@@ -348,5 +380,178 @@ func TestAddWithPriorityAndSetPriority(t *testing.T) {
 
 	if err := svc.SetPriority(999999, PriorityJindan); err == nil {
 		t.Fatal("对不存在的任务设置优先级应报错")
+	}
+}
+
+func TestSetStatusCascadeAndRestore(t *testing.T) {
+	svc := newTestService(t)
+
+	root, err := svc.Add("父任务", 0)
+	if err != nil {
+		t.Fatalf("add root: %v", err)
+	}
+	pending, err := svc.Add("在办子任务", root.ID)
+	if err != nil {
+		t.Fatalf("add pending child: %v", err)
+	}
+	doneChild, err := svc.Add("已完成子任务", root.ID)
+	if err != nil {
+		t.Fatalf("add done child: %v", err)
+	}
+	if err := svc.ToggleDone(doneChild.ID); err != nil {
+		t.Fatalf("toggle done child: %v", err)
+	}
+
+	statusByID := func() map[int64]Task {
+		t.Helper()
+		list, err := svc.List()
+		if err != nil {
+			t.Fatalf("list: %v", err)
+		}
+		out := make(map[int64]Task, len(list))
+		for _, tk := range list {
+			out[tk.ID] = tk
+		}
+		return out
+	}
+
+	// 冻结父任务：在办子孙跟随，已完成子孙保持完成
+	if err := svc.SetStatus(root.ID, StatusFrozen); err != nil {
+		t.Fatalf("freeze root: %v", err)
+	}
+	m := statusByID()
+	if m[root.ID].Status != StatusFrozen || m[root.ID].FrozenAt == 0 {
+		t.Fatalf("父任务未冻结: %+v", m[root.ID])
+	}
+	if m[pending.ID].Status != StatusFrozen {
+		t.Fatalf("在办子任务应随父冻结: %+v", m[pending.ID])
+	}
+	if m[doneChild.ID].Status != StatusDone || !m[doneChild.ID].Done {
+		t.Fatalf("已完成子任务不应被冻结: %+v", m[doneChild.ID])
+	}
+
+	// 恢复父任务：同状态的子孙一并恢复，已完成的不动
+	if err := svc.Restore(root.ID); err != nil {
+		t.Fatalf("restore root: %v", err)
+	}
+	m = statusByID()
+	if m[root.ID].Status != StatusTodo || m[root.ID].FrozenAt != 0 {
+		t.Fatalf("父任务未恢复: %+v", m[root.ID])
+	}
+	if m[pending.ID].Status != StatusTodo {
+		t.Fatalf("子任务未随父恢复: %+v", m[pending.ID])
+	}
+	if m[doneChild.ID].Status != StatusDone {
+		t.Fatalf("已完成子任务不应被恢复成待办: %+v", m[doneChild.ID])
+	}
+
+	// 独立放弃的子任务，在父任务冻结/恢复时不被打扰
+	root2, _ := svc.Add("父任务2", 0)
+	childA, _ := svc.Add("子A", root2.ID)
+	childB, _ := svc.Add("子B", root2.ID)
+	if err := svc.SetStatus(childB.ID, StatusDropped); err != nil {
+		t.Fatalf("drop childB: %v", err)
+	}
+	if err := svc.SetStatus(root2.ID, StatusFrozen); err != nil {
+		t.Fatalf("freeze root2: %v", err)
+	}
+	if err := svc.Restore(root2.ID); err != nil {
+		t.Fatalf("restore root2: %v", err)
+	}
+	m = statusByID()
+	if m[childA.ID].Status != StatusTodo {
+		t.Fatalf("子A 应随父恢复为待办: %+v", m[childA.ID])
+	}
+	if m[childB.ID].Status != StatusDropped {
+		t.Fatalf("独立放弃的子B 不应被父恢复带走: %+v", m[childB.ID])
+	}
+
+	// 非法状态与不存在的任务都应报错
+	if err := svc.SetStatus(root.ID, "wat"); err == nil {
+		t.Fatal("非法状态应被拒绝")
+	}
+	if err := svc.SetStatus(999999, StatusFrozen); err == nil {
+		t.Fatal("对不存在的任务改状态应报错")
+	}
+}
+
+func TestStatsExcludeClosedStatuses(t *testing.T) {
+	svc := newTestService(t)
+
+	if _, err := svc.Add("待办A", 0); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	doneTask, err := svc.Add("已完成B", 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := svc.ToggleDone(doneTask.ID); err != nil {
+		t.Fatalf("toggle: %v", err)
+	}
+	dropped, err := svc.Add("放弃C", 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := svc.SetStatus(dropped.ID, StatusDropped); err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	frozen, err := svc.Add("冻结D", 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := svc.SetStatus(frozen.ID, StatusFrozen); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+
+	st, err := svc.Stats()
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	if st.Total != 2 || st.Done != 1 || st.Unfinished != 1 {
+		t.Fatalf("完成度口径错误（应只含 todo+done）: total=%d done=%d unfinished=%d", st.Total, st.Done, st.Unfinished)
+	}
+	if st.Dropped != 1 || st.Frozen != 1 {
+		t.Fatalf("封存计数错误: dropped=%d frozen=%d", st.Dropped, st.Frozen)
+	}
+	// 挂起天数分桶只统计在办任务，封存任务不应出现
+	var bucketed int
+	for _, b := range st.UnfinishedByAge {
+		bucketed += b.Count
+	}
+	if bucketed != 1 {
+		t.Fatalf("挂起分桶应只含 1 条在办任务，实际 %d", bucketed)
+	}
+}
+
+func TestDueSoonSkipsClosedStatuses(t *testing.T) {
+	svc := newTestService(t)
+	now := time.Now().Unix()
+	due := now - 30
+
+	pending, err := svc.Add("在办到期", 0, due)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	frozen, err := svc.Add("冻结到期", 0, due)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := svc.SetStatus(frozen.ID, StatusFrozen); err != nil {
+		t.Fatalf("freeze: %v", err)
+	}
+	dropped, err := svc.Add("放弃到期", 0, due)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if err := svc.SetStatus(dropped.ID, StatusDropped); err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+
+	dueSoon, err := svc.DueSoon(now, 60, 3600)
+	if err != nil {
+		t.Fatalf("due soon: %v", err)
+	}
+	if len(dueSoon) != 1 || dueSoon[0].ID != pending.ID {
+		t.Fatalf("提醒应只覆盖在办任务，实际 %+v", dueSoon)
 	}
 }

@@ -161,6 +161,33 @@ func (a *App) TodoSetDueAt(id int64, dueAt int64) error {
 	return nil
 }
 
+// TodoSetStatus 切换任务状态：todo / done / dropped / frozen，并按约定级联子任务。
+// 前端「放弃」「冻结」按钮走这里；「恢复」用 TodoRestore。
+func (a *App) TodoSetStatus(id int64, status string) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.SetStatus(id, status); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Str("status", status).Msg("更新 TODO 状态失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
+// TodoRestore 把已放弃 / 已冻结的任务恢复为待办（同状态的子任务一并恢复）。
+func (a *App) TodoRestore(id int64) error {
+	if a.todo == nil {
+		return errTodoUnavailable
+	}
+	if err := a.todo.Restore(id); err != nil {
+		a.log.Warn().Err(err).Int64("id", id).Msg("恢复 TODO 失败")
+		return err
+	}
+	a.emitTodoUpdated()
+	return nil
+}
+
 // TodoReorder 批量应用拖拽结果（同层改序 / 跨层改父），领域层在事务里校验并落库。
 func (a *App) TodoReorder(items []todo.ReorderItem) error {
 	if a.todo == nil {

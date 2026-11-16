@@ -48,15 +48,22 @@ const drafts = reactive<Record<number, string>>({ 3: '', 2: '', 1: '' })
 const draggingId = ref<number | null>(null)
 const dragOverPriority = ref<TodoPriority | null>(null)
 
-const roots = computed(() => buildTree(tasks.value, 'manual'))
+/** 看板只承载「在办 + 完成」，封存（冻结 / 放弃）任务留在新增页的折叠区处理 */
+const boardTasks = computed(() =>
+  tasks.value.filter((t) => t.status === 'todo' || t.status === 'done'),
+)
+
+const roots = computed(() => buildTree(boardTasks.value, 'manual'))
 
 function childProgress(node: TodoTaskNode): { total: number; done: number } {
   let total = 0
   let done = 0
   const walk = (n: TodoTaskNode): void => {
     n.children.forEach((c) => {
+      // 封存的子任务连同其子树一起跳过，不计入「子任务 x/y」
+      if (c.status !== 'todo' && c.status !== 'done') return
       total++
-      if (c.done) done++
+      if (c.status === 'done') done++
       walk(c)
     })
   }
@@ -89,8 +96,8 @@ const columns = computed(() =>
 )
 
 const summary = computed(() => {
-  const unfinished = tasks.value.filter((t) => !t.done).length
-  return { total: tasks.value.length, unfinished }
+  const unfinished = boardTasks.value.filter((t) => t.status === 'todo').length
+  return { total: boardTasks.value.length, unfinished }
 })
 
 // ---------------------------------------------------------------------------

@@ -13,19 +13,23 @@ import (
 // maxNoteRunes 备注字数上限（32K 字）。
 const maxNoteRunes = 32 * 1024
 
-// schema 建表语句。done 用 INTEGER（0/1）便于级联与统计；时间戳均为 unix 秒。
+// schema 建表语句。done 用 INTEGER（0/1）便于统计；status 是状态真相源，
+// done 为兼容镜像（旧版本 exe 回滚时仍能正确读取）。时间戳均为 unix 秒。
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS todos (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     parent_id  INTEGER NOT NULL DEFAULT 0,
     title      TEXT    NOT NULL,
     done       INTEGER NOT NULL DEFAULT 0,
+    status     TEXT    NOT NULL DEFAULT 'todo',
     created_at INTEGER NOT NULL,
     done_at    INTEGER NOT NULL DEFAULT 0,
     order_no   INTEGER NOT NULL DEFAULT 0,
     note       TEXT    NOT NULL DEFAULT '',
     due_at     INTEGER NOT NULL DEFAULT 0,
-    priority   INTEGER NOT NULL DEFAULT 1
+    priority   INTEGER NOT NULL DEFAULT 1,
+    dropped_at INTEGER NOT NULL DEFAULT 0,
+    frozen_at  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
@@ -71,11 +75,15 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
 	}
 	// 兼容旧库：逐列尝试追加，列已存在时忽略 SQLite 的 duplicate column 错误。
-	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（练气期），不影响原有行为。
+	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（练气期）、
+	// status 先按默认 todo，随后由 done 列回填，不影响原有行为。
 	for _, migration := range []string{
 		"ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE todos ADD COLUMN due_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE todos ADD COLUMN priority INTEGER NOT NULL DEFAULT 1",
+		"ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'todo'",
+		"ALTER TABLE todos ADD COLUMN dropped_at INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE todos ADD COLUMN frozen_at INTEGER NOT NULL DEFAULT 0",
 	} {
 		if _, err := db.Exec(migration); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column") {
@@ -83,9 +91,19 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 			}
 		}
 	}
-	// 旧库创建时建表语句还没有这个索引，这里补建（幂等）。
-	if _, err := db.Exec("CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_at)"); err != nil {
-		return nil, fmt.Errorf("创建 TODO 截止日期索引失败: %w", err)
+	// 旧数据回填：done=1 的存量任务补成 status='done'，避免它们掉出完成度统计。
+	// 幂等：已是 done 的行不会被再次改写。
+	if _, err := db.Exec("UPDATE todos SET status = 'done' WHERE done = 1 AND status = 'todo'"); err != nil {
+		return nil, fmt.Errorf("回填 TODO 状态失败: %w", err)
+	}
+	// 旧库创建时建表语句还没有这些索引，这里补建（幂等）。
+	for _, idx := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_at)",
+		"CREATE INDEX IF NOT EXISTS idx_todos_status ON todos(status)",
+	} {
+		if _, err := db.Exec(idx); err != nil {
+			return nil, fmt.Errorf("创建 TODO 索引失败（%s）: %w", idx, err)
+		}
 	}
 	return &Service{db: db, ownsDB: owns}, nil
 }
@@ -133,8 +151,8 @@ func (s *Service) add(title string, parentID, due, priority int64) (Task, error)
 	}
 	now := time.Now().Unix()
 	res, err := s.db.Exec(
-		"INSERT INTO todos(parent_id, title, done, created_at, done_at, order_no, note, due_at, priority) VALUES(?, ?, 0, ?, 0, ?, '', ?, ?)",
-		parentID, title, now, now, due, priority,
+		"INSERT INTO todos(parent_id, title, done, status, created_at, done_at, order_no, note, due_at, priority) VALUES(?, ?, 0, ?, ?, 0, ?, '', ?, ?)",
+		parentID, title, StatusTodo, now, now, due, priority,
 	)
 	if err != nil {
 		return Task{}, fmt.Errorf("写入任务失败: %w", err)
@@ -148,6 +166,7 @@ func (s *Service) add(title string, parentID, due, priority int64) (Task, error)
 		ParentID:  parentID,
 		Title:     title,
 		Done:      false,
+		Status:    StatusTodo,
 		CreatedAt: now,
 		DoneAt:    0,
 		OrderNo:   now,
@@ -175,11 +194,13 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 		like := "%" + q.Search + "%"
 		args = append(args, like, like)
 	}
+	// 语义按 status 判定：UndoneOnly 只取「在办」，放弃 / 冻结不会混进待办列表
+	// （到点提醒同样走这里，因此封存任务天然静音）。
 	if q.UndoneOnly {
-		where = append(where, "done = 0")
+		where = append(where, "status = 'todo'")
 	}
 	if q.DoneOnly {
-		where = append(where, "done = 1")
+		where = append(where, "status = 'done'")
 	}
 	if q.HasDue {
 		where = append(where, "due_at > 0")
@@ -193,7 +214,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 		args = append(args, q.DueAfter)
 	}
 
-	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority FROM todos"
+	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority, status, dropped_at, frozen_at FROM todos"
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -209,10 +230,18 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.Status, &t.DroppedAt, &t.FrozenAt); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
-		t.Done = done != 0
+		// 以 status 为准做归一化：空值兜底 todo；done 列残留的 1（迁移前旧数据）补成 done，
+		// 保证前端拿到的 done 与 status 永远自洽。
+		if t.Status == "" {
+			t.Status = StatusTodo
+		}
+		if done != 0 && t.Status == StatusTodo {
+			t.Status = StatusDone
+		}
+		t.Done = t.Status == StatusDone
 		out = append(out, t)
 	}
 	if err := rows.Err(); err != nil {
@@ -384,32 +413,135 @@ func (s *Service) DueSoon(now, leadSec, staleSec int64) ([]Task, error) {
 
 // ToggleDone 切换某任务的完成状态，并级联到其全部子孙任务。
 //
-// 勾选完成时：该任务及其所有未完成子孙一并标记完成，done_at 取当前时刻；
+// 勾选完成时：该任务及其所有子孙一并标记完成，done_at 取当前时刻；
 // 取消完成时：该任务及其所有子孙一并重新打开（done_at 清零）。
+// 已完成判定以 status 为准；封存（放弃 / 冻结）也走同一套级联逻辑。
 func (s *Service) ToggleDone(id int64) error {
-	var done int
-	if err := s.db.QueryRow("SELECT done FROM todos WHERE id = ?", id).Scan(&done); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("任务 %d 不存在", id)
-		}
-		return fmt.Errorf("读取任务状态失败: %w", err)
-	}
-	newDone := done == 0
-	ts := int64(0)
-	if newDone {
-		ts = time.Now().Unix()
-	}
-	// 递归 CTE 收集自身 + 所有子孙，再统一更新
-	_, err := s.db.Exec(`
-		WITH RECURSIVE sub(id) AS (
-			VALUES(?)
-			UNION ALL
-			SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
-		)
-		UPDATE todos SET done = ?, done_at = ? WHERE id IN (SELECT id FROM sub)
-	`, id, boolToInt(newDone), ts)
+	cur, err := s.statusOf(id)
 	if err != nil {
-		return fmt.Errorf("切换任务状态失败: %w", err)
+		return err
+	}
+	if cur == StatusDone {
+		return s.setStatusCascade(id, StatusTodo, cur)
+	}
+	return s.setStatusCascade(id, StatusDone, cur)
+}
+
+// SetStatus 把任务切到指定状态（放弃 / 冻结 / 标记完成），并按约定级联子孙。
+//
+// 级联规则：
+//   - 切到 dropped / frozen：自身无条件切换；子孙里仍在办（status=todo）的跟随同状态，
+//     已完成的子孙保持完成不动；
+//   - 切到 done：整棵子树置为完成，与勾选完成的既有行为一致；
+//   - 从 done 回到 todo（取消完成）：整棵子树重新打开；
+//   - 从 dropped / frozen 恢复为 todo：自身恢复；子孙里「状态与自身原状态相同」的一并恢复，
+//     即只回滚当初被级联带走的那批，独立处于另一封存状态的子任务不受影响。
+func (s *Service) SetStatus(id int64, status string) error {
+	if !IsValidStatus(status) {
+		return fmt.Errorf("未知的任务状态：%s", status)
+	}
+	cur, err := s.statusOf(id)
+	if err != nil {
+		return err
+	}
+	return s.setStatusCascade(id, status, cur)
+}
+
+// Restore 把封存任务恢复为待办，是 SetStatus(id, StatusTodo) 的语义化封装。
+func (s *Service) Restore(id int64) error {
+	return s.SetStatus(id, StatusTodo)
+}
+
+// statusOf 读取任务当前状态；空值兜底 todo（兼容迁移前的行）。
+func (s *Service) statusOf(id int64) (string, error) {
+	var status string
+	if err := s.db.QueryRow("SELECT status FROM todos WHERE id = ?", id).Scan(&status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("任务 %d 不存在", id)
+		}
+		return "", fmt.Errorf("读取任务状态失败: %w", err)
+	}
+	if status == "" {
+		status = StatusTodo
+	}
+	return status, nil
+}
+
+// setStatusCascade 在单个事务里完成「自身 + 受影响子孙」的状态切换，
+// 并同步 done 兼容镜像列与三个时间戳，避免出现 status 与 done 打架的半套状态。
+func (s *Service) setStatusCascade(id int64, target, from string) error {
+	now := time.Now().Unix()
+
+	// 只有目标状态对应的时刻非零，其余一律清零，语义上等价于「离开旧状态」。
+	var doneAt, droppedAt, frozenAt int64
+	switch target {
+	case StatusDone:
+		doneAt = now
+	case StatusDropped:
+		droppedAt = now
+	case StatusFrozen:
+		frozenAt = now
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启状态变更事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// 自身：无条件切到目标状态
+	if _, err := tx.Exec(
+		"UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ? WHERE id = ?",
+		target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, id,
+	); err != nil {
+		return fmt.Errorf("更新任务 %d 状态失败: %w", id, err)
+	}
+
+	// 子孙：决定谁能被一起带走
+	var cond string
+	var condArg any
+	switch {
+	case target == StatusDropped || target == StatusFrozen:
+		// 只带走仍在办的子孙，已完成的保持完成
+		cond = "status = 'todo'"
+	case target == StatusDone:
+		// 勾选完成：整棵子树一起完成（保持既有行为）
+		cond = "1 = 1"
+	default: // target == StatusTodo
+		switch from {
+		case StatusDone:
+			// 取消完成：整棵子树重新打开（保持既有行为）
+			cond = "1 = 1"
+		case StatusDropped, StatusFrozen:
+			// 恢复封存：只回滚与自身原状态相同的子孙，独立处于另一封存状态的不受影响
+			cond = "status = ?"
+			condArg = from
+		default:
+			// 本就是待办，无需动子孙
+			cond = "1 = 0"
+		}
+	}
+
+	if cond != "1 = 0" {
+		q := `
+			WITH RECURSIVE sub(id) AS (
+				SELECT id FROM todos WHERE parent_id = ?
+				UNION ALL
+				SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
+			)
+			UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?
+			WHERE id IN (SELECT id FROM sub) AND ` + cond
+		args := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt}
+		if condArg != nil {
+			args = append(args, condArg)
+		}
+		if _, err := tx.Exec(q, args...); err != nil {
+			return fmt.Errorf("级联更新任务 %d 的子孙状态失败: %w", id, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交任务状态变更失败: %w", err)
 	}
 	return nil
 }
@@ -444,21 +576,29 @@ func (s *Service) Stats() (Stats, error) {
 	week0 := today0.AddDate(0, 0, -7)
 	days14Start := today0.AddDate(0, 0, -13)
 
-	var total, done int
-	if err := s.db.QueryRow("SELECT COUNT(*), COALESCE(SUM(done),0) FROM todos").Scan(&total, &done); err != nil {
+	// 口径：Total 只含 todo + done（在办），放弃 / 冻结单列，不进完成度分母。
+	var total, done, unfinished, dropped, frozen int
+	if err := s.db.QueryRow(`
+		SELECT
+			COALESCE(SUM(CASE WHEN status IN ('todo','done') THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'done'    THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'todo'    THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'dropped' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status = 'frozen'  THEN 1 ELSE 0 END), 0)
+		FROM todos
+	`).Scan(&total, &done, &unfinished, &dropped, &frozen); err != nil {
 		return Stats{}, fmt.Errorf("统计总数失败: %w", err)
 	}
-	unfinished := total - done
 
 	var completedYesterday, completedLast7, createdLast7 int
 	if err := s.db.QueryRow(
-		"SELECT COUNT(*) FROM todos WHERE done=1 AND done_at >= ? AND done_at < ?",
+		"SELECT COUNT(*) FROM todos WHERE status='done' AND done_at >= ? AND done_at < ?",
 		yest0.Unix(), today0.Unix(),
 	).Scan(&completedYesterday); err != nil {
 		return Stats{}, fmt.Errorf("统计昨日完成失败: %w", err)
 	}
 	if err := s.db.QueryRow(
-		"SELECT COUNT(*) FROM todos WHERE done=1 AND done_at >= ?", week0.Unix(),
+		"SELECT COUNT(*) FROM todos WHERE status='done' AND done_at >= ?", week0.Unix(),
 	).Scan(&completedLast7); err != nil {
 		return Stats{}, fmt.Errorf("统计近7天完成失败: %w", err)
 	}
@@ -468,8 +608,9 @@ func (s *Service) Stats() (Stats, error) {
 		return Stats{}, fmt.Errorf("统计近7天新建失败: %w", err)
 	}
 
-	// 拉取全部未完成任务，在内存里算年龄分桶与各个时间窗
-	rows, err := s.db.Query("SELECT created_at FROM todos WHERE done=0")
+	// 拉取全部在办任务（status=todo），在内存里算年龄分桶与各个时间窗；
+	// 放弃 / 冻结的长期任务不会污染「挂起天数」。
+	rows, err := s.db.Query("SELECT created_at FROM todos WHERE status = 'todo'")
 	if err != nil {
 		return Stats{}, fmt.Errorf("查询未完成任务失败: %w", err)
 	}
@@ -518,7 +659,7 @@ func (s *Service) Stats() (Stats, error) {
 
 	// 近 14 天每日完成数：一次查出后按本地日聚合
 	doneRows, err := s.db.Query(
-		"SELECT done_at FROM todos WHERE done=1 AND done_at >= ?", days14Start.Unix(),
+		"SELECT done_at FROM todos WHERE status='done' AND done_at >= ?", days14Start.Unix(),
 	)
 	if err != nil {
 		return Stats{}, fmt.Errorf("查询完成记录失败: %w", err)
@@ -548,6 +689,8 @@ func (s *Service) Stats() (Stats, error) {
 		Total:               total,
 		Done:                done,
 		Unfinished:          unfinished,
+		Dropped:             dropped,
+		Frozen:              frozen,
 		CompletedYesterday:  completedYesterday,
 		CompletedLast7Days:  completedLast7,
 		CreatedLast7Days:    createdLast7,

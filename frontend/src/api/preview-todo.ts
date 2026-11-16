@@ -9,6 +9,7 @@ import type {
   TodoPriority,
   TodoTask,
   TodoStats,
+  TodoStatus,
   TodoAgeBucket,
   TodoDailyCount,
   TodoReorderItem,
@@ -37,7 +38,28 @@ function mk(
 ): TodoTask {
   const createdAt = nowSec() - Math.floor(ageDays * DAY)
   const doneAt = done ? nowSec() - Math.floor(doneDaysAgo * DAY) : 0
-  return { id, parentId, title, done, createdAt, doneAt, orderNo: createdAt, note: '', dueAt, priority }
+  return {
+    id,
+    parentId,
+    title,
+    done,
+    status: done ? 'done' : 'todo',
+    createdAt,
+    doneAt,
+    orderNo: createdAt,
+    note: '',
+    dueAt,
+    priority,
+    droppedAt: 0,
+    frozenAt: 0,
+  }
+}
+
+/** 把某条任务直接置为指定状态（仅用于构造样例数据） */
+function forceStatus(id: number, status: TodoStatus): void {
+  const t = tasks.find((x) => x.id === id)
+  if (!t) return
+  applyStatusTo(t, status, nowSec() - 2 * DAY)
 }
 
 let seq = 1000
@@ -58,6 +80,10 @@ let tasks: TodoTask[] = [
   mk(7, 0, '整理桌面文件', true, 9, 7, 0, 1),
 ]
 
+// 预览数据里各留一条封存样例，便于直接查看「已冻结 / 已放弃」折叠分组
+forceStatus(6, 'frozen')
+forceStatus(7, 'dropped')
+
 function computeStats(list: TodoTask[]): TodoStats {
   const now = nowSec()
   const today0 = (() => {
@@ -69,14 +95,18 @@ function computeStats(list: TodoTask[]): TodoStats {
   const week0 = today0 - 7 * DAY
   const days14Start = today0 - 13 * DAY
 
-  const total = list.length
-  const done = list.filter((t) => t.done).length
-  const unfinished = total - done
+  // 口径与后端一致：只在办（todo + done）参与完成度，封存状态单列
+  const inPlay = list.filter((t) => t.status === 'todo' || t.status === 'done')
+  const total = inPlay.length
+  const done = inPlay.filter((t) => t.status === 'done').length
+  const unfinished = inPlay.filter((t) => t.status === 'todo').length
+  const dropped = list.filter((t) => t.status === 'dropped').length
+  const frozen = list.filter((t) => t.status === 'frozen').length
 
   const completedYesterday = list.filter(
-    (t) => t.done && t.doneAt >= yest0 && t.doneAt < today0,
+    (t) => t.status === 'done' && t.doneAt >= yest0 && t.doneAt < today0,
   ).length
-  const completedLast7Days = list.filter((t) => t.done && t.doneAt >= week0).length
+  const completedLast7Days = list.filter((t) => t.status === 'done' && t.doneAt >= week0).length
   const createdLast7Days = list.filter((t) => t.createdAt >= week0).length
 
   const buckets: TodoAgeBucket[] = [
@@ -90,7 +120,7 @@ function computeStats(list: TodoTask[]): TodoStats {
   let within7 = 0
   let within30 = 0
   for (const t of list) {
-    if (t.done) continue
+    if (t.status !== 'todo') continue
     const age = (now - t.createdAt) / DAY
     if (age < 1) buckets[0].count++
     else if (age < 3) buckets[1].count++
@@ -104,7 +134,7 @@ function computeStats(list: TodoTask[]): TodoStats {
 
   const dailyMap = new Map<string, number>()
   for (const t of list) {
-    if (!t.done || t.doneAt < days14Start) continue
+    if (t.status !== 'done' || t.doneAt < days14Start) continue
     const d = new Date(t.doneAt * 1000)
     const key = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     dailyMap.set(key, (dailyMap.get(key) ?? 0) + 1)
@@ -120,6 +150,8 @@ function computeStats(list: TodoTask[]): TodoStats {
     total,
     done,
     unfinished,
+    dropped,
+    frozen,
     completedYesterday,
     completedLast7Days,
     createdLast7Days,
@@ -131,13 +163,27 @@ function computeStats(list: TodoTask[]): TodoStats {
   }
 }
 
-function cascade(list: TodoTask[], id: number, done: boolean, ts: number): void {
+/** 把状态与三个时间戳一起写到任务上，保证 done 与 status 自洽（对齐后端语义） */
+function applyStatusTo(t: TodoTask, status: TodoStatus, ts: number): void {
+  t.status = status
+  t.done = status === 'done'
+  t.doneAt = status === 'done' ? ts : 0
+  t.droppedAt = status === 'dropped' ? ts : 0
+  t.frozenAt = status === 'frozen' ? ts : 0
+}
+
+/** 按谓词把状态级联到子孙（谓词对每一层重新求值，与后端 SQL 的条件一致） */
+function cascadeStatus(
+  list: TodoTask[],
+  id: number,
+  status: TodoStatus,
+  ts: number,
+  pred: (t: TodoTask) => boolean,
+): void {
   for (const t of list) {
-    if (t.parentId === id) {
-      t.done = done
-      t.doneAt = done ? ts : 0
-      cascade(list, t.id, done, ts)
-    }
+    if (t.parentId !== id || !pred(t)) continue
+    applyStatusTo(t, status, ts)
+    cascadeStatus(list, t.id, status, ts, pred)
   }
 }
 
@@ -198,9 +244,34 @@ export const previewTodoService = {
     const t = tasks.find((x) => x.id === id)
     if (!t) return
     const ts = nowSec()
-    t.done = !t.done
-    t.doneAt = t.done ? ts : 0
-    cascade(tasks, id, t.done, ts)
+    const target: TodoStatus = t.status === 'done' ? 'todo' : 'done'
+    applyStatusTo(t, target, ts)
+    cascadeStatus(tasks, id, target, ts, () => true)
+  },
+  /** 切换状态并级联子孙，规则与 Go 侧 setStatusCascade 保持一致 */
+  setStatus(id: number, status: TodoStatus): void {
+    const t = tasks.find((x) => x.id === id)
+    if (!t) return
+    const from = t.status
+    const ts = nowSec()
+    applyStatusTo(t, status, ts)
+    if (status === 'dropped' || status === 'frozen') {
+      // 封存：只带走仍在办的子孙，已完成的保持完成
+      cascadeStatus(tasks, id, status, ts, (c) => c.status === 'todo')
+    } else if (status === 'done') {
+      // 完成：整棵子树一起完成
+      cascadeStatus(tasks, id, status, ts, () => true)
+    } else if (from === 'done') {
+      // 取消完成：整棵子树重新打开
+      cascadeStatus(tasks, id, status, ts, () => true)
+    } else if (from === 'dropped' || from === 'frozen') {
+      // 恢复封存：只回滚与自身原状态相同的子孙
+      cascadeStatus(tasks, id, status, ts, (c) => c.status === from)
+    }
+  },
+  /** 恢复为待办 */
+  restore(id: number): void {
+    this.setStatus(id, 'todo')
   },
   remove(id: number): void {
     const remove = new Set<number>([id])

@@ -1555,6 +1555,8 @@ export namespace todo {
 	    total: number;
 	    done: number;
 	    unfinished: number;
+	    dropped: number;
+	    frozen: number;
 	    completedYesterday: number;
 	    completedLast7Days: number;
 	    createdLast7Days: number;
@@ -1573,6 +1575,8 @@ export namespace todo {
 	        this.total = source["total"];
 	        this.done = source["done"];
 	        this.unfinished = source["unfinished"];
+	        this.dropped = source["dropped"];
+	        this.frozen = source["frozen"];
 	        this.completedYesterday = source["completedYesterday"];
 	        this.completedLast7Days = source["completedLast7Days"];
 	        this.createdLast7Days = source["createdLast7Days"];
@@ -1606,12 +1610,15 @@ export namespace todo {
 	    parentId: number;
 	    title: string;
 	    done: boolean;
+	    status: string;
 	    createdAt: number;
 	    doneAt: number;
 	    orderNo: number;
 	    note: string;
 	    dueAt: number;
 	    priority: number;
+	    droppedAt: number;
+	    frozenAt: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -1623,12 +1630,15 @@ export namespace todo {
 	        this.parentId = source["parentId"];
 	        this.title = source["title"];
 	        this.done = source["done"];
+	        this.status = source["status"];
 	        this.createdAt = source["createdAt"];
 	        this.doneAt = source["doneAt"];
 	        this.orderNo = source["orderNo"];
 	        this.note = source["note"];
 	        this.dueAt = source["dueAt"];
 	        this.priority = source["priority"];
+	        this.droppedAt = source["droppedAt"];
+	        this.frozenAt = source["frozenAt"];
 	    }
 	}
 

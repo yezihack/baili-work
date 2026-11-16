@@ -10,10 +10,12 @@ import {
   TodoDelete,
   TodoList,
   TodoReorder,
+  TodoRestore as GoTodoRestore,
   TodoSearch,
   TodoSetDueAt,
   TodoSetNote as GoTodoSetNote,
   TodoSetPriority as GoTodoSetPriority,
+  TodoSetStatus as GoTodoSetStatus,
   TodoSetTitle,
   TodoStats as GoTodoStats,
   TodoToggleDone,
@@ -27,6 +29,7 @@ import type {
   TodoReminder,
   TodoSort,
   TodoStats,
+  TodoStatus,
   TodoTask,
   TodoTaskNode,
 } from '@/types/todo'
@@ -130,6 +133,26 @@ export async function deleteTask(id: number): Promise<void> {
     return
   }
   previewTodoService.remove(id)
+  emitLocalIfPreview()
+}
+
+/** 切换任务状态（todo / done / dropped / frozen），后端会按约定级联子孙 */
+export async function setTaskStatus(id: number, status: TodoStatus): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoSetStatus(id, status)
+    return
+  }
+  previewTodoService.setStatus(id, status)
+  emitLocalIfPreview()
+}
+
+/** 把已放弃 / 已冻结的任务恢复为待办（同状态的子任务一并恢复） */
+export async function restoreTask(id: number): Promise<void> {
+  if (isWailsRuntime()) {
+    await GoTodoRestore(id)
+    return
+  }
+  previewTodoService.restore(id)
   emitLocalIfPreview()
 }
 

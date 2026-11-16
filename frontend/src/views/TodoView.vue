@@ -27,9 +27,11 @@ import {
   flattenReorderItems,
   loadTasks,
   reorderTasks,
+  restoreTask,
   searchTasks,
   setTaskDue,
   setTaskNote,
+  setTaskStatus,
   setTaskTitle,
   subscribeTodoEvents,
   toggleTask,
@@ -43,6 +45,7 @@ import type {
   TodoPriority,
   TodoReminder,
   TodoSort,
+  TodoStatus,
   TodoTask,
   TodoTaskNode,
 } from '@/types/todo'
@@ -51,6 +54,8 @@ const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
+const showFrozen = ref(false)
+const showDropped = ref(false)
 
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
@@ -90,8 +95,12 @@ const draggableEnabled = computed(
   () => sortBy.value === 'manual' && matchedIds.value === null && tagFilter.value === null,
 )
 
-function pruneDone(node: TodoTaskNode): TodoTaskNode {
-  return { ...node, children: node.children.filter((c) => !c.done).map(pruneDone) }
+/** 主列表只保留在办（status=todo）的任务，封存与完成另走折叠区 */
+function pruneTodo(node: TodoTaskNode): TodoTaskNode {
+  return {
+    ...node,
+    children: node.children.filter((c) => c.status === 'todo').map(pruneTodo),
+  }
 }
 
 function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all'> {
@@ -122,7 +131,7 @@ function filterByTag(nodes: TodoTaskNode[], tag: string): TodoTaskNode[] {
   return walk(nodes)
 }
 
-const pruned = computed(() => tasks.value.filter((n) => !n.done).map(pruneDone))
+const pruned = computed(() => tasks.value.filter((n) => n.status === 'todo').map(pruneTodo))
 
 /** 搜索 / 标签筛选后的全集（分区计数也基于它，保证数字和列表一致） */
 const baseTasks = computed(() => {
@@ -137,10 +146,30 @@ const activeTasks = computed(() =>
 )
 
 const doneTasks = computed(() => {
-  let list = tasks.value.filter((n) => n.done)
+  let list = tasks.value.filter((n) => n.status === 'done')
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
   if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
   return list
+})
+
+/** 封存分组：已冻结 / 已放弃。与已完成一样只列根任务，搜索与标签筛选同样生效 */
+function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped'>): TodoTaskNode[] {
+  let list = tasks.value.filter((n) => n.status === status)
+  if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
+  if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
+  return list
+}
+
+const frozenTasks = computed(() => closedRoots('frozen'))
+const droppedTasks = computed(() => closedRoots('dropped'))
+
+/** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
+const emptyHint = computed(() => {
+  if (bucket.value !== 'all') return '这个分区没有待办'
+  if (frozenTasks.value.length || droppedTasks.value.length) {
+    return '没有在办任务，已冻结 / 已放弃的分组在下方'
+  }
+  return '当前筛选下没有待办'
 })
 
 const bucketCounts = computed(() => {
@@ -194,12 +223,14 @@ const flatTasks = computed<TodoTask[]>(() => {
   return out
 })
 
+// 完成度口径与后端一致：分母只算在办任务（todo + done），封存状态不进分母，
+// 否则「放弃一堆」会让完成率虚高。
 const status = computed(() => {
-  const all = flatTasks.value
+  const all = flatTasks.value.filter((t) => t.status === 'todo' || t.status === 'done')
   const total = all.length
-  const done = all.filter((t) => t.done).length
-  const unfinished = total - done
-  const today = all.filter((t) => !t.done && dueTodayOrOverdue(t)).length
+  const done = all.filter((t) => t.status === 'done').length
+  const unfinished = all.filter((t) => t.status === 'todo').length
+  const today = all.filter((t) => t.status === 'todo' && dueTodayOrOverdue(t)).length
   const rate = total ? Math.round((done / total) * 100) : 0
   return { total, done, unfinished, today, rate }
 })
@@ -284,6 +315,28 @@ async function onToggle(id: number): Promise<void> {
     if (becomingDone) markJustDone(id)
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '操作失败')
+  }
+}
+
+/** 冻结 / 放弃：切完立即展开对应分组，让用户看见「它去哪了」 */
+async function onStatus(payload: { id: number; status: TodoStatus }): Promise<void> {
+  try {
+    await setTaskStatus(payload.id, payload.status)
+    await refresh()
+    if (payload.status === 'frozen') showFrozen.value = true
+    if (payload.status === 'dropped') showDropped.value = true
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '状态变更失败')
+  }
+}
+
+/** 从冻结 / 放弃恢复为待办 */
+async function onRestore(id: number): Promise<void> {
+  try {
+    await restoreTask(id)
+    await refresh()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '恢复失败')
   }
 }
 
@@ -526,7 +579,7 @@ onBeforeUnmount(() => {
         <div class="flex items-baseline gap-2">
           <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">新增任务</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            自然语言录入 · 按日期分区 · 手动拖拽 · 到点提醒
+            自然语言录入 · 按日期分区 · 可冻结/放弃 · 到点提醒
           </span>
         </div>
       </div>
@@ -682,7 +735,7 @@ onBeforeUnmount(() => {
                 v-if="activeTasks.length === 0"
                 class="py-12 text-center text-[12px] text-c-placeholder"
               >
-                {{ bucket === 'all' ? '当前筛选下没有待办' : '这个分区没有待办' }}
+                {{ emptyHint }}
               </div>
 
               <TransitionGroup name="todo" tag="div" class="todo-list space-y-[2px]">
@@ -702,6 +755,8 @@ onBeforeUnmount(() => {
                   @note="onNote"
                   @title="onTitle"
                   @due="onDue"
+                  @status="onStatus"
+                  @restore="onRestore"
                   @tag="onTag"
                   @drag-start="(id) => (draggingId = id)"
                   @drag-hint="(h) => (dropHint = h)"
@@ -758,6 +813,110 @@ onBeforeUnmount(() => {
                     @note="onNote"
                     @title="onTitle"
                     @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @tag="onTag"
+                  />
+                </TransitionGroup>
+              </div>
+
+              <!-- 已冻结（挂起封存，不计入完成度） -->
+              <div
+                v-if="frozenTasks.length"
+                class="mt-2 border-t border-dashed border-c-border pt-1.5"
+              >
+                <button
+                  type="button"
+                  class="todo-done-toggle"
+                  title="挂起封存的任务，不计入完成度，可随时恢复"
+                  @click="showFrozen = !showFrozen"
+                >
+                  <el-icon
+                    :size="11"
+                    class="transition-transform duration-200"
+                    :class="showFrozen ? 'rotate-90' : ''"
+                  >
+                    <ArrowRight />
+                  </el-icon>
+                  已冻结
+                  <span class="font-mono text-[10px] tabular-nums">{{ frozenTasks.length }}</span>
+                </button>
+
+                <TransitionGroup
+                  v-if="showFrozen"
+                  name="todo"
+                  tag="div"
+                  class="todo-list mt-1 space-y-[2px] opacity-75"
+                >
+                  <TodoNode
+                    v-for="(node, i) in frozenTasks"
+                    :key="node.id"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="false"
+                    :dragging-id="null"
+                    :drop-hint="null"
+                    :highlight="null"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @tag="onTag"
+                  />
+                </TransitionGroup>
+              </div>
+
+              <!-- 已放弃（中途不做了，不计入完成度） -->
+              <div
+                v-if="droppedTasks.length"
+                class="mt-2 border-t border-dashed border-c-border pt-1.5"
+              >
+                <button
+                  type="button"
+                  class="todo-done-toggle"
+                  title="中途不做了的任务，不计入完成度，可随时恢复"
+                  @click="showDropped = !showDropped"
+                >
+                  <el-icon
+                    :size="11"
+                    class="transition-transform duration-200"
+                    :class="showDropped ? 'rotate-90' : ''"
+                  >
+                    <ArrowRight />
+                  </el-icon>
+                  已放弃
+                  <span class="font-mono text-[10px] tabular-nums">{{ droppedTasks.length }}</span>
+                </button>
+
+                <TransitionGroup
+                  v-if="showDropped"
+                  name="todo"
+                  tag="div"
+                  class="todo-list mt-1 space-y-[2px] opacity-75"
+                >
+                  <TodoNode
+                    v-for="(node, i) in droppedTasks"
+                    :key="node.id"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="false"
+                    :dragging-id="null"
+                    :drop-hint="null"
+                    :highlight="null"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
                     @tag="onTag"
                   />
                 </TransitionGroup>
@@ -776,7 +935,7 @@ onBeforeUnmount(() => {
                   : '切到「手动排序」并清空搜索与标签筛选后可拖拽'
               }}
             </span>
-            <span class="shrink-0 font-mono">{{ tasks.length }} 根 · {{ status.total }} 项</span>
+            <span class="shrink-0 font-mono">{{ pruned.length }} 根 · {{ status.total }} 项</span>
           </div>
         </div>
       </div>

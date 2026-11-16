@@ -14,10 +14,22 @@
  */
 import { computed, ref } from 'vue'
 import { ElIcon } from 'element-plus'
-import { ArrowRight, Calendar, Close, Delete, EditPen, Memo, Plus } from '@element-plus/icons-vue'
-import type { TodoDragHint, TodoDropPosition, TodoTaskNode } from '@/types/todo'
+import {
+  ArrowRight,
+  Calendar,
+  CircleClose,
+  Close,
+  Delete,
+  EditPen,
+  Memo,
+  Plus,
+  RefreshLeft,
+  VideoPause,
+} from '@element-plus/icons-vue'
+import type { TodoDragHint, TodoDropPosition, TodoStatus, TodoTaskNode } from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
+import { DUE_PRESETS, dueAtFromPreset, presetOfRemaining } from '@/utils/todo-due'
 import { priorityMeta } from '@/utils/todo-priority'
 import { splitTags } from '@/utils/todo-tags'
 
@@ -43,6 +55,8 @@ const emit = defineEmits<{
   (e: 'note', payload: { id: number; note: string }): void
   (e: 'title', payload: { id: number; title: string }): void
   (e: 'due', payload: { id: number; dueAt: number }): void
+  (e: 'status', payload: { id: number; status: TodoStatus }): void
+  (e: 'restore', id: number): void
   (e: 'tag', tag: string): void
   (e: 'drag-start', id: number): void
   (e: 'drag-hint', payload: TodoDragHint): void
@@ -59,8 +73,16 @@ const noteExpanded = ref(false)
 const editingTitle = ref(false)
 const titleDraft = ref('')
 const editingDue = ref(false)
-const dueDraft = ref<Date | null>(null)
 const pulse = ref(false)
+
+/** 封存态：不参与完成度、不走进度倒计时，行上另给「恢复」入口 */
+const isClosed = computed(
+  () => props.node.status === 'dropped' || props.node.status === 'frozen',
+)
+const closedLabel = computed(() => (props.node.status === 'frozen' ? '已冻结' : '已放弃'))
+const closedAt = computed(() =>
+  props.node.status === 'frozen' ? props.node.frozenAt : props.node.droppedAt,
+)
 
 /** 标题里的 #标签 拆出来单独渲染成 chip，标题只留正文 */
 const parsedTitle = computed(() => splitTags(props.node.title))
@@ -78,13 +100,24 @@ const notePreview = computed(() =>
 )
 
 const overdue = computed(
-  () => !props.node.done && props.node.dueAt > 0 && props.node.dueAt * 1000 < Date.now(),
+  () =>
+    !props.node.done &&
+    !isClosed.value &&
+    props.node.dueAt > 0 &&
+    props.node.dueAt * 1000 < Date.now(),
 )
 const dueLabel = computed(() => formatDueAt(props.node.dueAt))
 
-// 倒计时随共享时钟走字：还剩多久 / 已逾期多久
+// 倒计时随共享时钟走字：还剩多久 / 已逾期多久；封存任务不显示倒计时
 const now = useNowTick()
-const countdown = computed(() => (props.node.done ? null : dueCountdown(props.node.dueAt, now.value)))
+const countdown = computed(() =>
+  props.node.done || isClosed.value ? null : dueCountdown(props.node.dueAt, now.value),
+)
+
+/** 当前截止时间落在哪一档，用来点亮对应的档位按钮；已过期或超过 1 个月则不点亮 */
+const activePreset = computed(() =>
+  isClosed.value ? null : presetOfRemaining(props.node.dueAt, now.value),
+)
 const countdownClass = computed(() => {
   switch (countdown.value?.tone) {
     case 'overdue':
@@ -150,24 +183,33 @@ function cancelTitle(): void {
 }
 
 function startEditDue(): void {
-  dueDraft.value = props.node.dueAt ? new Date(props.node.dueAt * 1000) : new Date()
-  editingDue.value = true
+  editingDue.value = !editingDue.value
 }
 
-function submitDue(): void {
-  const d = dueDraft.value
-  if (!d) return
-  // 只选了日期没选具体时刻时，Element Plus 给的是 00:00，按约定改为 9:00
-  if (d.getHours() === 0 && d.getMinutes() === 0) {
-    d.setHours(9, 0, 0, 0)
-  }
-  emit('due', { id: props.node.id, dueAt: Math.floor(d.getTime() / 1000) })
+/** 点档位即提交：dueAt = 当前时刻 + N 天，面板随即收起，不弹日历也不二次确认 */
+function applyDuePreset(days: number): void {
+  emit('due', { id: props.node.id, dueAt: dueAtFromPreset(days) })
   editingDue.value = false
 }
 
 function clearDue(): void {
   emit('due', { id: props.node.id, dueAt: 0 })
   editingDue.value = false
+}
+
+// ---------------------------------------------------------------------------
+// 状态：冻结 / 放弃 / 恢复
+// ---------------------------------------------------------------------------
+function onFreeze(): void {
+  emit('status', { id: props.node.id, status: 'frozen' })
+}
+
+function onDropTask(): void {
+  emit('status', { id: props.node.id, status: 'dropped' })
+}
+
+function onRestore(): void {
+  emit('restore', props.node.id)
 }
 
 function startEditNote(): void {
@@ -244,11 +286,12 @@ function onDragEnd(): void {
       class="todo-row group"
       :class="[
         node.done ? 'is-done' : '',
+        isClosed ? 'is-closed' : '',
         isDragging ? 'is-dragging' : '',
         isHighlighted ? 'is-just-done' : '',
-        draggableEnabled && !node.done ? 'cursor-grab active:cursor-grabbing' : '',
+        draggableEnabled && !node.done && !isClosed ? 'cursor-grab active:cursor-grabbing' : '',
       ]"
-      :draggable="draggableEnabled && !node.done"
+      :draggable="draggableEnabled && !node.done && !isClosed"
       @dragstart.stop="onDragStart"
       @dragover.stop="onDragOver"
       @drop.stop="onDrop"
@@ -266,13 +309,14 @@ function onDragEnd(): void {
         <span class="todo-dropzone__label">成为子任务</span>
       </div>
 
-      <!-- 勾选框 -->
+      <!-- 勾选框：封存任务不可直接勾选，需先恢复 -->
       <button
         type="button"
         class="todo-check"
-        :class="[node.done ? 'is-done' : '', pulse ? 'is-pulse' : '']"
+        :class="[node.done ? 'is-done' : '', pulse ? 'is-pulse' : '', isClosed ? 'is-disabled' : '']"
         :aria-pressed="node.done"
-        :title="node.done ? '标记为未完成' : '标记为完成'"
+        :disabled="isClosed"
+        :title="isClosed ? `${closedLabel}，先恢复再勾选` : node.done ? '标记为未完成' : '标记为完成'"
         @click="onToggle"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -303,7 +347,7 @@ function onDragEnd(): void {
           <span
             v-else
             class="todo-title"
-            :class="node.done ? 'is-done' : ''"
+            :class="[node.done ? 'is-done' : '', node.status === 'dropped' ? 'is-dropped' : '']"
             title="双击可改名"
             @dblclick="startEditTitle"
           >
@@ -342,11 +386,26 @@ function onDragEnd(): void {
             #{{ tag }}
           </button>
 
+          <!-- 封存状态徽章：替代倒计时，说明这条已经不在待办池里 -->
+          <span
+            v-if="isClosed"
+            class="shrink-0 rounded-full px-1.5 py-px text-[10px]"
+            :class="
+              node.status === 'frozen'
+                ? 'bg-sky-400/[0.12] text-sky-300'
+                : 'bg-c-fill text-c-muted'
+            "
+            :title="`${closedLabel}于 ${relativeTime(closedAt)}`"
+          >
+            {{ closedLabel }}
+          </span>
+
           <button
+            v-if="!isClosed"
             type="button"
             class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors duration-150 hover:bg-c-fill"
             :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
-            :title="node.dueAt ? `截止 ${dueLabel} · 点击修改` : '点击设置截止日期'"
+            :title="node.dueAt ? `截止 ${dueLabel} · 点击修改` : '点击设置截止时间'"
             @click="startEditDue"
           >
             <el-icon :size="11"><Calendar /></el-icon>
@@ -362,22 +421,24 @@ function onDragEnd(): void {
           </span>
         </div>
 
-        <!-- 截止日期编辑 -->
+        <!-- 截止时间：五档直接点击，不再弹出日历 -->
         <div v-if="editingDue" class="todo-editor">
-          <el-date-picker
-            v-model="dueDraft"
-            type="datetime"
-            size="small"
-            placeholder="选择截止日期时间"
-            :clearable="false"
-            format="MM-DD HH:mm"
-          />
-          <button type="button" class="todo-btn is-primary" @click="submitDue">保存</button>
+          <span class="shrink-0 text-[10.5px] text-c-placeholder">从现在起</span>
+          <button
+            v-for="p in DUE_PRESETS"
+            :key="p.key"
+            type="button"
+            class="todo-preset"
+            :class="activePreset === p.key ? 'is-on' : ''"
+            :title="`截止到 ${p.label.replace('内', '')}后（现在 + ${p.days} 天）`"
+            @click="applyDuePreset(p.days)"
+          >
+            {{ p.label }}
+          </button>
           <button v-if="node.dueAt" type="button" class="todo-btn" @click="clearDue">清除</button>
           <button type="button" class="todo-btn is-ghost" title="关闭" @click="editingDue = false">
             <el-icon :size="12"><Close /></el-icon>
           </button>
-          <span class="text-[10.5px] text-c-placeholder">只选日期默认 9:00</span>
         </div>
 
         <!-- 内联加子任务 -->
@@ -455,6 +516,33 @@ function onDragEnd(): void {
           <el-icon :size="14"><Plus /></el-icon>
         </button>
         <button
+          v-if="!isClosed && !node.done"
+          type="button"
+          class="todo-icon"
+          title="冻结（挂起封存，不计入完成度，可恢复）"
+          @click="onFreeze"
+        >
+          <el-icon :size="14"><VideoPause /></el-icon>
+        </button>
+        <button
+          v-if="!isClosed && !node.done"
+          type="button"
+          class="todo-icon"
+          title="放弃（中途不做了，不计入完成度，可恢复）"
+          @click="onDropTask"
+        >
+          <el-icon :size="14"><CircleClose /></el-icon>
+        </button>
+        <button
+          v-if="isClosed"
+          type="button"
+          class="todo-icon is-restore"
+          title="恢复为待办（同状态的子任务一并恢复）"
+          @click="onRestore"
+        >
+          <el-icon :size="14"><RefreshLeft /></el-icon>
+        </button>
+        <button
           type="button"
           class="todo-icon is-danger"
           title="删除任务及其子任务"
@@ -488,6 +576,8 @@ function onDragEnd(): void {
         @note="(p) => emit('note', p)"
         @title="(p) => emit('title', p)"
         @due="(p) => emit('due', p)"
+        @status="(p) => emit('status', p)"
+        @restore="(id) => emit('restore', id)"
         @tag="(t) => emit('tag', t)"
         @drag-start="(id) => emit('drag-start', id)"
         @drag-hint="(p) => emit('drag-hint', p)"
@@ -524,6 +614,14 @@ function onDragEnd(): void {
 }
 .todo-row.is-dragging:hover {
   box-shadow: none;
+}
+
+/* 封存态（已冻结 / 已放弃）：整行降噪，不和在办任务抢注意力 */
+.todo-row.is-closed {
+  opacity: 0.62;
+}
+.todo-row.is-closed:hover {
+  opacity: 0.92;
 }
 
 /* ----- 优先级色条 ----- */
@@ -651,6 +749,16 @@ function onDragEnd(): void {
 .todo-check.is-done svg path {
   stroke-dashoffset: 0;
 }
+/* 封存任务不可直接勾选：先恢复再勾 */
+.todo-check.is-disabled,
+.todo-check.is-disabled:hover {
+  cursor: not-allowed;
+  border-color: var(--c-border);
+  background: transparent;
+  color: transparent;
+  box-shadow: none;
+  opacity: 0.5;
+}
 .todo-check.is-pulse::after {
   content: '';
   position: absolute;
@@ -695,6 +803,14 @@ function onDragEnd(): void {
 }
 .todo-title.is-done::after {
   width: 100%;
+}
+/* 放弃的任务划掉，但仍可读（与「完成」区分：更淡、不表示成绩） */
+.todo-title.is-dropped {
+  color: var(--c-muted);
+}
+.todo-title.is-dropped::after {
+  width: 100%;
+  opacity: 0.35;
 }
 
 .todo-title-input {
@@ -761,6 +877,13 @@ function onDragEnd(): void {
   background: rgb(var(--ac-rose-400) / 0.14);
   color: rgb(var(--ac-rose-300));
 }
+.todo-icon.is-restore {
+  color: rgb(var(--ac-emerald-300) / 0.75);
+}
+.todo-icon.is-restore:hover {
+  background: rgb(var(--ac-emerald-400) / 0.14);
+  color: rgb(var(--ac-emerald-300));
+}
 
 /* ----- 内联编辑器 ----- */
 .todo-editor {
@@ -769,6 +892,31 @@ function onDragEnd(): void {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+/* 截止时间档位：点一下即写入，没有保存步骤 */
+.todo-preset {
+  border-radius: 999px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 1px 9px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--c-secondary);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.todo-preset:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.5);
+  background: rgb(var(--ac-brand-400) / 0.1);
+  color: var(--c-strong);
+}
+.todo-preset.is-on {
+  border-color: rgb(var(--ac-brand-400) / 0.6);
+  background: rgb(var(--ac-brand-400) / 0.18);
+  color: rgb(var(--ac-brand-300));
 }
 .todo-inline-input {
   min-width: 0;

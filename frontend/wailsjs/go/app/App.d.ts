@@ -106,6 +106,8 @@ export function TodoList():Promise<Array<todo.Task>>;
 
 export function TodoReorder(arg1:Array<todo.ReorderItem>):Promise<void>;
 
+export function TodoRestore(arg1:number):Promise<void>;
+
 export function TodoSearch(arg1:string,arg2:boolean):Promise<Array<todo.Task>>;
 
 export function TodoSetDueAt(arg1:number,arg2:number):Promise<void>;
@@ -113,6 +115,8 @@ export function TodoSetDueAt(arg1:number,arg2:number):Promise<void>;
 export function TodoSetNote(arg1:number,arg2:string):Promise<void>;
 
 export function TodoSetPriority(arg1:number,arg2:number):Promise<void>;
+
+export function TodoSetStatus(arg1:number,arg2:string):Promise<void>;
 
 export function TodoSetTitle(arg1:number,arg2:string):Promise<void>;
 

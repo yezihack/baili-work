@@ -12,18 +12,50 @@ const (
 	PriorityYuanying = 3 // 元婴期（最高）
 )
 
+// 任务状态。status 列是唯一真相源，done 列仅作兼容镜像（同一条 UPDATE 里同步写）。
+//
+//	todo    待办（默认）
+//	done    已完成
+//	dropped 已放弃：中途不做了，不再计入完成度与挂起天数，可恢复
+//	frozen  已冻结：挂起封存，语义同放弃但不表示「不做」，可恢复
+//
+// 只有 todo / done 参与完成度分母；dropped / frozen 单独折叠展示。
+const (
+	StatusTodo    = "todo"
+	StatusDone    = "done"
+	StatusDropped = "dropped"
+	StatusFrozen  = "frozen"
+)
+
+// IsValidStatus 判断状态取值是否合法。
+func IsValidStatus(s string) bool {
+	switch s {
+	case StatusTodo, StatusDone, StatusDropped, StatusFrozen:
+		return true
+	}
+	return false
+}
+
+// IsClosedStatus 判断是否为「不参与完成度」的封存类状态。
+func IsClosedStatus(s string) bool {
+	return s == StatusDropped || s == StatusFrozen
+}
+
 // Task 单条待办。parent_id 为 0 表示根任务；子任务通过 parent_id 指向父任务形成树。
 type Task struct {
 	ID        int64  `json:"id"`
 	ParentID  int64  `json:"parentId"`
 	Title     string `json:"title"`
-	Done      bool   `json:"done"`
+	Done      bool   `json:"done"`      // 由 Status 派生（status == done），保留以兼容前端既有渲染
+	Status    string `json:"status"`    // todo / done / dropped / frozen
 	CreatedAt int64  `json:"createdAt"` // unix 秒
 	DoneAt    int64  `json:"doneAt"`    // unix 秒；0 表示未完成
 	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
 	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
 	DueAt     int64  `json:"dueAt"`     // 截止时刻（unix 秒）；0 表示无截止日期
 	Priority  int    `json:"priority"`  // 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期
+	DroppedAt int64  `json:"droppedAt"` // 放弃时刻（unix 秒）；0 表示未放弃
+	FrozenAt  int64  `json:"frozenAt"`  // 冻结时刻（unix 秒）；0 表示未冻结
 }
 
 // TaskNode 树形节点，前端递归渲染。
@@ -45,10 +77,15 @@ type DailyCount struct {
 }
 
 // Stats 统计聚合结果，供前端图表直接使用。
+//
+// 口径：Total = todo + done，只统计「在办」任务；Dropped / Frozen 单列，
+// 既不进完成度分母，也不进「未完成挂起天数」分桶。
 type Stats struct {
-	Total               int          `json:"total"`               // 任务总数（含子任务）
+	Total               int          `json:"total"`               // 任务总数（todo + done，含子任务）
 	Done                int          `json:"done"`                // 已完成数
-	Unfinished          int          `json:"unfinished"`          // 未完成数
+	Unfinished          int          `json:"unfinished"`          // 未完成数（status=todo）
+	Dropped             int          `json:"dropped"`             // 已放弃数（不计入完成度）
+	Frozen              int          `json:"frozen"`              // 已冻结数（不计入完成度）
 	CompletedYesterday  int          `json:"completedYesterday"`  // 昨日完成
 	CompletedLast7Days  int          `json:"completedLast7Days"`  // 近 7 天完成
 	CreatedLast7Days    int          `json:"createdLast7Days"`    // 近 7 天新建
