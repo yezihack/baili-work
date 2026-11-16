@@ -22,6 +22,15 @@ function onSelect(node: MenuNode): void {
   tabsStore.openFromNode(node, parent?.label)
 }
 
+/** 侧栏折叠时只显示图标：分组跳到其首个页面，根级页面则直接打开自身 */
+function selectCollapsed(node: MenuNode): void {
+  if (node.kind === 'page') {
+    onSelect(node)
+    return
+  }
+  if (node.children?.[0]) onSelect(node.children[0])
+}
+
 // 选项卡切换时，同步左侧导航的高亮节点
 watch(
   () => tabsStore.activeKey,
@@ -66,18 +75,18 @@ watch(
       />
       <div v-else class="flex flex-col items-center gap-1 pt-1">
         <el-tooltip
-          v-for="group in navStore.tree"
-          :key="group.id"
-          :content="group.label"
+          v-for="node in navStore.tree"
+          :key="node.id"
+          :content="node.label"
           placement="right"
           :show-after="200"
         >
           <button
             type="button"
             class="grid h-9 w-9 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
-            @click="group.children?.[0] && onSelect(group.children[0])"
+            @click="selectCollapsed(node)"
           >
-            <el-icon :size="17"><component :is="group.icon || 'Grid'" /></el-icon>
+            <el-icon :size="17"><component :is="node.icon || 'Grid'" /></el-icon>
           </button>
         </el-tooltip>
       </div>

@@ -51,12 +51,9 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
             class="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-brand-400 ring-2 ring-c-border-strong"
           />
         </div>
-        <div class="flex min-w-0 flex-col leading-tight">
-          <span class="truncate text-[13px] font-semibold tracking-wide text-c-strong">
-            {{ appStore.appTitle }}
-          </span>
-          <span class="truncate text-[10px] text-c-muted">Go · Wails v2 · Vue3 工作台</span>
-        </div>
+        <span class="min-w-0 truncate text-[13px] font-semibold leading-tight tracking-wide text-c-strong">
+          {{ appStore.appTitle }}
+        </span>
       </div>
     </div>
 

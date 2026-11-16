@@ -9,21 +9,15 @@ package navigation
 // Mount 追加到末尾后，cli.go 会再调用 MoveToEnd("group.system") 把它固定置底。
 func DefaultTree() []*Node {
 	return []*Node{
+		// 「仪表盘」直接是一级页面节点（不再包一层「总览」子项）：
+		// 一级叶子节点同样渲染在根层级，点击即打开首页视图。
 		{
-			ID:    "group.overview",
-			Label: "仪表盘",
-			Icon:  "Odometer",
-			Kind:  KindGroup,
-			Children: []*Node{
-				{
-					ID:          "page.home",
-					Label:       "总览",
-					Icon:        "HomeFilled",
-					Kind:        KindPage,
-					ViewKey:     "home",
-					Description: "系统仪表盘：汇总榜单、端口、GPU 与运行状态。",
-				},
-			},
+			ID:          "page.home",
+			Label:       "仪表盘",
+			Icon:        "Odometer",
+			Kind:        KindPage,
+			ViewKey:     "home",
+			Description: "系统仪表盘：汇总榜单、端口、GPU 与运行状态。",
 		},
 		{
 			ID:    "group.demo",

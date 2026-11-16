@@ -2,7 +2,6 @@ package navigation
 
 import (
 	"fmt"
-	"sort"
 	"sync"
 
 	"github.com/samber/lo"
@@ -11,9 +10,11 @@ import (
 // Service 维护左侧导航树，并对外提供只读查询与运行时挂载能力。
 //
 // 设计目标：
-//   - 树结构最多两级（MaxDepth），分组 -> 页面；
+//   - 树结构最多两级（MaxDepth），分组 -> 页面；根节点也可以是页面（如「仪表盘」）；
 //   - 业务模块可在启动阶段通过 Mount 把自己的页面挂到已有分组下，
 //     从而做到「新增功能只加一个文件，不动核心代码」；
+//   - 根节点顺序即注册顺序（DefaultTree -> Mount 追加 -> MoveToEnd 调整），
+//     不按节点类型重排，避免根级页面被挤到分组之后；
 //   - 对外返回的始终是深拷贝，调用方无法篡改内部状态。
 type Service struct {
 	mu    sync.RWMutex
@@ -125,7 +126,6 @@ func (s *Service) Mount(parentID string, nodes ...*Node) error {
 		}
 		s.registerLocked(node, parentID)
 	}
-	s.sortLocked()
 	return nil
 }
 
@@ -150,7 +150,6 @@ func (s *Service) MoveToEnd(ids ...string) {
 		}
 	}
 	s.roots = append(kept, moved...)
-	s.sortLocked()
 }
 
 // replace 全量替换导航树。
@@ -175,7 +174,6 @@ func (s *Service) replace(roots []*Node) error {
 		s.roots = append(s.roots, root)
 		s.registerLocked(root, "")
 	}
-	s.sortLocked()
 	return nil
 }
 
@@ -188,20 +186,6 @@ func (s *Service) registerLocked(node *Node, parentID string) {
 	for _, child := range node.Children {
 		s.registerLocked(child, node.ID)
 	}
-}
-
-// sortLocked 按 Order（此处以注册顺序为准）保持稳定，同时保证分组在前。
-func (s *Service) sortLocked() {
-	sort.SliceStable(s.roots, func(i, j int) bool {
-		return kindRank(s.roots[i]) < kindRank(s.roots[j])
-	})
-}
-
-func kindRank(n *Node) int {
-	if n.IsGroup() {
-		return 0
-	}
-	return 1
 }
 
 // validateWithDepth 校验节点及子树的层级不超过 MaxDepth。

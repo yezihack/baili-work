@@ -25,10 +25,10 @@ export const useNavigationStore = defineStore('navigation', () => {
     return out
   })
 
-  const groupCount = computed(() => tree.value.length)
+  const groupCount = computed(() => tree.value.filter((n) => n.kind === 'group').length)
   const pageCount = computed(() => flatNodes.value.filter((n) => n.kind === 'page').length)
 
-  /** 首个分组下的首个页面，作为默认首页兜底 */
+  /** 首个页面（含根级页面），作为默认首页兜底 */
   const firstPage = computed<MenuNode | undefined>(() => flatNodes.value.find((n) => n.kind === 'page'))
 
   function setTree(nodes: MenuNode[]): void {
