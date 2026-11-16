@@ -7,7 +7,7 @@
 #   - 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可。
 #   - 榜单 / 中文解读数据全部存放在工作台库 data/workbench.db。
 
-APP_NAME := workbench
+APP_NAME := Baili-work
 BUILD_DIR := build/bin
 
 .DEFAULT_GOAL := help

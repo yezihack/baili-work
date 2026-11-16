@@ -58,6 +58,7 @@ export function previewDashboard(): Dashboard {
   const history = makeHistory()
   const last = history[history.length - 1]
   const GB = 1024 ** 3
+  const MB = 1024 ** 2
 
   return {
     generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
@@ -140,7 +141,7 @@ export function previewDashboard(): Dashboard {
       ranges: [n('熟知端口 <1024', 6), n('注册端口 1024–49151', 14), n('动态端口 ≥49152', 26)],
       families: [n('IPv4', 31), n('IPv6', 15)],
       scopes: [n('仅本机', 24), n('局域网', 11), n('公网暴露', 8), n('受限', 3)],
-      topProcesses: [n('llama.exe', 6), n('node.exe', 5), n('workbench.exe', 4), n('chrome.exe', 4), n('postgres.exe', 3), n('redis-server.exe', 2), n('python.exe', 2), n('其它', 6)],
+      topProcesses: [n('llama.exe', 6), n('node.exe', 5), n('Baili-work.exe', 4), n('chrome.exe', 4), n('postgres.exe', 3), n('redis-server.exe', 2), n('python.exe', 2), n('其它', 6)],
     },
     gpu: {
       available: true,
@@ -163,7 +164,7 @@ export function previewDashboard(): Dashboard {
       windowSec: 60,
       sampledAt: new Date(last.time).toLocaleString('zh-CN', { hour12: false }),
       history,
-      processes: [n('llama.exe', 4120), n('workbench.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
+      processes: [n('llama.exe', 4120), n('Baili-work.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
     },
     // 与「进程资源」页顶部汇总卡同口径的样例值（CPU 10.1% / 14.74 GB / 1.85 GB）
     resources: {
@@ -182,6 +183,30 @@ export function previewDashboard(): Dashboard {
       dedicatedUsedBytes: 1.85 * GB,
       dedicatedTotalBytes: 16 * GB,
       vramPercent: 11.6,
+    },
+    // 工作台自身：主进程 + 若干 WebView2 子进程的合计，量级参考真实读数
+    self: {
+      available: true,
+      message: '',
+      name: 'Baili-work',
+      pid: 12840,
+      processCount: 6,
+      threadCount: 88,
+      cpuPercent: 1.8,
+      memoryBytes: 412 * MB,
+      privateBytes: 356 * MB,
+      memoryPercent: 0.6,
+      totalMemoryBytes: 63.85 * GB,
+      gpuAvailable: true,
+      gpuPercent: 1.2,
+      dedicatedUsedBytes: 386 * MB,
+      dedicatedTotalBytes: 8 * GB,
+      vramPercent: 4.7,
+      goroutines: 96,
+      gomaxprocs: 16,
+      heapAllocMB: 18.4,
+      uptimeSec: 7420,
+      warming: false,
     },
   }
 }

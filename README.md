@@ -90,7 +90,7 @@ wails dev
 ```bash
 cd workbench
 wails build
-# 产物：build/bin/workbench.exe
+# 产物：build/bin/Baili-work.exe
 ```
 
 ### 单独构建前端（产物输出到 internal/web/dist）

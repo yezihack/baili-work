@@ -175,6 +175,41 @@ export interface DashboardResources {
   vramPercent: number
 }
 
+/**
+ * 工作台自身（Baili-work）及其 WebView2 子进程树的实时占用。
+ *
+ * 进程级指标是整棵进程树之和——Wails 的界面渲染跑在 msedgewebview2.exe
+ * 子进程里，只算主进程会得到「显存 0」这类假读数；goroutines / heapAllocMB /
+ * gomaxprocs 来自 Go 运行时，与进程树无关。
+ * available=false 时其余读数一律不可信，卡片必须显示「—」。
+ */
+export interface DashboardSelf {
+  available: boolean
+  message: string
+  /** 进程展示名，与构建产物同名（Baili-work） */
+  name: string
+  pid: number
+  /** 树内进程数（含根进程与 WebView2 子进程） */
+  processCount: number
+  threadCount: number
+  cpuPercent: number
+  memoryBytes: number
+  privateBytes: number
+  memoryPercent: number
+  totalMemoryBytes: number
+  gpuAvailable: boolean
+  gpuPercent: number
+  dedicatedUsedBytes: number
+  dedicatedTotalBytes: number
+  vramPercent: number
+  goroutines: number
+  gomaxprocs: number
+  heapAllocMB: number
+  uptimeSec: number
+  /** 进程侧正在建立 CPU 基线，本轮 cpuPercent 不可用 */
+  warming: boolean
+}
+
 /** 一次拉取的全部仪表盘数据 */
 export interface Dashboard {
   generatedAt: string
@@ -183,5 +218,6 @@ export interface Dashboard {
   ports: DashboardPorts
   gpu: DashboardGPU
   resources: DashboardResources
+  self: DashboardSelf
   warnings: string[]
 }

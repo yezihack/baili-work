@@ -25,6 +25,7 @@ import type {
   DashboardCount,
   DashboardGPU,
   DashboardResources,
+  DashboardSelf,
   DashboardSystem,
 } from '@/types/dashboard'
 import type { TabItem } from '@/types/tab'
@@ -80,6 +81,18 @@ function fmtMB(mb: number): string {
   if (!Number.isFinite(mb)) return '—'
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`
   return `${mb.toFixed(0)} MB`
+}
+
+/**
+ * 工作台自身读数的「数值 + 单位」拆开版。
+ *
+ * 卡片的数字要单独走补间、单位要用小字排版，不能像 fmtMB 那样拼成一串，
+ * 所以这里返回可分开渲染的两段：过 1 GB 用 GB（两位小数），否则用 MB。
+ */
+function memPair(mb: number): { value: string; unit: string } {
+  if (!Number.isFinite(mb) || mb <= 0) return { value: '0', unit: 'MB' }
+  if (mb >= 1024) return { value: (mb / 1024).toFixed(2), unit: 'GB' }
+  return { value: Math.round(mb).toString(), unit: 'MB' }
 }
 
 /** 仪表盘刻度用短写（8192 → 8G / 512 → 512M），给弧形外侧那圈小字用 */
@@ -647,6 +660,58 @@ const vramReady = computed(
 )
 
 // ---------------------------------------------------------------------------
+// 工作台自身占用（口径：自身进程 + WebView2 子进程树）
+// ---------------------------------------------------------------------------
+
+/** 兼容旧后端：缺 self 字段时给一份全不可用的默认值，四张卡统一显示「—」 */
+const EMPTY_SELF: DashboardSelf = {
+  available: false,
+  message: '',
+  name: 'Baili-work',
+  pid: 0,
+  processCount: 0,
+  threadCount: 0,
+  cpuPercent: 0,
+  memoryBytes: 0,
+  privateBytes: 0,
+  memoryPercent: 0,
+  totalMemoryBytes: 0,
+  gpuAvailable: false,
+  gpuPercent: 0,
+  dedicatedUsedBytes: 0,
+  dedicatedTotalBytes: 0,
+  vramPercent: 0,
+  goroutines: 0,
+  gomaxprocs: 0,
+  heapAllocMB: 0,
+  uptimeSec: 0,
+  warming: false,
+}
+
+const self = computed<DashboardSelf>(() => data.value?.self ?? EMPTY_SELF)
+const selfReady = computed(() => self.value.available)
+/** CPU 建立基线那几秒读数不可信，与整机资源卡用同一套提示 */
+const selfCpuReady = computed(() => selfReady.value && !self.value.warming)
+/** 显存同样要求「GPU 计数器可用 + 有总量上限」，缺一个就显示「—」 */
+const selfVramReady = computed(
+  () => selfReady.value && self.value.gpuAvailable && self.value.dedicatedTotalBytes > 0,
+)
+
+const selfCpuShown = useCountUp(computed(() => self.value.cpuPercent), 680, 1)
+const selfMemShown = useCountUp(computed(() => self.value.memoryBytes / 1024 ** 2), 680, 0)
+const selfVramShown = useCountUp(computed(() => self.value.dedicatedUsedBytes / 1024 ** 2), 680, 0)
+const selfGoShown = useCountUp(computed(() => self.value.goroutines), 680, 0)
+
+const selfMem = computed(() => memPair(selfMemShown.value))
+const selfVram = computed(() => memPair(selfVramShown.value))
+/** 堆内存占工作集的比例：Go 堆只是工作集的一部分，这条细条说明堆吃掉了多少 */
+const selfHeapShare = computed(() => {
+  const wsMB = self.value.memoryBytes / 1024 ** 2
+  if (!selfReady.value || wsMB <= 0) return 0
+  return Math.min(100, (self.value.heapAllocMB / wsMB) * 100)
+})
+
+// ---------------------------------------------------------------------------
 // 顶部 KPI
 // ---------------------------------------------------------------------------
 
@@ -697,10 +762,12 @@ const kpis = computed(() => {
       spark,
     },
     {
-      label: '协程 / 堆内存',
-      value: fmtNum(d.system.goroutines),
-      roll: { to: d.system.goroutines, format: fmtInt },
-      sub: `堆 ${d.system.heapAllocMB.toFixed(1)} MB · ${d.system.pages} 页`,
+      label: '最新快照',
+      // 快照日期是日历读数，没有可补间的数值，直接给静态文本
+      value: d.trend.latestDate ? d.trend.latestDate.slice(5) : '—',
+      sub: d.trend.isStale
+        ? `已 ${d.trend.staleDays} 天未更新`
+        : `${d.trend.snapshotDays} 天快照 · 今日已更新`,
       color: colors.value.rose,
     },
   ]
@@ -1139,8 +1206,133 @@ const warnings = computed<string[]>(() => {
           </div>
         </section>
 
+        <!-- 工作台自身占用：口径是整棵进程树（主进程 + WebView2 子进程），
+             只算主进程会得到「显存 0」这类假读数 -->
+        <section class="rise mt-3" :style="'--i: 7'">
+          <div class="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1">
+            <h3 class="wb-section-title">
+              工作台自身占用
+              <span class="ml-1.5 font-mono text-[10px] font-normal text-c-placeholder">{{ self.name }}</span>
+            </h3>
+            <span class="text-[10px] text-c-placeholder" :title="self.message">
+              <template v-if="!selfReady">采集不可用</template>
+              <template v-else-if="self.warming">建立基线中…</template>
+              <template v-else>
+                PID {{ self.pid }} · {{ self.processCount }} 个进程（含 WebView2）· {{ self.threadCount }} 线程
+              </template>
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <!-- CPU -->
+            <div class="wb-panel px-4 pb-3 pt-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="wb-label">工作台 CPU</span>
+                <span class="shrink-0 text-[10px] text-c-placeholder">
+                  {{ selfReady ? `${self.threadCount} 线程` : '—' }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-baseline justify-between gap-2">
+                <div
+                  class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                  :class="selfCpuReady ? 'text-c-strong' : 'text-c-placeholder'"
+                >
+                  <template v-if="selfCpuReady">
+                    {{ selfCpuShown.toFixed(1) }}<span class="ml-0.5 text-[12px] font-normal text-c-muted">%</span>
+                  </template>
+                  <template v-else>—</template>
+                </div>
+                <span class="font-mono text-[10px] tabular-nums text-c-placeholder">/ 100</span>
+              </div>
+              <MeterBar class="mt-2.5" :percent="self.cpuPercent" :color="colors.amber" :ready="selfCpuReady" />
+            </div>
+
+            <!-- 内存 -->
+            <div class="wb-panel px-4 pb-3 pt-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="wb-label">工作台内存</span>
+                <span class="shrink-0 text-[10px] text-c-placeholder">
+                  {{ selfReady ? `私有 ${fmtSize(self.privateBytes)}` : '—' }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-baseline justify-between gap-2">
+                <div
+                  class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                  :class="selfReady ? 'text-c-strong' : 'text-c-placeholder'"
+                >
+                  <template v-if="selfReady">
+                    {{ selfMem.value }}<span class="ml-1 text-[12px] font-normal text-c-muted">{{ selfMem.unit }}</span>
+                  </template>
+                  <template v-else>—</template>
+                </div>
+                <span class="font-mono text-[10px] tabular-nums text-c-placeholder">
+                  / {{ self.totalMemoryBytes > 0 ? fmtSize(self.totalMemoryBytes) : '—' }}
+                </span>
+              </div>
+              <MeterBar class="mt-2.5" :percent="self.memoryPercent" :color="colors.sky" :ready="selfReady" />
+            </div>
+
+            <!-- 显存 -->
+            <div class="wb-panel px-4 pb-3 pt-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="wb-label">工作台显存</span>
+                <span class="shrink-0 text-[10px] text-c-placeholder">
+                  <template v-if="selfVramReady">GPU {{ self.gpuPercent.toFixed(1) }}%</template>
+                  <template v-else-if="selfReady">GPU 计数器不可用</template>
+                  <template v-else>—</template>
+                </span>
+              </div>
+              <div class="mt-2 flex items-baseline justify-between gap-2">
+                <div
+                  class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                  :class="selfVramReady ? 'text-c-strong' : 'text-c-placeholder'"
+                >
+                  <template v-if="selfVramReady">
+                    {{ selfVram.value }}<span class="ml-1 text-[12px] font-normal text-c-muted">{{ selfVram.unit }}</span>
+                  </template>
+                  <template v-else>—</template>
+                </div>
+                <span class="font-mono text-[10px] tabular-nums text-c-placeholder">
+                  / {{ self.dedicatedTotalBytes > 0 ? fmtSize(self.dedicatedTotalBytes) : '—' }}
+                </span>
+              </div>
+              <MeterBar class="mt-2.5" :percent="self.vramPercent" :color="colors.violet" :ready="selfVramReady" />
+            </div>
+
+            <!-- 协程：细条画的是「Go 堆占工作集的比例」，说明堆吃掉了多少 -->
+            <div class="wb-panel px-4 pb-3 pt-3">
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="wb-label">协程 / 堆内存</span>
+                <span class="shrink-0 text-[10px] text-c-placeholder">
+                  {{ selfReady ? `GOMAXPROCS ${self.gomaxprocs}` : '—' }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-baseline justify-between gap-2">
+                <div
+                  class="font-mono text-[22px] font-semibold leading-none tabular-nums"
+                  :class="selfReady ? 'text-c-strong' : 'text-c-placeholder'"
+                >
+                  <template v-if="selfReady">
+                    {{ fmtInt(selfGoShown) }}<span class="ml-1 text-[12px] font-normal text-c-muted">个</span>
+                  </template>
+                  <template v-else>—</template>
+                </div>
+                <span class="font-mono text-[10px] tabular-nums text-c-placeholder">
+                  堆 {{ self.heapAllocMB.toFixed(1) }} MB
+                </span>
+              </div>
+              <MeterBar
+                class="mt-2.5"
+                :percent="selfHeapShare"
+                :color="colors.emerald"
+                :ready="selfReady"
+              />
+            </div>
+          </div>
+        </section>
+
         <!-- 分区切换 -->
-        <DashTabs v-model="activeTab" :tabs="tabs" class="rise mt-4" :style="'--i: 7'">
+        <DashTabs v-model="activeTab" :tabs="tabs" class="rise mt-4" :style="'--i: 8'">
           <template #trailing>
             <span class="font-mono text-[9.5px] uppercase tracking-[0.14em] text-c-placeholder">
               {{ activeCards.length }} charts

@@ -47,6 +47,22 @@ func waitForName(t *testing.T, r *processNameResolver, exe, want string) {
 	t.Fatalf("等待 AI 补全 %q=%q 超时，实际 %q", exe, want, r.Resolve(exe).Zh)
 }
 
+// waitForFile 等磁盘缓存落盘。
+//
+// applyResults 先更新内存缓存（waitForName 立刻能命中）再写盘，两者之间有一个
+// 极短的窗口；直接 Stat 会偶发「文件不存在」，等一会儿才是稳定的断言。
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("缓存文件未落盘: %s", path)
+}
+
 func TestParseProcessNameReply(t *testing.T) {
 	keys := []string{"foo.exe", "bar.exe"}
 	cases := []struct {
@@ -130,9 +146,7 @@ func TestProcessNameResolverAIFlow(t *testing.T) {
 	if st.CachedCount != 2 || st.BuiltinCount != processes.BuiltinNameCount() {
 		t.Errorf("状态计数异常：%#v", st)
 	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("缓存文件未落盘: %v", err)
-	}
+	waitForFile(t, path)
 
 	// 重启后直接读磁盘缓存，不再请求 AI
 	r2 := newProcessNameResolver(zerolog.Nop(), path,

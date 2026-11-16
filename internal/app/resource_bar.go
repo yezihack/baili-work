@@ -188,7 +188,7 @@ func (a *App) resourceBarLoop(stop <-chan struct{}, done chan<- struct{}) {
 }
 
 func (a *App) sampleResources() {
-	r := a.dashboardResources()
+	r := a.dashboardResources(a.processSnapshot())
 	a.resourceCacheMu.Lock()
 	a.resourceCache = r
 	a.resourceCacheMu.Unlock()
@@ -372,7 +372,7 @@ func (a *App) GetResourceOverview() ResourceOverview {
 	a.resourceCacheMu.RUnlock()
 	if r.GeneratedAt == "" {
 		// 后台循环还没跑完首轮（例如前端在启动瞬间就来拉），现采一次兜底。
-		r = a.dashboardResources()
+		r = a.dashboardResources(a.processSnapshot())
 	}
 	a.taskbarMu.Lock()
 	tbOK := a.taskbar != nil

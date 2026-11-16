@@ -19,11 +19,16 @@ import (
 	"time"
 
 	"workbench/internal/logging"
+	"workbench/internal/processes"
 	"workbench/internal/trendshift"
 	"workbench/internal/version"
 )
 
 const bytesPerMB = 1024 * 1024
+
+// SelfProcessName 工作台自身进程的展示名，与构建产物保持一致
+// （wails.json 的 outputfilename：Baili-work.exe → Baili-work）。
+const SelfProcessName = "Baili-work"
 
 // Dashboard 仪表盘一次拉取的全部数据。
 type Dashboard struct {
@@ -33,6 +38,7 @@ type Dashboard struct {
 	Ports       DashboardPorts     `json:"ports"`
 	GPU         DashboardGPU       `json:"gpu"`
 	Resources   DashboardResources `json:"resources"`
+	Self        DashboardSelf      `json:"self"`
 	Warnings    []string           `json:"warnings"`
 }
 
@@ -194,17 +200,54 @@ type DashboardResources struct {
 	VramPercent         float64 `json:"vramPercent"`
 }
 
-// GetDashboard 一次返回系统运行、榜单、端口、GPU 与整机资源的聚合统计。
+// DashboardSelf 工作台自身（Baili-work）及其 WebView2 子进程树的实时占用。
+//
+// 口径说明：
+//   - 进程级指标（CPU / 工作集 / 私有字节 / 显存 / 线程）是整棵进程树之和，
+//     因为 Wails 的界面渲染跑在 msedgewebview2.exe 子进程里，只算主进程会失真；
+//   - Goroutines / HeapAllocMB / GOMAXPROCS 来自 Go 运行时，与进程树无关；
+//   - MemoryPercent / VramPercent 的分母取不到时为 0，前端按 Available 与
+//     DedicatedTotalBytes 判断是否显示「—」，不拿 0 冒充读数。
+type DashboardSelf struct {
+	Available           bool    `json:"available"`
+	Message             string  `json:"message"`
+	Name                string  `json:"name"`
+	PID                 int     `json:"pid"`
+	ProcessCount        int     `json:"processCount"`
+	ThreadCount         int     `json:"threadCount"`
+	CPUPercent          float64 `json:"cpuPercent"`
+	MemoryBytes         uint64  `json:"memoryBytes"`
+	PrivateBytes        uint64  `json:"privateBytes"`
+	MemoryPercent       float64 `json:"memoryPercent"`
+	TotalMemoryBytes    uint64  `json:"totalMemoryBytes"`
+	GpuAvailable        bool    `json:"gpuAvailable"`
+	GPUPercent          float64 `json:"gpuPercent"`
+	DedicatedUsedBytes  uint64  `json:"dedicatedUsedBytes"`
+	DedicatedTotalBytes uint64  `json:"dedicatedTotalBytes"`
+	VramPercent         float64 `json:"vramPercent"`
+	Goroutines          int     `json:"goroutines"`
+	GOMAXPROCS          int     `json:"gomaxprocs"`
+	HeapAllocMB         float64 `json:"heapAllocMB"`
+	UptimeSec           int64   `json:"uptimeSec"`
+	// Warming 进程侧正在建立 CPU 基线，本轮 CPU 读数不可用。
+	Warming bool `json:"warming"`
+}
+
+// GetDashboard 一次返回系统运行、榜单、端口、GPU、整机资源与工作台自身占用的聚合统计。
 //
 // 前端按固定间隔轮询即可；本方法内部不缓存，各领域包自己有节流/内存快照。
+// 进程快照只在这里取一次，同时喂给「整机资源」与「工作台自身占用」，
+// 避免同一轮里两次枚举全量进程（第二次必然命中 900ms 节流，纯属白跑）。
 func (a *App) GetDashboard() Dashboard {
+	snap := a.processSnapshot()
 	d := Dashboard{
 		GeneratedAt: time.Now().Format("2006-01-02 15:04:05"),
 		System:      a.dashboardSystem(),
 		Trend:       a.dashboardTrend(),
 		Ports:       a.dashboardPorts(),
 		GPU:         a.dashboardGPU(),
-		Resources:   a.dashboardResources(),
+		Resources:   a.dashboardResources(snap),
+		Self:        a.dashboardSelf(snap),
 	}
 	d.Warnings = []string{}
 	if !d.Trend.Available {
@@ -218,8 +261,27 @@ func (a *App) GetDashboard() Dashboard {
 	}
 	if !d.Resources.Available {
 		d.Warnings = append(d.Warnings, "整机资源不可用："+firstNonEmpty(d.Resources.Message, "进程采集服务未初始化"))
+	} else if !d.Self.Available {
+		// 整机快照正常、却定位不到自身进程：属于真异常（PID 缺失 / 权限不足），
+		// 值得单独提示；进程采集整体不可用时上面那条已经说明原因，不重复刷屏。
+		d.Warnings = append(d.Warnings, "工作台自身占用不可用："+firstNonEmpty(d.Self.Message, "未能定位工作台进程"))
 	}
 	return d
+}
+
+// processSnapshot 取一次进程快照，供「整机资源」与「工作台自身占用」共用。
+//
+// 与 GetProcessSnapshot 的区别：不补中文标注、不触发 AI 补全队列——
+// 仪表盘每 10 秒轮询一次，走那条路径会无谓地唤醒后台 AI 请求。
+func (a *App) processSnapshot() processes.Snapshot {
+	if a.procs == nil {
+		return processes.Snapshot{
+			GeneratedAt: time.Now().Format("2006-01-02 15:04:05"),
+			Apps:        []processes.AppRow{},
+			Message:     "进程采集服务未初始化",
+		}
+	}
+	return a.procs.Snapshot(a.processGPUContext())
 }
 
 func firstNonEmpty(values ...string) string {
@@ -605,14 +667,13 @@ func (a *App) dashboardGPU() DashboardGPU {
 // 映像名推进 AI 补全队列，仪表盘每 10 秒轮询一次会无谓地触发后台 AI 请求。
 // Service.Snapshot 自带 900ms 节流与 CPU 差值基线，两个页面共用一份状态；
 // 前端只在页面可见时轮询，同一时刻只有一个页面在采集，不会互相抢基线。
-func (a *App) dashboardResources() DashboardResources {
+func (a *App) dashboardResources(snap processes.Snapshot) DashboardResources {
 	out := DashboardResources{GeneratedAt: time.Now().Format("2006-01-02 15:04:05")}
 	if a.procs == nil {
 		out.Message = "进程采集服务未初始化"
 		return out
 	}
 
-	snap := a.procs.Snapshot(a.processGPUContext())
 	out.Available = snap.Available
 	out.Message = snap.Message
 	out.Warming = snap.Warming
@@ -631,4 +692,67 @@ func (a *App) dashboardResources() DashboardResources {
 	out.DedicatedTotalBytes = snap.Host.DedicatedTotalBytes
 	out.VramPercent = snap.Totals.VramPercent
 	return out
+}
+
+// ---------------------------------------------------------------------------
+// 工作台自身占用
+// ---------------------------------------------------------------------------
+
+// dashboardSelf 汇总工作台自身（含 WebView2 子进程树）的实时占用。
+//
+// 进程侧数字来自本次快照的进程树，Go 运行时数字（协程 / 堆 / P 数）直接现读；
+// 两类指标刻意放在同一个结构里，前端一张卡片就能说清「工作台这个应用吃了多少」。
+func (a *App) dashboardSelf(snap processes.Snapshot) DashboardSelf {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+
+	out := DashboardSelf{
+		Name:                SelfProcessName,
+		PID:                 os.Getpid(),
+		Goroutines:          runtime.NumGoroutine(),
+		GOMAXPROCS:          runtime.GOMAXPROCS(0),
+		HeapAllocMB:         float64(ms.HeapAlloc) / bytesPerMB,
+		TotalMemoryBytes:    snap.Host.TotalMemoryBytes,
+		DedicatedTotalBytes: snap.Host.DedicatedTotalBytes,
+		GpuAvailable:        snap.Host.GpuAvailable,
+		Warming:             snap.Warming,
+	}
+	if !a.startedAt.IsZero() {
+		out.UptimeSec = int64(time.Since(a.startedAt).Seconds())
+	}
+	if a.procs == nil || !snap.Available {
+		out.Message = firstNonEmpty(snap.Message, "进程采集不可用")
+		return out
+	}
+
+	usage := processes.TreeUsageOf(snap, out.PID)
+	if !usage.Found {
+		out.Message = "未在当前进程快照中找到工作台自身进程"
+		return out
+	}
+
+	out.Available = true
+	out.ProcessCount = usage.ProcessCount
+	out.ThreadCount = usage.ThreadCount
+	out.CPUPercent = usage.CPUPercent
+	out.MemoryBytes = usage.MemoryBytes
+	out.PrivateBytes = usage.PrivateBytes
+	out.GPUPercent = usage.GPUPercent
+	out.DedicatedUsedBytes = usage.DedicatedUsedBytes
+	if out.TotalMemoryBytes > 0 {
+		out.MemoryPercent = round1pct(float64(out.MemoryBytes) / float64(out.TotalMemoryBytes) * 100)
+	}
+	// 显存分母必须同时有 GPU 计数器和上限：缺一个就保持 0，前端显示「—」。
+	if out.GpuAvailable && out.DedicatedTotalBytes > 0 {
+		out.VramPercent = round1pct(float64(out.DedicatedUsedBytes) / float64(out.DedicatedTotalBytes) * 100)
+	}
+	return out
+}
+
+// round1pct 百分比统一保留一位小数，与进程聚合层的读数口径一致。
+func round1pct(v float64) float64 {
+	if v <= 0 {
+		return 0
+	}
+	return float64(int64(v*10+0.5)) / 10
 }

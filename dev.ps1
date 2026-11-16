@@ -186,7 +186,7 @@ elseif ($Mode -eq 'build') {
     # 如果指定了 -Run，运行构建产物
     if ($Run) {
         Write-Step "运行构建产物 ..."
-        $exePath = Join-Path $buildDir 'workbench.exe'
+        $exePath = Join-Path $buildDir 'Baili-work.exe'
         if (Test-Path $exePath) {
             & $exePath
         }
