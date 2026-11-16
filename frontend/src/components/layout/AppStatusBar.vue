@@ -215,7 +215,9 @@ onBeforeUnmount(() => {
           @click="openTodoPage"
         >
           <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="focusDotClass" />
-          <span class="shrink-0">进行中 {{ focusCount }}</span>
+          <span class="shrink-0" :class="focusExpired ? 'text-rose-300' : 'text-c-muted'">
+            进行中 {{ focusCount }}
+          </span>
           <span v-if="focusNext" class="hidden min-w-0 max-w-[140px] truncate text-c-secondary sm:inline">
             {{ focusNext?.task.title }}
           </span>
