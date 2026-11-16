@@ -246,6 +246,41 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   .wb-eyebrow {
     @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-400/90;
   }
+
+  /* 可折叠区块的头部：整行可点，hover 用主题 hover 令牌而非硬编码底色 */
+  .wb-collapse-head {
+    @apply flex cursor-pointer select-none items-start gap-3 transition-colors;
+  }
+
+  .wb-collapse-head:hover {
+    background-color: var(--c-fill-faint);
+  }
+
+  .wb-collapse-head:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: -2px;
+  }
+}
+
+/* 折叠箭头：展开朝下，收起转 -90°（与侧栏 / 进行中卡片同一套动效曲线） */
+.wb-fold-chev {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-placeholder);
+  transform: rotate(0deg);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 140ms ease;
+}
+
+.wb-fold-chev.is-folded {
+  transform: rotate(-90deg);
+}
+
+.wb-collapse-head:hover .wb-fold-chev {
+  color: var(--c-secondary);
 }
 
 /* ---------------------------------------------------------------------------

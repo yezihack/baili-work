@@ -11,6 +11,7 @@
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { ArrowDown } from '@element-plus/icons-vue'
 
 import {
   getSettings,
@@ -45,6 +46,34 @@ const loading = ref(false)
 const saving = ref(false)
 const testingAll = ref(false)
 const clearing = ref(false)
+
+/**
+ * AI 接入区块的折叠状态。
+ *
+ * 默认收起——这一块字段最多，一进设置页就铺满屏幕会挡住下方两个区块；
+ * 用户手动展开/收起的选择记在 localStorage（纯前端 UI 偏好，不进后端配置）。
+ */
+const AI_FOLD_KEY = 'wb-settings-ai-expanded'
+
+function readAIFolded(): boolean {
+  try {
+    // 只有用户主动展开过才写 '1'，读不到即视为收起
+    return localStorage.getItem(AI_FOLD_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
+const aiFolded = ref(readAIFolded())
+
+function toggleAI(): void {
+  aiFolded.value = !aiFolded.value
+  try {
+    localStorage.setItem(AI_FOLD_KEY, aiFolded.value ? '0' : '1')
+  } catch {
+    /* 隐私模式等场景忽略 */
+  }
+}
 
 /** 各候选单独的测试进行中状态（按下标，支持同时测多个） */
 const candidateTesting = reactive<Record<number, boolean>>({})
@@ -343,192 +372,245 @@ onMounted(load)
       <el-skeleton v-if="loading" :rows="10" animated />
 
       <div v-else class="mt-5 space-y-5">
-        <!-- AI 接入 -->
-        <section class="wb-card p-5">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-semibold text-c-text">AI 大模型接入</h2>
-            <el-switch v-model="form.ai.enabled" />
-          </div>
-          <p class="mt-1 text-xs text-c-placeholder">
-            开启后可使用榜单的「批量补全解读」，调用你配置的服务生成中文解说并缓存到本地。
-            单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
-          </p>
-
-          <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
-          <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-c-border bg-c-bg p-4">
-            <div class="relative h-[120px] w-[120px] shrink-0">
-              <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
-                <circle cx="60" cy="60" :r="donutR" fill="none" stroke="var(--c-surface-3)" :stroke-width="donutW" />
-                <circle
-                  v-if="configuredCount > 0"
-                  cx="60" cy="60" :r="donutR" fill="none"
-                  stroke="var(--c-success)" :stroke-width="donutW" :stroke-dasharray="availDash"
-                  :stroke-linecap="availableCount === configuredCount ? 'butt' : 'round'"
-                />
-                <circle
-                  v-if="configuredCount > 0 && availableCount < configuredCount"
-                  cx="60" cy="60" :r="donutR" fill="none"
-                  stroke="var(--c-warning)" :stroke-width="donutW" :stroke-dasharray="unavailDash"
-                  :stroke-dashoffset="availLen" stroke-linecap="round"
-                />
-              </svg>
-              <div class="absolute inset-0 flex flex-col items-center justify-center">
-                <span class="text-lg font-semibold text-c-strong">{{ availableCount }}/{{ configuredCount }}</span>
-                <span class="text-[10px] text-c-muted">可用</span>
-              </div>
-            </div>
+        <!-- AI 接入：可折叠区块，收起时只留一行摘要（开关仍可用，便于快速启停） -->
+        <section class="wb-card overflow-hidden">
+          <div
+            class="wb-collapse-head p-5"
+            role="button"
+            tabindex="0"
+            :aria-expanded="!aiFolded"
+            aria-controls="settings-ai-body"
+            @click="toggleAI"
+            @keydown.enter.prevent="toggleAI"
+            @keydown.space.prevent="toggleAI"
+          >
+            <span class="wb-fold-chev mt-[3px]" :class="{ 'is-folded': aiFolded }" aria-hidden="true">
+              <el-icon :size="12"><ArrowDown /></el-icon>
+            </span>
             <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-                <div><span class="text-c-muted">接入模型：</span><span class="font-medium text-c-text">{{ configuredCount }} 个</span></div>
-                <div><span class="text-c-muted">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
-                <div v-if="configuredCount - availableCount > 0">
-                  <span class="text-c-muted">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
-                </div>
-              </div>
-              <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-                「可用」按限速冷却状态实时统计（无需联网）；点右侧按钮可主动验证每个模型的真实连通性。
-              </p>
-              <div class="mt-3">
-                <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">
-                  {{ testingAll ? '测试中…' : '一键测试所有模型连通性' }}
-                </el-button>
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <el-form label-position="top">
-              <el-form-item label="超时（秒，所有模型共用）">
-                <el-input-number v-model="form.ai.timeoutSec" :min="10" :max="600" :step="10" />
-              </el-form-item>
-            </el-form>
-            <el-form label-position="top">
-              <el-form-item label="限速冷却状态">
-                <div class="flex flex-wrap items-center gap-2">
-                  <el-button size="small" :loading="clearing" @click="onClearCooldowns">清除冷却</el-button>
-                  <el-button size="small" text @click="refreshStatus">刷新</el-button>
-                  <span class="text-xs text-c-placeholder">
-                    {{ cooldownCount > 0 ? `${cooldownCount} 个模型冷却中` : '全部可用' }}
-                  </span>
-                </div>
-              </el-form-item>
-            </el-form>
-          </div>
-
-          <!-- 候选列表：按顺序优先，429 时自动切换 -->
-          <div class="mt-2 space-y-3">
-            <div
-              v-for="(c, i) in form.ai.candidates"
-              :key="i"
-              class="rounded-md border border-c-border bg-c-bg p-3"
-            >
-              <div class="mb-2 flex items-center justify-between gap-2">
-                <div class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="shrink-0 text-xs font-medium text-c-secondary">候选 {{ i + 1 }}</span>
-                  <span class="max-w-[180px] truncate font-mono text-[11px] text-c-placeholder">
-                    {{ c.name || c.model || '未命名' }}
-                  </span>
-                  <el-tag v-if="isCooling(i)" size="small" type="warning" effect="dark">
-                    暂停使用至 {{ coolingUntil(i) }}
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h2 class="text-sm font-semibold text-c-text">AI 大模型接入</h2>
+                <!-- 摘要只在收起态出现：展开后环形图的信息更完整，避免重复 -->
+                <template v-if="aiFolded">
+                  <el-tag v-if="configuredCount === 0" size="small" type="info" effect="plain">
+                    尚未配置模型
                   </el-tag>
-                  <el-tag v-else size="small" type="success" effect="plain">可用</el-tag>
-                </div>
-                <div class="flex shrink-0 items-center gap-1">
-                  <el-button size="small" text :disabled="i === 0" @click="moveCandidate(i, -1)">↑</el-button>
-                  <el-button
-                    size="small"
-                    text
-                    :disabled="i === form.ai.candidates.length - 1"
-                    @click="moveCandidate(i, 1)"
-                  >↓</el-button>
-                  <el-button
-                    size="small"
-                    text
-                    :disabled="candidateTesting[i]"
-                    :loading="candidateTesting[i]"
-                    @click="onTestCandidate(i)"
-                  >测试连接</el-button>
-                  <el-button size="small" text type="danger" @click="removeCandidate(i)">删除</el-button>
-                </div>
+                  <template v-else>
+                    <span class="text-[11.5px] text-c-muted">
+                      接入 <b class="font-semibold text-c-strong">{{ configuredCount }}</b> 个 · 可用
+                      <b class="font-semibold text-emerald-400">{{ availableCount }}</b> 个
+                    </span>
+                    <el-tag
+                      v-if="configuredCount - availableCount > 0"
+                      size="small"
+                      type="warning"
+                      effect="plain"
+                    >
+                      {{ configuredCount - availableCount }} 个冷却中
+                    </el-tag>
+                  </template>
+                </template>
               </div>
-              <div v-if="isCooling(i)" class="mb-2 text-[11px] leading-relaxed text-amber-400">
-                {{ coolingReason(i) }} —— 已暂时跳过，{{ coolingUntil(i) }} 自动恢复；批量补全会直接使用其它可用模型。
-              </div>
-
-              <div
-                v-if="testResults[i]"
-                class="mb-2 text-[11px] leading-relaxed"
-                :class="testResults[i].ok ? 'text-emerald-400' : 'text-rose-400'"
+              <p
+                v-if="aiFolded && form.ai.enabled && configuredCount > 0 && availableCount === 0"
+                class="mt-1 text-[11px] leading-relaxed text-amber-400"
               >
-                <template v-if="testResults[i].ok">✓ 连接正常</template>
-                <template v-else>✗ 连接失败：{{ testResults[i].message }}</template>
-              </div>
-
-              <el-form label-position="top" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                <el-form-item label="名称（可选）">
-                  <el-input v-model="c.name" placeholder="用于状态标注，留空显示模型 ID" />
-                </el-form-item>
-                <el-form-item label="协议">
-                  <el-select v-model="c.protocol" class="!w-full">
-                    <el-option
-                      v-for="p in AI_PROTOCOLS"
-                      :key="p.value"
-                      :label="p.label"
-                      :value="p.value"
-                    />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="接口基址（Base URL）" class="sm:col-span-2">
-                  <el-input
-                    v-model="c.baseURL"
-                    placeholder="留空=协议官方默认；如 https://openrouter.ai/api/v1 或本地 http://127.0.0.1:8008/v1"
-                  />
-                </el-form-item>
-                <el-form-item label="模型">
-                  <el-input v-model="c.model" placeholder="如 openai/gpt-4o-mini 或 xxx:free" />
-                </el-form-item>
-                <el-form-item label="API Key">
-                  <el-input
-                    v-model="c.apiKey"
-                    type="password"
-                    show-password
-                    placeholder="加密保存于本机 SQLite；本地模型可填任意非空字符串"
-                  />
-                </el-form-item>
-              </el-form>
+                全部模型都在限速冷却中，展开可清除冷却或检查密钥。
+              </p>
+            </div>
+            <!-- 开关放在折叠头内，需阻断冒泡，否则点开关会连带收起/展开 -->
+            <div class="flex shrink-0 items-center gap-2" @click.stop @keydown.stop>
+              <span v-if="aiFolded" class="text-[11px] text-c-placeholder">
+                {{ form.ai.enabled ? '已启用' : '已停用' }}
+              </span>
+              <el-switch v-model="form.ai.enabled" />
             </div>
           </div>
 
-          <div class="mt-3 flex flex-wrap items-center gap-3">
-            <el-button size="small" @click="addCandidate">+ 添加模型</el-button>
-            <span class="text-xs text-c-placeholder">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
-          </div>
+          <el-collapse-transition>
+            <div v-show="!aiFolded" id="settings-ai-body" class="px-5 pb-5">
+              <p class="text-xs text-c-placeholder">
+                开启后可使用榜单的「批量补全解读」，调用你配置的服务生成中文解说并缓存到本地。
+                单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
+              </p>
 
-          <p class="mt-2 text-[11px] leading-relaxed text-c-placeholder">
-            说明：OpenRouter 免费额度（50 次/UTC 日、20 次/分钟）是<b class="text-c-muted">整个账号共享</b>的，
-            同一个 Key 下换任何 <code>:free</code> 模型都不会重置计数。要真正绕过日限，请把不同账号或供应商
-            （如另一个 OpenRouter Key、Gemini、本地 llama.cpp）分别加为候选；服务端返回的
-            <code>X-RateLimit-Reset</code> 会决定该候选暂停到何时，账号级日限会一次性冷却同一 Key 下的所有模型。
-            推理类模型建议关闭思考模式并把超时调到 180 秒以上。
-          </p>
-
-          <!-- 批量补全中文解读 -->
-          <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
-                <div class="text-xs font-medium text-c-secondary">批量补全中文解读</div>
-                <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
-                  为库中尚无中文解读的仓库批量生成「介绍 / 解决了什么」，写入本地数据库与解读缓存。
+              <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
+              <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-c-border bg-c-bg p-4">
+                <div class="relative h-[120px] w-[120px] shrink-0">
+                  <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
+                    <circle cx="60" cy="60" :r="donutR" fill="none" stroke="var(--c-surface-3)" :stroke-width="donutW" />
+                    <circle
+                      v-if="configuredCount > 0"
+                      cx="60" cy="60" :r="donutR" fill="none"
+                      stroke="var(--c-success)" :stroke-width="donutW" :stroke-dasharray="availDash"
+                      :stroke-linecap="availableCount === configuredCount ? 'butt' : 'round'"
+                    />
+                    <circle
+                      v-if="configuredCount > 0 && availableCount < configuredCount"
+                      cx="60" cy="60" :r="donutR" fill="none"
+                      stroke="var(--c-warning)" :stroke-width="donutW" :stroke-dasharray="unavailDash"
+                      :stroke-dashoffset="availLen" stroke-linecap="round"
+                    />
+                  </svg>
+                  <div class="absolute inset-0 flex flex-col items-center justify-center">
+                    <span class="text-lg font-semibold text-c-strong">{{ availableCount }}/{{ configuredCount }}</span>
+                    <span class="text-[10px] text-c-muted">可用</span>
+                  </div>
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
+                    <div><span class="text-c-muted">接入模型：</span><span class="font-medium text-c-text">{{ configuredCount }} 个</span></div>
+                    <div><span class="text-c-muted">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
+                    <div v-if="configuredCount - availableCount > 0">
+                      <span class="text-c-muted">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
+                    </div>
+                  </div>
+                  <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
+                    「可用」按限速冷却状态实时统计（无需联网）；点右侧按钮可主动验证每个模型的真实连通性。
+                  </p>
+                  <div class="mt-3">
+                    <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">
+                      {{ testingAll ? '测试中…' : '一键测试所有模型连通性' }}
+                    </el-button>
+                  </div>
                 </div>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
-                <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
-                <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
-                  {{ filling ? '补全中…' : '开始补全' }}
-                </el-button>
+
+              <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <el-form label-position="top">
+                  <el-form-item label="超时（秒，所有模型共用）">
+                    <el-input-number v-model="form.ai.timeoutSec" :min="10" :max="600" :step="10" />
+                  </el-form-item>
+                </el-form>
+                <el-form label-position="top">
+                  <el-form-item label="限速冷却状态">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <el-button size="small" :loading="clearing" @click="onClearCooldowns">清除冷却</el-button>
+                      <el-button size="small" text @click="refreshStatus">刷新</el-button>
+                      <span class="text-xs text-c-placeholder">
+                        {{ cooldownCount > 0 ? `${cooldownCount} 个模型冷却中` : '全部可用' }}
+                      </span>
+                    </div>
+                  </el-form-item>
+                </el-form>
+              </div>
+
+              <!-- 候选列表：按顺序优先，429 时自动切换 -->
+              <div class="mt-2 space-y-3">
+                <div
+                  v-for="(c, i) in form.ai.candidates"
+                  :key="i"
+                  class="rounded-md border border-c-border bg-c-bg p-3"
+                >
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <span class="shrink-0 text-xs font-medium text-c-secondary">候选 {{ i + 1 }}</span>
+                      <span class="max-w-[180px] truncate font-mono text-[11px] text-c-placeholder">
+                        {{ c.name || c.model || '未命名' }}
+                      </span>
+                      <el-tag v-if="isCooling(i)" size="small" type="warning" effect="dark">
+                        暂停使用至 {{ coolingUntil(i) }}
+                      </el-tag>
+                      <el-tag v-else size="small" type="success" effect="plain">可用</el-tag>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1">
+                      <el-button size="small" text :disabled="i === 0" @click="moveCandidate(i, -1)">↑</el-button>
+                      <el-button
+                        size="small"
+                        text
+                        :disabled="i === form.ai.candidates.length - 1"
+                        @click="moveCandidate(i, 1)"
+                      >↓</el-button>
+                      <el-button
+                        size="small"
+                        text
+                        :disabled="candidateTesting[i]"
+                        :loading="candidateTesting[i]"
+                        @click="onTestCandidate(i)"
+                      >测试连接</el-button>
+                      <el-button size="small" text type="danger" @click="removeCandidate(i)">删除</el-button>
+                    </div>
+                  </div>
+                  <div v-if="isCooling(i)" class="mb-2 text-[11px] leading-relaxed text-amber-400">
+                    {{ coolingReason(i) }} —— 已暂时跳过，{{ coolingUntil(i) }} 自动恢复；批量补全会直接使用其它可用模型。
+                  </div>
+
+                  <div
+                    v-if="testResults[i]"
+                    class="mb-2 text-[11px] leading-relaxed"
+                    :class="testResults[i].ok ? 'text-emerald-400' : 'text-rose-400'"
+                  >
+                    <template v-if="testResults[i].ok">✓ 连接正常</template>
+                    <template v-else>✗ 连接失败：{{ testResults[i].message }}</template>
+                  </div>
+
+                  <el-form label-position="top" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                    <el-form-item label="名称（可选）">
+                      <el-input v-model="c.name" placeholder="用于状态标注，留空显示模型 ID" />
+                    </el-form-item>
+                    <el-form-item label="协议">
+                      <el-select v-model="c.protocol" class="!w-full">
+                        <el-option
+                          v-for="p in AI_PROTOCOLS"
+                          :key="p.value"
+                          :label="p.label"
+                          :value="p.value"
+                        />
+                      </el-select>
+                    </el-form-item>
+                    <el-form-item label="接口基址（Base URL）" class="sm:col-span-2">
+                      <el-input
+                        v-model="c.baseURL"
+                        placeholder="留空=协议官方默认；如 https://openrouter.ai/api/v1 或本地 http://127.0.0.1:8008/v1"
+                      />
+                    </el-form-item>
+                    <el-form-item label="模型">
+                      <el-input v-model="c.model" placeholder="如 openai/gpt-4o-mini 或 xxx:free" />
+                    </el-form-item>
+                    <el-form-item label="API Key">
+                      <el-input
+                        v-model="c.apiKey"
+                        type="password"
+                        show-password
+                        placeholder="加密保存于本机 SQLite；本地模型可填任意非空字符串"
+                      />
+                    </el-form-item>
+                  </el-form>
+                </div>
+              </div>
+
+              <div class="mt-3 flex flex-wrap items-center gap-3">
+                <el-button size="small" @click="addCandidate">+ 添加模型</el-button>
+                <span class="text-xs text-c-placeholder">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
+              </div>
+
+              <p class="mt-2 text-[11px] leading-relaxed text-c-placeholder">
+                说明：OpenRouter 免费额度（50 次/UTC 日、20 次/分钟）是<b class="text-c-muted">整个账号共享</b>的，
+                同一个 Key 下换任何 <code>:free</code> 模型都不会重置计数。要真正绕过日限，请把不同账号或供应商
+                （如另一个 OpenRouter Key、Gemini、本地 llama.cpp）分别加为候选；服务端返回的
+                <code>X-RateLimit-Reset</code> 会决定该候选暂停到何时，账号级日限会一次性冷却同一 Key 下的所有模型。
+                推理类模型建议关闭思考模式并把超时调到 180 秒以上。
+              </p>
+
+              <!-- 批量补全中文解读 -->
+              <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-xs font-medium text-c-secondary">批量补全中文解读</div>
+                    <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
+                      为库中尚无中文解读的仓库批量生成「介绍 / 解决了什么」，写入本地数据库与解读缓存。
+                    </div>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
+                    <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
+                      {{ filling ? '补全中…' : '开始补全' }}
+                    </el-button>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
+          </el-collapse-transition>
         </section>
 
         <!-- 榜单自动更新 -->
