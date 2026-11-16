@@ -86,6 +86,10 @@ export function GetTheme() {
   return window['go']['app']['App']['GetTheme']();
 }
 
+export function GetTrendAtlas() {
+  return window['go']['app']['App']['GetTrendAtlas']();
+}
+
 export function GetTrendCalendar(arg1) {
   return window['go']['app']['App']['GetTrendCalendar'](arg1);
 }

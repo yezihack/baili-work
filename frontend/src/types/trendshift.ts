@@ -143,6 +143,41 @@ export interface TrendRepoDetail {
   records: TrendRepoRecord[]
 }
 
+/** 仓库星图：一个主题分组 */
+export interface TrendAtlasTopic {
+  key: string
+  label: string
+  description: string
+  count: number
+}
+
+/** 仓库星图：一个去重后的仓库节点 */
+export interface TrendAtlasRepo {
+  repo: string
+  repo_url: string
+  stars: number
+  language: string
+  topic: string
+  description: string
+  description_zh: string
+  tags: string[]
+  /** 该仓库出现过的榜单标识 */
+  sources: string[]
+  best_rank: number
+  times_listed: number
+  first_seen_at: string
+  last_seen_at: string
+}
+
+/** 仓库星图：全库仓库全集 + 主题分组 */
+export interface TrendAtlas {
+  generated_at: string
+  latest_date: string
+  total: number
+  topics: TrendAtlasTopic[]
+  repos: TrendAtlasRepo[]
+}
+
 /** 视图键 → 榜单标识 */
 export const VIEW_TO_SOURCE: Record<string, string> = {
   'trend-daily': 'daily',

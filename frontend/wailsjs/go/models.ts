@@ -1961,6 +1961,100 @@ export namespace todo {
 
 export namespace trendshift {
 	
+	export class AtlasRepo {
+	    repo: string;
+	    repo_url: string;
+	    stars: number;
+	    language: string;
+	    topic: string;
+	    description: string;
+	    description_zh: string;
+	    tags: string[];
+	    sources: string[];
+	    best_rank: number;
+	    times_listed: number;
+	    first_seen_at: string;
+	    last_seen_at: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AtlasRepo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repo = source["repo"];
+	        this.repo_url = source["repo_url"];
+	        this.stars = source["stars"];
+	        this.language = source["language"];
+	        this.topic = source["topic"];
+	        this.description = source["description"];
+	        this.description_zh = source["description_zh"];
+	        this.tags = source["tags"];
+	        this.sources = source["sources"];
+	        this.best_rank = source["best_rank"];
+	        this.times_listed = source["times_listed"];
+	        this.first_seen_at = source["first_seen_at"];
+	        this.last_seen_at = source["last_seen_at"];
+	    }
+	}
+	export class AtlasTopic {
+	    key: string;
+	    label: string;
+	    description: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AtlasTopic(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.description = source["description"];
+	        this.count = source["count"];
+	    }
+	}
+	export class Atlas {
+	    generated_at: string;
+	    latest_date: string;
+	    total: number;
+	    topics: AtlasTopic[];
+	    repos: AtlasRepo[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Atlas(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.generated_at = source["generated_at"];
+	        this.latest_date = source["latest_date"];
+	        this.total = source["total"];
+	        this.topics = this.convertValues(source["topics"], AtlasTopic);
+	        this.repos = this.convertValues(source["repos"], AtlasRepo);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
 	export class BoardBrief {
 	    source: string;
 	    label: string;

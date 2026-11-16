@@ -52,6 +52,8 @@ export function GetSettings():Promise<app.AppSettings>;
 
 export function GetTheme():Promise<string>;
 
+export function GetTrendAtlas():Promise<trendshift.Atlas>;
+
 export function GetTrendCalendar(arg1:string):Promise<Array<trendshift.CalendarDay>>;
 
 export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;

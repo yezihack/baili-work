@@ -14,6 +14,7 @@ import {
   GetMenuTree,
   GetProcessMonitor,
   GetProcessSnapshot,
+  GetTrendAtlas,
   GetTrendCalendar,
   GetTrendRepoDetail,
   GetTrendShiftMeta,
@@ -78,6 +79,7 @@ import type {
 } from '@/types/workbench'
 
 import type {
+  TrendAtlas,
   TrendCalendarDay,
   TrendListOptions,
   TrendListResult,
@@ -194,6 +196,12 @@ export async function fetchTrendList(opt: TrendListOptions): Promise<TrendListRe
 export async function fetchTrendCalendar(source: string): Promise<TrendCalendarDay[]> {
   const raw = await GetTrendCalendar(source)
   return (raw ?? []) as unknown as TrendCalendarDay[]
+}
+
+/** 读取工作台库中全部仓库的主题星图数据 */
+export async function fetchTrendAtlas(): Promise<TrendAtlas> {
+  const raw = await GetTrendAtlas()
+  return raw as unknown as TrendAtlas
 }
 
 /** 读取某仓库的跨榜单详情 */

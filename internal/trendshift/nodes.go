@@ -11,6 +11,7 @@ const (
 	ViewYearly       = "trend-yearly"
 	ViewLiveMentions = "trend-live-mentions"
 	ViewTrending     = "trend-github-trending"
+	ViewAtlas        = "trend-atlas"
 	ViewFavorites    = "trend-favorites"
 )
 
@@ -78,6 +79,14 @@ var pages = []pageSpec{
 		icon:    "Star",
 		description: "GitHub Trending 历史榜：按历史上榜热度排序的常青仓库，" +
 			"附最佳名次与推荐次数，适合发掘长期值得收藏的项目。",
+	},
+	{
+		id:      "page.trend.atlas",
+		viewKey: ViewAtlas,
+		label:   "仓库星图",
+		icon:    "Connection",
+		description: "工作台库里全部仓库的主题星图：跨六个榜单、跨快照去重后按 AI 智能体、" +
+			"技能资源、多模态创作等主题聚类，可切换主题查看每个类别下的所有仓库。",
 	},
 	{
 		id:      "page.trend.favorites",

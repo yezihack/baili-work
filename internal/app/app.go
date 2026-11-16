@@ -348,6 +348,19 @@ func (a *App) GetTrendShiftMeta() trendshift.Meta {
 	return a.ts.Meta()
 }
 
+// GetTrendAtlas 返回工作台库中全部仓库的主题星图数据。
+//
+// 与按榜单查询不同：这里跨六个榜单、跨全部快照按仓库名去重，
+// 每个仓库取最近一次快照的状态，并按标签/描述归入主题。
+func (a *App) GetTrendAtlas() (trendshift.Atlas, error) {
+	atlas, err := a.ts.Atlas()
+	if err != nil {
+		a.log.Warn().Err(err).Msg("查询仓库星图失败")
+		return trendshift.Atlas{}, err
+	}
+	return *atlas, nil
+}
+
 // ListTrendRepos 按条件查询某个榜单的仓库列表。
 //
 // source 取值：daily / weekly / monthly / yearly / live-mentions / github-trending

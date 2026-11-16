@@ -13,7 +13,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { init, use } from 'echarts/core'
 import type { EChartsCoreOption } from 'echarts/core'
-import { BarChart, GaugeChart, HeatmapChart, LineChart, PieChart } from 'echarts/charts'
+import { BarChart, GaugeChart, GraphChart, HeatmapChart, LineChart, PieChart } from 'echarts/charts'
 import {
   AxisPointerComponent,
   CalendarComponent,
@@ -34,6 +34,7 @@ use([
   PieChart,
   GaugeChart,
   HeatmapChart,
+  GraphChart,
   GridComponent,
   TooltipComponent,
   // 折线图悬停十字准线与「峰值」标注需要单独注册；累计积压图用 markLine 画零轴
@@ -59,9 +60,18 @@ const props = defineProps<{
   merge?: boolean
 }>()
 
+const emit = defineEmits<{
+  /** ECharts 原生点击事件，供关系图点节点等场景复用 */
+  chartClick: [params: unknown]
+}>()
+
 const el = ref<HTMLDivElement | null>(null)
 let chart: ReturnType<typeof init> | null = null
 let observer: ResizeObserver | null = null
+
+function onChartClick(params: unknown): void {
+  emit('chartClick', params)
+}
 
 function render(): void {
   if (!chart || !props.option) return
@@ -77,6 +87,7 @@ function ensure(): void {
   if (node.clientWidth === 0 || node.clientHeight === 0) return
   if (!chart) {
     chart = init(node, undefined, { renderer: 'canvas' })
+    chart.on('click', onChartClick)
     render()
   } else {
     chart.resize()
@@ -107,6 +118,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   observer = null
   window.removeEventListener('resize', ensure)
+  chart?.off('click', onChartClick)
   chart?.dispose()
   chart = null
 })

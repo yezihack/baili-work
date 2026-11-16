@@ -8,6 +8,8 @@
  * 仓库池，按 source 改变排序口径与专有字段，方便单独调某一个榜单的界面。
  */
 import type {
+  TrendAtlas,
+  TrendAtlasRepo,
   TrendCalendarDay,
   TrendItem,
   TrendListOptions,
@@ -419,4 +421,57 @@ export function previewFavorites(): Favorite[] {
     note: ['先看 CLI 的权限模型怎么设计', '', '本地部署试试，注意显存占用', '', '组件风格可以参考', ''][i % 6],
     created_at: Math.floor(Date.now() / 1000) - (i + 1) * 86400 * 3,
   }))
+}
+
+/** 预览用主题定义，顺序与 Go 侧 internal/trendshift/atlas.go 保持一致。 */
+const ATLAS_PREVIEW_TOPICS = [
+  { key: 'multimodal', label: '多模态创作', description: '图像、视频、语音、音乐与视觉生成相关项目', tags: ['ai video generation', 'text to speech', 'ai image generation'], words: ['video', 'image', 'audio', 'speech', 'voice'] },
+  { key: 'llm', label: '模型与基建', description: '大模型推理、RAG、评测、向量库与本地部署', tags: ['rag', 'llm gateway', 'local llm'], words: ['llm', 'rag', 'vector', 'inference', '大模型'] },
+  { key: 'skills', label: '技能与资源', description: 'Agent Skill、精选清单、教程与学习资料', tags: ['ai skills', 'curated list', 'learning resources'], words: ['skill', 'awesome', 'tutorial', 'curated', '技能'] },
+  { key: 'coding', label: 'AI 编程', description: '编码助手、代码审查与开发工作流工具', tags: ['ai coding assistant'], words: ['copilot', 'coding assistant', 'claude code', 'code review'] },
+  { key: 'agent', label: 'AI 智能体', description: 'Agent 框架、MCP、记忆与自动化编排', tags: ['ai agent', 'mcp', 'ai workflow'], words: ['agent', 'mcp', 'workflow', '智能体'] },
+  { key: 'automation', label: '爬虫与自动化', description: '网页抓取、浏览器自动化、下载与代理', tags: ['web scraping', 'browser automation'], words: ['scrap', 'crawl', 'browser', 'downloader'] },
+  { key: 'engineering', label: '工程与 Web', description: 'UI 组件、自托管服务、运维与基础设施', tags: ['ui components', 'self-hosted'], words: ['dashboard', 'monitoring', 'component', 'self-hosted'] },
+  { key: 'game', label: '游戏与模拟', description: '游戏引擎、模拟器与机器人项目', tags: ['game engine', 'emulator'], words: ['game', 'emulator', 'simulator'] },
+]
+
+/** 浏览器预览用星图数据：把样例仓库池按主题分组，生产构建不会打包这段。 */
+export function previewTrendAtlas(): TrendAtlas {
+  const seen = new Set<string>()
+  const repos: TrendAtlasRepo[] = []
+  for (const source of Object.keys(SOURCE_LABELS)) {
+    for (const item of buildItems(source)) {
+      if (seen.has(item.repo)) continue
+      seen.add(item.repo)
+      const text = `${item.repo} ${item.description} ${item.description_zh} ${item.problem_solved_zh}`.toLowerCase()
+      const topic = ATLAS_PREVIEW_TOPICS.find(
+        (t) => t.tags.some((tag) => item.tags.some((it) => it.toLowerCase() === tag)) || t.words.some((w) => text.includes(w)),
+      )?.key ?? 'other'
+      repos.push({
+        repo: item.repo,
+        repo_url: item.repo_url,
+        stars: item.stars,
+        language: item.language,
+        topic,
+        description: item.description,
+        description_zh: `${item.description_zh}${item.problem_solved_zh ? '；' + item.problem_solved_zh : ''}`,
+        tags: item.tags,
+        sources: [source],
+        best_rank: item.rank,
+        times_listed: item.times_listed,
+        first_seen_at: item.first_seen_date,
+        last_seen_at: item.last_seen_date,
+      })
+    }
+  }
+  repos.sort((a, b) => b.stars - a.stars)
+  const topics = [...ATLAS_PREVIEW_TOPICS.map(({ key, label, description }) => ({ key, label, description })), { key: 'other', label: '其他', description: '暂未归入上述主题的项目' }]
+    .map((t) => ({ ...t, count: repos.filter((r) => r.topic === t.key).length }))
+  return {
+    generated_at: `${shift(0)} 08:12:40`,
+    latest_date: shift(0),
+    total: repos.length,
+    topics,
+    repos,
+  }
 }

@@ -22,6 +22,7 @@ import TodoCalendarView from './TodoCalendarView.vue'
 import TodoStatsView from './TodoStatsView.vue'
 import TodoView from './TodoView.vue'
 import TrendListView from './TrendListView.vue'
+import TrendAtlasView from './TrendAtlasView.vue'
 import TrendFavoritesView from './TrendFavoritesView.vue'
 
 const registry: Record<string, Component> = {
@@ -36,6 +37,8 @@ const registry: Record<string, Component> = {
   'trend-yearly': TrendListView,
   'trend-live-mentions': TrendListView,
   'trend-github-trending': TrendListView,
+  // 全库仓库主题星图：跨榜单跨快照去重后按主题聚合展示
+  'trend-atlas': TrendAtlasView,
   // 系统工具：本机监听端口
   'system-ports': PortListView,
   // 系统工具：GPU 使用率、显存、功耗温度曲线与进程占用

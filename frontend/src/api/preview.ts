@@ -74,6 +74,8 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '来自 Reddit、X、Hacker News 等平台的即时讨论热度。' },
       { id: 'page.trend.trending', label: 'GitHub 趋势', icon: 'Star', kind: 'page', viewKey: 'trend-github-trending',
         description: 'GitHub Trending 历史榜：按历史上榜热度排序的常青仓库。' },
+      { id: 'page.trend.atlas', label: '仓库星图', icon: 'Connection', kind: 'page', viewKey: 'trend-atlas',
+        description: '全库仓库按主题聚成星座：AI 智能体、技能资源、多模态创作等，可切换查看。' },
       { id: 'page.trend.favorites', label: '收藏', icon: 'Collection', kind: 'page', viewKey: 'trend-favorites',
         description: '我收藏的仓库：地址、简介、解决了什么与可编辑备注。' },
     ],
