@@ -189,6 +189,20 @@ func classifyAtlasTopic(repo string, tags []string, descriptionZh string, descri
 	return atlasOtherKey
 }
 
+// atlasDateKey 把 SQLite DATE 列扫出的字符串统一成 YYYY-MM-DD。
+// modernc 驱动在直接扫列时可能给出 RFC3339，而 MAX/MIN 聚合又给纯日期，
+// 不归一化会让前端 tooltip 冒出 "2026-09-23T00:00:00Z"。
+func atlasDateKey(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if t := parseDateValue(raw); !t.IsZero() {
+		return t.Format("2006-01-02")
+	}
+	return raw
+}
+
 // atlasAccumulator 聚合同一个仓库在全部榜单/快照中的记录。
 type atlasAccumulator struct {
 	repo        AtlasRepo
@@ -229,6 +243,7 @@ func (s *Service) Atlas() (*Atlas, error) {
 		if err := rows.Scan(&source, &date, &rank, &repo, &repoURL, &stars, &language, &description, &tagsRaw); err != nil {
 			return nil, fmt.Errorf("读取仓库快照失败: %w", err)
 		}
+		date = atlasDateKey(date)
 		key := strings.ToLower(strings.TrimSpace(repo))
 		if key == "" {
 			continue
@@ -378,7 +393,7 @@ func (s *Service) Atlas() (*Atlas, error) {
 
 	var latest sql.NullString
 	if err := conn.QueryRow(`SELECT MAX(snapshot_date) FROM snapshots`).Scan(&latest); err == nil && latest.Valid {
-		atlas.LatestDate = latest.String
+		atlas.LatestDate = atlasDateKey(latest.String)
 	}
 	return atlas, nil
 }
@@ -408,6 +423,144 @@ func sortAtlasSources(seen map[string]bool) []string {
 		return oi < oj
 	})
 	return sources
+}
+
+// detailFromDB 从工作台库全表重建某个仓库的跨榜详情。
+//
+// Detail() 默认只查内存快照（各榜最新一天），历史快照里出现过、当前不在榜的
+// 仓库会漏掉；仓库星图展示的正是这类仓库，所以必须有这条全表兜底路径。
+func (s *Service) detailFromDB(repo string) (*RepoDetail, error) {
+	conn := s.trendDBConn()
+	if conn == nil {
+		return nil, fmt.Errorf("工作台库连接不可用（未注入或未打开）")
+	}
+	rows, err := conn.Query(`
+		SELECT source, snapshot_date, rank, repo, repo_url, stars, stars_gained, language, description, tags
+		FROM snapshots WHERE LOWER(repo) = LOWER(?) ORDER BY snapshot_date DESC`, repo)
+	if err != nil {
+		return nil, fmt.Errorf("查询仓库跨榜详情失败: %w", err)
+	}
+	defer rows.Close()
+
+	type recordAgg struct {
+		date  string
+		rank  int
+		stars int64
+		gain  int64
+		count int
+	}
+	records := make(map[string]*recordAgg)
+	var detail *RepoDetail
+	seenTags := make(map[string]bool)
+
+	for rows.Next() {
+		var source, date, canonicalRepo, repoURL string
+		var rank int
+		var stars, gained sql.NullInt64
+		var language, description, tagsRaw sql.NullString
+		if err := rows.Scan(&source, &date, &rank, &canonicalRepo, &repoURL, &stars, &gained, &language, &description, &tagsRaw); err != nil {
+			return nil, fmt.Errorf("读取仓库跨榜详情失败: %w", err)
+		}
+		date = atlasDateKey(date)
+		if detail == nil {
+			detail = &RepoDetail{
+				Repo:    canonicalRepo,
+				RepoURL: repoURL,
+				Tags:    []string{},
+				Records: []RepoRecord{},
+			}
+		}
+		rec := records[source]
+		if rec == nil {
+			rec = &recordAgg{}
+			records[source] = rec
+		}
+		rec.count++
+		// 每个榜单取该仓库最近一条快照作为该榜的代表记录。
+		if date >= rec.date {
+			rec.date = date
+			rec.rank = rank
+			if stars.Valid {
+				rec.stars = stars.Int64
+			}
+			if gained.Valid {
+				rec.gain = gained.Int64
+			}
+		}
+		if detail.RepoURL == "" && repoURL != "" {
+			detail.RepoURL = repoURL
+		}
+		if detail.Language == "" && language.Valid {
+			detail.Language = strings.TrimSpace(language.String)
+		}
+		if detail.Description == "" && description.Valid {
+			detail.Description = strings.TrimSpace(description.String)
+		}
+		if tagsRaw.Valid && tagsRaw.String != "" {
+			var tags []string
+			if err := json.Unmarshal([]byte(tagsRaw.String), &tags); err == nil {
+				for _, tag := range tags {
+					key := strings.ToLower(strings.TrimSpace(tag))
+					if key != "" && !seenTags[key] {
+						seenTags[key] = true
+						detail.Tags = append(detail.Tags, strings.TrimSpace(tag))
+					}
+				}
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历仓库跨榜详情失败: %w", err)
+	}
+	if detail == nil {
+		return nil, nil
+	}
+
+	order := make(map[string]int, len(sourceOrder))
+	for i, src := range sourceOrder {
+		order[src] = i
+	}
+	sources := make([]string, 0, len(records))
+	for src := range records {
+		sources = append(sources, src)
+	}
+	sort.Slice(sources, func(i, j int) bool {
+		oi, oki := order[sources[i]]
+		oj, okj := order[sources[j]]
+		if !oki && !okj {
+			return sources[i] < sources[j]
+		}
+		if !oki {
+			return false
+		}
+		if !okj {
+			return true
+		}
+		return oi < oj
+	})
+	for _, src := range sources {
+		rec := records[src]
+		label := src
+		if meta, ok := sourceMeta[src]; ok {
+			label = meta.Label
+		}
+		detail.Records = append(detail.Records, RepoRecord{
+			Source:      src,
+			Label:       label,
+			Rank:        rec.rank,
+			Stars:       rec.stars,
+			StarsGained: rec.gain,
+			TimesListed: rec.count,
+			LastSeenAt:  rec.date,
+		})
+	}
+	sort.Strings(detail.Tags)
+
+	if zh, ok := s.profileZH(detail.Repo); ok {
+		detail.DescriptionZh = zh.DescriptionZh
+		detail.ProblemSolvedZh = zh.ProblemSolvedZh
+	}
+	return detail, nil
 }
 
 // timeNowText 返回与 Meta.RefreshAt 一致的本地时间文本。

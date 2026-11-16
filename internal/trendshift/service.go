@@ -641,6 +641,15 @@ func (s *Service) Detail(repo string) (*RepoDetail, error) {
 		}
 	}
 	if detail == nil {
+		// 内存模型只装各榜最新一天；只在历史快照出现过的仓库（星图里很常见）
+		// 会落到这里，此时改查工作台库全表，避免误报「未找到仓库」。
+		fromDB, err := s.detailFromDB(repo)
+		if err != nil {
+			return nil, err
+		}
+		if fromDB != nil {
+			return fromDB, nil
+		}
 		return nil, fmt.Errorf("未找到仓库 %q 的数据", repo)
 	}
 	// 缺中文解读时从 repo_profiles 补上（唯一真相源）。

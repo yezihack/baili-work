@@ -2,6 +2,7 @@ package trendshift
 
 import (
 	"testing"
+	"time"
 
 	"workbench/internal/trendstore"
 )
@@ -67,6 +68,46 @@ func TestAtlasAcrossBoardsAndDates(t *testing.T) {
 	}
 	if counts["agent"] != 1 || counts["skills"] != 1 || counts["other"] != 1 {
 		t.Fatalf("主题计数错误: %+v", counts)
+	}
+}
+
+// TestDetailFromHistoricalSnapshots 验证只在历史快照出现过的仓库也能打开详情。
+//
+// 回归点：内存模型只装各榜最新一天，星图却展示全库仓库；Detail 必须有全表兜底，
+// 否则像 Stirling-PDF 这类历史-only 仓库会误报「未找到仓库的数据」。
+func TestDetailFromHistoricalSnapshots(t *testing.T) {
+	db := openTestTrendDB(t)
+	defer db.Close()
+
+	rows := []trendstore.SnapshotRow{
+		{Source: "github-trending", SnapshotDate: "2026-09-23", Rank: 1, Repo: "Stirling-Tools/Stirling-PDF", RepoURL: "https://github.com/Stirling-Tools/Stirling-PDF", Stars: i64(90000), Language: strPtr("Java"), Description: strPtr("PDF app")},
+		{Source: "daily", SnapshotDate: "2026-09-24", Rank: 1, Repo: "o/current", RepoURL: "https://github.com/o/current", Stars: i64(10)},
+	}
+	if _, err := trendstore.UpsertSnapshots(db, rows); err != nil {
+		t.Fatalf("写入快照失败: %v", err)
+	}
+	if err := trendstore.SetProfileZH(db, "Stirling-Tools/Stirling-PDF", "中文简介", "解决了什么", time.Now()); err != nil {
+		t.Fatalf("写入中文解读失败: %v", err)
+	}
+
+	s := New(db)
+	detail, err := s.Detail("Stirling-Tools/Stirling-PDF")
+	if err != nil {
+		t.Fatalf("历史仓库的 Detail 不应报错: %v", err)
+	}
+	if detail.Repo != "Stirling-Tools/Stirling-PDF" || detail.Language != "Java" {
+		t.Fatalf("详情主字段错误: %+v", detail)
+	}
+	if detail.DescriptionZh != "中文简介" || detail.ProblemSolvedZh != "解决了什么" {
+		t.Fatalf("中文解读应从 repo_profiles 补齐: %+v", detail)
+	}
+	if len(detail.Records) != 1 || detail.Records[0].Source != "github-trending" || detail.Records[0].Rank != 1 {
+		t.Fatalf("跨榜记录错误: %+v", detail.Records)
+	}
+
+	// 真正不在库里的仓库仍要明确报错。
+	if _, err := s.Detail("o/missing"); err == nil {
+		t.Fatal("不存在的仓库应返回错误")
 	}
 }
 

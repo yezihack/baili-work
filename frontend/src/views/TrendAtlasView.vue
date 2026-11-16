@@ -19,6 +19,7 @@ import { Refresh, Search, Link as LinkIcon } from '@element-plus/icons-vue'
 
 import EChart from '@/components/workbench/EChart.vue'
 import {
+  aiInterpretRepo,
   fetchTrendAtlas,
   fetchTrendRepoDetail,
   isWailsRuntime,
@@ -76,6 +77,7 @@ const drawerOpen = ref(false)
 const selectedRepo = ref<TrendAtlasRepo | null>(null)
 const detail = ref<TrendRepoDetail | null>(null)
 const detailLoading = ref(false)
+const interpreting = ref(false)
 
 const colors = useChartColors()
 
@@ -336,11 +338,43 @@ async function openRepo(repo: TrendAtlasRepo): Promise<void> {
   }
   detailLoading.value = true
   try {
-    detail.value = await fetchTrendRepoDetail(repo.repo)
+    const loaded = await fetchTrendRepoDetail(repo.repo)
+    detail.value = loaded
+    // 库里确实没有中文解读时，用已配置的 AI 现场补写并持久化到 repo_profiles；
+    // 未配置/失败只记日志，仍保留原简介，不让抽屉打不开。
+    if (!loaded.description_zh && (loaded.description || repo.description)) {
+      await fillInterpretation(true)
+    }
   } catch (err) {
     ElMessage.error(`读取仓库详情失败：${String(err)}`)
   } finally {
     detailLoading.value = false
+  }
+}
+
+/** 缺中文解读时调用 AI 生成并写回工作台库；silent 用于进入抽屉时的自动补写。 */
+async function fillInterpretation(silent = false): Promise<void> {
+  const repo = selectedRepo.value
+  if (!repo || interpreting.value || previewMode) return
+  interpreting.value = true
+  try {
+    const current = detail.value
+    const result = await aiInterpretRepo(
+      repo.repo,
+      current?.language || repo.language,
+      current?.description || repo.description,
+      repo.stars,
+    )
+    const text = [result.description_zh, result.problem_solved_zh].filter(Boolean).join('；')
+    if (text) {
+      if (detail.value) detail.value = { ...detail.value, description_zh: text, problem_solved_zh: '' }
+      repo.description_zh = text
+    }
+  } catch (err) {
+    if (!silent) ElMessage.warning(`AI 补充解读失败：${String(err)}`)
+    logger.warn('AI 补充解读失败', String(err))
+  } finally {
+    interpreting.value = false
   }
 }
 
@@ -472,6 +506,15 @@ function openRepoLink(): void {
             <span class="atlas-badge">★ {{ formatStars(selectedRepo.stars) }}</span>
             <span v-if="selectedRepo.language" class="atlas-badge">{{ selectedRepo.language }}</span>
             <span class="atlas-badge">上榜 {{ selectedRepo.times_listed }} 次</span>
+            <button
+              v-if="!detailLoading && !selectedRepo.description_zh && !previewMode"
+              type="button"
+              class="atlas-badge atlas-badge--action"
+              :disabled="interpreting"
+              @click="fillInterpretation()"
+            >
+              {{ interpreting ? 'AI 补写中…' : 'AI 补充解读' }}
+            </button>
           </div>
         </div>
 
@@ -693,6 +736,21 @@ function openRepoLink(): void {
   color: var(--c-secondary);
   font-size: 10px;
   line-height: 1;
+}
+
+.atlas-badge--action {
+  color: rgb(var(--ac-brand-400));
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.atlas-badge--action:hover:not(:disabled) {
+  background: var(--c-hover);
+}
+
+.atlas-badge--action:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .atlas-detail {
