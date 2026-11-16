@@ -16,6 +16,7 @@ import DashTabs from '@/components/workbench/DashTabs.vue'
 import EChart from '@/components/workbench/EChart.vue'
 import KpiCard from '@/components/workbench/KpiCard.vue'
 import MeterBar from '@/components/workbench/MeterBar.vue'
+import StageGauge from '@/components/workbench/StageGauge.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import { useCountUp } from '@/utils/animate'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -74,10 +75,70 @@ function fmtSize(bytes: number): string {
   return `${(bytes / 1024).toFixed(0)} KB`
 }
 
+/** 显存读数：按量级自动切 GB / MB，不出现「3021.6 MB」这种读不动的数 */
 function fmtMB(mb: number): string {
   if (!Number.isFinite(mb)) return '—'
   if (mb >= 1024) return `${(mb / 1024).toFixed(2)} GB`
-  return `${mb.toFixed(1)} MB`
+  return `${mb.toFixed(0)} MB`
+}
+
+/** 仪表盘刻度用短写（8192 → 8G / 512 → 512M），给弧形外侧那圈小字用 */
+function memTick(mb: number): string {
+  if (!Number.isFinite(mb) || mb <= 0) return '0'
+  if (mb >= 1024) return `${Number((mb / 1024).toFixed(1))}G`
+  return `${Math.round(mb)}M`
+}
+
+/**
+ * 坐标轴刻度用短写。
+ *
+ * 比 memTick 更宽容：过 512 MB 就按 G 计，否则 ECharts 自动分档时会出现
+ * 「1000M / 1.95G / 2.9G / 3.9G」这种同一根轴上两种单位混着走的情况。
+ */
+function memAxisTick(mb: number): string {
+  if (!Number.isFinite(mb) || mb <= 0) return '0'
+  if (mb >= 512) return `${Number((mb / 1024).toFixed(1))}G`
+  return `${Math.round(mb)}M`
+}
+
+/**
+ * 把显存量程抬到「整 GB / 整百 MB」，同时给出该用几段。
+ *
+ * 两者必须一起算：只抬量程不定段数，ECharts 会自己挑 768 这种步长，
+ * 仍然读不出「1G 一格」的感觉。
+ */
+function niceMBSplit(maxMB: number): { max: number; splitNumber: number } {
+  if (!Number.isFinite(maxMB) || maxMB <= 0) return { max: 0, splitNumber: 4 }
+  if (maxMB >= 1024) {
+    const gb = maxMB / 1024
+    for (const step of [0.5, 1, 2, 2.5, 5, 10, 20, 50]) {
+      const n = Math.ceil(gb / step)
+      if (n <= 5) return { max: n * step * 1024, splitNumber: n }
+    }
+    return { max: Math.ceil(gb / 100) * 100 * 1024, splitNumber: 5 }
+  }
+  for (const step of [10, 20, 25, 50, 100, 200, 250, 500]) {
+    const n = Math.ceil(maxMB / step)
+    if (n <= 5) return { max: n * step, splitNumber: n }
+  }
+  return { max: Math.ceil(maxMB / 1000) * 1000, splitNumber: 5 }
+}
+
+/**
+ * 显存弧的刻度段数：优先挑「每格正好落在整 GB / 整百 MB 上」的段数，
+ * 否则 8192 MB 十等分会出现 819.2 这种没人想读的刻度。
+ */
+function memTickCount(totalMB: number): number {
+  if (!Number.isFinite(totalMB) || totalMB <= 0) return 5
+  const inGB = totalMB >= 1024
+  const raw = inGB ? totalMB / 1024 : totalMB
+  const minStep = inGB ? 0.5 : 50
+  for (const n of [8, 6, 5, 4, 10]) {
+    const step = raw / n
+    // 一步的小数位不超过一位 → 刻度短写不会出现 0.75G / 1.33G
+    if (step >= minStep && Number(step.toFixed(1)) === Number(step.toFixed(3))) return n
+  }
+  return 5
 }
 
 /** 运行时长：中文口语化（2天3时 / 5时12分） */
@@ -147,14 +208,16 @@ function catYAxis(data: string[]) {
   }
 }
 
-function valueAxis(name = '') {
+function valueAxis(name = '', fmt?: (v: number) => string) {
   return {
     type: 'value',
     name,
     nameTextStyle: { color: LABEL.value, fontSize: 10, padding: [0, 0, 0, 4] },
     axisLine: { show: false },
     axisTick: { show: false },
-    axisLabel: { color: LABEL.value, fontSize: 10 },
+    axisLabel: fmt
+      ? { color: LABEL.value, fontSize: 10, formatter: fmt }
+      : { color: LABEL.value, fontSize: 10 },
     splitLine: { lineStyle: { color: SPLIT.value, type: 'dashed' } },
   }
 }
@@ -166,19 +229,41 @@ function barGradient(c: string) {
   }
 }
 
-/** 横向条形：数值从大到小自上而下 */
-function hBarOption(items: DashboardCount[], unit = ''): EChartsCoreOption {
+/**
+ * 横向条形：数值从大到小自上而下。
+ *
+ * fmt 用于单位需要「科学显示」的场合（显存按量级切 MB / GB），
+ * 传了就同时接管轴刻度、条尾标签与 tooltip，避免三处各写一套。
+ */
+function hBarOption(
+  items: DashboardCount[],
+  unit = '',
+  fmt?: (v: number) => string,
+): EChartsCoreOption {
   const list = [...items].reverse()
+  const valueText = (v: number) => (fmt ? fmt(v) : `${fmtNum(v)}${unit}`)
+  // 量程抬到整数上：轴刻度用短写、条尾标签用完整读数，两者各司其职
+  const peak = items.reduce((m, i) => Math.max(m, i.value), 0)
+  const scale = niceMBSplit(peak)
+  const xAxis = fmt
+    ? {
+        ...valueAxis('', memAxisTick),
+        max: scale.max,
+        // 必须直接给 interval：只给 max 时 ECharts 仍会挑 1000 这种整步长，
+        // 刻度就会变成 1G / 2.9G / 4.9G
+        interval: scale.max / scale.splitNumber,
+      }
+    : valueAxis(unit)
   return opt({
     ...(base() as unknown as RawOption),
     grid: { left: 8, right: 48, top: 10, bottom: 6, containLabel: true },
-    xAxis: valueAxis(unit),
+    xAxis,
     yAxis: catYAxis(list.map((i) => shortText(i.name, 20))),
     tooltip: {
       ...TOOLTIP.value,
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      valueFormatter: (v: number) => `${fmtNum(v)}${unit}`,
+      valueFormatter: valueText,
     },
     series: [{
       type: 'bar',
@@ -192,7 +277,7 @@ function hBarOption(items: DashboardCount[], unit = ''): EChartsCoreOption {
       })),
       label: {
         show: true, position: 'right', color: TEXT.value, fontSize: 10,
-        formatter: (p: { value: number }) => `${fmtNum(p.value)}${unit}`,
+        formatter: (p: { value: number }) => valueText(p.value),
       },
     }],
   })
@@ -380,38 +465,11 @@ function calendarOption(items: DashboardCount[]): EChartsCoreOption {
   })
 }
 
-/** GPU 使用率仪表盘 */
-function gaugeOption(v: number): EChartsCoreOption {
-  return opt({
-    ...(base() as unknown as RawOption),
-    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: 'GPU 使用率 {c}%' },
-    series: [{
-      type: 'gauge', min: 0, max: 100, startAngle: 210, endAngle: -30,
-      radius: '92%', center: ['50%', '56%'],
-      progress: { show: true, width: 12, roundCap: true, itemStyle: { color: colors.value.brand } },
-      axisLine: {
-        roundCap: true,
-        lineStyle: { width: 12, color: [[0.35, colors.value.emerald], [0.75, colors.value.brand], [1, colors.value.rose]] },
-      },
-      pointer: { show: true, length: '58%', width: 4, itemStyle: { color: colors.value.text } },
-      anchor: { show: true, size: 8, itemStyle: { color: colors.value.text } },
-      axisTick: { show: false },
-      splitLine: { distance: -18, length: 8, lineStyle: { color: colors.value.splitStrong, width: 1 } },
-      axisLabel: { distance: 16, color: LABEL.value, fontSize: 9 },
-      title: { show: false },
-      detail: {
-        valueAnimation: true, offsetCenter: [0, '42%'], fontSize: 24, fontWeight: 700,
-        color: colors.value.brand, formatter: '{value}%',
-      },
-      data: [{ value: Number(v.toFixed(1)) }],
-    }],
-  })
-}
-
 /** GPU 历史：使用率 + 专用显存双轴 */
 function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
   const h = g.history
   const times = h.map((p) => new Date(p.time).toLocaleTimeString('zh-CN', { hour12: false }))
+  const vScale = niceMBSplit(h.reduce((m, p) => Math.max(m, p.dedicatedMB), 0))
   return opt({
     ...(base() as unknown as RawOption),
     legend: {
@@ -422,9 +480,27 @@ function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
     xAxis: catXAxis(times, 0, Math.max(0, Math.floor(h.length / 6))),
     yAxis: [
       { ...valueAxis('%'), min: 0, max: 100, position: 'left' },
-      { ...valueAxis('MB'), position: 'right', splitLine: { show: false } },
+      {
+        ...valueAxis('显存'), position: 'right', splitLine: { show: false }, min: 0,
+        max: vScale.max, interval: vScale.max / vScale.splitNumber,
+        // 右轴刻度也走科学显示：过 512 MB 就换成 G，不留 8192 MB 这种大数
+        axisLabel: { color: LABEL.value, fontSize: 10, formatter: memAxisTick },
+      },
     ],
-    tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS.value } } },
+    tooltip: {
+      ...TOOLTIP.value,
+      trigger: 'axis',
+      axisPointer: { type: 'line', lineStyle: { color: AXIS.value } },
+      // 两条线单位不同，统一 formatter 才不会把 3072 MB 写成「3072 %」
+      formatter: (ps: { marker: string; seriesName: string; value: number; axisValue?: string }[]) => {
+        const head = ps[0]?.axisValue ?? ''
+        const rows = ps.map((p) => {
+          const text = p.seriesName === '专用显存' ? fmtMB(p.value) : `${Number(p.value).toFixed(1)}%`
+          return `${p.marker}${p.seriesName} <b>${text}</b>`
+        })
+        return [head, ...rows].join('<br/>')
+      },
+    },
     series: [
       {
         name: 'GPU 使用率', type: 'line', smooth: true, showSymbol: false, yAxisIndex: 0,
@@ -446,74 +522,6 @@ function gpuHistoryOption(g: DashboardGPU): EChartsCoreOption {
         lineStyle: { color: colors.value.sky, width: 1.6 }, itemStyle: { color: colors.value.sky },
       },
     ],
-  })
-}
-
-/** 专用 / 共享显存嵌套环 */
-function memoryOption(g: DashboardGPU): EChartsCoreOption {
-  const free = Math.max(0, g.dedicatedTotalMB - g.dedicatedUsedMB)
-  const sharedFree = Math.max(0, g.sharedTotalMB - g.sharedUsedMB)
-  return opt({
-    ...(base() as unknown as RawOption),
-    tooltip: {
-      ...TOOLTIP.value, trigger: 'item',
-      formatter: (p: { seriesName: string; name: string; value: number }) =>
-        `${p.seriesName} · ${p.name}<br/>${fmtMB(p.value)}`,
-    },
-    legend: {
-      bottom: 0, left: 'center', data: ['专用已用', '专用空闲', '共享已用'],
-      textStyle: { color: LABEL.value, fontSize: 10 }, itemWidth: 10, itemHeight: 8, icon: 'circle',
-    },
-    series: [
-      {
-        name: '专用显存', type: 'pie', radius: ['46%', '66%'], center: ['50%', '44%'],
-        label: { show: false },
-        itemStyle: { borderColor: colors.value.surface, borderWidth: 2 },
-        data: [
-          { name: '专用已用', value: Number(g.dedicatedUsedMB.toFixed(0)), itemStyle: { color: colors.value.sky } },
-          { name: '专用空闲', value: Number(free.toFixed(0)), itemStyle: { color: colors.value.idleDeep } },
-        ],
-      },
-      {
-        name: '共享显存', type: 'pie', radius: ['22%', '38%'], center: ['50%', '44%'],
-        label: { show: false },
-        itemStyle: { borderColor: colors.value.surface, borderWidth: 2 },
-        data: [
-          { name: '共享已用', value: Number(g.sharedUsedMB.toFixed(0)), itemStyle: { color: colors.value.cyan } },
-          { name: '共享未用', value: Number(sharedFree.toFixed(0)), itemStyle: { color: colors.value.idleSoft } },
-        ],
-      },
-    ],
-  })
-}
-
-/** 温度 / 功耗 / 风扇三联表；无传感器的指标整块隐藏 */
-function sensorOption(g: DashboardGPU): EChartsCoreOption | null {
-  const defs: { name: string; value: number; max: number; color: string; unit: string }[] = []
-  if (g.hasTemp) defs.push({ name: '温度', value: g.tempC, max: 100, color: colors.value.rose, unit: '°C' })
-  if (g.hasPower) {
-    defs.push({ name: '功耗', value: g.powerW, max: Math.max(1, g.powerLimitW || 150), color: colors.value.violet, unit: 'W' })
-  }
-  if (g.hasFan) defs.push({ name: '风扇', value: g.fanPercent, max: 100, color: colors.value.emerald, unit: '%' })
-  if (defs.length === 0) return null
-  const n = defs.length
-  return opt({
-    ...(base() as unknown as RawOption),
-    tooltip: { ...TOOLTIP.value, trigger: 'item', formatter: '{b}: {c}' },
-    series: defs.map((d, i) => ({
-      type: 'gauge', min: 0, max: d.max,
-      center: [`${((i + 0.5) * 100) / n}%`, '52%'], radius: n === 3 ? '56%' : '68%',
-      startAngle: 210, endAngle: -30,
-      progress: { show: true, width: 8, roundCap: true, itemStyle: { color: d.color } },
-      axisLine: { roundCap: true, lineStyle: { width: 8, color: [[1, 'rgba(255,255,255,0.09)']] } },
-      pointer: { show: false }, axisTick: { show: false }, splitLine: { show: false }, axisLabel: { show: false },
-      title: { show: true, offsetCenter: [0, '76%'], color: LABEL.value, fontSize: 10 },
-      detail: {
-        valueAnimation: true, offsetCenter: [0, '32%'], fontSize: 15, fontWeight: 700, color: d.color,
-        formatter: (v: number) => `${v.toFixed(0)}${d.unit}`,
-      },
-      data: [{ value: Number(d.value.toFixed(1)), name: d.name }],
-    })),
   })
 }
 
@@ -741,13 +749,26 @@ const systemRows = computed(() => {
 // 四个分区的图表卡片
 // ---------------------------------------------------------------------------
 
+/** 速度表读数：卡片既能放 ECharts，也能放一块手绘仪表 */
+interface GaugeSpec {
+  value: number
+  max: number
+  format: (v: number) => string
+  sub?: string
+  tickFormat?: (v: number) => string
+  tickCount?: number
+  zones?: { upTo: number; color: string }[]
+  accent?: string
+}
+
 interface ChartCard {
   key: string
   title: string
   hint?: string
   span?: boolean
   height: number
-  option: EChartsCoreOption | null
+  option?: EChartsCoreOption | null
+  gauge?: GaugeSpec | null
   empty?: string
 }
 
@@ -761,6 +782,19 @@ function card(
   empty = '暂无数据',
 ): ChartCard {
   return { key, title, option, height, hint, span, empty }
+}
+
+/** 仪表卡：与图表卡共用网格，只是内容换成 StageGauge */
+function gaugeCard(
+  key: string,
+  title: string,
+  gauge: GaugeSpec | null,
+  height = 250,
+  hint = '',
+  span = false,
+  empty = 'GPU 不可用',
+): ChartCard {
+  return { key, title, gauge, height, hint, span, empty }
 }
 
 const overviewCards = computed<ChartCard[]>(() => {
@@ -842,27 +876,66 @@ const portCards = computed<ChartCard[]>(() => {
   ]
 })
 
+/**
+ * 仪表盘色带：低负载青、中段蓝、高位红。
+ *
+ * 三段全部取图表调色板里的具名色，跟随主题切换——弧外侧的刻度小字也用这三色，
+ * 亮色主题下自动换成深一档，不会在白底上糊成一片。
+ */
+const gaugeZones = computed(() => [
+  { upTo: 35, color: colors.value.cyan },
+  { upTo: 75, color: colors.value.blue },
+  { upTo: 100, color: colors.value.danger },
+])
+
+/** 使用率速度表：0–100%，刻度十等分，与参考图同一套读数节奏 */
+const usageGauge = computed<GaugeSpec>(() => ({
+  value: data.value?.gpu.gpuPercent ?? 0,
+  max: 100,
+  format: (v: number) => `${v.toFixed(1)}%`,
+  sub: '实时占用',
+  tickFormat: (v: number) => String(Math.round(v)),
+  tickCount: 10,
+  zones: gaugeZones.value,
+  accent: colors.value.blue,
+}))
+
+/** 显存速度表：量程取专用显存总量，中心大字按量级自动切 GB / MB */
+const vramGauge = computed<GaugeSpec>(() => {
+  const g = data.value?.gpu
+  const total = g?.dedicatedTotalMB ?? 0
+  return {
+    value: g?.dedicatedUsedMB ?? 0,
+    max: total,
+    format: fmtMB,
+    sub: total > 0 ? `/ ${fmtMB(total)} 专用` : '',
+    tickFormat: memTick,
+    tickCount: memTickCount(total),
+    zones: gaugeZones.value,
+    accent: colors.value.blue,
+  }
+})
+
 const gpuCards = computed<ChartCard[]>(() => {
   const d = data.value
   if (!d) return []
   const g = d.gpu
   const empty = g.message || 'GPU 不可用'
+  const vramReady = g.available && g.dedicatedTotalMB > 0
   return [
-    card('gp-gauge', 'GPU 实时使用率',
-      g.available ? gaugeOption(g.gpuPercent) : null, 230,
-      g.available ? shortText(g.deviceName, 22) : '', false, empty),
+    gaugeCard('gp-gauge', 'GPU 实时使用率',
+      g.available ? usageGauge.value : null, 250,
+      g.available ? shortText(g.deviceName, 24) : '', false, empty),
+    gaugeCard('gp-vram', '显存占用',
+      vramReady ? vramGauge.value : null, 250,
+      vramReady ? '专用显存 · 已用 / 总量' : '', false,
+      g.available ? 'GPU 计数器不可用' : empty),
     card('gp-history', '使用率 / 专用显存历史',
       g.available && has(g.history) ? gpuHistoryOption(g) : null, 240,
       `最近 ${g.windowSec || 60} 秒`, true, empty),
-    card('gp-memory', '显存占用（内环共享 / 外环专用）',
-      g.available && g.dedicatedTotalMB > 0 ? memoryOption(g) : null,
-      240, g.available ? `专用 ${fmtMB(g.dedicatedTotalMB)}` : '', false, empty),
     card('gp-proc', '进程显存 TopN',
-      g.available && has(g.processes) ? hBarOption(g.processes, ' MB') : null,
-      240, '按专用显存 MB', false, empty),
-    card('gp-sensor', '温度 / 功耗 / 风扇',
-      g.available ? sensorOption(g) : null, 210,
-      '读不到的传感器不显示', true, '当前设备未提供温度 / 功耗 / 风扇传感器'),
+      g.available && has(g.processes) ? hBarOption(g.processes, '', fmtMB) : null,
+      250, '按专用显存排序 · 全宽', true, empty),
   ]
 })
 
@@ -1090,7 +1163,8 @@ const warnings = computed<string[]>(() => {
               <span v-if="c.hint" class="truncate text-[10.5px] text-c-placeholder">{{ c.hint }}</span>
             </div>
             <div class="mt-1" :style="{ height: `${c.height}px` }">
-              <EChart v-if="c.option" :option="c.option" />
+              <StageGauge v-if="c.gauge" v-bind="c.gauge" />
+              <EChart v-else-if="c.option" :option="c.option" />
               <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
                 {{ c.empty }}
               </div>
