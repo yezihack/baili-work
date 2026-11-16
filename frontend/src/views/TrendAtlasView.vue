@@ -15,19 +15,24 @@
 import { computed, onMounted, ref } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import { ElMessage } from 'element-plus'
-import { Refresh, Search, Link as LinkIcon } from '@element-plus/icons-vue'
+import { Refresh, Search, Link as LinkIcon, Star } from '@element-plus/icons-vue'
 
 import EChart from '@/components/workbench/EChart.vue'
 import {
+  addFavorite,
   aiInterpretRepo,
   fetchTrendAtlas,
   fetchTrendRepoDetail,
+  fetchZreadBrief,
   isWailsRuntime,
+  listFavorites,
   logger,
   openExternal,
+  removeFavorite,
 } from '@/api/backend'
 import { SOURCE_LABELS } from '@/types/trendshift'
-import type { TrendAtlas, TrendAtlasRepo, TrendRepoDetail } from '@/types/trendshift'
+import type { TrendAtlas, TrendAtlasRepo, TrendRepoDetail, ZreadBrief } from '@/types/trendshift'
+import type { FavoriteInput } from '@/types/favorites'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 
 /** 浏览器预览模式（脱离 Wails 单独调界面）：数据来自 api/preview-trend.ts */
@@ -79,6 +84,15 @@ const detail = ref<TrendRepoDetail | null>(null)
 const detailLoading = ref(false)
 const interpreting = ref(false)
 
+const zreadBrief = ref<ZreadBrief | null>(null)
+const zreadLoading = ref(false)
+/** 同一仓库只抓一次 zread，切来切去不重复请求 */
+const briefCache = new Map<string, ZreadBrief>()
+
+const favSet = ref<Set<string>>(new Set())
+const favBusy = ref('')
+let zreadSeq = 0
+
 const colors = useChartColors()
 
 async function load(): Promise<void> {
@@ -98,7 +112,26 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+/** 收藏集合：抽屉里的收藏按钮与收藏页共用同一份持久化数据 */
+async function loadFavSet(): Promise<void> {
+  try {
+    const list = previewMode && import.meta.env.DEV
+      ? (await import('@/api/preview-trend')).previewFavorites()
+      : await listFavorites()
+    favSet.value = new Set(list.map((f) => f.repo))
+  } catch (err) {
+    logger.warn('读取收藏集合失败', String(err))
+  }
+}
+
+function isFav(repo: string): boolean {
+  return favSet.value.has(repo)
+}
+
+onMounted(() => {
+  void load()
+  void loadFavSet()
+})
 
 const tabs = computed<TopicTab[]>(() => {
   const all: TopicTab = {
@@ -323,6 +356,8 @@ async function openRepo(repo: TrendAtlasRepo): Promise<void> {
   selectedRepo.value = repo
   drawerOpen.value = true
   detail.value = null
+  zreadBrief.value = briefCache.get(repo.repo) ?? null
+  if (!previewMode) void loadZread(repo.repo)
   if (previewMode) {
     detail.value = {
       repo: repo.repo,
@@ -376,6 +411,78 @@ async function fillInterpretation(silent = false): Promise<void> {
   } finally {
     interpreting.value = false
   }
+}
+
+/** 按需抓 zread 概览要点；抓不到就静默隐藏速览区，外链按钮始终保留。 */
+async function loadZread(repo: string): Promise<void> {
+  const seq = ++zreadSeq
+  const cached = briefCache.get(repo)
+  if (cached) {
+    zreadBrief.value = cached
+    zreadLoading.value = false
+    return
+  }
+  zreadBrief.value = null
+  zreadLoading.value = true
+  try {
+    const brief = await fetchZreadBrief(repo)
+    if (seq !== zreadSeq) return
+    briefCache.set(repo, brief)
+    zreadBrief.value = brief
+  } catch (err) {
+    logger.warn('读取 zread 速览失败', String(err))
+  } finally {
+    if (seq === zreadSeq) zreadLoading.value = false
+  }
+}
+
+/** 收藏按钮：乐观切换，失败回滚，字段口径与榜单页收藏一致。 */
+async function toggleFav(): Promise<void> {
+  const repo = selectedRepo.value
+  if (!repo || favBusy.value) return
+  const wasFav = isFav(repo.repo)
+  const next = new Set(favSet.value)
+  if (wasFav) next.delete(repo.repo)
+  else next.add(repo.repo)
+  favSet.value = next
+
+  if (previewMode) return
+  favBusy.value = repo.repo
+  try {
+    if (wasFav) {
+      await removeFavorite(repo.repo)
+    } else {
+      const input: FavoriteInput = {
+        repo: repo.repo,
+        source: repo.sources[0] ?? '',
+        repo_url: repo.repo_url,
+        language: repo.language,
+        description: repo.description,
+        description_zh: detail.value?.description_zh || repo.description_zh,
+        problem_solved_zh: detail.value?.problem_solved_zh || '',
+        tags: repo.tags,
+        stars: repo.stars,
+        forks: 0,
+        score: 0,
+      }
+      await addFavorite(input)
+    }
+  } catch (err) {
+    const rollback = new Set(favSet.value)
+    if (wasFav) rollback.add(repo.repo)
+    else rollback.delete(repo.repo)
+    favSet.value = rollback
+    ElMessage.error(`切换收藏失败：${String(err)}`)
+  } finally {
+    favBusy.value = ''
+  }
+}
+
+function openZread(): void {
+  const repo = selectedRepo.value?.repo
+  if (!repo) return
+  const url = zreadBrief.value?.url || `https://zread.ai/${repo}`
+  void openExternal(url)
 }
 
 function openRepoLink(): void {
@@ -495,9 +602,25 @@ function openRepoLink(): void {
               <p class="wb-eyebrow">仓库详情</p>
               <h2 class="mt-1 break-all text-base font-semibold text-c-strong">{{ selectedRepo.repo }}</h2>
             </div>
-            <button type="button" class="atlas-icon-btn" title="在浏览器打开仓库" @click="openRepoLink">
-              <el-icon :size="13"><LinkIcon /></el-icon>
-            </button>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <button type="button" class="atlas-action" title="在 zread.ai 阅读完整解读" @click="openZread">
+                <span>zread</span>
+              </button>
+              <button
+                type="button"
+                class="atlas-action"
+                :class="isFav(selectedRepo.repo) ? 'is-fav' : ''"
+                :disabled="favBusy === selectedRepo.repo"
+                :title="isFav(selectedRepo.repo) ? '取消收藏' : '收藏这个仓库'"
+                @click="toggleFav"
+              >
+                <el-icon :size="12"><Star /></el-icon>
+                <span>{{ isFav(selectedRepo.repo) ? '已收藏' : '收藏' }}</span>
+              </button>
+              <button type="button" class="atlas-icon-btn" title="在浏览器打开 GitHub 仓库" @click="openRepoLink">
+                <el-icon :size="13"><LinkIcon /></el-icon>
+              </button>
+            </div>
           </div>
           <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
             <span class="atlas-badge" :style="{ color: topicColor(selectedRepo.topic) }">
@@ -524,6 +647,28 @@ function openRepoLink(): void {
             <section v-if="detail.description_zh" class="atlas-detail__section">
               <h3>中文解读</h3>
               <p class="whitespace-pre-wrap leading-relaxed text-c-secondary">{{ detail.description_zh }}</p>
+            </section>
+            <section v-if="zreadLoading || zreadBrief" class="atlas-detail__section atlas-brief">
+              <div class="atlas-brief__head">
+                <h3>Zread 速览</h3>
+                <button type="button" class="atlas-link-btn" @click="openZread">阅读全文 →</button>
+              </div>
+              <p v-if="zreadLoading" class="text-xs text-c-muted">正在读取 zread.ai 要点…</p>
+              <template v-else-if="zreadBrief">
+                <p v-if="zreadBrief.overview" class="leading-relaxed text-c-secondary">{{ zreadBrief.overview }}</p>
+                <div v-if="zreadBrief.highlights?.length" class="mt-3">
+                  <p class="atlas-mini-title">核心亮点</p>
+                  <ul class="atlas-points">
+                    <li v-for="(point, i) in zreadBrief.highlights" :key="`h-${i}`">{{ point }}</li>
+                  </ul>
+                </div>
+                <div v-if="zreadBrief.latest?.length" class="mt-3">
+                  <p class="atlas-mini-title">最新进展</p>
+                  <ul class="atlas-points">
+                    <li v-for="(point, i) in zreadBrief.latest" :key="`l-${i}`">{{ point }}</li>
+                  </ul>
+                </div>
+              </template>
             </section>
             <section v-if="detail.description" class="atlas-detail__section">
               <h3>原简介</h3>
@@ -736,6 +881,73 @@ function openRepoLink(): void {
   color: var(--c-secondary);
   font-size: 10px;
   line-height: 1;
+}
+
+.atlas-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 6px;
+  color: var(--c-secondary);
+  background: var(--c-surface-2);
+  font-size: 11px;
+  line-height: 1;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.atlas-action:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-strong);
+}
+
+.atlas-action.is-fav {
+  color: rgb(var(--ac-brand-400));
+}
+
+.atlas-action:disabled {
+  opacity: 0.6;
+}
+
+.atlas-brief__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.atlas-brief__head h3 {
+  margin-bottom: 8px;
+}
+
+.atlas-link-btn {
+  color: rgb(var(--ac-brand-400));
+  font-size: 10px;
+}
+
+.atlas-link-btn:hover {
+  text-decoration: underline;
+}
+
+.atlas-mini-title {
+  margin-bottom: 4px;
+  color: var(--c-placeholder);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.atlas-points {
+  margin: 0;
+  padding-left: 14px;
+  list-style: disc;
+}
+
+.atlas-points li {
+  margin-bottom: 3px;
+  color: var(--c-secondary);
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .atlas-badge--action {

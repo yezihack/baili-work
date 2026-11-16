@@ -851,6 +851,25 @@ export namespace app {
 		}
 	}
 	
+	
+	export class ZreadBrief {
+	    overview: string;
+	    highlights: string[];
+	    latest: string[];
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ZreadBrief(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.overview = source["overview"];
+	        this.highlights = source["highlights"];
+	        this.latest = source["latest"];
+	        this.url = source["url"];
+	    }
+	}
 
 }
 

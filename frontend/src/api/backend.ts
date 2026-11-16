@@ -18,6 +18,7 @@ import {
   GetTrendCalendar,
   GetTrendRepoDetail,
   GetTrendShiftMeta,
+  GetZreadBrief,
   ListListeningPorts,
   ListTrendRepos,
   LogMessage,
@@ -85,6 +86,7 @@ import type {
   TrendListResult,
   TrendMeta,
   TrendRepoDetail,
+  ZreadBrief,
 } from '@/types/trendshift'
 
 import type { PortSnapshot } from '@/types/ports'
@@ -208,6 +210,12 @@ export async function fetchTrendAtlas(): Promise<TrendAtlas> {
 export async function fetchTrendRepoDetail(repo: string): Promise<TrendRepoDetail> {
   const raw = await GetTrendRepoDetail(repo)
   return raw as unknown as TrendRepoDetail
+}
+
+/** 按需抓取 zread.ai 概览页的重点信息（失败时返回空内容，不外抛给界面） */
+export async function fetchZreadBrief(repo: string): Promise<ZreadBrief> {
+  const raw = await GetZreadBrief(repo)
+  return raw as unknown as ZreadBrief
 }
 
 /** 重新加载本地快照文件（对应采集脚本重新生成 JSON 之后） */

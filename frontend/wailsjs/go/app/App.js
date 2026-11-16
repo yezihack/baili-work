@@ -102,6 +102,10 @@ export function GetTrendShiftMeta() {
   return window['go']['app']['App']['GetTrendShiftMeta']();
 }
 
+export function GetZreadBrief(arg1) {
+  return window['go']['app']['App']['GetZreadBrief'](arg1);
+}
+
 export function KillGpuProcess(arg1) {
   return window['go']['app']['App']['KillGpuProcess'](arg1);
 }

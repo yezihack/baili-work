@@ -60,6 +60,8 @@ export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
+export function GetZreadBrief(arg1:string):Promise<app.ZreadBrief>;
+
 export function KillGpuProcess(arg1:number):Promise<gpu.KillResult>;
 
 export function ListFavorites():Promise<Array<favorites.Favorite>>;

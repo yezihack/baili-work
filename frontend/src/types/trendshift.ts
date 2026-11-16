@@ -143,6 +143,14 @@ export interface TrendRepoDetail {
   records: TrendRepoRecord[]
 }
 
+/** zread.ai 仓库概览页抽出的重点信息 */
+export interface ZreadBrief {
+  overview: string
+  highlights: string[]
+  latest: string[]
+  url: string
+}
+
 /** 仓库星图：一个主题分组 */
 export interface TrendAtlasTopic {
   key: string
