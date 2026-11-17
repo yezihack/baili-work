@@ -27,6 +27,8 @@ import type { TabItem } from '@/types/tab'
 import FavStamp from '@/components/workbench/FavStamp.vue'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
+import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'
+import { trendViewMode } from '@/utils/trend-view-mode'
 
 defineProps<{ tab?: TabItem }>()
 
@@ -268,6 +270,9 @@ onMounted(() => {
             {{ opt[1] }}
           </button>
         </span>
+
+        <span class="mx-0.5 h-4 w-px bg-c-border" aria-hidden="true" />
+        <TrendViewSwitch />
       </div>
     </header>
 
@@ -301,7 +306,8 @@ onMounted(() => {
         </p>
       </div>
 
-      <div v-else class="space-y-1.5">
+      <!-- 列表模式：细线行 -->
+      <div v-else-if="trendViewMode === 'list'" class="space-y-1.5">
         <article v-for="f in filtered" :key="f.repo" class="frow group relative">
           <span class="rail" aria-hidden="true" />
 
@@ -410,6 +416,107 @@ onMounted(() => {
           </div>
         </article>
       </div>
+
+      <!-- 卡片模式：一行多张、按容器宽度自动换行的流体网格 -->
+      <div v-else class="card-grid">
+        <article v-for="f in filtered" :key="f.repo" class="fcard group relative flex flex-col">
+          <span class="rail" aria-hidden="true" />
+
+          <!-- 头部：来源 + 仓库名 + 收藏星标 -->
+          <div class="px-3.5 pb-2 pt-3">
+            <div class="flex items-center gap-1.5">
+              <span class="source">{{ sourceLabel(f.source) }}</span>
+              <span v-if="f.language" class="lang">{{ f.language }}</span>
+              <span class="ml-auto stars font-mono text-[10.5px] text-c-placeholder">
+                <FavoriteStar :on="true" :size="11" tone="neutral" />
+                {{ fmt(f.stars) }}
+              </span>
+            </div>
+            <button type="button" class="repo mt-1.5" :title="f.repo_url" @click="onOpen(f)">
+              {{ f.repo }}
+            </button>
+            <CopyRepoButton
+              class="repocopy mt-1"
+              :url="f.repo_url || `https://github.com/${f.repo}`"
+            />
+          </div>
+
+          <!-- 简介 -->
+          <div class="min-h-[38px] px-3.5">
+            <p v-if="f.description_zh" class="desc">{{ f.description_zh }}</p>
+            <p v-else-if="f.description" class="desc desc-en">{{ f.description }}</p>
+          </div>
+
+          <!-- 解决了什么 -->
+          <div v-if="f.problem_solved_zh" class="problem mx-3.5">
+            <span class="problem-label">解决了什么</span>
+            <p class="problem-text">{{ f.problem_solved_zh }}</p>
+          </div>
+
+          <!-- 标签 + 收藏时间 -->
+          <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5">
+            <span v-for="tag in f.tags" :key="tag" class="tag">#{{ tag }}</span>
+            <span class="ml-auto font-mono text-[9.5px] text-c-placeholder">
+              {{ fmtDate(f.created_at) }}
+            </span>
+          </div>
+
+          <!-- 备注（收藏页核心信息） -->
+          <div class="note mx-3.5 mt-2">
+            <template v-if="editingRepo === f.repo">
+              <el-input
+                v-model="draftNote"
+                type="textarea"
+                :rows="2"
+                size="small"
+                placeholder="写点备注，比如为什么收藏、后续打算怎么用…"
+                maxlength="500"
+                show-word-limit
+              />
+              <div class="mt-1.5 flex items-center gap-1.5">
+                <button type="button" class="chip chip-on" :disabled="savingNote" @click="saveNote(f)">
+                  {{ savingNote ? '保存中…' : '保存' }}
+                </button>
+                <button type="button" class="chip" @click="cancelEdit">取消</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="flex items-baseline justify-between gap-2">
+                <span class="note-label">备注</span>
+                <button type="button" class="chip chip-ghost" @click="startEdit(f)">
+                  {{ f.note ? '编辑' : '添加' }}
+                </button>
+              </div>
+              <p class="note-text" :class="f.note ? '' : 'note-empty'">
+                {{ f.note || '还没有备注' }}
+              </p>
+            </template>
+          </div>
+
+          <!-- 底部操作：打开 + 移除，常显（卡片无 hover 整行抬升的暗示） -->
+          <div class="fcard-actions mt-auto flex items-center gap-1 px-3.5 pb-3 pt-2.5">
+            <button type="button" class="chip w-full" @click="onOpen(f)">
+              <el-icon class="mr-1"><Link /></el-icon>
+              打开
+            </button>
+            <el-popconfirm
+              title="确定移除这条收藏？"
+              confirm-button-text="移除"
+              cancel-button-text="取消"
+              @confirm="onRemove(f)"
+            >
+              <template #reference>
+                <button type="button" class="act act-danger" title="移除收藏">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 7 H19 M9.2 7 V5.4 H14.8 V7 M6.6 7 L7.4 19 H16.6 L17.4 7" />
+                    <path d="M10.5 10.6 V15.8 M13.5 10.6 V15.8" />
+                  </svg>
+                </button>
+              </template>
+            </el-popconfirm>
+          </div>
+        </article>
+      </div>
     </div>
   </div>
 </template>
@@ -445,6 +552,59 @@ onMounted(() => {
 
 .frow:hover .rail {
   height: calc(100% - 14px);
+}
+
+/* 卡片模式的流体网格：固定最小列宽、按容器宽度自动换行，无需断点 */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 288px), 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+
+.fcard {
+  border: 1px solid var(--c-border-soft);
+  border-radius: 10px;
+  background: var(--c-surface);
+  animation: fcard-in 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.fcard:hover {
+  border-color: var(--c-border);
+  background: var(--c-surface-2);
+  box-shadow: 0 4px 18px -10px rgb(0 0 0 / 0.35);
+}
+
+@keyframes fcard-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 卡片里复制按钮的唤醒规则（列表里由 .frow:hover 负责） */
+.fcard:hover .repocopy,
+.fcard:focus-within .repocopy {
+  opacity: 1;
+}
+
+.fcard-actions {
+  border-top: 1px solid var(--c-border-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fcard {
+    animation: none;
+  }
 }
 
 .repo {

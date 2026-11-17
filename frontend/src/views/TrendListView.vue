@@ -44,6 +44,9 @@ import {
 } from '@/types/trendshift'
 import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
 import TrendRow from '@/components/trend/TrendRow.vue'
+import TrendCard from '@/components/trend/TrendCard.vue'
+import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'
+import { trendViewMode } from '@/utils/trend-view-mode'
 import { burstPetals, petalOrigin } from '@/utils/petals'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
@@ -842,6 +845,9 @@ onUnmounted(() => {
             <span class="ml-1 h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400" />
           </template>
         </span>
+
+        <span class="mx-0.5 h-4 w-px bg-c-border" aria-hidden="true" />
+        <TrendViewSwitch />
       </div>
 
       <!-- 口径提示：一行淡字代替整块 el-alert，警告态才染琥珀 -->
@@ -934,8 +940,8 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- 榜单行：名次 / 简介 / 涨星读数带 + 操作 -->
-      <div v-else class="space-y-1.5">
+      <!-- 列表模式：名次 / 简介 / 涨星读数带 + 完整操作 -->
+      <div v-else-if="trendViewMode === 'list'" class="space-y-1.5">
         <TrendRow
           v-for="(item, i) in items"
           :key="`${item.repo}-${item.rank}`"
@@ -946,6 +952,20 @@ onUnmounted(() => {
           @open="onOpenRepo"
           @fav="toggleFav"
           @ai="onAIInterpret"
+        />
+      </div>
+
+      <!-- 卡片模式：一行多张、按容器宽度自动换行的流体网格；只保留精简信息 -->
+      <div v-else class="card-grid">
+        <TrendCard
+          v-for="(item, i) in items"
+          :key="`${item.repo}-${item.rank}`"
+          :item="item"
+          :index="i"
+          :max-gain="maxGain"
+          :fav="isFav(item.repo)"
+          @open="onOpenRepo"
+          @fav="toggleFav"
         />
       </div>
     </div>
@@ -1025,6 +1045,14 @@ onUnmounted(() => {
  * 榜单控制台的几个小件
  * 全部走主题令牌，明暗自动适配；不引入新的色值。
  * ------------------------------------------------------------------------- */
+
+/* 卡片模式的流体网格：固定最小列宽，容器有多宽就塞多少列，
+   不需要断点；min() 防止窗口极窄时列宽被撑破。 */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
+  gap: 10px;
+}
 
 /* 工具条按钮：比 el-button 更薄，用于排序方向 / 开关 / 轻量操作 */
 .tb {
