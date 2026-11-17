@@ -184,6 +184,40 @@ const BATCH_FAIL_ABORT = 3
 const updateDialog = ref(false)
 const updateResult = ref<UpdateResult | null>(null)
 
+// 采集成功后自动关闭：默认 3 秒，倒计时逐秒递减；失败时保持 0（不自动关闭）
+const AUTO_CLOSE_SECONDS = 3
+const updateCloseCountdown = ref(0)
+let updateCloseTimer: ReturnType<typeof setInterval> | null = null
+
+/** 清除自动关闭定时器与倒计时（手动关闭 / 重新更新 / 弹窗关闭动画结束 / 卸载时调用） */
+function resetAutoClose(): void {
+  if (updateCloseTimer) {
+    clearInterval(updateCloseTimer)
+    updateCloseTimer = null
+  }
+  updateCloseCountdown.value = 0
+}
+
+/** 采集成功弹窗：3 秒倒计时结束后自动关闭；弹窗已被用户关掉则直接返回 */
+function startAutoClose(): void {
+  if (!updateDialog.value) return
+  resetAutoClose()
+  updateCloseCountdown.value = AUTO_CLOSE_SECONDS
+  updateCloseTimer = setInterval(() => {
+    updateCloseCountdown.value -= 1
+    if (updateCloseCountdown.value <= 0) {
+      resetAutoClose()
+      updateDialog.value = false
+    }
+  }, 1000)
+}
+
+/** 手动关闭「更新数据」弹窗：同时停掉自动关闭倒计时 */
+function closeUpdateDialog(): void {
+  resetAutoClose()
+  updateDialog.value = false
+}
+
 // 筛选状态
 const keyword = ref('')
 const sortBy = ref('rank')
@@ -361,6 +395,7 @@ function onHotkey(e: KeyboardEvent): void {
 /** 「更新数据」：后端 Go 采集器抓取 trendshift.io 并写入本地数据库（期间展示实时日志进度） */
 async function onUpdate(): Promise<void> {
   updating.value = true
+  resetAutoClose()
   updateResult.value = null
   updateLogs.value = []
   updateElapsed.value = 0
@@ -377,6 +412,7 @@ async function onUpdate(): Promise<void> {
       await loadCalendar()
       await loadList()
       ElMessage.success('榜单数据已更新')
+      startAutoClose()
     } else {
       ElMessage.warning('更新未完全成功，详见弹窗')
     }
@@ -649,6 +685,7 @@ onUnmounted(() => {
     clearInterval(updateTimer)
     updateTimer = null
   }
+  resetAutoClose()
 })
 </script>
 
@@ -956,6 +993,7 @@ onUnmounted(() => {
       width="640px"
       align-center
       class="wb-dialog"
+      @closed="resetAutoClose"
     >
       <div v-if="updateResult">
         <el-alert
@@ -974,7 +1012,9 @@ onUnmounted(() => {
         </div>
       </div>
       <template #footer>
-        <el-button size="small" @click="updateDialog = false">关闭</el-button>
+        <el-button size="small" @click="closeUpdateDialog">
+          {{ updateCloseCountdown > 0 ? `关闭 (${updateCloseCountdown}s)` : '关闭' }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
