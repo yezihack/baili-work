@@ -223,15 +223,31 @@ wails generate module
 
 ---
 
-## 六、配置
+## 六、用户数据目录与配置
 
-复制 `configs/config.example.yaml` 为 `config.yaml` 放到项目根目录即可生效。查找顺序：
+所有可变数据统一放在当前用户主目录下的 `.bailiwork/`（Windows 为 `%USERPROFILE%\.bailiwork\`），**不写入安装目录**（Program Files 对普通用户只读）：
+
+```
+~/.bailiwork/
+├── workbench.db              # 工作台库：设置 / 密钥 / TODO / 收藏 / 榜单快照 / 中文解读
+├── config.yaml               # 本地配置（设置页保存写回这里）
+├── process-names.zh.json     # 进程中文名缓存
+├── .migration.json           # 旧数据迁移标记
+└── logs/                     # workbench.log / crash.log / startup.log
+```
+
+该目录由程序首次启动时自动创建；若检测到旧布局（源码根目录或旧安装目录的
+`data/workbench.db`、`config.yaml`、进程名缓存、`%LOCALAPPDATA%\workbench\logs`），
+会**自动复制一份**到新目录并写入迁移标记，旧文件原地保留不删除。NSIS 安装时也会预建目录，卸载时保留用户数据。
+
+配置加载顺序（后者覆盖前者）：
 
 1. 内置默认值
-2. `--config` 指定 → `./config.yaml` → `./configs/config.yaml` → `$HOME/.workbench/config.yaml`
+2. 配置文件：`--config` 显式指定，否则依次查找 `~/.bailiwork/config.yaml` → `./config.yaml` → `./configs/config.yaml`
 3. 环境变量（前缀 `WORKBENCH_`，层级用 `_` 连接，如 `WORKBENCH_APP_WIDTH=1600`）
 
-`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
+需要自定义位置时，复制 `configs/config.example.yaml` 为 `~/.bailiwork/config.yaml` 即可；
+也可用 `WORKBENCH_DB_SQLITEPATH` 覆盖数据库路径。`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
 
 ---
 
@@ -272,9 +288,9 @@ Go 侧 internal/trendshift（直读 SQLite）
 ```
 
 采集由应用内置的 Go 采集器（`internal/collector`）完成，抓取 trendshift.io 六个榜写入
-工作台库（`data/workbench.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
+工作台库（`~/.bailiwork/workbench.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
 SQLite 是榜单数据的**唯一真相源**，不再有 JSON 快照文件与独立的榜单引擎，应用启动即会对工作台库
-做只读校验。工作台库默认落在 `./data/workbench.db`，可通过 `config.yaml` 或环境变量覆盖
+做只读校验。工作台库默认落在 `~/.bailiwork/workbench.db`，可通过 `config.yaml` 或环境变量覆盖
 （详见 `configs/config.example.yaml`）。
 
 ### 列表字段
@@ -308,7 +324,7 @@ trendshift:
   # 自动采集间隔（分钟）。>0 时后台按此间隔抓取榜单；默认 0 关闭，需手动「更新数据」。
   autoRefreshMinutes: 0
 db:
-  # 工作台库（配置/密钥/日记本/TODO/收藏/榜单快照/中文解读），留空用 ./data/workbench.db
+  # 工作台库（配置/密钥/日记本/TODO/收藏/榜单快照/中文解读），留空用 ~/.bailiwork/workbench.db
   sqlitePath: ""
 ```
 
@@ -329,10 +345,11 @@ db:
 
 ## 九、已知约束（续）
 
-- 所有数据统一放在 `./data` 目录的**工作台库** `data/workbench.db`（单个 SQLite 文件）：
+- 所有数据统一放在用户目录 `~/.bailiwork/` 下的**工作台库** `workbench.db`（单个 SQLite 文件）：
   业务数据（AI 设置/密钥、日记本、TODO、收藏）与榜单数据（快照、仓库画像、中文解读）
-  共用同一个库与同一条连接。首次启动会自动合并旧版散落在根目录的 `workbench*.db`，
-  旧文件原地保留作为备份。
+  共用同一个库与同一条连接。首次启动会把旧 cwd 下的 `data/workbench.db`、`config.yaml`、
+  进程名缓存与旧日志自动迁移到用户目录，并合并旧版散落在根目录的 `workbench*.db`，
+  旧文件均原地保留作为备份。
 - 榜单数据没有 JSON 兜底快照：工作台库不可写或表结构初始化失败时，榜单功能不可用，
   界面显示空状态并给出提示，但不会阻断应用启动。历史上下文需要连续采集多天才有意义。
 - 旧版 `data/trendshift.duckdb` 仅保留作冷备份，应用不再读取；迁移方式见

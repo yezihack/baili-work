@@ -84,6 +84,13 @@ Section
 
     !insertmacro wails.webview2runtime
 
+    # Pre-create the per-user data directory so first launch can write immediately.
+    # All mutable data (database/config/cache/logs) lives here, never in $INSTDIR.
+    # The app also creates it via Go on startup, so a mismatch here (elevated
+    # installer $PROFILE vs. real user) is self-healing and never fatal.
+    CreateDirectory "$PROFILE\.bailiwork"
+    CreateDirectory "$PROFILE\.bailiwork\logs"
+
     SetOutPath $INSTDIR
 
     !insertmacro wails.files

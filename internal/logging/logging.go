@@ -5,11 +5,13 @@
 // 均为无效句柄，控制台日志会全部丢失。一旦启动阶段出错，用户看到的现象就是
 // 「双击没反应」——没有任何窗口、没有任何报错、没有任何线索。
 //
-// 因此本包把日志默认同时写入用户目录下的固定文件，控制台输出降级为「附加副本」。
+// 因此本包把日志默认同时写入用户数据目录下的固定文件，控制台输出降级为「附加副本」。
 // 排查启动类问题的入口固定为：
 //
-//	%LOCALAPPDATA%\workbench\logs\workbench.log   —— 常规日志
-//	%LOCALAPPDATA%\workbench\logs\crash.log       —— 启动阶段致命错误
+//	~/.bailiwork/logs/workbench.log   —— 常规日志
+//	~/.bailiwork/logs/crash.log       —— 启动阶段致命错误
+//
+// （Windows 下 ~ 为 %USERPROFILE%，即 %USERPROFILE%\.bailiwork\logs）。
 package logging
 
 import (
@@ -24,33 +26,24 @@ import (
 	"github.com/rs/zerolog"
 
 	"workbench/internal/config"
+	"workbench/internal/userdir"
 )
 
 // Logger 别名，方便上层引用。
 type Logger = zerolog.Logger
 
 const (
-	logDirName  = "workbench"
 	logFileName = "workbench.log"
 	crashName   = "crash.log"
 	startupName = "startup.log"
 )
 
-// DefaultLogDir 返回默认日志目录。
+// DefaultLogDir 返回默认日志目录：~/.bailiwork/logs。
 //
-// Windows 优先用 %LOCALAPPDATA%：该目录对当前用户始终可写，
-// 且不会污染程序所在目录（构建产物目录可能只读，或被 clean 清空）。
+// 该目录对当前用户始终可写，且与数据库、配置同处一个用户目录，
+// 不污染程序所在目录（安装目录通常只读，构建目录可能被 clean 清空）。
 func DefaultLogDir() string {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		if dir, err := os.UserConfigDir(); err == nil {
-			base = dir
-		}
-	}
-	if base == "" {
-		base = os.TempDir()
-	}
-	return filepath.Join(base, logDirName, "logs")
+	return userdir.LogDir()
 }
 
 // DefaultLogFile 返回默认日志文件路径。

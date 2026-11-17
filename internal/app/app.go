@@ -122,7 +122,7 @@ func New(
 		fav:   favSvc,
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
-	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath, a.aiClient, a.aiTimeout)
+	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)
 	return a
 }
 

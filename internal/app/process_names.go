@@ -6,7 +6,7 @@ package app
 //   - 内置字典命中即返回，覆盖绝大多数系统进程与常用软件，零延迟、不消耗 AI 额度；
 //   - 查不到的交给后台 goroutine 串行批量问 AI，一次最多 10 个文件名，
 //     避免 100+ 个未知进程各发一次请求把本地模型 / 云端额度打爆；
-//   - 结果落 ./data/process-names.zh.json，重启后直接复用；
+//   - 结果落 ~/.bailiwork/process-names.zh.json，重启后直接复用；
 //   - AI 未启用 / 没配 Key：完全不发请求、名称留空（用户明确要求「没有则空白」）；
 //   - AI 请求失败（含本地推理模型正文为空）给这批 key 记 15 分钟冷却，
 //     防止 2 秒一次的快照轮询反复触发超时请求；用户改完配置可点「补全名称」立即重试。
@@ -27,11 +27,14 @@ import (
 
 	"workbench/internal/ai"
 	"workbench/internal/processes"
+	"workbench/internal/userdir"
 )
 
+// DefaultProcessNamesCachePath 进程名缓存路径，落在用户数据目录 ~/.bailiwork。
+// 用变量而非常量：路径依赖运行时用户主目录，安装版不能写 cwd。
+var DefaultProcessNamesCachePath = func() string { return userdir.ProcessNamesPath() }
+
 const (
-	// DefaultProcessNamesCachePath 相对 cwd；与项目其余数据文件统一放 ./data/。
-	DefaultProcessNamesCachePath = "./data/process-names.zh.json"
 	// processNameBatchSize 单次 AI 请求携带的最大文件名数量。
 	processNameBatchSize = 10
 	// processNameQueueLimit 待补队列上限，防止异常情况下无限堆积。

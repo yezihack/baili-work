@@ -32,8 +32,9 @@ import (
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/tray"
-	"workbench/internal/trendstore"
 	"workbench/internal/trendshift"
+	"workbench/internal/trendstore"
+	"workbench/internal/userdir"
 	"workbench/internal/version"
 	"workbench/internal/web"
 )
@@ -89,7 +90,7 @@ func newRootCmd() *cobra.Command {
 		},
 	}
 
-	cmd.PersistentFlags().StringVarP(&f.configPath, "config", "c", "", "配置文件路径（默认依次查找 ./config.yaml、./configs/config.yaml）")
+	cmd.PersistentFlags().StringVarP(&f.configPath, "config", "c", "", "配置文件路径（默认依次查找 ~/.bailiwork/config.yaml、./config.yaml、./configs/config.yaml）")
 	cmd.PersistentFlags().BoolVar(&f.debug, "debug", false, "开启调试模式（日志级别降为 debug）")
 
 	cmd.AddCommand(newVersionCmd())
@@ -112,6 +113,11 @@ func newVersionCmd() *cobra.Command {
 
 // run 完成依赖装配并启动 Wails 应用。
 func run(_ context.Context, f *flags) error {
+	// 首次启动先把旧 cwd / 旧日志目录的数据文件搬到 ~/.bailiwork。
+	// 必须早于 config.Load：这样加载到的配置与随后打开的库都是新目录里的副本。
+	// 迁移内部「目标已存在即跳过」，重复启动无副作用；失败只记日志不阻断启动。
+	migReport := userdir.MigrateLegacy()
+
 	cfg, err := config.Load(f.configPath)
 	if err != nil {
 		return err
@@ -125,6 +131,14 @@ func run(_ context.Context, f *flags) error {
 		return err
 	}
 	defer closeLog()
+
+	// 记录旧数据迁移结果：复制了哪些、跳过了哪些、哪些失败。
+	if len(migReport.Copied) > 0 {
+		logger.Info().Strs("files", migReport.Copied).Msg("旧数据已迁移到用户数据目录")
+	}
+	if len(migReport.Errors) > 0 {
+		logger.Warn().Strs("errors", migReport.Errors).Msg("旧数据迁移存在失败项")
+	}
 
 	navSvc, err := navigation.New(navigation.DefaultTree())
 	if err != nil {

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"workbench/internal/userdir"
 )
 
 // TestSavePreservesDBSection 验证 Save() 不会抹掉 db 段。
@@ -73,14 +75,18 @@ func TestLoadIgnoresRemovedPythonKeys(t *testing.T) {
 	}
 }
 
-// TestDefaultDBPathsUnderDataDir 锁定「所有数据库文件统一放在 ./data」的约定，
-// 防止以后改默认路径时又把库文件散回项目根目录。
-func TestDefaultDBPathsUnderDataDir(t *testing.T) {
-	if !strings.HasPrefix(filepath.ToSlash(DefaultSQLiteDBPath), "./data/") {
-		t.Errorf("默认库路径应落在 ./data/ 下，实际 %q", DefaultSQLiteDBPath)
+// TestDefaultDBPathUnderUserDir 锁定「默认库落在用户数据目录」的约定，
+// 防止以后改回 cwd 相对路径，导致安装包运行时把数据写进只读的安装目录。
+func TestDefaultDBPathUnderUserDir(t *testing.T) {
+	want := userdir.DBPath()
+	if got := DefaultSQLiteDBPath(); got != want {
+		t.Errorf("默认库路径期望 %q，实际 %q", want, got)
+	}
+	if !filepath.IsAbs(DefaultSQLiteDBPath()) {
+		t.Errorf("默认库路径必须是绝对路径，实际 %q", DefaultSQLiteDBPath())
 	}
 	c := Default()
-	if got := c.ResolveSQLitePath(); got != DefaultSQLiteDBPath {
-		t.Errorf("留空时 SQLite 路径应回退到 %q，实际 %q", DefaultSQLiteDBPath, got)
+	if got := c.ResolveSQLitePath(); got != want {
+		t.Errorf("留空时 SQLite 路径应回退到 %q，实际 %q", want, got)
 	}
 }
