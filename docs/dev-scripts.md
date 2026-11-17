@@ -122,7 +122,7 @@ work-platform/
 │   └── workbench.db         # 工作台库（业务数据 + 榜单数据，单文件）
 ├── build/
 │   └── bin/                 # 构建产物
-│       └── Baili-work.exe
+│       └── bailiwork.exe
 ├── dev.cmd                  # 开发脚本（CMD 入口）
 ├── dev.ps1                  # 开发脚本（PowerShell）
 └── build.cmd                # 构建脚本（快捷方式）
@@ -156,7 +156,7 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.x.x
 **解决**：
 - 查看日志 `%LOCALAPPDATA%\workbench\logs\workbench.log` 与 `crash.log`
 - 确认 WebView2 Runtime 已安装
-- 用 `Baili-work.exe version` 验证 exe 本身可执行
+- 用 `bailiwork.exe version` 验证 exe 本身可执行
 
 ### 4. 配置文件不生效
 **问题**：修改配置后没有变化

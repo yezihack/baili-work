@@ -6,7 +6,7 @@ package processes
 //   - Wails 的界面渲染跑在 msedgewebview2.exe 子进程里，只统计主进程 PID 会得到
 //     「显存 0、CPU 很低」的假读数，所以口径定为整棵进程树；
 //   - 快照按映像名聚合成软件行，同一棵树里的进程会散落在不同的 AppRow
-//     （Baili-work 与 msedgewebview2），因此先把明细摊平，再按 ParentPID 建邻接表；
+//     （bailiwork 与 msedgewebview2），因此先把明细摊平，再按 ParentPID 建邻接表；
 //   - 纯函数，不碰系统 API：仪表盘只读快照，便于单测与降级。
 
 // TreeUsage 一棵进程树的合并占用。

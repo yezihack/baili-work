@@ -1,4 +1,4 @@
-# WorkBuddy 工作台 —— 常用构建任务
+# 百里觅码工作台 —— 常用构建任务
 #
 # 依赖：Go 1.25+（wails v2.16 要求）、Node.js 18+、Wails CLI v2.16（需与 go.mod 版本一致）
 #   go install github.com/wailsapp/wails/v2/cmd/wails@latest
@@ -7,7 +7,7 @@
 #   - 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可。
 #   - 榜单 / 中文解读数据全部存放在工作台库 data/workbench.db。
 
-APP_NAME := Baili-work
+APP_NAME := bailiwork
 BUILD_DIR := build/bin
 
 .DEFAULT_GOAL := help

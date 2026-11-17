@@ -74,7 +74,7 @@ const PREVIEW_NAMES: Record<string, { zh: string; en: string }> = {
   'msedge.exe': { zh: '微软 Edge 浏览器', en: 'Microsoft Edge' },
   'code.exe': { zh: 'VS Code 编辑器', en: 'Visual Studio Code' },
   'llama.exe': { zh: 'llama.cpp 本地推理服务', en: 'llama.cpp Server' },
-  'workbench.exe': { zh: 'WorkBuddy 工作台', en: 'Workbench' },
+  'workbench.exe': { zh: '百里觅码工作台', en: 'Bailiwork' },
   'chrome.exe': { zh: '谷歌浏览器', en: 'Google Chrome' },
   'dwm.exe': { zh: '桌面窗口管理器', en: 'Desktop Window Manager' },
   'wechat.exe': { zh: '微信', en: 'WeChat' },

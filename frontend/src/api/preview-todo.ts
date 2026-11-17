@@ -70,7 +70,7 @@ function forceStatus(id: number, status: TodoStatus): void {
 
 let seq = 1000
 let tasks: TodoTask[] = [
-  mk(1, 0, '完成 WorkBuddy TODO 模块', true, 6, 1, 0, 3),
+  mk(1, 0, '完成工作台 TODO 模块', true, 6, 1, 0, 3),
   // 两条已完成任务带截止日期：一条按时、一条逾期，预览里守约率才有样本
   mk(11, 1, '设计数据模型与 API', true, 6, 2, at(-1, 18), 3),
   mk(12, 1, '实现后端 service（SQLite）', true, 5, 1.5, at(-3, 18), 3),

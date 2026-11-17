@@ -173,7 +173,7 @@ export const PREVIEW_APP_INFO: AppInfo = {
   osVersion: 'Windows 11 专业版 24H2 (26100.2314)',
   arch: 'amd64',
   debug: true,
-  executablePath: 'C:\\workbench\\build\\bin\\Baili-work.exe',
+  executablePath: 'C:\\workbench\\build\\bin\\bailiwork.exe',
   databasePath: 'C:\\workbench\\data\\workbench.db',
   logPath: 'C:\\Users\\demo\\AppData\\Local\\workbench\\logs\\workbench.log',
   configPath: 'C:\\workbench\\configs\\config.yaml',

@@ -65,7 +65,7 @@ func (a *App) GetZreadBrief(repo string) (ZreadBrief, error) {
 	if err != nil {
 		return ZreadBrief{}, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Baili-work/1.0)")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; bailiwork/1.0)")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9,zh-CN;q=0.8")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

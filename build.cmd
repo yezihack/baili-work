@@ -4,7 +4,7 @@ REM Delegates to dev.cmd / dev.ps1 (pure-Go build, no CGO / DuckDB dependency).
 REM
 REM Usage:
 REM   build.cmd         build only
-REM   build.cmd run     build, then run Baili-work.exe
+REM   build.cmd run     build, then run bailiwork.exe
 REM   build.cmd nsis    build and produce NSIS installer (needs makensis)
 
 setlocal

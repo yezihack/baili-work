@@ -29,12 +29,14 @@ const info = ref<AppInfo | null>(null)
 const loading = ref(true)
 
 /**
- * 延伸链接（官网 / 更新日志 / 问题反馈）。
+ * 延伸链接（源码仓库 / 问题反馈）。
  *
- * 地址尚未确定，先留空：数组为空时整组按钮不渲染，不出现点不动的死链。
- * 后续补上 { label, url } 即自动出现，无需改模板。
+ * 统一走系统浏览器打开，不依赖应用内嵌窗口；数组为空时整组按钮不渲染。
  */
-const LINKS: { label: string; url: string }[] = []
+const LINKS: { label: string; url: string }[] = [
+  { label: 'GitHub 仓库', url: 'https://github.com/yezihack/baili-work' },
+  { label: '问题反馈', url: 'https://github.com/yezihack/baili-work/issues' },
+]
 
 /** 主要开源依赖与许可，按「运行时 → 桌面框架 → 界面 → 数据」排列。 */
 const COMPONENTS: { name: string; license: string }[] = [
@@ -320,7 +322,15 @@ function openLink(url: string): void {
 
         <footer class="pb-2 text-center text-[11px] leading-relaxed text-c-muted">
           <p>{{ appTitle }} · v{{ version }} · 构建 {{ commitText }}</p>
-          <p class="mt-0.5">© 2026 百里觅码 · 保留所有权利</p>
+          <p class="mt-0.5">
+            © 2026 yezihack · 本项目以
+            <a
+              href="https://opensource.org/license/mit"
+              class="underline decoration-c-border hover:text-c-text"
+              @click.prevent="openLink('https://opensource.org/license/mit')"
+            >MIT</a>
+            许可开源
+          </p>
         </footer>
       </div>
     </div>

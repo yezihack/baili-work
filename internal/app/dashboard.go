@@ -27,8 +27,8 @@ import (
 const bytesPerMB = 1024 * 1024
 
 // SelfProcessName 工作台自身进程的展示名，与构建产物保持一致
-// （wails.json 的 outputfilename：Baili-work.exe → Baili-work）。
-const SelfProcessName = "Baili-work"
+// （wails.json 的 outputfilename：bailiwork.exe → bailiwork）。
+const SelfProcessName = "bailiwork"
 
 // Dashboard 仪表盘一次拉取的全部数据。
 type Dashboard struct {
@@ -200,7 +200,7 @@ type DashboardResources struct {
 	VramPercent         float64 `json:"vramPercent"`
 }
 
-// DashboardSelf 工作台自身（Baili-work）及其 WebView2 子进程树的实时占用。
+// DashboardSelf 工作台自身（bailiwork）及其 WebView2 子进程树的实时占用。
 //
 // 口径说明：
 //   - 进程级指标（CPU / 工作集 / 私有字节 / 显存 / 线程）是整棵进程树之和，

@@ -141,7 +141,7 @@ export function previewDashboard(): Dashboard {
       ranges: [n('熟知端口 <1024', 6), n('注册端口 1024–49151', 14), n('动态端口 ≥49152', 26)],
       families: [n('IPv4', 31), n('IPv6', 15)],
       scopes: [n('仅本机', 24), n('局域网', 11), n('公网暴露', 8), n('受限', 3)],
-      topProcesses: [n('llama.exe', 6), n('node.exe', 5), n('Baili-work.exe', 4), n('chrome.exe', 4), n('postgres.exe', 3), n('redis-server.exe', 2), n('python.exe', 2), n('其它', 6)],
+      topProcesses: [n('llama.exe', 6), n('node.exe', 5), n('bailiwork.exe', 4), n('chrome.exe', 4), n('postgres.exe', 3), n('redis-server.exe', 2), n('python.exe', 2), n('其它', 6)],
     },
     gpu: {
       available: true,
@@ -164,7 +164,7 @@ export function previewDashboard(): Dashboard {
       windowSec: 60,
       sampledAt: new Date(last.time).toLocaleString('zh-CN', { hour12: false }),
       history,
-      processes: [n('llama.exe', 4120), n('Baili-work.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
+      processes: [n('llama.exe', 4120), n('bailiwork.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
     },
     // 与「进程资源」页顶部汇总卡同口径的样例值（CPU 10.1% / 14.74 GB / 1.85 GB）
     resources: {
@@ -188,7 +188,7 @@ export function previewDashboard(): Dashboard {
     self: {
       available: true,
       message: '',
-      name: 'Baili-work',
+      name: 'bailiwork',
       pid: 12840,
       processCount: 6,
       threadCount: 88,

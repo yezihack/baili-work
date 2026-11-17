@@ -176,7 +176,7 @@ export interface DashboardResources {
 }
 
 /**
- * 工作台自身（Baili-work）及其 WebView2 子进程树的实时占用。
+ * 工作台自身（bailiwork）及其 WebView2 子进程树的实时占用。
  *
  * 进程级指标是整棵进程树之和——Wails 的界面渲染跑在 msedgewebview2.exe
  * 子进程里，只算主进程会得到「显存 0」这类假读数；goroutines / heapAllocMB /
@@ -186,7 +186,7 @@ export interface DashboardResources {
 export interface DashboardSelf {
   available: boolean
   message: string
-  /** 进程展示名，与构建产物同名（Baili-work） */
+  /** 进程展示名，与构建产物同名（bailiwork） */
   name: string
   pid: number
   /** 树内进程数（含根进程与 WebView2 子进程） */

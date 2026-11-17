@@ -667,7 +667,7 @@ const vramReady = computed(
 const EMPTY_SELF: DashboardSelf = {
   available: false,
   message: '',
-  name: 'Baili-work',
+  name: 'bailiwork',
   pid: 0,
   processCount: 0,
   threadCount: 0,

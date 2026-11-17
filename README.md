@@ -1,6 +1,6 @@
-# WorkBuddy 工作台
+# 百里觅码工作台（Bailiwork）
 
-基于 **Go + Wails v2 + Vue3** 的桌面工作台骨架。
+基于 **Go + Wails v2 + Vue3** 的本地优先桌面工作台：GitHub 榜单洞察、任务与专注计时、进程 / 端口 / GPU 监控集于一处，所有数据仅存本机。
 
 本阶段只交付「可运行的基础框架」：启动后即是完整的后台界面骨架——左侧两级树形导航、右侧多选项卡内容区，选项卡具备浏览器式行为（单独关闭、右键批量关闭、拖拽排序）。框架本身不含业务功能，业务模块在此基础上叠加。
 
@@ -17,7 +17,7 @@
 | 配置 | `spf13/viper`（YAML + 环境变量覆盖） |
 | 日志 | `rs/zerolog`（console / json 双格式） |
 | 工具库 | `samber/lo` |
-| JSON 解析 | `bytedance/sonic`（SIMD 加速，用于榜单快照） |
+| 数据库 | `modernc.org/sqlite`（纯 Go，无 CGO） |
 | 前端框架 | Vue 3（`<script setup lang="ts">`） |
 | UI 组件 | Element Plus |
 | 状态管理 | Pinia |
@@ -29,7 +29,7 @@
 ## 二、目录结构
 
 ```
-workbench/
+baili-work/
 ├── main.go                     # Wails 构建入口（薄封装，见文末「已知约束」）
 ├── wails.json                  # Wails 工程配置
 ├── cmd/
@@ -81,16 +81,15 @@ workbench/
 ### 开发模式（热重载）
 
 ```bash
-cd workbench
+# 在项目根目录（baili-work/）下执行
 wails dev
 ```
 
 ### 构建正式程序
 
 ```bash
-cd workbench
 wails build
-# 产物：build/bin/Baili-work.exe
+# 产物：build/bin/bailiwork.exe
 ```
 
 ### 单独构建前端（产物输出到 internal/web/dist）
@@ -108,10 +107,10 @@ npm run dev        # 浏览器预览（未连接 Go 后端时会启用降级数�
 ### 命令行参数
 
 ```bash
-workbench --help                 # 查看命令
-workbench --config ./my.yaml     # 指定配置文件
-workbench --debug                # 调试模式（日志级别降为 debug）
-workbench version                # 打印版本信息
+bailiwork --help                 # 查看命令
+bailiwork --config ./my.yaml     # 指定配置文件
+bailiwork --debug                # 调试模式（日志级别降为 debug）
+bailiwork version                # 打印版本信息
 ```
 
 ---
