@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 
 	"github.com/getlantern/systray"
+
+	"workbench/internal/winui"
 )
 
 //go:embed assets/icon.ico
@@ -42,6 +44,17 @@ func Start(onShow, onQuit func()) {
 	trayMu.Unlock()
 
 	go systray.Run(onReady, func() {})
+
+	// 让托盘图标左键/双击直接显示主窗口。getlantern/systray 默认把左键也当成
+	// 「弹菜单」，双击只会开了又关，用户会以为点击没反应；右键菜单保持原样。
+	go winui.InstallTrayClickHandler(func() {
+		trayMu.Lock()
+		fn := onShowFn
+		trayMu.Unlock()
+		if fn != nil {
+			fn()
+		}
+	})
 }
 
 func onReady() {

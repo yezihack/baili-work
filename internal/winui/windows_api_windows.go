@@ -11,6 +11,7 @@ package winui
 import (
 	"errors"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -26,6 +27,9 @@ var (
 	procShowWindow               = modUser32.NewProc("ShowWindow")
 	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
 	procBringWindowToTop         = modUser32.NewProc("BringWindowToTop")
+	procSetWindowLongPtrW        = modUser32.NewProc("SetWindowLongPtrW")
+	procCallWindowProcW          = modUser32.NewProc("CallWindowProcW")
+	procDefWindowProc            = modUser32.NewProc("DefWindowProcW")
 
 	procCoInitializeEx   = modOle32.NewProc("CoInitializeEx")
 	procCoUninitialize   = modOle32.NewProc("CoUninitialize")
@@ -108,6 +112,101 @@ func ActivateExistingWindow() bool {
 	procBringWindowToTop.Call(enumResult)
 	procSetForegroundWindow.Call(enumResult)
 	return true
+}
+
+// ---------------------------------------------------------------------------
+// 托盘图标左键/双击唤醒主窗口
+// ---------------------------------------------------------------------------
+//
+// 背景：getlantern/systray v1.2.2 把托盘图标的 WM_LBUTTONUP 和 WM_RBUTTONUP
+// 都当成「弹出菜单」。于是用户左键或双击托盘图标时只会看到一个菜单（双击甚至
+// 会开了又立刻关），非常反直觉——多数 Windows 应用的托盘图标左键/双击应当直接
+// 显示主窗口，右键才是菜单。
+//
+// 该库没有提供点击回调，这里用「子类化」绕过：给它创建的 SystrayClass 隐藏窗口
+// 替换窗口过程，拦下左键消息转成「显示主窗口」，其余消息原样交给原过程，
+// 右键菜单因此保持不变。
+
+const (
+	gwlpWndProc     = ^uintptr(3) // GWLP_WNDPROC = -4（64 位补码）
+	wmButtonUpLeft  = 0x0202      // WM_LBUTTONUP
+	wmButtonDblLeft = 0x0203      // WM_LBUTTONDBLCLK
+	systrayWndClass = "SystrayClass"
+
+	// wmSystrayCallback 是 getlantern/systray 注册的托盘回调消息（WM_USER+1）。
+	// 关键：托盘图标的鼠标事件不是直接以 WM_LBUTTONUP 发给窗口，而是统一以
+	// 这条回调消息投递，真正的键码放在 lParam 里。因此必须按 msg==该值 &&
+	// lParam==左键 来识别，不能直接匹配 msg。
+	wmSystrayCallback = 0x0401
+)
+
+var (
+	trayClickFn    func()
+	trayOldProc    uintptr
+	traySystrayHwd uintptr // 找到的 SystrayClass 窗口句柄
+
+	// systrayHwndEnum 在「当前进程」内查找 SystrayClass 隐藏窗口。
+	// 单独用一个结果变量，避免与 FindMainWindow/ActivateExistingWindow 共用的
+	// enumResult 产生并发写。
+	systrayHwndEnum = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		var pid uint32
+		procGetWindowThreadProcessId.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if pid != windows.GetCurrentProcessId() {
+			return 1
+		}
+		var cls [128]uint16
+		procGetClassNameW.Call(hwnd, uintptr(unsafe.Pointer(&cls[0])), uintptr(len(cls)))
+		if windows.UTF16ToString(cls[:]) != systrayWndClass {
+			return 1
+		}
+		traySystrayHwd = hwnd
+		return 0
+	})
+
+	// traySubclassProc 替换后的窗口过程。回调运行在 systray 自己的消息线程上，
+	// 这里必须自带 recover：Go 回调里 panic 会直接穿透到外部栈导致进程崩溃。
+	traySubclassProc = syscall.NewCallback(func(hwnd, msg, wparam, lparam uintptr) uintptr {
+		defer func() { _ = recover() }()
+		if msg == wmSystrayCallback && (lparam == wmButtonUpLeft || lparam == wmButtonDblLeft) {
+			if fn := trayClickFn; fn != nil {
+				fn()
+			}
+			return 0 // 吞掉左键/双击，阻止 systray 弹菜单
+		}
+		if trayOldProc != 0 {
+			r, _, _ := procCallWindowProcW.Call(trayOldProc, hwnd, msg, wparam, lparam)
+			return r
+		}
+		r, _, _ := procDefWindowProc.Call(hwnd, msg, wparam, lparam)
+		return r
+	})
+)
+
+// InstallTrayClickHandler 安装托盘左键/双击回调（onClick 通常用于显示主窗口）。
+//
+// systray.Run 在独立 goroutine 里异步创建窗口，因此这里轮询等待窗口出现
+// （最多约 10 秒）。返回是否成功子类化；失败时托盘仍可用（只是左键仍弹菜单）。
+// 必须在 systray 初始化后调用，可在任意 goroutine 中调用。
+func InstallTrayClickHandler(onClick func()) bool {
+	trayClickFn = onClick
+	for i := 0; i < 50; i++ {
+		traySystrayHwd = 0
+		procEnumWindows.Call(systrayHwndEnum, 0)
+		if traySystrayHwd != 0 {
+			old, _, callErr := procSetWindowLongPtrW.Call(
+				traySystrayHwd, gwlpWndProc, traySubclassProc)
+			if old == 0 {
+				// 某些情况下返回 0 是合法旧值，但配合 callErr 判断失败
+				if callErr != nil {
+					return false
+				}
+			}
+			trayOldProc = old
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
 }
 
 // coInitialize 在当前 OS 线程初始化 COM，返回是否需要配对 CoUninitialize。
