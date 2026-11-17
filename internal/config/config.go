@@ -187,15 +187,24 @@ var DefaultSQLiteDBPath = func() string { return userdir.DBPath() }
 // ResolveSQLitePath 返回配置库（SQLite）文件的实际路径。
 //
 // viper 在 Load 阶段已将配置文件与环境变量（WORKBENCH_DB_SQLITEPATH）按
-// 「环境变量 > 配置文件 > 默认值」合并进结构体字段，因此本方法只需在字段为空时
-// 回退到内置默认路径（~/.bailiwork/workbench.db）。
+// 「环境变量 > 配置文件 > 默认值」合并进结构体字段。
+//
+// 关键约束：相对路径一律忽略并回退到用户数据目录的默认路径。原因见 commit
+// 10e05d1 之后的实际事故：迁移逻辑把旧 config.yaml 中的 `./data/workbench.db`
+// 原样搬进 ~/.bailiwork，ResolveSQLitePath 若照单全收，相对路径会以「双击 exe
+// 时的工作目录」为基准解析，于是便携包目录里凭空多出一个 data/ 空库——用户既
+// 丢了榜单数据（真库在 ~/.bailiwork），又误以为程序没按约定存到用户目录。
+// 本程序是 GUI 桌面应用，cwd 不可控（安装目录 / 下载目录 / 快捷方式起始位置
+// 都可能），因此只接受绝对路径；相对路径视为旧布局残留，统一回退到
+// ~/.bailiwork/workbench.db。
 func (c *Config) ResolveSQLitePath() string {
 	return resolveDBPath(c.DB.SQLitePath, DefaultSQLiteDBPath())
 }
 
-// resolveDBPath 在字段为空时回退到内置默认路径，否则原样返回。
+// resolveDBPath 只接受绝对路径；空值或相对路径都回退到内置默认路径
+// （~/.bailiwork/workbench.db），杜绝相对路径以 cwd 为基准解析。
 func resolveDBPath(v, def string) string {
-	if v != "" {
+	if v != "" && filepath.IsAbs(v) {
 		return v
 	}
 	return def

@@ -18,6 +18,9 @@ func (t *Taskbar) ClearBadge()      {}
 
 func FindMainWindow() (uintptr, error) { return 0, ErrUnsupported }
 
+// ActivateExistingWindow 在非 Windows 平台无意义（单实例保护仅 Windows 启用）。
+func ActivateExistingWindow() bool { return false }
+
 // 非 Windows 平台的 no-op：保持与 windows 实现一致的签名。
 func SetWindowThemeMode(dark bool) error { return nil }
 func SystemPrefersDark() bool            { return false }

@@ -29,6 +29,7 @@ import (
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/processes"
+	"workbench/internal/singleinstance"
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/tray"
@@ -113,6 +114,23 @@ func newVersionCmd() *cobra.Command {
 
 // run 完成依赖装配并启动 Wails 应用。
 func run(_ context.Context, f *flags) error {
+	// 单实例保护：点 X 会隐藏到托盘而非退出，用户很容易忘记程序仍在后台，
+	// 于是反复双击 exe。多个实例同开一个 workbench.db 会争抢 SQLite 写锁
+	// （实测日志出现 SQLITE_BUSY），新窗口初始化被拖慢，表现为「双击没反应」。
+	// 这里在碰任何数据文件之前先检测：若已有实例，唤醒它的窗口并立即返回，
+	// 本进程不加载配置、不迁移数据、不启动托盘，干净退出。
+	// guard 持有命名 Mutex 直到本进程结束（defer Close 仅为显式释放）。
+	guard, isFirst, siErr := singleinstance.Acquire()
+	if siErr != nil {
+		// 系统级失败应降级为「允许多开」，绝不能因此阻断启动。
+		fmt.Fprintf(os.Stderr, "单实例检测不可用，已跳过: %v\n", siErr)
+	} else if !isFirst {
+		return nil // 已有实例，窗口已被唤醒
+	}
+	if guard != nil {
+		defer guard.Close()
+	}
+
 	// 首次启动先把旧 cwd / 旧日志目录的数据文件搬到 ~/.bailiwork。
 	// 必须早于 config.Load：这样加载到的配置与随后打开的库都是新目录里的副本。
 	// 迁移内部「目标已存在即跳过」，重复启动无副作用；失败只记日志不阻断启动。

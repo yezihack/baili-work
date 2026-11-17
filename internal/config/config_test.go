@@ -90,3 +90,25 @@ func TestDefaultDBPathUnderUserDir(t *testing.T) {
 		t.Errorf("留空时 SQLite 路径应回退到 %q，实际 %q", want, got)
 	}
 }
+
+// TestRelativeDBPathIsIgnored 锁定「相对路径一律忽略」的约定。
+//
+// 回归背景：迁移逻辑把旧 config.yaml 里的 `./data/workbench.db` 原样搬到用户
+// 目录，若照单全收，双击 exe 时 cwd 是安装/下载目录，相对路径会解析到那里并
+// 凭空建出 data/ 空库，真正的台账数据却留在 ~/.bailiwork/workbench.db 未被使用。
+func TestRelativeDBPathIsIgnored(t *testing.T) {
+	want := userdir.DBPath()
+	for _, rel := range []string{"./data/workbench.db", "data/workbench.db", `data\workbench.db`, "workbench.db"} {
+		c := &Config{DB: DB{SQLitePath: rel}}
+		if got := c.ResolveSQLitePath(); got != want {
+			t.Errorf("相对路径 %q 应回退到默认 %q，实际 %q", rel, want, got)
+		}
+	}
+
+	// 绝对路径必须原样保留（用户显式自定义的合法场景）
+	abs := filepath.Join(os.TempDir(), "custom-workbench.db")
+	c := &Config{DB: DB{SQLitePath: abs}}
+	if got := c.ResolveSQLitePath(); got != abs {
+		t.Errorf("绝对路径应原样保留 %q，实际 %q", abs, got)
+	}
+}
