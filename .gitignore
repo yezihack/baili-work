@@ -36,3 +36,39 @@ logs/
 
 # 本地验证截图（不随源码入库）
 screenshots/
+
+# ==================== 上传 GitHub 前补充的防泄露规则 ====================
+
+# 本地草稿 / 截图 / 验证脚本 / 备份（含数据快照与二进制备份，绝不入库）
+.scratch/
+
+# 环境变量文件（常含 API Key / Token）
+.env
+.env.*
+*.env
+!*.env.example
+!.env.example
+
+# 密钥 / 证书 / 凭据文件
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+
+# SQLite 附属文件（WAL / SHM 含未落盘数据）
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Go 测试与覆盖率产物
+*.test
+coverage.out
+
+# Windows 系统文件
+Thumbs.db
+desktop.ini
