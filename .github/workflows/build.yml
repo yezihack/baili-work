@@ -1,0 +1,245 @@
+name: Build & Release
+
+# 触发方式：
+#   1. 推送 v* 标签（如 v0.2.0）→ 构建全部目标并创建 GitHub Release
+#   2. 手动触发（workflow_dispatch）→ 构建全部目标，产物上传为 Actions 工件，不建 Release
+#
+# 目标矩阵：windows(amd64+arm64 双架构安装包) / linux(amd64、arm64) / darwin(amd64、arm64)
+# 构建约束（依据 Wails v2.16 源码 cmd/wails/build.go）：
+#   - linux / darwin 只能在同 OS 的 runner 上构建（wails 明确跳过跨 OS 编译）
+#   - windows 可在任意 runner 交叉编译；本项目纯 Go 无 CGO，故 windows-latest 一次构建双架构
+#   - linux/arm64 用原生 arm runner（ubuntu-24.04-arm），避免 GTK/WebKit 的 CGO 交叉编译
+#   - macOS 用 macos-latest（Apple Silicon），分别构建 darwin/amd64 与 darwin/arm64（SDK 支持）
+#
+# 版本注入：-ldflags "-X workbench/internal/version.Version=... Commit=... BuildTime=..."
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_OPTIONS: '--max-old-space-size=4096'
+  WAILS_VERSION: 'v2.16.0'
+  APP_NAME: bailiwork
+
+jobs:
+  build:
+    name: Build ${{ matrix.os_name }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows：单 runner 一次构建 amd64 + arm64，产出两个 NSIS 安装包 + 两个便携 zip
+          - os_name: windows
+            runner: windows-latest
+            platform: windows/amd64,windows/arm64
+            arch: dual
+          # Linux amd64：ubuntu 22.04 原生，webkit2gtk-4.0
+          - os_name: linux
+            runner: ubuntu-22.04
+            platform: linux/amd64
+            arch: amd64
+          # Linux arm64：原生 arm runner，webkit2gtk-4.1（需 webkit2_41 tag）
+          - os_name: linux
+            runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            arch: arm64
+          # macOS：Apple Silicon runner 分别构建两架构
+          - os_name: darwin
+            runner: macos-latest
+            platform: darwin/amd64
+            arch: amd64
+          - os_name: darwin
+            runner: macos-latest
+            platform: darwin/arm64
+            arch: arm64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails CLI
+        shell: bash
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+
+      # NSIS：wails -nsis 要求 PATH 中有 makensis，GitHub runner 默认未安装
+      - name: Install NSIS (Windows)
+        if: matrix.os_name == 'windows'
+        shell: powershell
+        run: choco install nsis -y --no-progress
+
+      # Linux 原生依赖：24.04 用 webkit2gtk-4.1（配 webkit2_41 tag），22.04 用 4.0
+      - name: Install Linux dependencies
+        if: matrix.os_name == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils \
+            libsecret-1-0 libayatana-appindicator3-1 librsvg2-2
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+          else
+            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
+          fi
+
+      # 版本号：tag 去掉 v 前缀；手动触发用 0.0.0-dev；commit 短 SHA；构建时间 UTC
+      - name: Resolve version metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-dev"
+          fi
+          COMMIT="${GITHUB_SHA::7}"
+          BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "ldflags=-X workbench/internal/version.Version=${VERSION} -X workbench/internal/version.Commit=${COMMIT} -X workbench/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
+          echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+
+      # 只安装依赖；前端编译交给 wails build（读取 wails.json 的 frontend:build）
+      - name: Install frontend dependencies
+        shell: bash
+        working-directory: frontend
+        run: npm ci
+
+      # 注意：多目标构建不能传 -o，否则 wails 自动追加的架构后缀会被覆盖导致互相覆盖
+      - name: Build (Windows dual + NSIS)
+        if: matrix.os_name == 'windows'
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          wails build \
+            -platform "${{ matrix.platform }}" \
+            -ldflags "$LDFLAGS" \
+            -nsis
+          ls -lh build/bin
+
+      - name: Build (Linux)
+        if: matrix.os_name == 'linux'
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          TAGS=""
+          if [ "${{ matrix.arch }}" = "arm64" ]; then TAGS="-tags webkit2_41"; fi
+          wails build \
+            -platform "${{ matrix.platform }}" \
+            -ldflags "$LDFLAGS" \
+            $TAGS
+          chmod +x "build/bin/${{ env.APP_NAME }}"
+          ls -lh build/bin
+
+      - name: Build (macOS)
+        if: matrix.os_name == 'darwin'
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          wails build \
+            -platform "${{ matrix.platform }}" \
+            -ldflags "$LDFLAGS"
+          chmod +x "build/bin/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}"
+          ls -lh build/bin
+
+      # ---- 产物打包：每个目标产出归档文件，便于上传 Release ----
+      - name: Package (Windows)
+        if: matrix.os_name == 'windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          # 安装包：bailiwork-amd64-installer.exe / bailiwork-arm64-installer.exe
+          for arch in amd64 arm64; do
+            installer="build/bin/${{ env.APP_NAME }}-${arch}-installer.exe"
+            [ -e "$installer" ] && cp "$installer" "dist/${{ env.APP_NAME }}-windows-${arch}-setup.exe"
+            # 便携版：bailiwork-amd64.exe / bailiwork-arm64.exe
+            exe="build/bin/${{ env.APP_NAME }}-${arch}.exe"
+            if [ -e "$exe" ]; then
+              cp "$exe" "${{ env.APP_NAME }}.exe"
+              7z a -tzip "dist/${{ env.APP_NAME }}-windows-${arch}-portable.zip" "${{ env.APP_NAME }}.exe" >/dev/null
+              rm -f "${{ env.APP_NAME }}.exe"
+            fi
+          done
+          ls -lh dist
+
+      - name: Package (Linux)
+        if: matrix.os_name == 'linux'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/${{ env.APP_NAME }}-linux-${{ matrix.arch }}.tar.gz" \
+            -C build/bin "${{ env.APP_NAME }}"
+          ls -lh dist
+
+      - name: Package (macOS .app → dmg + zip)
+        if: matrix.os_name == 'darwin'
+        shell: bash
+        run: |
+          mkdir -p dist
+          hdiutil create -volname "bailiwork" \
+            -srcfolder "build/bin/${{ env.APP_NAME }}.app" \
+            -ov -format UDZO "dist/${{ env.APP_NAME }}-darwin-${{ matrix.arch }}.dmg"
+          ditto -c -k --keepParent \
+            "build/bin/${{ env.APP_NAME }}.app" \
+            "dist/${{ env.APP_NAME }}-darwin-${{ matrix.arch }}.app.zip"
+          ls -lh dist
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os_name }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: bailiwork ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*
+          fail_on_unmatched_files: true

@@ -73,7 +73,7 @@ baili-work/
 
 ### 前置依赖
 
-- Go 1.25+（`go.mod` 中 wails v2.16 的最低要求）
+- Go 1.26+（与 `go.mod` 的 `go 1.26.0` 一致，Wails v2.16 + modernc sqlite 所需）
 - Node.js 18+
 - Wails CLI v2：**版本需与 `go.mod` 一致**，否则建议重装对应版本
   `go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0`
@@ -91,6 +91,21 @@ wails dev
 wails build
 # 产物：build/bin/bailiwork.exe
 ```
+
+### GitHub Actions 自动构建 / 发布
+
+`.github/workflows/build.yml` 会在推送 `v*` 标签（如 `v0.2.0`）或手动触发时，构建以下 6 个目标：
+
+| 平台 | 架构 | 产物 |
+| --- | --- | --- |
+| Windows | amd64 / arm64 | NSIS 安装包 `.exe` + 便携版 `.zip` |
+| Linux | amd64 / arm64 | `.tar.gz`（Wails v2 不产出原生 Linux 安装包） |
+| macOS | amd64 / arm64 | `.dmg` + `.app.zip` |
+
+- **打标签发布**：`git tag v0.2.0 && git push origin v0.2.0`，构建完成后自动创建 GitHub Release，产物作为 Release 资产上传。
+- **手动构建**：在 Actions 页面运行 `Build & Release`，产物上传为本次工作流的工件（不建 Release）。
+- **版本注入**：标签去掉 `v` 前缀写入 `Version`，同时注入短 commit 与 UTC 构建时间；手动触发时版本为 `0.0.0-dev`。运行时用 `bailiwork version` 查看。
+- **构建约束**：Linux / macOS 只能在各自系统的 runner 上构建（Wails 不支持跨 OS 编译），故 Linux arm64 使用原生 arm runner，macOS 由 Apple Silicon runner 分别构建双架构。
 
 ### 单独构建前端（产物输出到 internal/web/dist）
 
