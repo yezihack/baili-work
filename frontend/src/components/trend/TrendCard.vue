@@ -3,11 +3,11 @@
  * 榜单「卡片模式」下的单张仓库卡片。
  *
  * 与列表行 TrendRow 同源数据，但卡片更精简，只保留四件事：
- *   - 名次（含名次变化小标）；
+ *   - 名次（含名次变化小标），编号行右上带「复制地址 + 收藏」小图标；
  *   - 仓库名（点击打开仓库）+ 语言；
  *   - 简介（中文优先，英文兜底）；
- *   - 涨星读数带 + 收藏星标。
- * AI 解读 / 复制地址 / 浏览器外链等次要操作在卡片模式隐藏，
+ *   - 涨星读数带。
+ * AI 解读 / 浏览器外链等次要操作在卡片模式隐藏，
  * 需要时用右上角切换回列表模式即可。
  *
  * 卡片宽度由父级流体网格决定，本组件只负责把内容铺满容器高度，
@@ -17,6 +17,7 @@ import { computed } from 'vue'
 
 import type { TrendItem } from '@/types/trendshift'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
+import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
 
 const props = defineProps<{
   item: TrendItem
@@ -32,6 +33,9 @@ const emit = defineEmits<{
   (e: 'open', item: TrendItem): void
   (e: 'fav', item: TrendItem, ev: MouseEvent): void
 }>()
+
+/** 完整仓库地址：后端下发优先，缺失时按 owner/name 拼 GitHub 地址 */
+const repoUrl = computed(() => props.item.repo_url || `https://github.com/${props.item.repo}`)
 
 /** 实时提及榜看的是讨论热度，读数带换成点赞数 */
 const isMention = computed(() => props.item.mention_platforms.length > 0)
@@ -107,16 +111,20 @@ function fmtGain(v: number): string {
         >
           {{ delta.text }}
         </span>
-        <button
-          type="button"
-          class="fav-btn ml-auto"
-          :class="fav ? 'fav-on' : ''"
-          :title="fav ? '取消收藏' : '收藏'"
-          :aria-pressed="fav"
-          @click="emit('fav', item, $event)"
-        >
-          <FavoriteStar :on="fav" :size="15" />
-        </button>
+        <!-- 编号行右侧：复制地址 + 收藏，两枚小图标同簇 -->
+        <span class="ml-auto flex items-center gap-0.5">
+          <CopyRepoButton class="card-copy" :url="repoUrl" :size="13" />
+          <button
+            type="button"
+            class="fav-btn"
+            :class="fav ? 'fav-on' : ''"
+            :title="fav ? '取消收藏' : '收藏'"
+            :aria-pressed="fav"
+            @click="emit('fav', item, $event)"
+          >
+            <FavoriteStar :on="fav" :size="15" />
+          </button>
+        </span>
       </div>
 
       <button type="button" class="repo mt-1.5" @click="emit('open', item)">
@@ -240,6 +248,12 @@ function fmtGain(v: number): string {
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
   text-decoration-color: rgb(var(--ac-brand-500) / 0.5);
+}
+
+/* 复制图标：常态隐形，鼠标进卡片或键盘落焦时与收藏同簇唤醒 */
+.tcard:hover .card-copy,
+.tcard:focus-within .card-copy {
+  opacity: 1;
 }
 
 .fav-btn {
