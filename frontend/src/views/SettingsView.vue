@@ -228,10 +228,6 @@ function moveCandidate(i: number, delta: number): void {
 }
 
 async function onSave(): Promise<void> {
-  if (!form.ai.candidates.some((c) => c.model.trim() || c.baseURL.trim() || c.apiKey.trim())) {
-    ElMessage.warning('请至少配置一个模型')
-    return
-  }
   saving.value = true
   try {
     await saveSettings(form)
