@@ -12,6 +12,8 @@
  *
  * 数量策略：侧栏的空间属于导航，所以默认只显示前 3 条（超出部分给「展开全部」），
  * 整块还可以再折叠成一行标题。两个层级互不干扰：折叠管「要不要看」，展开管「看多少条」。
+ * 没有进行中任务时整块不渲染，只在导航树下方留白，不再显示「暂无计时中的任务」空态；
+ * 但组件本身仍常驻（弹窗宿主在其中），始终能弹出到点确认框。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElIcon } from 'element-plus'
@@ -98,7 +100,8 @@ onBeforeUnmount(() => store.detach())
 </script>
 
 <template>
-  <section class="focus-dock" aria-label="进行中的任务">
+  <!-- 无进行中任务时整块不渲染；弹窗宿主置于外层保持常驻 -->
+  <section v-if="sessions.length" class="focus-dock" aria-label="进行中的任务">
     <header
       class="focus-dock__head"
       :class="{ 'is-toggleable': sessions.length }"
@@ -128,94 +131,88 @@ onBeforeUnmount(() => store.detach())
       </span>
     </header>
 
-    <!-- 折叠只影响可见性，弹窗宿主仍在下面常驻挂载 -->
     <el-collapse-transition>
       <div v-show="!collapsed" class="focus-dock__body">
-        <!-- 空态：一行说明，不留大块空白 -->
-        <p v-if="!sessions.length" class="focus-dock__empty">暂无计时中的任务</p>
-
-        <template v-else>
-          <ul class="focus-dock__list">
-            <li
-              v-for="s in visibleSessions"
-              :key="s.task.id"
-              class="focus-row"
-              :class="s.progress.expired ? 'is-expired' : s.progress.urgent ? 'is-urgent' : ''"
-              :title="rowHint(s)"
+        <ul class="focus-dock__list">
+          <li
+            v-for="s in visibleSessions"
+            :key="s.task.id"
+            class="focus-row"
+            :class="s.progress.expired ? 'is-expired' : s.progress.urgent ? 'is-urgent' : ''"
+            :title="rowHint(s)"
+          >
+            <span class="focus-row__dot" aria-hidden="true" />
+            <button
+              type="button"
+              class="focus-row__title"
+              :title="`${s.task.title} · 点击查看任务`"
+              @click="openTodoPage"
             >
-              <span class="focus-row__dot" aria-hidden="true" />
+              {{ s.task.title }}
+            </button>
+            <span class="focus-row__time">
+              {{ s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec) }}
+            </span>
+
+            <!-- 操作区：悬停浮出，盖在时间上面，不额外占行高 -->
+            <div class="focus-row__acts">
               <button
                 type="button"
-                class="focus-row__title"
-                :title="`${s.task.title} · 点击查看任务`"
-                @click="openTodoPage"
+                class="focus-act is-primary"
+                title="标记完成"
+                @click="onFinish(s.task.id)"
               >
-                {{ s.task.title }}
+                <el-icon :size="11"><Select /></el-icon>
               </button>
-              <span class="focus-row__time">
-                {{ s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec) }}
-              </span>
+              <button
+                type="button"
+                class="focus-act"
+                title="追加 10 分钟"
+                @click="onExtend(s.task.id)"
+              >
+                <el-icon :size="11"><Plus /></el-icon>
+              </button>
+              <button type="button" class="focus-act" title="暂停计时" @click="onStop(s.task.id)">
+                <el-icon :size="11"><VideoPause /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="focus-act is-danger"
+                title="标记失败（不计入完成度，可恢复）"
+                @click="onFail(s.task.id)"
+              >
+                <el-icon :size="11"><CircleClose /></el-icon>
+              </button>
+            </div>
 
-              <!-- 操作区：悬停浮出，盖在时间上面，不额外占行高 -->
-              <div class="focus-row__acts">
-                <button
-                  type="button"
-                  class="focus-act is-primary"
-                  title="标记完成"
-                  @click="onFinish(s.task.id)"
-                >
-                  <el-icon :size="11"><Select /></el-icon>
-                </button>
-                <button
-                  type="button"
-                  class="focus-act"
-                  title="追加 10 分钟"
-                  @click="onExtend(s.task.id)"
-                >
-                  <el-icon :size="11"><Plus /></el-icon>
-                </button>
-                <button type="button" class="focus-act" title="暂停计时" @click="onStop(s.task.id)">
-                  <el-icon :size="11"><VideoPause /></el-icon>
-                </button>
-                <button
-                  type="button"
-                  class="focus-act is-danger"
-                  title="标记失败（不计入完成度，可恢复）"
-                  @click="onFail(s.task.id)"
-                >
-                  <el-icon :size="11"><CircleClose /></el-icon>
-                </button>
-              </div>
+            <TodoFocusBar
+              class="focus-row__bar"
+              size="sm"
+              :percent="s.progress.percent"
+              :expired="s.progress.expired"
+              :urgent="s.progress.urgent"
+            />
+          </li>
+        </ul>
 
-              <TodoFocusBar
-                class="focus-row__bar"
-                size="sm"
-                :percent="s.progress.percent"
-                :expired="s.progress.expired"
-                :urgent="s.progress.urgent"
-              />
-            </li>
-          </ul>
-
-          <!-- 超过 3 条才出现：展开后看全部，收回来仍保留在侧栏内滚动 -->
-          <button
-            v-if="canExpand"
-            type="button"
-            class="focus-dock__expand"
-            @click="toggleExpanded"
-          >
-            <span>{{ expanded ? '只看前 3 条' : `展开全部 ${sessions.length} 条` }}</span>
-            <el-icon :size="10" class="focus-dock__expand-icon" :class="{ 'is-expanded': expanded }">
-              <ArrowDown />
-            </el-icon>
-          </button>
-        </template>
+        <!-- 超过 3 条才出现：展开后看全部，收回来仍保留在侧栏内滚动 -->
+        <button
+          v-if="canExpand"
+          type="button"
+          class="focus-dock__expand"
+          @click="toggleExpanded"
+        >
+          <span>{{ expanded ? '只看前 3 条' : `展开全部 ${sessions.length} 条` }}</span>
+          <el-icon :size="10" class="focus-dock__expand-icon" :class="{ 'is-expanded': expanded }">
+            <ArrowDown />
+          </el-icon>
+        </button>
       </div>
     </el-collapse-transition>
-
-    <!-- 到点确认弹窗的宿主：挂在常驻组件上，任何页面都能弹 -->
-    <TodoFocusPrompt />
   </section>
+
+  <!-- 到点确认弹窗的宿主：挂在常驻组件上，任何页面都能弹 -->
+  <TodoFocusPrompt />
 </template>
 
 <style scoped>
@@ -332,14 +329,6 @@ onBeforeUnmount(() => store.detach())
 }
 .focus-dock__more:hover {
   color: rgb(var(--ac-brand-300));
-}
-
-.focus-dock__empty {
-  height: 26px;
-  padding: 0 6px;
-  font-size: 10.5px;
-  line-height: 26px;
-  color: var(--c-placeholder);
 }
 
 .focus-dock__list {
