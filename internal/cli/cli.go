@@ -120,15 +120,20 @@ func run(_ context.Context, f *flags) error {
 	// 这里在碰任何数据文件之前先检测：若已有实例，唤醒它的窗口并立即返回，
 	// 本进程不加载配置、不迁移数据、不启动托盘，干净退出。
 	// guard 持有命名 Mutex 直到本进程结束（defer Close 仅为显式释放）。
-	guard, isFirst, siErr := singleinstance.Acquire()
-	if siErr != nil {
-		// 系统级失败应降级为「允许多开」，绝不能因此阻断启动。
-		fmt.Fprintf(os.Stderr, "单实例检测不可用，已跳过: %v\n", siErr)
-	} else if !isFirst {
-		return nil // 已有实例，窗口已被唤醒
-	}
-	if guard != nil {
-		defer guard.Close()
+	// Wails 绑定生成模式（-tags bindings）下，临时 exe 只反射 App 的方法集，
+	// 不参与单实例检测：桌面应用正在运行时也会执行 wails generate module，
+	// 一旦被判为「第二实例」就会提前返回，绑定文件永远停留在旧版本。
+	if !bindingMode {
+		guard, isFirst, siErr := singleinstance.Acquire()
+		if siErr != nil {
+			// 系统级失败应降级为「允许多开」，绝不能因此阻断启动。
+			fmt.Fprintf(os.Stderr, "单实例检测不可用，已跳过: %v\n", siErr)
+		} else if !isFirst {
+			return nil // 已有实例，窗口已被唤醒
+		}
+		if guard != nil {
+			defer guard.Close()
+		}
 	}
 
 	// 首次启动先把旧 cwd / 旧日志目录的数据文件搬到 ~/.bailiwork。

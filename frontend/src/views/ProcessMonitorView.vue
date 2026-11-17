@@ -19,8 +19,10 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EChart from '@/components/workbench/EChart.vue'
+import HardwareSpecPanel from '@/components/workbench/HardwareSpecPanel.vue'
 import ProcessMonitorDrawer from '@/components/workbench/ProcessMonitorDrawer.vue'
 import {
+  fetchHardwareSpec,
   fetchProcessNameStatus,
   fetchProcessSnapshot,
   fillProcessNamesZh,
@@ -29,6 +31,7 @@ import {
   terminateProcessApp,
 } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
+import type { HardwareSpec } from '@/types/hardware'
 import type {
   ProcessApp,
   ProcessDetail,
@@ -92,6 +95,8 @@ function shortName(s: string, n = 12): string {
 // 全量重渲染卡死，连纯 JS 的选项卡切换都点不动。快照本身只读不写，模板通过
 // computed 读取其字段，引用变化即可正确触发更新。
 const snapshot = shallowRef<ProcessSnapshot | null>(null)
+/** 静态硬件规格只在挂载时读一次，不参与 2 秒轮询 */
+const hardware = shallowRef<HardwareSpec | null>(null)
 const error = ref('')
 const paused = ref(false)
 const keyword = ref('')
@@ -427,6 +432,22 @@ async function tick(): Promise<void> {
   }
 }
 
+/**
+ * 读取本机静态硬件规格（CPU / 内存条 / 显卡 / 主板 BIOS）。
+ * Go 侧带进程级缓存，只在挂载时调用一次；失败只记日志，页面其余部分照常工作。
+ */
+async function loadHardware(): Promise<void> {
+  if (!isWailsRuntime() && import.meta.env.DEV) {
+    hardware.value = (await import('@/api/preview-processes')).previewHardwareSpec()
+    return
+  }
+  try {
+    hardware.value = await fetchHardwareSpec()
+  } catch (err) {
+    logger.warn('读取硬件规格失败', err instanceof Error ? err.message : String(err))
+  }
+}
+
 /** 拉取中文标注解析状态；浏览器预览模式用假状态 */
 async function fetchNameStatus(): Promise<void> {
   if (!isWailsRuntime() && import.meta.env.DEV) {
@@ -516,6 +537,7 @@ function syncHeight(): void {
 
 onMounted(() => {
   void fetchNameStatus()
+  void loadHardware()
 
   // DEV 预览可用 ?detail=<软件 key> / ?monitor=<软件 key> 直接展开抽屉，
   // 便于单独调试版式。生产构建的 import.meta.env.DEV 为 false，这段不会进入桌面应用产物。
@@ -612,6 +634,9 @@ onBeforeUnmount(() => {
         :title="snapshot.message"
         class="!py-1.5"
       />
+
+      <!-- 本机硬件：静态规格（与下方实时读数分开） -->
+      <HardwareSpecPanel :spec="hardware" :host="host" />
 
       <!-- 概览卡 -->
       <div class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">

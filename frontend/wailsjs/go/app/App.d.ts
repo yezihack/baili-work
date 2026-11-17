@@ -5,6 +5,7 @@ import {favorites} from '../models';
 import {context} from '../models';
 import {navigation} from '../models';
 import {gpu} from '../models';
+import {hardware} from '../models';
 import {processes} from '../models';
 import {trendshift} from '../models';
 import {ports} from '../models';
@@ -37,6 +38,8 @@ export function GetDashboard():Promise<app.Dashboard>;
 export function GetGpuMonitor(arg1:number):Promise<gpu.MonitorData>;
 
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;
+
+export function GetHardwareSpec():Promise<hardware.Spec>;
 
 export function GetMenuTree():Promise<Array<navigation.Node>>;
 

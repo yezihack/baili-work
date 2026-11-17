@@ -256,6 +256,16 @@ func (s *Service) KillProcess(pid int) (KillResult, error) {
 	return killProcess(pid)
 }
 
+// DeviceInfo 返回初始化时识别到的显卡静态信息。
+//
+// 与 Snapshot 不同，这里不触发 PDH 采样，也不读取 nvidia-smi —— 硬件规格页
+// 只需要在页面打开时拿一次型号与显存上限，不必跟着实时监控一起跑。
+func (s *Service) DeviceInfo() Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.device
+}
+
 // assemble 组装返回快照。
 //
 // History 与 Processes 都是新切片，调用方无法触及服务内部状态。

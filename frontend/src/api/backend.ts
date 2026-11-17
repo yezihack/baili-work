@@ -44,6 +44,7 @@ import {
   TestAllAICandidates,
   GetDashboard,
   GetGpuSnapshot,
+  GetHardwareSpec,
   GetGpuMonitor,
   SetGpuMonitor,
   StopGpuMonitor,
@@ -92,6 +93,8 @@ import type {
 import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuMonitorData, GpuMonitorState, GpuSnapshot, KillResult } from '@/types/gpu'
+
+import type { HardwareSpec } from '@/types/hardware'
 
 import type {
   ProcessMonitorData,
@@ -416,6 +419,17 @@ export async function resetGpuMonitor(pid: number): Promise<GpuMonitorState> {
 // ---------------------------------------------------------------------------
 // 进程资源
 // ---------------------------------------------------------------------------
+
+/**
+ * 读取本机静态硬件规格（CPU 型号与核心拓扑、内存条 DDR 代数/频率/容量、显卡、主板 BIOS）。
+ *
+ * Go 侧进程生命周期内只采一次并缓存，与 2 秒的进程快照轮询完全解耦；
+ * 前端在「进程资源」页挂载时调用一次即可，不要放进轮询循环。
+ */
+export async function fetchHardwareSpec(): Promise<HardwareSpec> {
+  const raw = await GetHardwareSpec()
+  return raw as unknown as HardwareSpec
+}
 
 /**
  * 拉取按软件聚合的进程占用快照。

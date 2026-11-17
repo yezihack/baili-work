@@ -5,6 +5,7 @@
  * 只服务于「直接在浏览器里 npm run dev 调界面」的场景。调用方用
  * import.meta.env.DEV 守卫 + 动态 import，生产构建时整块会被摇树移除。
  */
+import type { HardwareSpec } from '@/types/hardware'
 import type {
   ProcessApp,
   ProcessDetail,
@@ -340,5 +341,66 @@ export function previewProcessSnapshot(now = Date.now()): ProcessSnapshot {
     message: '浏览器预览数据，非真实采集',
     warming: false,
     elapsedMs: 14,
+  }
+}
+
+/** 浏览器预览用的静态硬件规格，口径与上面的 host 假数据保持一致 */
+export function previewHardwareSpec(): HardwareSpec {
+  return {
+    available: true,
+    message: '浏览器预览数据，非真实采集',
+    cpu: {
+      model: 'AMD Ryzen 7 7700X 8-Core Processor',
+      vendor: 'AMD',
+      physicalCores: 8,
+      logicalCores: 16,
+      nominalMHz: 4500,
+      architecture: 'amd64',
+    },
+    memory: {
+      totalBytes: TOTAL_MEM,
+      installedBytes: TOTAL_MEM,
+      type: 'DDR5',
+      speedMTs: 5600,
+      slotsUsed: 2,
+      slotsTotal: 4,
+      modules: [
+        {
+          slot: 'Controller0-DIMMA2',
+          bank: 'BANK 0',
+          manufacturer: 'Kingston',
+          partNumber: 'KF556C40-16',
+          capacityBytes: 16 * GB,
+          type: 'DDR5',
+          typeInferred: false,
+          speedMTs: 5600,
+          configuredMTs: 5600,
+        },
+        {
+          slot: 'Controller1-DIMMB2',
+          bank: 'BANK 0',
+          manufacturer: 'Kingston',
+          partNumber: 'KF556C40-16',
+          capacityBytes: 16 * GB,
+          type: 'DDR5',
+          typeInferred: false,
+          speedMTs: 5600,
+          configuredMTs: 5600,
+        },
+      ],
+    },
+    gpu: {
+      name: 'NVIDIA GeForce RTX 4060 Ti',
+      vendor: 'NVIDIA',
+      dedicatedTotalBytes: VRAM_TOTAL,
+      sharedTotalBytes: 16 * GB,
+    },
+    system: {
+      os: 'Windows 11 专业版 23H2 (22631.3737)',
+      boardVendor: 'Micro-Star International Co., Ltd.',
+      boardModel: 'PRO B650M-A WIFI (MS-7D77)',
+      biosVendor: 'American Megatrends International, LLC.',
+      biosVersion: '1.20',
+    },
   }
 }

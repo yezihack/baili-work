@@ -58,6 +58,10 @@ export function GetGpuSnapshot() {
   return window['go']['app']['App']['GetGpuSnapshot']();
 }
 
+export function GetHardwareSpec() {
+  return window['go']['app']['App']['GetHardwareSpec']();
+}
+
 export function GetMenuTree() {
   return window['go']['app']['App']['GetMenuTree']();
 }

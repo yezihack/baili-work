@@ -1225,6 +1225,182 @@ export namespace gpu {
 
 }
 
+export namespace hardware {
+	
+	export class CPU {
+	    model: string;
+	    vendor: string;
+	    physicalCores: number;
+	    logicalCores: number;
+	    nominalMHz: number;
+	    architecture: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CPU(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	        this.vendor = source["vendor"];
+	        this.physicalCores = source["physicalCores"];
+	        this.logicalCores = source["logicalCores"];
+	        this.nominalMHz = source["nominalMHz"];
+	        this.architecture = source["architecture"];
+	    }
+	}
+	export class GPU {
+	    name: string;
+	    vendor: string;
+	    dedicatedTotalBytes: number;
+	    sharedTotalBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GPU(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.vendor = source["vendor"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.sharedTotalBytes = source["sharedTotalBytes"];
+	    }
+	}
+	export class MemoryModule {
+	    slot: string;
+	    bank: string;
+	    manufacturer: string;
+	    partNumber: string;
+	    capacityBytes: number;
+	    type: string;
+	    typeInferred: boolean;
+	    speedMTs: number;
+	    configuredMTs: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MemoryModule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.slot = source["slot"];
+	        this.bank = source["bank"];
+	        this.manufacturer = source["manufacturer"];
+	        this.partNumber = source["partNumber"];
+	        this.capacityBytes = source["capacityBytes"];
+	        this.type = source["type"];
+	        this.typeInferred = source["typeInferred"];
+	        this.speedMTs = source["speedMTs"];
+	        this.configuredMTs = source["configuredMTs"];
+	    }
+	}
+	export class Memory {
+	    totalBytes: number;
+	    installedBytes: number;
+	    type: string;
+	    speedMTs: number;
+	    slotsUsed: number;
+	    slotsTotal: number;
+	    modules: MemoryModule[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Memory(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalBytes = source["totalBytes"];
+	        this.installedBytes = source["installedBytes"];
+	        this.type = source["type"];
+	        this.speedMTs = source["speedMTs"];
+	        this.slotsUsed = source["slotsUsed"];
+	        this.slotsTotal = source["slotsTotal"];
+	        this.modules = this.convertValues(source["modules"], MemoryModule);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class System {
+	    os: string;
+	    boardVendor: string;
+	    boardModel: string;
+	    biosVendor: string;
+	    biosVersion: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new System(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.os = source["os"];
+	        this.boardVendor = source["boardVendor"];
+	        this.boardModel = source["boardModel"];
+	        this.biosVendor = source["biosVendor"];
+	        this.biosVersion = source["biosVersion"];
+	    }
+	}
+	export class Spec {
+	    available: boolean;
+	    message: string;
+	    cpu: CPU;
+	    memory: Memory;
+	    gpu: GPU;
+	    system: System;
+	
+	    static createFrom(source: any = {}) {
+	        return new Spec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.cpu = this.convertValues(source["cpu"], CPU);
+	        this.memory = this.convertValues(source["memory"], Memory);
+	        this.gpu = this.convertValues(source["gpu"], GPU);
+	        this.system = this.convertValues(source["system"], System);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace navigation {
 	
 	export class Node {
