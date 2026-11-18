@@ -1,0 +1,552 @@
+package game
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+func nowUnix() int64 { return time.Now().Unix() }
+
+// schemaSQL 建表语句。全部落在本应用的唯一物理库「工作台库」中，与 todos 共用连接。
+// game_ledger 是 append-only 流水： idem_key 唯一，靠 INSERT OR IGNORE 去重。
+// game_focus_progress 由工单 02 的专注挂接读写，建表先行避免届时迁移。
+// game_streak_breaks 单独记录中断日：中断不含金额，不进流水账，避免 UI 出现伪记录。
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS game_ledger (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          INTEGER NOT NULL,
+  kind        TEXT NOT NULL,
+  currency    TEXT NOT NULL,
+  amount      INTEGER NOT NULL,
+  reason      TEXT NOT NULL,
+  ref_type    TEXT NOT NULL,
+  ref_id      INTEGER NOT NULL DEFAULT 0,
+  idem_key    TEXT NOT NULL UNIQUE,
+  priority    INTEGER NOT NULL DEFAULT 0,
+  meta        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_game_ledger_at ON game_ledger(at);
+CREATE TABLE IF NOT EXISTS game_rewards (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  title       TEXT NOT NULL,
+  cost        INTEGER NOT NULL,
+  icon        TEXT NOT NULL DEFAULT '',
+  preset      INTEGER NOT NULL DEFAULT 0,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL,
+  archived_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS game_redemptions (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  reward_id    INTEGER NOT NULL,
+  title        TEXT NOT NULL,
+  cost         INTEGER NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  fulfilled_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS game_streak_breaks (
+  day  TEXT PRIMARY KEY,
+  at   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS game_focus_progress (
+  task_id     INTEGER PRIMARY KEY,
+  started_at  INTEGER NOT NULL,
+  accrued_sec INTEGER NOT NULL DEFAULT 0
+);
+`
+
+// Service 封装灵石/修为的流水与奖励兑换。复用工作台库连接，不接管生命周期。
+type Service struct {
+	db *sql.DB
+
+	// streakSource 由 App 注入 todo.Stats 的连续完成值，避免 game 依赖 todo 包。
+	streakSource func() (current int, best int)
+}
+
+// NewWithDB 复用共享连接并幂等建表。db 为空时拒绝。
+func NewWithDB(db *sql.DB) (*Service, error) {
+	if db == nil {
+		return nil, errors.New("共享数据库连接不能为空")
+	}
+	if err := db.Ping(); err != nil {
+		return nil, fmt.Errorf("连接工作台库失败: %w", err)
+	}
+	s := &Service{db: db}
+	if err := s.Migrate(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// presetRewards 系统预置奖励。只在库里尚无任何奖励时写入一次，用户可改可归档。
+var presetRewards = []struct {
+	Title string
+	Cost  int64
+	Icon  string
+}{
+	{"休息十五分钟", 30, "coffee"},
+	{"看一集喜欢的剧", 80, "video"},
+	{"一顿喜欢的食物", 150, "food"},
+	{"半天自由时间", 400, "sunrise"},
+}
+
+// seedPresets 幂等写入预置奖励：仅当 rewards 表为空时才插入。
+func (s *Service) seedPresets() error {
+	var count int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM game_rewards").Scan(&count); err != nil {
+		return fmt.Errorf("统计奖励失败: %w", err)
+	}
+	if count > 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启预置奖励事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, r := range presetRewards {
+		if _, err := tx.Exec(`
+			INSERT INTO game_rewards(title, cost, icon, preset, sort_order, created_at, archived_at)
+			VALUES(?, ?, ?, 1, ?, ?, 0)`, r.Title, r.Cost, r.Icon, i, nowUnix()); err != nil {
+			return fmt.Errorf("写入预置奖励失败: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交预置奖励失败: %w", err)
+	}
+	return nil
+}
+
+// Migrate 幂等创建游戏化表与索引，并播种预置奖励。可重复调用。
+func (s *Service) Migrate() error {
+	if _, err := s.db.Exec(schemaSQL); err != nil {
+		return fmt.Errorf("初始化游戏化表失败: %w", err)
+	}
+	if err := s.seedPresets(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// RewardList 返回奖励列表；includeArchived 为 false 时过滤已归档项。
+func (s *Service) RewardList(includeArchived bool) ([]Reward, error) {
+	q := `SELECT id, title, cost, icon, preset, sort_order, archived_at FROM game_rewards`
+	if !includeArchived {
+		q += " WHERE archived_at = 0"
+	}
+	q += " ORDER BY sort_order, id"
+	rows, err := s.db.Query(q)
+	if err != nil {
+		return nil, fmt.Errorf("查询奖励失败: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Reward, 0)
+	for rows.Next() {
+		var r Reward
+		var preset, archivedAt int64
+		if err := rows.Scan(&r.ID, &r.Title, &r.Cost, &r.Icon, &preset, &r.SortOrder, &archivedAt); err != nil {
+			return nil, fmt.Errorf("扫描奖励失败: %w", err)
+		}
+		r.Preset, r.Archived = preset != 0, archivedAt != 0
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历奖励失败: %w", err)
+	}
+	return out, nil
+}
+
+// RewardAdd 新增自定义奖励，返回新 ID。
+func (s *Service) RewardAdd(title string, cost int64, icon string) (int64, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return 0, errors.New("奖励名称不能为空")
+	}
+	if cost <= 0 {
+		return 0, errors.New("奖励所需灵石必须大于 0")
+	}
+	var maxOrder int64
+	if err := s.db.QueryRow("SELECT COALESCE(MAX(sort_order), -1) FROM game_rewards").Scan(&maxOrder); err != nil {
+		return 0, fmt.Errorf("查询奖励排序失败: %w", err)
+	}
+	res, err := s.db.Exec(`
+		INSERT INTO game_rewards(title, cost, icon, preset, sort_order, created_at, archived_at)
+		VALUES(?, ?, ?, 0, ?, ?, 0)`, title, cost, icon, maxOrder+1, nowUnix())
+	if err != nil {
+		return 0, fmt.Errorf("新增奖励失败: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, fmt.Errorf("读取新奖励 ID 失败: %w", err)
+	}
+	return id, nil
+}
+
+// RewardUpdate 修改奖励。历史兑换靠快照，故允许改代价。
+func (s *Service) RewardUpdate(id int64, title string, cost int64, icon string, archived bool) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return errors.New("奖励名称不能为空")
+	}
+	if cost <= 0 {
+		return errors.New("奖励所需灵石必须大于 0")
+	}
+	var archivedAt int64
+	if archived {
+		archivedAt = nowUnix()
+	}
+	res, err := s.db.Exec(`
+		UPDATE game_rewards SET title=?, cost=?, icon=?, archived_at=? WHERE id=?`,
+		title, cost, icon, archivedAt, id)
+	if err != nil {
+		return fmt.Errorf("更新奖励失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("奖励 %d 不存在", id)
+	}
+	return nil
+}
+
+// RewardArchive 归档奖励（软删除）。
+func (s *Service) RewardArchive(id int64) error {
+	res, err := s.db.Exec("UPDATE game_rewards SET archived_at=? WHERE id=? AND archived_at=0", nowUnix(), id)
+	if err != nil {
+		return fmt.Errorf("归档奖励失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("奖励 %d 不存在或已归档", id)
+	}
+	return nil
+}
+
+// starterIDKey 起步笔的幂等键：整个应用只发一次。
+const starterIDKey = "starter:init"
+
+// ensureStarter 写入起步灵石。以固定幂等键去重，与「流水是否为空」无关，
+// 保证任何入口（Profile / Redeem）第一次触及账户时余额都一致。
+func (s *Service) ensureStarter() error {
+	_, err := s.db.Exec(starterSQL,
+		nowUnix(), CurrencyStone, StarterStone, ReasonStarter, starterIDKey)
+	if err != nil {
+		return fmt.Errorf("写入起步灵石失败: %w", err)
+	}
+	return nil
+}
+
+// SetStreakSource 注入连续完成的数据源（通常是 todo.Stats）。nil 表示不提供。
+func (s *Service) SetStreakSource(source func() (current int, best int)) {
+	s.streakSource = source
+}
+
+// breakDay 把时刻换算为本地自然日键（YYYY-MM-DD）。
+func breakDay(at int64) string {
+	return time.Unix(at, 0).Format("2006-01-02")
+}
+
+// BreakStreak 记录一次连续完成中断。只登记中断日，不产生灵石/修为流水；同一天幂等。
+func (s *Service) BreakStreak(at int64) error {
+	if _, err := s.db.Exec(`
+		INSERT OR IGNORE INTO game_streak_breaks(day, at) VALUES(?, ?)`,
+		breakDay(at), at); err != nil {
+		return fmt.Errorf("记录连续完成中断失败: %w", err)
+	}
+	return nil
+}
+
+// currentStreak 按注入源计算当前连续天数；若中断日落在今天或昨天则归零，BestStreak 不受影响。
+func (s *Service) currentStreak() (int, int) {
+	if s.streakSource == nil {
+		return 0, 0
+	}
+	current, best := s.streakSource()
+	if current <= 0 {
+		return current, best
+	}
+	var lastBreak sql.NullInt64
+	if err := s.db.QueryRow("SELECT MAX(at) FROM game_streak_breaks").Scan(&lastBreak); err != nil {
+		return current, best
+	}
+	if !lastBreak.Valid {
+		return current, best
+	}
+	now := time.Unix(nowUnix(), 0)
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	if lastBreak.Int64 >= dayStart-24*3600 {
+		return 0, best
+	}
+	return current, best
+}
+
+// Profile 派生修行档案。首次读取时确保起步灵石已发放。
+// CurrentStreak/BestStreak 由注入的连续完成源提供（见 SetStreakSource），未注入时为 0。
+func (s *Service) Profile() (Profile, error) {
+	if err := s.ensureStarter(); err != nil {
+		return Profile{}, err
+	}
+
+	rows, err := s.db.Query("SELECT currency, COALESCE(SUM(amount), 0) FROM game_ledger GROUP BY currency")
+	if err != nil {
+		return Profile{}, fmt.Errorf("汇总流水失败: %w", err)
+	}
+	defer rows.Close()
+
+	var stone, cultivation int64
+	for rows.Next() {
+		var currency string
+		var total int64
+		if err := rows.Scan(&currency, &total); err != nil {
+			return Profile{}, fmt.Errorf("扫描汇总失败: %w", err)
+		}
+		switch currency {
+		case CurrencyStone:
+			stone = total
+		case CurrencyCultivation:
+			cultivation = total
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Profile{}, fmt.Errorf("遍历汇总失败: %w", err)
+	}
+
+	p := Profile{Stone: stone, Cultivation: cultivation}
+	p.CurrentStreak, p.BestStreak = s.currentStreak()
+	idx := 0
+	for i, realm := range Realms {
+		if cultivation >= realm.At {
+			idx = i
+		}
+	}
+	cur := Realms[idx]
+	p.Realm, p.RealmIndex = cur.Name, cur.Index
+	if idx+1 < len(Realms) {
+		next := Realms[idx+1]
+		p.NextRealmAt = next.At
+		span := next.At - cur.At
+		if span > 0 {
+			p.RealmProgress = float64(cultivation-cur.At) / float64(span)
+		}
+	} else {
+		p.NextRealmAt = 0
+		p.RealmProgress = 1
+	}
+	if p.RealmProgress < 0 {
+		p.RealmProgress = 0
+	}
+	if p.RealmProgress > 1 {
+		p.RealmProgress = 1
+	}
+	return p, nil
+}
+
+// insertAwardSQL 灵石/修为双币种流水的统一写入语句。kind/ref_type 固定为 earn/todo。
+const insertAwardSQL = `
+	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
+	VALUES(?, '` + KindEarn + `', ?, ?, ?, '` + RefTypeTodo + `', ?, ?, ?, '')`
+
+// starterSQL / spendSQL 其余两类流水的固定 SQL。
+const starterSQL = `
+	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
+	VALUES(?, '` + KindEarn + `', ?, ?, ?, '` + RefTypeSystem + `', 0, ?, 0, '')`
+const spendSQL = `
+	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
+	VALUES(?, '` + KindSpend + `', ?, ?, ?, '` + RefTypeRedemption + `', ?, ?, 0, '')`
+
+// CreditForDone 为本次新完成的任务发放灵石与修为。一次事务内完成，按任务+完成自然日幂等。
+// priorityOf/dueAtOf 由调用方提供，避免 game 包依赖 todo 包造成循环引用。
+func (s *Service) CreditForDone(taskIDs []int64, priorityOf func(int64) int, doneAt int64, dueAtOf func(int64) int64) error {
+	if len(taskIDs) == 0 || priorityOf == nil || dueAtOf == nil {
+		return nil
+	}
+	day := time.Unix(doneAt, 0).Format("2006-01-02")
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启完成奖励事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	stmt, err := tx.Prepare(insertAwardSQL)
+	if err != nil {
+		return fmt.Errorf("准备完成奖励语句失败: %w", err)
+	}
+	defer stmt.Close()
+
+	for _, id := range taskIDs {
+		priority := priorityOf(id)
+		award := DoneAwards[1]
+		if priority >= 1 && priority < len(DoneAwards) {
+			award = DoneAwards[priority]
+		}
+		stone := award.Stone
+		if due := dueAtOf(id); due > 0 && doneAt <= due {
+			stone = stone * OnTimeBonusPermill / 1000
+		}
+		for _, e := range awardPair(stone, award.Cultivation) {
+			if _, err := stmt.Exec(doneAt, e.currency, e.amount, ReasonTaskDone, id,
+				"done:"+fmt.Sprint(id)+":"+day+":"+e.suffix, priority); err != nil {
+				return fmt.Errorf("写入完成奖励失败(task=%d): %w", id, err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交完成奖励失败: %w", err)
+	}
+	return nil
+}
+
+// CreditForFocus 按已完成的有效专注块数发放，按 (任务, 会话起始时刻) 幂等。
+// 一次会话只写两条流水（灵石/修为各一），不足一块不发。
+func (s *Service) CreditForFocus(taskID int64, startedAt int64, accruedSec int64) error {
+	blocks := accruedSec / FocusBlockSec
+	if blocks <= 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启专注奖励事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, e := range awardPair(FocusStone*blocks, FocusCultivation*blocks) {
+		if _, err := tx.Exec(insertAwardSQL,
+			startedAt, e.currency, e.amount, ReasonFocus, taskID,
+			"focus:"+fmt.Sprint(taskID)+":"+fmt.Sprint(startedAt)+":"+e.suffix, 0); err != nil {
+			return fmt.Errorf("写入专注奖励失败: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交专注奖励失败: %w", err)
+	}
+	return nil
+}
+
+// Redeem 用灵石兑换奖励：事务内校验余额、生成待兑现记录并写负数流水。
+// 同一奖励已有 pending 兑换时直接复用，避免重复扣款。
+func (s *Service) Redeem(rewardID int64) (Redemption, error) {
+	if err := s.ensureStarter(); err != nil {
+		return Redemption{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Redemption{}, fmt.Errorf("开启兑换事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var title string
+	var cost, archivedAt int64
+	if err := tx.QueryRow(`
+		SELECT title, cost, archived_at FROM game_rewards WHERE id=?`, rewardID,
+	).Scan(&title, &cost, &archivedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Redemption{}, fmt.Errorf("奖励 %d 不存在", rewardID)
+		}
+		return Redemption{}, fmt.Errorf("读取奖励失败: %w", err)
+	}
+	if archivedAt != 0 {
+		return Redemption{}, fmt.Errorf("奖励 %d 已归档，不能兑换", rewardID)
+	}
+
+	var stone int64
+	if err := tx.QueryRow(`
+		SELECT COALESCE(SUM(amount), 0) FROM game_ledger WHERE currency=?`, CurrencyStone,
+	).Scan(&stone); err != nil {
+		return Redemption{}, fmt.Errorf("查询灵石余额失败: %w", err)
+	}
+	if stone < cost {
+		return Redemption{}, fmt.Errorf("灵石不足：需要 %d，当前 %d", cost, stone)
+	}
+
+	now := nowUnix()
+	res, err := tx.Exec(`
+		INSERT INTO game_redemptions(reward_id, title, cost, status, created_at, fulfilled_at)
+		VALUES(?, ?, ?, ?, ?, 0)`, rewardID, title, cost, RedemptionPending, now)
+	if err != nil {
+		return Redemption{}, fmt.Errorf("写入兑换记录失败: %w", err)
+	}
+	redemptionID, err := res.LastInsertId()
+	if err != nil {
+		return Redemption{}, fmt.Errorf("读取兑换 ID 失败: %w", err)
+	}
+	if _, err := tx.Exec(spendSQL,
+		now, CurrencyStone, -cost, ReasonRedeem, redemptionID,
+		"redemption:"+fmt.Sprint(redemptionID)+":spend"); err != nil {
+		return Redemption{}, fmt.Errorf("写入兑换流水失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return Redemption{}, fmt.Errorf("提交兑换失败: %w", err)
+	}
+	return Redemption{
+		ID: redemptionID, RewardID: rewardID, Title: title, Cost: cost,
+		Status: RedemptionPending, CreatedAt: now,
+	}, nil
+}
+
+// RedemptionList 按创建时间倒序返回全部兑换记录。
+func (s *Service) RedemptionList() ([]Redemption, error) {
+	rows, err := s.db.Query(`
+		SELECT id, reward_id, title, cost, status, created_at, fulfilled_at
+		FROM game_redemptions ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("查询兑换记录失败: %w", err)
+	}
+	defer rows.Close()
+	out := make([]Redemption, 0)
+	for rows.Next() {
+		var r Redemption
+		if err := rows.Scan(&r.ID, &r.RewardID, &r.Title, &r.Cost, &r.Status, &r.CreatedAt, &r.FulfilledAt); err != nil {
+			return nil, fmt.Errorf("扫描兑换记录失败: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历兑换记录失败: %w", err)
+	}
+	return out, nil
+}
+
+// RedemptionFulfill 把待兑现记录标记为已兑现；重复调用幂等。
+func (s *Service) RedemptionFulfill(id int64) error {
+	res, err := s.db.Exec(`
+		UPDATE game_redemptions SET status=?, fulfilled_at=? WHERE id=? AND status=?`,
+		RedemptionFulfilled, nowUnix(), id, RedemptionPending)
+	if err != nil {
+		return fmt.Errorf("标记已兑现失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		// 幂等：已兑现或不存在均不报错
+		return nil
+	}
+	return nil
+}
+
+// Ledger 按时间倒序返回最近 limit 笔流水；limit<=0 时取默认 100 笔。
+func (s *Service) Ledger(limit int) ([]LedgerEntry, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.db.Query(`
+		SELECT id, at, kind, currency, amount, reason, ref_type, ref_id, priority, meta
+		FROM game_ledger ORDER BY at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("查询流水失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]LedgerEntry, 0)
+	for rows.Next() {
+		var e LedgerEntry
+		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.Currency, &e.Amount,
+			&e.Reason, &e.RefType, &e.RefID, &e.Priority, &e.Meta); err != nil {
+			return nil, fmt.Errorf("扫描流水失败: %w", err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历流水失败: %w", err)
+	}
+	return out, nil
+}
