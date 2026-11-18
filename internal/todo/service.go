@@ -128,7 +128,7 @@ func (s *Service) Close() error {
 }
 
 // Add 新增一条任务。parentID<=0 视为根任务；可选 dueAt 为截止时刻（unix 秒，<=0 表示无）。
-// 优先级默认「练气期」，需要指定境界请用 AddWithPriority。
+// 优先级默认「练气期」，需要指定优先级请用 AddWithPriority。
 //
 // dueAt 用可变参数是为了保持既有调用点 svc.Add(title, parent) 不变，
 // 同时让「快速录入 + 自然语言解析」能一次把解析出的截止日期写入同一条记录。
@@ -140,7 +140,7 @@ func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error
 	return s.add(title, parentID, due, PriorityQi)
 }
 
-// AddWithPriority 新增一条任务并直接指定优先级（境界），供「任务列表」看板分列新增使用，
+// AddWithPriority 新增一条任务并直接指定优先级，供「任务列表」看板分列新增使用，
 // 避免「先建任务、再改优先级」产生两次写库与两次刷新。
 func (s *Service) AddWithPriority(title string, parentID, priority, dueAt int64) (Task, error) {
 	return s.add(title, parentID, dueAt, int64(normalizePriority(int(priority))))
@@ -315,7 +315,7 @@ func (s *Service) SetDueAt(id int64, dueAt int64) error {
 	return nil
 }
 
-// SetPriority 设置任务优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期。
+// SetPriority 设置任务优先级：1 练气期 / 2 结丹期 / 3 元婴期。
 // 越界值按练气期处理，避免脏数据让看板丢卡片。
 func (s *Service) SetPriority(id int64, priority int) error {
 	p := normalizePriority(priority)
@@ -329,7 +329,7 @@ func (s *Service) SetPriority(id int64, priority int) error {
 	return nil
 }
 
-// normalizePriority 把任意整数收敛到 1..3；非法规格按默认境界（练气期）处理。
+// normalizePriority 把任意整数收敛到 1..3；非法规格按默认优先级（练气期）处理。
 func normalizePriority(p int) int {
 	if p < PriorityQi || p > PriorityYuanying {
 		return PriorityQi

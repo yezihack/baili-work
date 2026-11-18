@@ -339,8 +339,8 @@ func TestMigrateLegacySchemaAddsNewColumns(t *testing.T) {
 func TestAddWithPriorityAndSetPriority(t *testing.T) {
 	svc := newTestService(t)
 
-	// 默认新增落在最低境界（练气期）
-	def, err := svc.Add("默认境界", 0)
+	// 默认新增落在最低优先级（练气期）
+	def, err := svc.Add("默认优先级", 0)
 	if err != nil {
 		t.Fatalf("add default: %v", err)
 	}
@@ -357,7 +357,7 @@ func TestAddWithPriorityAndSetPriority(t *testing.T) {
 	}
 
 	// 越界值收敛为练气期，不应写脏数据
-	weird, err := svc.AddWithPriority("越界境界", 0, 99, 0)
+	weird, err := svc.AddWithPriority("越界优先级", 0, 99, 0)
 	if err != nil {
 		t.Fatalf("add out-of-range: %v", err)
 	}
@@ -557,7 +557,7 @@ func TestDueSoonSkipsClosedStatuses(t *testing.T) {
 }
 
 // TestStatsDerivedMetrics 覆盖统计页新增的派生指标：连续天数、周转时长、
-// 守约率、境界分布、截止健康度与热力图范围。所有样本都用 SQL 直接插入，
+// 守约率、优先级分布、截止健康度与热力图范围。所有样本都用 SQL 直接插入，
 // 便于精确控制时间戳。
 func TestStatsDerivedMetrics(t *testing.T) {
 	svc := newTestService(t)
@@ -629,16 +629,16 @@ func TestStatsDerivedMetrics(t *testing.T) {
 		t.Fatalf("守约率应为 0.5，实际 %.3f", st.OnTimeRate)
 	}
 
-	// 境界分布：练气期 4（昨日 + 十天前完成，加两条 todo）/ 结丹期 1 done /
+	// 优先级分布：练气期 4（昨日 + 十天前完成，加两条 todo）/ 结丹期 1 done /
 	// 元婴期 2（今日完成 + 无期限 todo）
 	wantPrio := map[int][3]int{1: {4, 2, 2}, 2: {1, 1, 0}, 3: {2, 1, 1}}
 	if len(st.ByPriority) != 3 {
-		t.Fatalf("境界分组应固定 3 档，实际 %d", len(st.ByPriority))
+		t.Fatalf("优先级分组应固定 3 档，实际 %d", len(st.ByPriority))
 	}
 	for _, b := range st.ByPriority {
 		want := wantPrio[b.Priority]
 		if b.Total != want[0] || b.Done != want[1] || b.Todo != want[2] {
-			t.Fatalf("境界 %d 分布错误: %+v，期望 total=%d done=%d todo=%d",
+			t.Fatalf("优先级 %d 分布错误: %+v，期望 total=%d done=%d todo=%d",
 				b.Priority, b, want[0], want[1], want[2])
 		}
 	}

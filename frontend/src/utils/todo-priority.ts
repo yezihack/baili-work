@@ -1,5 +1,5 @@
 /**
- * TODO 优先级（境界）展示元数据。
+ * TODO 优先级展示元数据。
  *
  * 三档对应修仙三境，颜色沿用项目强调色的 CSS 变量（--ac-*），
  * 明暗主题下自动切换深浅，卡片的底色/边框/文字都走同一色系。
@@ -16,7 +16,7 @@ import type { TodoPriority } from '@/types/todo'
 export interface TodoPriorityMeta {
   /** 数值（1..3） */
   value: TodoPriority
-  /** 境界名 */
+  /** 档位名（元婴期 / 结丹期 / 练气期） */
   label: string
   /** 优先级档位 */
   rank: string
@@ -86,10 +86,10 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
 ]
 
-/** 新增任务的默认境界（与后端 default 一致） */
+/** 新增任务的默认优先级（与后端 default 一致） */
 export const DEFAULT_PRIORITY: TodoPriority = 1
 
-/** 按数值取元数据；越界/缺失一律回落到最低境界，保证卡片一定有配色 */
+/** 按数值取元数据；越界/缺失一律回落到最低优先级，保证卡片一定有配色 */
 export function priorityMeta(value: number | undefined | null): TodoPriorityMeta {
   return TODO_PRIORITIES.find((p) => p.value === value) ?? TODO_PRIORITIES[TODO_PRIORITIES.length - 1]
 }

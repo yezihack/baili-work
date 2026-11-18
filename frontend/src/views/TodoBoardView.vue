@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
- * TODO · 任务列表（境界看板）。
+ * TODO · 任务列表（优先级看板）。
  *
  * 同一批任务（与「新增」页同源，共用 todos 表），但换一种看法：
  * 不用表格，按优先级拆成三列便签卡片——元婴期（紫）/ 结丹期（金）/ 练气期（青），
- * 一眼看出哪一档在堆积。卡片支持勾选完成、删除、点三色点或直接跨列拖拽改境界，
- * 每列底部还能就地新增该境界的任务。
+ * 一眼看出哪一档在堆积。卡片支持勾选完成、删除、点三色点或直接跨列拖拽改优先级，
+ * 每列底部还能就地新增该优先级的任务。
  *
  * 写操作由 Go 侧广播 todo:updated，本页据此刷新；浏览器预览走本地 mock。
  */
@@ -59,7 +59,7 @@ const reminder = ref<TodoReminder | null>(null)
 /** 进行中计时状态在全局 store 里：左侧卡片、行内徽章、本页卡片共用一份进度 */
 const focusStore = useTodoFocusStore()
 
-/** 每列底部的新增输入框内容，键为境界值 */
+/** 每列底部的新增输入框内容，键为优先级值 */
 const drafts = reactive<Record<number, string>>({ 3: '', 2: '', 1: '' })
 
 const draggingId = ref<number | null>(null)
@@ -209,7 +209,7 @@ async function onChangePriority(id: number, priority: TodoPriority): Promise<voi
     await setTaskPriority(id, priority)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '调整境界失败')
+    ElMessage.error(err instanceof Error ? err.message : '调整优先级失败')
   }
 }
 
@@ -252,7 +252,7 @@ async function onStopFocus(id: number): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 跨列拖拽：直接把卡片拖到另一列即改境界
+// 跨列拖拽：直接把卡片拖到另一列即改优先级
 // ---------------------------------------------------------------------------
 function onDragStart(id: number, e: DragEvent): void {
   draggingId.value = id
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
           <p class="wb-eyebrow">TODO</p>
           <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">任务列表</h1>
           <p class="mt-0.5 text-[11px] text-c-placeholder">
-            按境界分列的任务看板 · 点三色点或拖动卡片切换境界 · 每列底部就地新增
+            按优先级分列的任务看板 · 点三色点或拖动卡片切换优先级 · 每列底部就地新增
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -526,7 +526,7 @@ onBeforeUnmount(() => {
                   </button>
                   <span class="text-[10px] text-c-placeholder">{{ relativeTime(card.node.createdAt) }}</span>
 
-                  <!-- 三色点：就地切境界 -->
+                  <!-- 三色点：就地切优先级 -->
                   <div class="ml-auto flex items-center gap-1">
                     <button
                       v-for="p in TODO_PRIORITIES"
@@ -567,7 +567,7 @@ onBeforeUnmount(() => {
 
             <div v-if="col.cards.length === 0" class="board-empty">
               <el-icon :size="18" class="text-c-placeholder"><Tickets /></el-icon>
-              <p class="text-[11px] text-c-placeholder">这一境界还没有任务</p>
+              <p class="text-[11px] text-c-placeholder">这一优先级还没有任务</p>
             </div>
           </div>
 

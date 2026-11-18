@@ -4,7 +4,7 @@
  */
 
 /**
- * 优先级（境界）：数字越大越重要。
+ * 优先级：数字越大越重要。
  * 1 = 练气期（默认）/ 2 = 结丹期 / 3 = 元婴期
  */
 export type TodoPriority = 1 | 2 | 3
@@ -43,7 +43,7 @@ export interface TodoTask {
   note: string
   /** 截止时刻（unix 秒）；0 表示无截止日期 */
   dueAt: number
-  /** 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期 */
+  /** 优先级：1 练气期 / 2 结丹期 / 3 元婴期 */
   priority: TodoPriority
   /** 放弃时刻（unix 秒）；0 表示未放弃 */
   droppedAt: number
@@ -116,7 +116,7 @@ export interface TodoHeatCell {
   count: number
 }
 
-/** 按优先级（境界）分组的在办任务完成情况 */
+/** 按优先级分组的在办任务完成情况 */
 export interface TodoPriorityBucket {
   priority: number
   total: number
@@ -177,7 +177,7 @@ export interface TodoStats {
   heatStart: string
   /** 热力图结束日 YYYY-MM-DD */
   heatEnd: string
-  /** 按境界统计在办任务 */
+  /** 按优先级统计在办任务 */
   byPriority: TodoPriorityBucket[]
   /** 未完成任务的截止健康度 */
   dueHealth: TodoDueBucket[]

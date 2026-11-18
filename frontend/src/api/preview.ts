@@ -36,7 +36,7 @@ export const PREVIEW_MENU: MenuNode[] = [
         icon: 'Tickets',
         kind: 'page',
         viewKey: 'todo-board',
-        description: '按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。',
+        description: '按优先级（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动切换档位。',
       },
       {
         id: 'page.todo.calendar',

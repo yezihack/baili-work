@@ -5,7 +5,7 @@
 // 时间戳统一以「unix 秒」整型落库，避免不同 locale 下日期解析的歧义。
 package todo
 
-// 优先级（境界）取值。数字越大越高，用于「任务列表」看板的分列与配色。
+// 优先级取值。数字越大越高，用于「任务列表」看板的分列与配色。
 const (
 	PriorityQi       = 1 // 练气期（默认，最低）
 	PriorityJindan   = 2 // 结丹期
@@ -68,7 +68,7 @@ type Task struct {
 	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
 	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
 	DueAt     int64  `json:"dueAt"`     // 截止时刻（unix 秒）；0 表示无截止日期
-	Priority  int    `json:"priority"`  // 优先级（境界）：1 练气期 / 2 结丹期 / 3 元婴期
+	Priority  int    `json:"priority"`  // 优先级：1 练气期 / 2 结丹期 / 3 元婴期
 	DroppedAt int64  `json:"droppedAt"` // 放弃时刻（unix 秒）；0 表示未放弃
 	FrozenAt  int64  `json:"frozenAt"`  // 冻结时刻（unix 秒）；0 表示未冻结
 	FailedAt  int64  `json:"failedAt"`  // 失败时刻（unix 秒）；0 表示未失败
@@ -116,10 +116,10 @@ type HeatCell struct {
 	Count int    `json:"count"`
 }
 
-// PriorityBucket 按优先级（境界）统计在办任务的完成情况，供堆叠柱状图使用。
+// PriorityBucket 按优先级统计在办任务的完成情况，供堆叠柱状图使用。
 type PriorityBucket struct {
 	Priority int `json:"priority"` // 1 练气期 / 2 结丹期 / 3 元婴期
-	Total    int `json:"total"`    // 该境界在办任务数（todo + done）
+	Total    int `json:"total"`    // 该优先级在办任务数（todo + done）
 	Done     int `json:"done"`     // 其中已完成
 	Todo     int `json:"todo"`     // 其中待办
 }
@@ -163,7 +163,7 @@ type Stats struct {
 	HeatStart string     `json:"heatStart"` // 热力图起始日 YYYY-MM-DD
 	HeatEnd   string     `json:"heatEnd"`   // 热力图结束日 YYYY-MM-DD
 
-	ByPriority []PriorityBucket `json:"byPriority"` // 按境界统计在办任务
+	ByPriority []PriorityBucket `json:"byPriority"` // 按优先级统计在办任务
 	DueHealth  []DueBucket      `json:"dueHealth"`  // 未完成任务的截止健康度
 	// OverdueUnfinished 已逾期未完成数（DueHealth 里 overdue 档的重复字段，方便前端直接取）。
 	OverdueUnfinished int `json:"overdueUnfinished"`

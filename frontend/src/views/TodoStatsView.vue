@@ -4,7 +4,7 @@
  *
  * 三组视角，全部用图表表达：
  *   1) 基础盘：6 张 KPI 卡，每张带一条进度条，讲清「有多少、完成多少、在哪个状态」；
- *   2) 结构：状态环形饼、境界堆叠柱、截止健康度柱、挂起时长玫瑰图；
+ *   2) 结构：状态环形饼、优先级堆叠柱、截止健康度柱、挂起时长玫瑰图；
  *   3) 节奏与健康度：完成率 / 守约率 / 积压新鲜度三个仪表盘，近 14 天「新建 vs 完成」
  *      双折线、累计积压折线，以及近 12 周完成热力图。
  *
@@ -399,7 +399,7 @@ const backlogOption = computed<EChartsCoreOption | null>(() => {
 })
 
 // ---------------------------------------------------------------------------
-// 结构：状态环形饼、境界堆叠柱、截止健康度、挂起时长
+// 结构：状态环形饼、优先级堆叠柱、截止健康度、挂起时长
 // ---------------------------------------------------------------------------
 
 const statusPieOption = computed<EChartsCoreOption | null>(() => {
@@ -730,7 +730,7 @@ onBeforeUnmount(() => {
           <p class="wb-eyebrow">TODO</p>
           <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">统计</h1>
           <p class="mt-0.5 truncate text-[11px] text-c-placeholder">
-            结构 · 节奏 · 健康度：完成率、守约率、积压新鲜度、新建与完成对比、境界与截止分布、近一年完成热力。
+            结构 · 节奏 · 健康度：完成率、守约率、积压新鲜度、新建与完成对比、优先级与截止分布、近一年完成热力。
           </p>
         </div>
         <el-button size="small" :loading="loading" @click="refresh">
@@ -858,7 +858,7 @@ onBeforeUnmount(() => {
           </StatsPanel>
         </div>
 
-        <!-- 四、结构：状态构成 + 境界分布 -->
+        <!-- 四、结构：状态构成 + 优先级分布 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
             title="任务状态构成"
@@ -873,7 +873,7 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            title="境界分布 · 完成进度"
+            title="优先级分布 · 完成进度"
             hint="每档里已完成与待办的比例，看哪一档在堆积"
             :dot="colors.violet"
             :index="6"

@@ -86,7 +86,7 @@ export async function searchTasks(keyword: string): Promise<TodoTask[]> {
   return previewTodoService.search(keyword)
 }
 
-/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期（默认境界：练气期） */
+/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期（默认优先级：练气期） */
 export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<TodoTask> {
   if (isWailsRuntime()) {
     return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask
@@ -96,7 +96,7 @@ export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<T
   return t
 }
 
-/** 在指定境界下新增任务（看板按列新增），一次写库，避免建完再改的二次刷新 */
+/** 在指定优先级下新增任务（看板按列新增），一次写库，避免建完再改的二次刷新 */
 export async function addTaskWithPriority(
   title: string,
   priority: TodoPriority,
@@ -111,7 +111,7 @@ export async function addTaskWithPriority(
   return t
 }
 
-/** 设置任务优先级（境界） */
+/** 设置任务优先级 */
 export async function setTaskPriority(id: number, priority: TodoPriority): Promise<void> {
   if (isWailsRuntime()) {
     await GoTodoSetPriority(id, priority)

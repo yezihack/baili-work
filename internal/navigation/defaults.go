@@ -39,7 +39,7 @@ func DefaultTree() []*Node {
 					Icon:        "Tickets",
 					Kind:        KindPage,
 					ViewKey:     "todo-board",
-					Description: "按境界（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动改优先级。",
+					Description: "按优先级（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动切换档位。",
 				},
 				{
 					ID:          "page.todo.calendar",
