@@ -121,10 +121,15 @@ func (s *Service) seedPresets() error {
 	return nil
 }
 
-// Migrate 幂等创建游戏化表与索引，并播种预置奖励。可重复调用。
+// Migrate 幂等创建游戏化表与索引，并播种起步灵石与预置奖励。可重复调用。
+// 起步笔在启动阶段落库；运行期 ensureStarter 走「先读后写」，正常路径只读不写，
+// 从源头减少并发读档案时的写锁竞争。真正的锁安全仍由 store 层的 busy_timeout+WAL 兜底。
 func (s *Service) Migrate() error {
 	if _, err := s.db.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("初始化游戏化表失败: %w", err)
+	}
+	if err := s.ensureStarter(); err != nil {
+		return err
 	}
 	if err := s.seedPresets(); err != nil {
 		return err
@@ -226,12 +231,20 @@ func (s *Service) RewardArchive(id int64) error {
 // starterIDKey 起步笔的幂等键：整个应用只发一次。
 const starterIDKey = "starter:init"
 
-// ensureStarter 写入起步灵石。以固定幂等键去重，与「流水是否为空」无关，
-// 保证任何入口（Profile / Redeem）第一次触及账户时余额都一致。
+// ensureStarter 确保起步灵石存在。以固定幂等键 starter:init 去重，与「流水是否为空」无关。
+// 先读后写：正常路径（启动已播种）只是一次 SELECT，不产生写锁；仅当老库缺笔时才 INSERT。
+// 这样并发 Profile/Redeem 不会因反复 INSERT OR IGNORE 形成写竞争。
 func (s *Service) ensureStarter() error {
-	_, err := s.db.Exec(starterSQL,
-		nowUnix(), CurrencyStone, StarterStone, ReasonStarter, starterIDKey)
-	if err != nil {
+	var exists int
+	err := s.db.QueryRow(`SELECT 1 FROM game_ledger WHERE idem_key = ? LIMIT 1`, starterIDKey).Scan(&exists)
+	if err == nil {
+		return nil // 已播种
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("查询起步灵石失败: %w", err)
+	}
+	if _, err := s.db.Exec(starterSQL,
+		nowUnix(), CurrencyStone, StarterStone, ReasonStarter, starterIDKey); err != nil {
 		return fmt.Errorf("写入起步灵石失败: %w", err)
 	}
 	return nil

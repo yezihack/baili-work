@@ -21,6 +21,17 @@ func newTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
+// ledgerWithoutStarter 过滤掉启动播种的起步笔，便于断言「某操作未产生额外流水」。
+func ledgerWithoutStarter(entries []LedgerEntry) []LedgerEntry {
+	out := make([]LedgerEntry, 0, len(entries))
+	for _, e := range entries {
+		if e.Reason != ReasonStarter {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func TestMigrateIsIdempotentOnSharedWorkbenchDB(t *testing.T) {
 	db := newTestDB(t)
 
@@ -330,12 +341,11 @@ func TestCreditForFocusNoBonusForShortSession(t *testing.T) {
 	if err := svc.CreditForFocus(42, 1_700_000_000, 24*60+59); err != nil {
 		t.Fatalf("credit focus: %v", err)
 	}
-	// 不足一块时不应产生专注流水
+	// 不足一块时不应产生专注流水（起步笔在启动播种，不算在内）
 	entries, _ := svc.Ledger(100)
-	if len(entries) != 0 {
-		t.Fatalf("short session should not create any ledger entry, got %+v", entries)
+	if extra := ledgerWithoutStarter(entries); len(extra) != 0 {
+		t.Fatalf("short session should not create any ledger entry, got %+v", extra)
 	}
-	// 首次读档案时才materialize起步灵石
 	p, _ := svc.Profile()
 	if p.Stone != StarterStone {
 		t.Fatalf("stone=%d, want starter only", p.Stone)
@@ -599,8 +609,8 @@ func TestBreakStreakDoesNotTouchLedger(t *testing.T) {
 		t.Fatalf("break streak: %v", err)
 	}
 	entries, _ := svc.Ledger(100)
-	if len(entries) != 0 {
-		t.Fatalf("break should not create ledger entries, got %+v", entries)
+	if extra := ledgerWithoutStarter(entries); len(extra) != 0 {
+		t.Fatalf("break should not create ledger entries, got %+v", extra)
 	}
 	p, _ := svc.Profile()
 	if p.Stone != StarterStone || p.Cultivation != 0 {

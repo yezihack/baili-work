@@ -82,7 +82,15 @@ func Open(path string, kp KeyProvider) (*Store, error) {
 	if kp == nil {
 		kp = DefaultKeyProvider
 	}
-	db, err := sql.Open("sqlite", path)
+	// busy_timeout + WAL 必须作用于连接池中的每一个连接，因此放在 DSN 而非
+	// 建连后 Exec：database/sql 会按需新建连接，只对首个连接下 PRAGMA 会漏掉其余连接。
+	//  - busy_timeout=5000：写锁被占用时等待最多 5 秒再报 SQLITE_BUSY，消除并发写
+	//    （如同时触发 GameProfile 起步笔与 TODO 状态变更）时的 "database is locked"。
+	//  - journal_mode=WAL：读不阻塞写、写不阻塞读，进一步降低锁竞争面。
+	// 不设 SetMaxOpenConns(1)：仓库内 Atlas/Profile 存在「rows 遍历后再发查询」的
+	// 模式，单连接会导致自死锁；WAL + busy_timeout 已足够且无此风险。
+	dsn := path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("打开 SQLite 库 %s 失败: %w", path, err)
 	}
