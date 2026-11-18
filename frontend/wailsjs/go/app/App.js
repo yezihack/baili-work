@@ -34,6 +34,38 @@ export function FillProcessNamesZh() {
   return window['go']['app']['App']['FillProcessNamesZh']();
 }
 
+export function GameLedger(arg1) {
+  return window['go']['app']['App']['GameLedger'](arg1);
+}
+
+export function GameProfile() {
+  return window['go']['app']['App']['GameProfile']();
+}
+
+export function GameRedeem(arg1) {
+  return window['go']['app']['App']['GameRedeem'](arg1);
+}
+
+export function GameRedemptionFulfill(arg1) {
+  return window['go']['app']['App']['GameRedemptionFulfill'](arg1);
+}
+
+export function GameRedemptionList() {
+  return window['go']['app']['App']['GameRedemptionList']();
+}
+
+export function GameRewardAdd(arg1, arg2, arg3) {
+  return window['go']['app']['App']['GameRewardAdd'](arg1, arg2, arg3);
+}
+
+export function GameRewardList(arg1) {
+  return window['go']['app']['App']['GameRewardList'](arg1);
+}
+
+export function GameRewardUpdate(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['app']['App']['GameRewardUpdate'](arg1, arg2, arg3, arg4, arg5);
+}
+
 export function GetAIModelStatus() {
   return window['go']['app']['App']['GetAIModelStatus']();
 }

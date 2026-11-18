@@ -946,6 +946,115 @@ export namespace favorites {
 
 }
 
+export namespace game {
+	
+	export class LedgerEntry {
+	    id: number;
+	    at: number;
+	    kind: string;
+	    currency: string;
+	    amount: number;
+	    reason: string;
+	    refType: string;
+	    refId: number;
+	    priority: number;
+	    meta: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new LedgerEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.at = source["at"];
+	        this.kind = source["kind"];
+	        this.currency = source["currency"];
+	        this.amount = source["amount"];
+	        this.reason = source["reason"];
+	        this.refType = source["refType"];
+	        this.refId = source["refId"];
+	        this.priority = source["priority"];
+	        this.meta = source["meta"];
+	    }
+	}
+	export class Profile {
+	    stone: number;
+	    cultivation: number;
+	    realm: string;
+	    realmIndex: number;
+	    realmProgress: number;
+	    nextRealmAt: number;
+	    currentStreak: number;
+	    bestStreak: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Profile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.stone = source["stone"];
+	        this.cultivation = source["cultivation"];
+	        this.realm = source["realm"];
+	        this.realmIndex = source["realmIndex"];
+	        this.realmProgress = source["realmProgress"];
+	        this.nextRealmAt = source["nextRealmAt"];
+	        this.currentStreak = source["currentStreak"];
+	        this.bestStreak = source["bestStreak"];
+	    }
+	}
+	export class Redemption {
+	    id: number;
+	    rewardId: number;
+	    title: string;
+	    cost: number;
+	    status: string;
+	    createdAt: number;
+	    fulfilledAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Redemption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.rewardId = source["rewardId"];
+	        this.title = source["title"];
+	        this.cost = source["cost"];
+	        this.status = source["status"];
+	        this.createdAt = source["createdAt"];
+	        this.fulfilledAt = source["fulfilledAt"];
+	    }
+	}
+	export class Reward {
+	    id: number;
+	    title: string;
+	    cost: number;
+	    icon: string;
+	    preset: boolean;
+	    sortOrder: number;
+	    archived: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Reward(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.cost = source["cost"];
+	        this.icon = source["icon"];
+	        this.preset = source["preset"];
+	        this.sortOrder = source["sortOrder"];
+	        this.archived = source["archived"];
+	    }
+	}
+
+}
+
 export namespace gpu {
 	
 	export class Capabilities {

@@ -24,6 +24,7 @@ import (
 	"workbench/internal/app"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
+	"workbench/internal/game"
 	"workbench/internal/gpu"
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
@@ -249,6 +250,7 @@ func run(_ context.Context, f *flags) error {
 	// TODO 与收藏复用同一个共享连接，只各自建表，不再打开 -todo / -favorites 独立文件。
 	var todoSvc *todo.Service
 	var favSvc *favorites.Service
+	var gameSvc *game.Service
 	if st != nil {
 		shared := st.DB()
 		var todoErr error
@@ -262,6 +264,14 @@ func run(_ context.Context, f *flags) error {
 		if favErr != nil {
 			logger.Warn().Err(favErr).Msg("初始化收藏表失败，收藏功能将不可用")
 			favSvc = nil
+		}
+
+		// 修行服务与 TODO / 收藏共用同一连接：建表与预置奖励播种都在 NewWithDB 内幂等完成。
+		var gameErr error
+		gameSvc, gameErr = game.NewWithDB(st.DB())
+		if gameErr != nil {
+			logger.Warn().Err(gameErr).Msg("初始化修行表失败，修行功能将不可用")
+			gameSvc = nil
 		}
 
 		// 首次启动把旧版三个分散库的数据合并进工作台库（旧文件原地保留备份）。
@@ -280,7 +290,21 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, favSvc)
+	// TODO 的状态变更与专注结算挂到修行账上；连续完成数据反向取自 TODO 统计。
+	// 任一服务不可用时两边都保持各自独立，不让修行功能拖垮 TODO。
+	if todoSvc != nil && gameSvc != nil {
+		todoSvc.SetAwardSink(app.NewGameAwardSink(gameSvc, logger))
+		gameSvc.SetStreakSource(func() (current int, best int) {
+			stats, err := todoSvc.Stats()
+			if err != nil {
+				logger.Warn().Err(err).Msg("读取 TODO 连续完成数据失败")
+				return 0, 0
+			}
+			return stats.CurrentStreak, stats.BestStreak
+		})
+	}
+
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

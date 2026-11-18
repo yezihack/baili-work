@@ -4,6 +4,7 @@ import {app} from '../models';
 import {favorites} from '../models';
 import {context} from '../models';
 import {navigation} from '../models';
+import {game} from '../models';
 import {gpu} from '../models';
 import {hardware} from '../models';
 import {processes} from '../models';
@@ -26,6 +27,22 @@ export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
 export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;
+
+export function GameLedger(arg1:number):Promise<Array<game.LedgerEntry>>;
+
+export function GameProfile():Promise<game.Profile>;
+
+export function GameRedeem(arg1:number):Promise<game.Redemption>;
+
+export function GameRedemptionFulfill(arg1:number):Promise<void>;
+
+export function GameRedemptionList():Promise<Array<game.Redemption>>;
+
+export function GameRewardAdd(arg1:string,arg2:number,arg3:string):Promise<void>;
+
+export function GameRewardList(arg1:boolean):Promise<Array<game.Reward>>;
+
+export function GameRewardUpdate(arg1:number,arg2:string,arg3:number,arg4:string,arg5:boolean):Promise<void>;
 
 export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 

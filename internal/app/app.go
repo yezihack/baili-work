@@ -23,6 +23,7 @@ import (
 	"workbench/internal/ai"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
+	"workbench/internal/game"
 	"workbench/internal/gpu"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -54,6 +55,9 @@ type App struct {
 	store *store.Store
 	// todo 个人 TODO 服务，复用 store 的共享连接。为 nil 时 TODO 功能不可用。
 	todo *todo.Service
+	// game 修行服务（灵石/修为流水、奖励兑换），复用 store 的共享连接。
+	// 为 nil 时修行功能不可用；AwardSink 适配器负责把 TODO 事件记到账上。
+	game *game.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
 
@@ -107,6 +111,7 @@ func New(
 	procSvc *processes.Service,
 	st *store.Store,
 	todoSvc *todo.Service,
+	gameSvc *game.Service,
 	favSvc *favorites.Service,
 ) *App {
 	a := &App{
@@ -119,6 +124,7 @@ func New(
 		procs: procSvc,
 		store: st,
 		todo:  todoSvc,
+		game:  gameSvc,
 		fav:   favSvc,
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。

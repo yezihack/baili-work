@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -10,6 +11,17 @@ import (
 
 // errTodoUnavailable TODO 服务未就绪（库打开失败）时统一返回的错误。
 var errTodoUnavailable = errors.New("TODO 服务未就绪（本地数据库不可用）")
+
+// errGameUnavailable 修行服务未就绪（库打开失败）时统一返回的错误。
+var errGameUnavailable = errors.New("修行服务未就绪（本地数据库不可用）")
+
+// emitEvent 是本包广播事件的唯一出口。
+// 生产路径直接转发 Wails runtime；ctx 为 nil 时由调用方静默跳过。
+// 抽成变量是为了让单测能观测「哪些写方法广播了事件」——Wails 的 EventsEmit
+// 在普通 context 上会 fatal，且它的事件接口是 internal 包，无法注入假实现。
+var emitEvent = func(ctx context.Context, name string, data ...interface{}) {
+	wailsruntime.EventsEmit(ctx, name, data...)
+}
 
 // TodoReminder 一条到点提醒的事件载荷（todo:remind）。
 type TodoReminder struct {
@@ -23,7 +35,15 @@ type TodoReminder struct {
 // 取代原来各页面 15 秒一次的全量轮询。Startup 之前 ctx 为空，静默跳过。
 func (a *App) emitTodoUpdated() {
 	if a.ctx != nil {
-		wailsruntime.EventsEmit(a.ctx, "todo:updated")
+		emitEvent(a.ctx, "todo:updated")
+	}
+}
+
+// emitGameUpdated 修行数据变更后广播一次，让修行页重拉档案与流水。
+// Startup 之前 ctx 为空，静默跳过（同 emitTodoUpdated）。
+func (a *App) emitGameUpdated() {
+	if a.ctx != nil {
+		emitEvent(a.ctx, "game:updated")
 	}
 }
 
