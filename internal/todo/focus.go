@@ -62,11 +62,36 @@ func (s *Service) StartFocus(id int64) (int64, error) {
 }
 
 // StopFocus 暂停计时：清掉会话，任务本身仍是待办。没在计时时是空操作。
+// 结算：仅对 status=todo 且有会话的任务，按 min(now-started_at, focus_sec) 通知 sink 一次。
 func (s *Service) StopFocus(id int64) error {
+	var task Task
+	err := s.db.QueryRow(`
+		SELECT id, parent_id, title, status, created_at, done_at, order_no, note, due_at, priority, started_at, focus_sec
+		FROM todos WHERE id = ?`, id).Scan(
+		&task.ID, &task.ParentID, &task.Title, &task.Status, &task.CreatedAt, &task.DoneAt,
+		&task.OrderNo, &task.Note, &task.DueAt, &task.Priority, &task.StartedAt, &task.FocusSec)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			// 既有语义：暂停不存在的任务是幂等空操作，不报错。
+			return nil
+		}
+		return fmt.Errorf("读取任务失败: %w", err)
+	}
+
 	if _, err := s.db.Exec(
 		"UPDATE todos SET started_at = 0, focus_sec = 0 WHERE id = ?", id,
 	); err != nil {
 		return fmt.Errorf("暂停任务计时失败: %w", err)
+	}
+
+	if s.awardSink != nil && task.Status == StatusTodo && task.StartedAt > 0 && task.FocusSec > 0 {
+		accrued := time.Now().Unix() - task.StartedAt
+		if accrued > task.FocusSec {
+			accrued = task.FocusSec
+		}
+		if accrued > 0 {
+			_ = s.awardSink.OnFocusSettled(task, accrued)
+		}
 	}
 	return nil
 }

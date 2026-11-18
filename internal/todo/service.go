@@ -45,6 +45,9 @@ CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 type Service struct {
 	db     *sql.DB
 	ownsDB bool
+
+	// awardSink 可选的游戏化记账器；nil 时所有挂接点无副作用。
+	awardSink AwardSink
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
@@ -482,6 +485,37 @@ func (s *Service) statusOf(id int64) (string, error) {
 	return status, nil
 }
 
+// cascadeCondition 返回子孙级联更新的 SQL 条件、占位参数、以及是否有子孙受影响。
+// 集中在此，避免「condition 字符串 + 哨兵」散落多处、改规则时要同步多处。
+func cascadeCondition(target, from string) (cond string, condArg any, affectsDescendants bool) {
+	switch {
+	case IsClosedStatus(target):
+		// 只带走仍在办的子孙，已完成的保持完成
+		return "status = 'todo'", nil, true
+	case target == StatusDone:
+		// 勾选完成：整棵子树一起完成
+		return "1 = 1", nil, true
+	default: // target == StatusTodo
+		switch from {
+		case StatusDone:
+			return "1 = 1", nil, true
+		case StatusDropped, StatusFrozen, StatusFailed:
+			return "status = ?", from, true
+		default:
+			// 本就是待办，无需动子孙
+			return "", nil, false
+		}
+	}
+}
+
+// subTreeCTE 递归取 id 的全部子孙（不含自身）。采集与级联更新共用，避免重复。
+const subTreeCTE = `
+	WITH RECURSIVE sub(id) AS (
+		SELECT id FROM todos WHERE parent_id = ?
+		UNION ALL
+		SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
+	)`
+
 // setStatusCascade 在单个事务里完成「自身 + 受影响子孙」的状态切换，
 // 并同步 done 兼容镜像列与三个时间戳，避免出现 status 与 done 打架的半套状态。
 func (s *Service) setStatusCascade(id int64, target, from string) error {
@@ -506,6 +540,39 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// 子孙影响范围：决定哪些子孙会被一起带走（采集与更新共用同一条件）。
+	cond, condArg, affectsDescendants := cascadeCondition(target, from)
+
+	// 记账采集（仅完成方向）：在 UPDATE 前记录本次「从非 done → done」的任务。
+	// 批量 UPDATE 会把本已 done 的子孙一并重写 done_at，但那些不算新完成、不重复发奖。
+	var newlyDone []Task
+	if target == StatusDone && s.awardSink != nil {
+		var err error
+		newlyDone, err = s.tasksBecomingDone(tx, id)
+		if err != nil {
+			return err
+		}
+	}
+	// 离开在办时，采集本将被清空会话的任务，用于结算专注（顺序在 UPDATE 前）。
+	var settling []Task
+	if target != StatusTodo && s.awardSink != nil {
+		var err error
+		settling, err = s.tasksWithSession(tx, id, cond, condArg)
+		if err != nil {
+			return err
+		}
+	}
+	// 进入封存态时，采集本次将被封存的任务（自身 + cond 命中的子孙）。
+	// 同态重复（已是 dropped 再设 dropped）不算「进入」，不重复上报。
+	var closed []Task
+	if IsClosedStatus(target) && from != target && s.awardSink != nil {
+		var err error
+		closed, err = s.tasksAffected(tx, id, cond, condArg)
+		if err != nil {
+			return err
+		}
+	}
+
 	// 自身：无条件切到目标状态；离开「在办」时顺手停表（恢复为待办则保留进行中会话）
 	selfSQL := "UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?"
 	if target != StatusTodo {
@@ -519,38 +586,8 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 		return fmt.Errorf("更新任务 %d 状态失败: %w", id, err)
 	}
 
-	// 子孙：决定谁能被一起带走
-	var cond string
-	var condArg any
-	switch {
-	case IsClosedStatus(target):
-		// 只带走仍在办的子孙，已完成的保持完成
-		cond = "status = 'todo'"
-	case target == StatusDone:
-		// 勾选完成：整棵子树一起完成（保持既有行为）
-		cond = "1 = 1"
-	default: // target == StatusTodo
-		switch from {
-		case StatusDone:
-			// 取消完成：整棵子树重新打开（保持既有行为）
-			cond = "1 = 1"
-		case StatusDropped, StatusFrozen, StatusFailed:
-			// 恢复封存：只回滚与自身原状态相同的子孙，独立处于另一封存状态的不受影响
-			cond = "status = ?"
-			condArg = from
-		default:
-			// 本就是待办，无需动子孙
-			cond = "1 = 0"
-		}
-	}
-
-	if cond != "1 = 0" {
-		q := `
-			WITH RECURSIVE sub(id) AS (
-				SELECT id FROM todos WHERE parent_id = ?
-				UNION ALL
-				SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
-			)
+	if affectsDescendants {
+		q := subTreeCTE + `
 			UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?, started_at = 0, focus_sec = 0
 			WHERE id IN (SELECT id FROM sub) AND ` + cond
 		args := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt}
@@ -565,7 +602,124 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("提交任务状态变更失败: %w", err)
 	}
+
+	// 事务提交后再通知，记账失败不影响已提交的任务状态。
+	// 先结算专注（发生在离开在办的时刻），再上报完成。
+	for _, task := range settling {
+		accrued := now - task.StartedAt
+		if accrued > task.FocusSec {
+			accrued = task.FocusSec
+		}
+		if accrued > 0 {
+			_ = s.awardSink.OnFocusSettled(task, accrued)
+		}
+	}
+	if len(newlyDone) > 0 {
+		// 采集发生在 UPDATE 前，DoneAt 此时还是 0；补成语义上的本次完成时刻。
+		for i := range newlyDone {
+			newlyDone[i].DoneAt = now
+		}
+		_ = s.awardSink.OnTaskDone(newlyDone, now)
+	}
+	if len(closed) > 0 {
+		_ = s.awardSink.OnStatusClosed(closed)
+	}
 	return nil
+}
+
+// tasksAffected 查出本次状态变更会影响的任务（自身 + cond 命中的子孙）。
+func (s *Service) tasksAffected(tx *sql.Tx, id int64, cond string, condArg any) ([]Task, error) {
+	q := subTreeCTE + `
+		SELECT id, parent_id, title, status, created_at, done_at, order_no, note, due_at, priority
+		FROM todos WHERE id = ? OR (id IN (SELECT id FROM sub) AND (` + cond + `))`
+	args := []any{id, id}
+	if condArg != nil {
+		args = append(args, condArg)
+	}
+	rows, err := tx.Query(q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询受影响任务失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Task, 0)
+	for rows.Next() {
+		var t Task
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &t.Status, &t.CreatedAt, &t.DoneAt,
+			&t.OrderNo, &t.Note, &t.DueAt, &t.Priority); err != nil {
+			return nil, fmt.Errorf("扫描受影响任务失败: %w", err)
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历受影响任务失败: %w", err)
+	}
+	return out, nil
+}
+
+// tasksWithSession 查出本次状态变更会影响、且带有进行中会话的任务。
+// cond/condArg 与级联 UPDATE 使用同一条件，确保采集范围与清空范围一致。
+func (s *Service) tasksWithSession(tx *sql.Tx, id int64, cond string, condArg any) ([]Task, error) {
+	// 自身无条件纳入；子孙按 cond 过滤。下方用 OR 实现，两个 ? 依次是 CTE 起点与自身 ID。
+	q := subTreeCTE + `
+		SELECT id, parent_id, title, status, created_at, done_at, order_no, note, due_at, priority, started_at, focus_sec
+		FROM todos WHERE started_at > 0 AND focus_sec > 0
+		  AND (id = ? OR (id IN (SELECT id FROM sub) AND (` + cond + `)))`
+	args := []any{id, id}
+	if condArg != nil {
+		args = append(args, condArg)
+	}
+
+	rows, err := tx.Query(q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("查询进行中会话失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Task, 0)
+	for rows.Next() {
+		var t Task
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &t.Status, &t.CreatedAt, &t.DoneAt,
+			&t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.StartedAt, &t.FocusSec); err != nil {
+			return nil, fmt.Errorf("扫描进行中会话失败: %w", err)
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历进行中会话失败: %w", err)
+	}
+	return out, nil
+}
+
+// tasksBecomingDone 在更新前查出本次将变为 done 的任务（自身 + 全部子孙中尚未完成的）。
+func (s *Service) tasksBecomingDone(tx *sql.Tx, id int64) ([]Task, error) {
+	rows, err := tx.Query(`
+		WITH RECURSIVE sub(id) AS (
+			VALUES(?)
+			UNION ALL
+			SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
+		)
+		SELECT id, parent_id, title, status, created_at, done_at, order_no, note, due_at, priority
+		FROM todos WHERE id IN (SELECT id FROM sub) AND status <> 'done'
+		ORDER BY id`, id)
+	if err != nil {
+		return nil, fmt.Errorf("查询待完成任务失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]Task, 0)
+	for rows.Next() {
+		var t Task
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &t.Status, &t.CreatedAt, &t.DoneAt,
+			&t.OrderNo, &t.Note, &t.DueAt, &t.Priority); err != nil {
+			return nil, fmt.Errorf("扫描待完成任务失败: %w", err)
+		}
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历待完成任务失败: %w", err)
+	}
+	return out, nil
 }
 
 // Delete 删除某任务及其全部子孙（级联）。
