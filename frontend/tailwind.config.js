@@ -54,6 +54,10 @@ export default {
           fill: 'var(--c-fill)',
           'fill-faint': 'var(--c-fill-faint)',
           hover: 'var(--c-hover)',
+          // 语义状态色：金额增减、状态点等用它，避免页面写死调色板档位
+          success: 'var(--c-success)',
+          danger: 'var(--c-danger)',
+          warning: 'var(--c-warning)',
         },
       },
       fontFamily: {

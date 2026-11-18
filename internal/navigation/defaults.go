@@ -57,6 +57,14 @@ func DefaultTree() []*Node {
 					ViewKey:     "todo-stats",
 					Description: "完成情况统计：昨日完成、未完成挂起时长分布、近 14 天完成趋势。",
 				},
+				{
+					ID:          "page.todo.game",
+					Label:       "修行",
+					Icon:        "MagicStick",
+					Kind:        KindPage,
+					ViewKey:     "todo-game",
+					Description: "修行成长：完成任务攒灵石与修为，提升境界，用灵石兑换奖励并跟踪兑现。",
+				},
 			},
 		},
 		{

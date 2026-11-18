@@ -19,6 +19,7 @@ import PortListView from './PortListView.vue'
 import SettingsView from './SettingsView.vue'
 import TodoBoardView from './TodoBoardView.vue'
 import TodoCalendarView from './TodoCalendarView.vue'
+import TodoGameView from './TodoGameView.vue'
 import TodoStatsView from './TodoStatsView.vue'
 import TodoView from './TodoView.vue'
 import TrendListView from './TrendListView.vue'
@@ -45,11 +46,12 @@ const registry: Record<string, Component> = {
   'system-gpu': GpuMonitorView,
   // 系统工具：按软件聚合的 CPU / 内存 / 显存占用与详情饼图
   'system-processes': ProcessMonitorView,
-  // TODO：新增（树形任务管理）、任务列表（按境界分列的卡片看板）、日历概览与统计（ECharts 完成度看板）
+  // TODO：新增（树形任务管理）、任务列表（按优先级分列的卡片看板）、日历概览、统计与修行
   todo: TodoView,
   'todo-board': TodoBoardView,
   'todo-calendar': TodoCalendarView,
   'todo-stats': TodoStatsView,
+  'todo-game': TodoGameView,
   // 仓库收藏：从任意榜单一键收藏，集中查看地址 / 简介 / 解决了什么 / 备注
   'trend-favorites': TrendFavoritesView,
 }
