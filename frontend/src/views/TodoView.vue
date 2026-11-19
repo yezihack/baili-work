@@ -1,20 +1,24 @@
 <script setup lang="ts">
 /**
- * TODO · 新增页。
+ * TODO · 任务页（录入 + 列表 + 看板三合一）。
  *
  * 版面自上而下三层，越往下越「重」（表面亮度逐层抬升）：
- *   1. 顶部状态条：完成率环 + 三个会滚动的计数，只读，不抢注意力；
- *   2. 快速录入条：自然语言（日期 / #标签 / !优先级）边打边解析；
- *   3. 任务面板：分区标签、搜索、排序、标签筛选、树形列表与已完成折叠区。
+ *   1. 顶部状态条：完成率环 + 四个会滚动的计数，只读，不抢注意力；
+ *   2. 快速录入条：自然语言（日期 / #标签 / !优先级）边打边解析，两种视图共用；
+ *   3. 任务面板：视图切换（列表 / 看板）+ 搜索，一种数据两种看法。
  *
- * 动效一律由用户动作触发（切分区、勾选、拖拽、提交），不做常驻自播动画；
- * 列表入场错峰只在「切换分区 / 排序 / 标签」这类主动操作后发生一次。
+ * 列表视图：分区标签、排序、标签筛选、树形任务与已完成/封存折叠区，可拖拽改序。
+ * 看板视图：按优先级分三列，卡片即紧凑任务行，可就地切档或跨列拖拽；列头「+」
+ * 预填该列优先级并聚焦顶部录入条，不再保留列底输入框。搜索对两种视图都生效，
+ * 分区 / 标签 / 排序只在列表视图出现。
  *
- * 写操作由 Go 侧广播 todo:updated，本页与统计页据此刷新，不再轮询。
+ * 动效一律由用户动作触发（切视图、切分区、勾选、拖拽、提交），不做常驻自播动画。
+ * 两种视图共用同一份 tasks 与同一套刷新 / 事件订阅；写操作由 Go 侧广播
+ * todo:updated，本页与统计页据此刷新，不再轮询。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, List, Refresh, Search } from '@element-plus/icons-vue'
+import { ArrowRight, List, Refresh, Search, Tickets } from '@element-plus/icons-vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
 import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
@@ -31,6 +35,7 @@ import {
   searchTasks,
   setTaskDue,
   setTaskNote,
+  setTaskPriority,
   setTaskStatus,
   setTaskTitle,
   subscribeTodoEvents,
@@ -40,6 +45,7 @@ import { useCountUp } from '@/utils/animate'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusSpanText } from '@/utils/todo-focus'
 import { hasTag, splitTags } from '@/utils/todo-tags'
+import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
 import type {
   TodoBucket,
   TodoDragHint,
@@ -52,6 +58,17 @@ import type {
   TodoTaskNode,
 } from '@/types/todo'
 
+type TodoViewMode = 'list' | 'board'
+const VIEW_MODE_KEY = 'bailiwork.todo.view-mode'
+
+function readViewMode(): TodoViewMode {
+  try {
+    return localStorage.getItem(VIEW_MODE_KEY) === 'board' ? 'board' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
 const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -59,6 +76,20 @@ const showDone = ref(false)
 const showFrozen = ref(false)
 const showDropped = ref(false)
 const showFailed = ref(false)
+
+/** 列表 / 看板视图模式，用户选择记在本地，下次打开沿用 */
+const viewMode = ref<TodoViewMode>(readViewMode())
+watch(viewMode, (v) => {
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, v)
+  } catch {
+    /* 隐私模式下 localStorage 可能不可用，忽略即可 */
+  }
+})
+
+/** 看板跨列拖拽 */
+const boardDraggingId = ref<number | null>(null)
+const boardDragOver = ref<TodoPriority | null>(null)
 
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
@@ -97,6 +128,51 @@ const sortOptions: Array<{ value: TodoSort; label: string }> = [
 const draggableEnabled = computed(
   () => sortBy.value === 'manual' && matchedIds.value === null && tagFilter.value === null,
 )
+
+// ---------------------------------------------------------------------------
+// 看板视图：同一批任务按优先级分三列。只受搜索影响（分区 / 标签 / 排序仅列表用）。
+// 卡片渲染复用 TodoNode 的紧凑态，不再维护第二套任务卡片模板。
+// ---------------------------------------------------------------------------
+interface BoardColumn {
+  meta: (typeof TODO_PRIORITIES)[number]
+  nodes: TodoTaskNode[]
+  unfinished: number
+}
+
+const boardSearchIds = computed(() => matchedIds.value)
+
+const boardColumns = computed<BoardColumn[]>(() =>
+  TODO_PRIORITIES.map((meta) => {
+    const roots = pruned.value.filter((n) => n.priority === meta.value)
+    // 搜索命中时，根任务自身或其子孙命中都保留（filterTree 已保留祖先链，
+    // 这里 pruned 是根集合，需判断子树里是否有命中 id）。
+    const nodes = boardSearchIds.value
+      ? roots.filter((root) => {
+          if (boardSearchIds.value!.has(root.id)) return true
+          const walk = (n: TodoTaskNode): boolean =>
+            n.children.some((c) => boardSearchIds.value!.has(c.id) || walk(c))
+          return walk(root)
+        })
+      : roots
+    return {
+      meta,
+      nodes,
+      unfinished: nodes.length,
+    }
+  }),
+)
+
+/** 看板「显示已完成」：从完整树里取已完成的根任务，同样只受搜索影响 */
+const boardDoneByPriority = computed(() => {
+  const map = new Map<TodoPriority, TodoTaskNode[]>()
+  for (const meta of TODO_PRIORITIES) map.set(meta.value, [])
+  for (const root of tasks.value) {
+    if (root.status !== 'done') continue
+    if (boardSearchIds.value && !boardSearchIds.value.has(root.id)) continue
+    map.get(root.priority)?.push(root)
+  }
+  return map
+})
 
 /** 主列表只保留在办（status=todo）的任务，封存与完成另走折叠区 */
 function pruneTodo(node: TodoTaskNode): TodoTaskNode {
@@ -394,6 +470,43 @@ async function onDue(payload: { id: number; dueAt: number }): Promise<void> {
   }
 }
 
+async function onChangePriority(payload: { id: number; priority: TodoPriority }): Promise<void> {
+  const current = findNode(tasks.value, payload.id)?.priority
+  if (current === payload.priority) return
+  try {
+    await setTaskPriority(payload.id, payload.priority)
+    await refresh()
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '调整优先级失败')
+  }
+}
+
+/** 看板列头「+」：把该列优先级预填到录入条并聚焦，省去列底输入框 */
+function onBoardAddTo(priority: TodoPriority): void {
+  composerEl.value?.focusWithPriority(priority)
+}
+
+function onBoardDragStart(id: number, e: DragEvent): void {
+  boardDraggingId.value = id
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData('text/plain', String(id))
+  }
+}
+
+function onBoardDragEnd(): void {
+  boardDraggingId.value = null
+  boardDragOver.value = null
+}
+
+async function onBoardDrop(priority: TodoPriority): Promise<void> {
+  const id = boardDraggingId.value
+  boardDraggingId.value = null
+  boardDragOver.value = null
+  if (id === null) return
+  await onChangePriority({ id, priority })
+}
+
 // ---------------------------------------------------------------------------
 // 进行中：计时状态放在全局 store（左侧卡片、看板、行内徽章共用同一份）
 // ---------------------------------------------------------------------------
@@ -611,14 +724,40 @@ onBeforeUnmount(() => {
     >
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
-          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">新增任务</h1>
+          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">任务</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            自然语言录入 · 点「开始」进入进行中 · 计时到点确认 · 可冻结/放弃
+            自然语言录入 · 列表 / 看板两种看法 · 计时到点确认
           </span>
         </div>
       </div>
 
       <div class="flex shrink-0 items-center gap-3">
+        <!-- 视图切换：列表 / 看板，选择记在本地 -->
+        <div class="todo-view-switch" role="tablist" aria-label="任务视图">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="viewMode === 'list'"
+            :class="viewMode === 'list' ? 'is-on' : ''"
+            title="列表视图：分区 / 排序 / 标签 / 树形任务"
+            @click="viewMode = 'list'"
+          >
+            <el-icon :size="12"><List /></el-icon>
+            <span>列表</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="viewMode === 'board'"
+            :class="viewMode === 'board' ? 'is-on' : ''"
+            title="看板视图：按优先级分列，拖动卡片切换档位"
+            @click="viewMode = 'board'"
+          >
+            <el-icon :size="12"><Tickets /></el-icon>
+            <span>看板</span>
+          </button>
+        </div>
+
         <div class="flex items-center gap-2.5">
           <TodoProgressRing :value="status.rate" :size="34" />
           <div class="flex items-center">
@@ -682,15 +821,29 @@ onBeforeUnmount(() => {
 
         <!-- 任务面板 -->
         <div class="wb-panel flex min-h-0 flex-1 flex-col overflow-hidden">
-          <!-- 工具条 -->
+          <!-- 工具条：分区 / 排序只在列表视图；搜索两种视图共用 -->
           <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-3 py-2">
             <TodoFilterTabs
+              v-if="viewMode === 'list'"
               :model-value="bucket"
               :tabs="tabDefs"
               @update:model-value="(v) => (bucket = v as TodoBucket)"
             />
+            <span v-else class="font-display text-[12px] font-medium text-c-secondary">
+              按优先级分列 · 拖动卡片切换档位 · 列头「+」快速新增
+            </span>
 
             <div class="ml-auto flex items-center gap-2">
+              <button
+                v-if="viewMode === 'board'"
+                type="button"
+                class="board-done-toggle"
+                :class="showDone ? 'is-on' : ''"
+                @click="showDone = !showDone"
+              >
+                {{ showDone ? '隐藏已完成' : '显示已完成' }}
+              </button>
+
               <label class="todo-search">
                 <el-icon :size="11" class="shrink-0 text-c-placeholder"><Search /></el-icon>
                 <input
@@ -705,7 +858,7 @@ onBeforeUnmount(() => {
                 <kbd v-if="!keyword" class="todo-kbd">/</kbd>
               </label>
 
-              <div class="relative">
+              <div v-if="viewMode === 'list'" class="relative">
                 <select v-model="sortBy" class="todo-select" title="排序方式">
                   <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
@@ -716,9 +869,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 标签筛选 -->
+          <!-- 标签筛选：仅列表视图 -->
           <div
-            v-if="allTags.length"
+            v-if="viewMode === 'list' && allTags.length"
             class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-c-border-soft px-3 py-1.5"
           >
             <span class="text-[10px] uppercase tracking-[0.1em] text-c-placeholder">标签</span>
@@ -743,8 +896,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <!-- 列表 -->
+          <!-- ===== 列表视图 ===== -->
           <div
+            v-if="viewMode === 'list'"
             ref="listEl"
             class="min-h-0 flex-1 overflow-y-auto px-2 py-2"
             :class="{ 'is-stagger': staggering }"
@@ -760,7 +914,7 @@ onBeforeUnmount(() => {
               <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
               <p class="text-[12.5px] text-c-muted">还没有任务</p>
               <p class="text-[11px] text-c-placeholder">
-                在上方输入「明天下午3点交周报 #工作 !高」，回车即可添加
+                在上方输入「明天下午3点交周报 #工作 !重要」，回车即可添加
               </p>
             </div>
 
@@ -1021,15 +1175,137 @@ onBeforeUnmount(() => {
             </template>
           </div>
 
+          <!-- ===== 看板视图 ===== -->
+          <div
+            v-else
+            class="min-h-0 flex-1 overflow-hidden px-3 py-3"
+          >
+            <div class="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-3">
+              <section
+                v-for="col in boardColumns"
+                :key="col.meta.value"
+                class="board-col wb-panel flex min-h-0 flex-col overflow-hidden"
+                :class="boardDragOver === col.meta.value ? 'is-drop' : ''"
+                @dragover.prevent="boardDragOver = col.meta.value"
+                @dragleave="boardDragOver = null"
+                @drop.prevent="onBoardDrop(col.meta.value)"
+              >
+                <!-- 列头：优先级 + 计数 + 就地新增 -->
+                <header
+                  class="flex shrink-0 items-center gap-2 border-b border-c-border-soft px-3 py-2"
+                  :class="col.meta.header"
+                >
+                  <span class="h-2 w-2 shrink-0 rounded-full" :class="col.meta.dot" />
+                  <h2 class="font-display text-[13px] font-semibold text-c-strong">{{ col.meta.label }}</h2>
+                  <span class="rounded bg-c-fill-faint px-1.5 py-0.5 text-[10px] font-medium" :class="col.meta.text">
+                    {{ col.meta.rank }}
+                  </span>
+                  <span class="ml-auto font-mono text-[11px] tabular-nums text-c-muted">{{ col.unfinished }}</span>
+                  <button
+                    type="button"
+                    class="board-add"
+                    :title="`添加${col.meta.label}任务：预填优先级并聚焦录入条`"
+                    @click="onBoardAddTo(col.meta.value)"
+                  >
+                    +
+                  </button>
+                </header>
+
+                <!-- 卡片列：复用紧凑任务行 -->
+                <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+                  <TransitionGroup name="bc" tag="div" class="board-list space-y-2">
+                    <div
+                      v-for="node in col.nodes"
+                      :key="node.id"
+                      class="board-card group"
+                      :class="[col.meta.card, boardDraggingId === node.id ? 'is-dragging' : '']"
+                      draggable="true"
+                      @dragstart="onBoardDragStart(node.id, $event)"
+                      @dragend="onBoardDragEnd"
+                    >
+                      <TodoNode
+                        :node="node"
+                        :index="0"
+                        :depth="0"
+                        compact
+                        :draggable-enabled="false"
+                        :dragging-id="null"
+                        :drop-hint="null"
+                        :highlight="null"
+                        @toggle="onToggle"
+                        @add="onAddSub"
+                        @remove="onRemove"
+                        @note="onNote"
+                        @title="onTitle"
+                        @due="onDue"
+                        @status="onStatus"
+                        @restore="onRestore"
+                        @start-focus="onStartFocus"
+                        @stop-focus="onStopFocus"
+                        @tag="onTag"
+                        @priority="onChangePriority"
+                      />
+                    </div>
+                  </TransitionGroup>
+
+                  <!-- 已完成的根任务（显示已完成时） -->
+                  <TransitionGroup
+                    v-if="showDone && boardDoneByPriority.get(col.meta.value)?.length"
+                    name="bc"
+                    tag="div"
+                    class="board-list mt-2 space-y-2 border-t border-dashed border-c-border pt-2 opacity-60"
+                  >
+                    <div
+                      v-for="node in boardDoneByPriority.get(col.meta.value)"
+                      :key="node.id"
+                      class="board-card group"
+                      :class="col.meta.card"
+                    >
+                      <TodoNode
+                        :node="node"
+                        :index="0"
+                        :depth="0"
+                        compact
+                        :draggable-enabled="false"
+                        :dragging-id="null"
+                        :drop-hint="null"
+                        :highlight="null"
+                        @toggle="onToggle"
+                        @add="onAddSub"
+                        @remove="onRemove"
+                        @note="onNote"
+                        @title="onTitle"
+                        @due="onDue"
+                        @status="onStatus"
+                        @restore="onRestore"
+                        @start-focus="onStartFocus"
+                        @stop-focus="onStopFocus"
+                        @tag="onTag"
+                        @priority="onChangePriority"
+                      />
+                    </div>
+                  </TransitionGroup>
+
+                  <div v-if="col.nodes.length === 0" class="board-empty">
+                    <el-icon :size="18" class="text-c-placeholder"><Tickets /></el-icon>
+                    <p class="text-[11px] text-c-placeholder">这一优先级还没有任务</p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
           <!-- 底部提示 -->
           <div
             class="flex shrink-0 items-center justify-between gap-2 border-t border-c-border-soft px-3 py-1.5 text-[10.5px] text-c-placeholder"
           >
             <span class="truncate">
               {{
-                draggableEnabled
-                  ? '拖动到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'
-                  : '切到「手动排序」并清空搜索与标签筛选后可拖拽'
+                viewMode === 'board'
+                  ? '拖动卡片到其它列即可改优先级 · 点卡片「详情」展开备注 / 子任务'
+                  : draggableEnabled
+                    ? '拖动到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'
+                    : '切到「手动排序」并清空搜索与标签筛选后可拖拽'
               }}
             </span>
             <span class="shrink-0 font-mono">{{ pruned.length }} 根 · {{ status.total }} 项</span>
@@ -1222,6 +1498,165 @@ onBeforeUnmount(() => {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* ----- 视图切换：列表 / 看板 ----- */
+.todo-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 2px;
+}
+.todo-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.todo-view-switch button:hover {
+  color: var(--c-secondary);
+}
+.todo-view-switch button.is-on {
+  background: var(--c-surface-2);
+  color: var(--c-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+/* ----- 看板列 ----- */
+.board-col {
+  transition:
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.board-col.is-drop {
+  background-color: rgb(var(--ac-brand-400) / 0.045);
+  box-shadow: inset 0 0 0 1px rgb(var(--ac-brand-400) / 0.32);
+}
+.board-add {
+  display: flex;
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  border: 1px solid var(--c-border-soft);
+  font-size: 14px;
+  line-height: 1;
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.board-add:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.5);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  color: rgb(var(--ac-brand-300));
+}
+
+.board-done-toggle {
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.board-done-toggle:hover {
+  color: var(--c-secondary);
+}
+.board-done-toggle.is-on {
+  border-color: rgb(var(--ac-brand-400) / 0.4);
+  background: rgb(var(--ac-brand-400) / 0.1);
+  color: rgb(var(--ac-brand-200));
+}
+
+/* 卡片：拖拽中的卡片缩一点并淡下去 */
+.board-card {
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  cursor: grab;
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.board-card:active {
+  cursor: grabbing;
+}
+.board-card:hover {
+  transform: translateY(-1px);
+}
+.board-card.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.985);
+}
+
+.board-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 2px;
+  padding: 24px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--c-border);
+  text-align: center;
+}
+
+/* 看板卡片进出场 */
+.board-list {
+  position: relative;
+}
+.bc-enter-from,
+.bc-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.99);
+}
+.bc-enter-active {
+  transition:
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bc-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
+  transition:
+    opacity 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bc-move {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card,
+  .board-col {
+    transition: none;
+  }
+  .board-card:hover,
+  .board-card.is-dragging {
+    transform: none;
+  }
+  .bc-enter-active,
+  .bc-leave-active,
+  .bc-move {
+    transition: none;
   }
 }
 </style>

@@ -315,7 +315,7 @@ func TestMigrateLegacySchemaAddsNewColumns(t *testing.T) {
 		byTitle[tk.Title] = tk
 	}
 	pending, ok := byTitle["旧任务"]
-	if !ok || pending.DueAt != 0 || pending.Note != "" || pending.Priority != PriorityQi {
+	if !ok || pending.DueAt != 0 || pending.Note != "" || pending.Priority != PriorityMinor {
 		t.Fatalf("旧库数据/新列不符合预期: %+v", pending)
 	}
 	if pending.Status != StatusTodo || pending.Done || pending.DroppedAt != 0 || pending.FrozenAt != 0 {
@@ -339,33 +339,33 @@ func TestMigrateLegacySchemaAddsNewColumns(t *testing.T) {
 func TestAddWithPriorityAndSetPriority(t *testing.T) {
 	svc := newTestService(t)
 
-	// 默认新增落在最低优先级（练气期）
+	// 默认新增落在最低优先级（次要）
 	def, err := svc.Add("默认优先级", 0)
 	if err != nil {
 		t.Fatalf("add default: %v", err)
 	}
-	if def.Priority != PriorityQi {
-		t.Fatalf("默认优先级应为 %d，实际 %d", PriorityQi, def.Priority)
+	if def.Priority != PriorityMinor {
+		t.Fatalf("默认优先级应为 %d，实际 %d", PriorityMinor, def.Priority)
 	}
 
-	high, err := svc.AddWithPriority("元婴任务", 0, PriorityYuanying, 0)
+	high, err := svc.AddWithPriority("重要任务", 0, PriorityImportant, 0)
 	if err != nil {
 		t.Fatalf("add with priority: %v", err)
 	}
-	if high.Priority != PriorityYuanying {
+	if high.Priority != PriorityImportant {
 		t.Fatalf("优先级写入错误: %d", high.Priority)
 	}
 
-	// 越界值收敛为练气期，不应写脏数据
+	// 越界值收敛为次要，不应写脏数据
 	weird, err := svc.AddWithPriority("越界优先级", 0, 99, 0)
 	if err != nil {
 		t.Fatalf("add out-of-range: %v", err)
 	}
-	if weird.Priority != PriorityQi {
-		t.Fatalf("越界优先级应收敛为 %d，实际 %d", PriorityQi, weird.Priority)
+	if weird.Priority != PriorityMinor {
+		t.Fatalf("越界优先级应收敛为 %d，实际 %d", PriorityMinor, weird.Priority)
 	}
 
-	if err := svc.SetPriority(high.ID, PriorityJindan); err != nil {
+	if err := svc.SetPriority(high.ID, PriorityNormal); err != nil {
 		t.Fatalf("set priority: %v", err)
 	}
 	list, err := svc.List()
@@ -373,12 +373,12 @@ func TestAddWithPriorityAndSetPriority(t *testing.T) {
 		t.Fatalf("list: %v", err)
 	}
 	for _, tk := range list {
-		if tk.ID == high.ID && tk.Priority != PriorityJindan {
+		if tk.ID == high.ID && tk.Priority != PriorityNormal {
 			t.Fatalf("优先级未持久化: %+v", tk)
 		}
 	}
 
-	if err := svc.SetPriority(999999, PriorityJindan); err == nil {
+	if err := svc.SetPriority(999999, PriorityNormal); err == nil {
 		t.Fatal("对不存在的任务设置优先级应报错")
 	}
 }
@@ -629,8 +629,8 @@ func TestStatsDerivedMetrics(t *testing.T) {
 		t.Fatalf("守约率应为 0.5，实际 %.3f", st.OnTimeRate)
 	}
 
-	// 优先级分布：练气期 4（昨日 + 十天前完成，加两条 todo）/ 结丹期 1 done /
-	// 元婴期 2（今日完成 + 无期限 todo）
+	// 优先级分布：次要 4（昨日 + 十天前完成，加两条 todo）/ 一般 1 done /
+	// 重要 2（今日完成 + 无期限 todo）
 	wantPrio := map[int][3]int{1: {4, 2, 2}, 2: {1, 1, 0}, 3: {2, 1, 1}}
 	if len(st.ByPriority) != 3 {
 		t.Fatalf("优先级分组应固定 3 档，实际 %d", len(st.ByPriority))

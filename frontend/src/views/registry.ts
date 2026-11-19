@@ -17,7 +17,6 @@ import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
 import PortListView from './PortListView.vue'
 import SettingsView from './SettingsView.vue'
-import TodoBoardView from './TodoBoardView.vue'
 import TodoCalendarView from './TodoCalendarView.vue'
 import TodoGameView from './TodoGameView.vue'
 import TodoStatsView from './TodoStatsView.vue'
@@ -46,9 +45,10 @@ const registry: Record<string, Component> = {
   'system-gpu': GpuMonitorView,
   // 系统工具：按软件聚合的 CPU / 内存 / 显存占用与详情饼图
   'system-processes': ProcessMonitorView,
-  // TODO：新增（树形任务管理）、任务列表（按优先级分列的卡片看板）、日历概览、统计与修行
+  // TODO：任务（录入 + 列表 + 看板三合一，页内切换）、日历概览、统计与修行
   todo: TodoView,
-  'todo-board': TodoBoardView,
+  // 兼容旧会话里已打开的「任务列表」tab：映射到同一合并视图，避免白屏
+  'todo-board': TodoView,
   'todo-calendar': TodoCalendarView,
   'todo-stats': TodoStatsView,
   'todo-game': TodoGameView,

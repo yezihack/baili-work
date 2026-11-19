@@ -68,7 +68,13 @@ function focus(): void {
   inputEl.value?.focus()
 }
 
-defineExpose({ focus })
+/** 看板列头「+」：把该列优先级预填到录入条并聚焦，省去再点一次圆点 */
+function focusWithPriority(level: TodoPriority): void {
+  override.value = level
+  inputEl.value?.focus()
+}
+
+defineExpose({ focus, focusWithPriority })
 </script>
 
 <template>
@@ -87,7 +93,7 @@ defineExpose({ focus })
         v-model="text"
         type="text"
         spellcheck="false"
-        placeholder="明天下午3点交周报 #工作 !高，回车即可添加"
+        placeholder="明天下午3点交周报 #工作 !重要，回车即可添加"
         class="min-w-0 flex-1 bg-transparent text-[13.5px] leading-normal text-c-strong outline-none placeholder:text-c-placeholder"
         @keydown.enter.prevent="submit"
         @keydown.esc="text = ''"
@@ -141,7 +147,7 @@ defineExpose({ focus })
         </span>
       </template>
       <span v-else class="text-[10.5px] text-c-placeholder">
-        支持「明天 / 下周三 / 11月20日 / 下午3点」+ #标签 + !高 · !中 · !低
+        支持「明天 / 下周三 / 11月20日 / 下午3点」+ #标签 + !重要 · !一般 · !次要
       </span>
     </div>
   </div>

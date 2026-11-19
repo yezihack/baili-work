@@ -82,7 +82,7 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
 	}
 	// 兼容旧库：逐列尝试追加，列已存在时忽略 SQLite 的 duplicate column 错误。
-	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（练气期）、
+	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（次要）、
 	// status 先按默认 todo，随后由 done 列回填，不影响原有行为。
 	for _, migration := range []string{
 		"ALTER TABLE todos ADD COLUMN note TEXT NOT NULL DEFAULT ''",
@@ -128,7 +128,7 @@ func (s *Service) Close() error {
 }
 
 // Add 新增一条任务。parentID<=0 视为根任务；可选 dueAt 为截止时刻（unix 秒，<=0 表示无）。
-// 优先级默认「练气期」，需要指定优先级请用 AddWithPriority。
+// 优先级默认「次要」，需要指定优先级请用 AddWithPriority。
 //
 // dueAt 用可变参数是为了保持既有调用点 svc.Add(title, parent) 不变，
 // 同时让「快速录入 + 自然语言解析」能一次把解析出的截止日期写入同一条记录。
@@ -137,7 +137,7 @@ func (s *Service) Add(title string, parentID int64, dueAt ...int64) (Task, error
 	if len(dueAt) > 0 {
 		due = dueAt[0]
 	}
-	return s.add(title, parentID, due, PriorityQi)
+	return s.add(title, parentID, due, PriorityMinor)
 }
 
 // AddWithPriority 新增一条任务并直接指定优先级，供「任务列表」看板分列新增使用，
@@ -315,8 +315,8 @@ func (s *Service) SetDueAt(id int64, dueAt int64) error {
 	return nil
 }
 
-// SetPriority 设置任务优先级：1 练气期 / 2 结丹期 / 3 元婴期。
-// 越界值按练气期处理，避免脏数据让看板丢卡片。
+// SetPriority 设置任务优先级：1 次要 / 2 一般 / 3 重要。
+// 越界值按次要处理，避免脏数据让看板丢卡片。
 func (s *Service) SetPriority(id int64, priority int) error {
 	p := normalizePriority(priority)
 	res, err := s.db.Exec("UPDATE todos SET priority = ? WHERE id = ?", p, id)
@@ -329,10 +329,10 @@ func (s *Service) SetPriority(id int64, priority int) error {
 	return nil
 }
 
-// normalizePriority 把任意整数收敛到 1..3；非法规格按默认优先级（练气期）处理。
+// normalizePriority 把任意整数收敛到 1..3；非法规格按默认优先级（次要）处理。
 func normalizePriority(p int) int {
-	if p < PriorityQi || p > PriorityYuanying {
-		return PriorityQi
+	if p < PriorityMinor || p > PriorityImportant {
+		return PriorityMinor
 	}
 	return p
 }
@@ -938,7 +938,7 @@ func (s *Service) Stats() (Stats, error) {
 	}
 
 	byPriority := make([]PriorityBucket, 0, 3)
-	for p := PriorityQi; p <= PriorityYuanying; p++ {
+	for p := PriorityMinor; p <= PriorityImportant; p++ {
 		byPriority = append(byPriority, PriorityBucket{
 			Priority: p,
 			Total:    prioTotal[p],

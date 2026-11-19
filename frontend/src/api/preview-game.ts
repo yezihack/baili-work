@@ -6,7 +6,8 @@
  *   - 完成奖励按优先级 10/25/60 灵石、5/15/40 修为，准时灵石 ×1.2；
  *   - 按 (任务ID, 完成自然日) 幂等，重复完成不重发；
  *   - 兑换在同一时刻扣款并生成待兑现记录，灵石不允许为负；
- *   - 负向状态只中断连续完成，不产生流水。
+ *   - 负向状态只中断连续完成，不产生流水；
+ *   - 重置只清修行进度，奖励商店与 TODO 任务保留，已完成任务不因懒结算立刻回血。
  *
  * 预览没有后端事件，完成记账采用「懒结算」：每次读取档案或流水时扫描
  * preview-todo 的已完成任务，把尚未记账的补上。这样在浏览器里勾选任务后，
@@ -14,6 +15,7 @@
  */
 import { previewTodoService } from '@/api/preview-todo'
 import { dayKeyOf, dayStartOf } from '@/utils/game-time'
+import { REALMS, STARTER_STONE, awardForPriority } from '@/utils/game-rules'
 import type {
   GameCurrency,
   GameLedgerEntry,
@@ -27,26 +29,6 @@ import type {
 
 const DAY = 86400
 const nowSec = (): number => Math.floor(Date.now() / 1000)
-
-/** 与 internal/game/model.go 的数值常量保持一致 */
-const STARTER_STONE = 50
-const ON_TIME_PERMILL = 1200
-
-/** 境界阶梯，按修为阈值升序 */
-const REALMS = [
-  { name: '练气', at: 0 },
-  { name: '筑基', at: 100 },
-  { name: '结丹', at: 300 },
-  { name: '元婴', at: 700 },
-  { name: '化神', at: 1500 },
-]
-
-/** 完成奖励档位：下标即优先级 */
-const DONE_AWARDS: Record<number, { stone: number; cultivation: number }> = {
-  1: { stone: 10, cultivation: 5 },
-  2: { stone: 25, cultivation: 15 },
-  3: { stone: 60, cultivation: 40 },
-}
 
 let ledgerSeq = 0
 let rewardSeq = 0
@@ -76,6 +58,8 @@ let redemptions: GameRedemption[] = []
 /** 已完成记账的幂等键集合，与后端 idem_key 同形 */
 const credited = new Set<string>()
 let starterSettled = false
+/** 最近一次重置时刻：连续完成不能跨过这个点继续累计旧任务的记录 */
+let resetAt = 0
 
 function appendLedger(entry: Omit<GameLedgerEntry, 'id'>): void {
   ledger.push({ ...entry, id: ++ledgerSeq })
@@ -109,12 +93,9 @@ function syncFromTodos(): void {
     if (credited.has(key)) continue
     credited.add(key)
 
-    const awardDef = DONE_AWARDS[task.priority] ?? DONE_AWARDS[1]
-    let stone = awardDef.stone
-    if (task.dueAt > 0 && task.doneAt <= task.dueAt) {
-      stone = Math.floor((stone * ON_TIME_PERMILL) / 1000)
-    }
-    award(task.doneAt, stone, awardDef.cultivation, 'task_done', 'todo', task.id, task.priority)
+    const onTime = task.dueAt > 0 && task.doneAt <= task.dueAt
+    const amount = awardForPriority(task.priority, onTime)
+    award(task.doneAt, amount.stone, amount.cultivation, 'task_done', 'todo', task.id, task.priority)
   }
 }
 
@@ -126,7 +107,14 @@ function balanceOf(currency: GameCurrency): number {
 function streakOf(): { current: number; best: number } {
   const stats = previewTodoService.stats()
   let current = stats.currentStreak
-  const best = stats.bestStreak
+  let best = stats.bestStreak
+
+  // 重置后旧任务的连续天数不再算数，两条曲线都从重置那天重新开始。
+  if (resetAt > 0) {
+    const days = Math.floor((dayStartOf(nowSec()) - dayStartOf(resetAt)) / 86400) + 1
+    current = Math.min(current, days)
+    best = Math.min(best, days)
+  }
 
   let lastBreak = 0
   for (const task of previewTodoService.list()) {
@@ -254,5 +242,19 @@ export const previewGameService = {
     if (!redemption || redemption.status !== 'pending') return
     redemption.status = 'fulfilled'
     redemption.fulfilledAt = nowSec()
+  },
+
+  /** 与后端 GameReset 同口径：只清修行进度，奖励商店与 TODO 任务保留。 */
+  reset(): void {
+    ledger = []
+    redemptions = []
+    credited.clear()
+    starterSettled = false
+    resetAt = nowSec()
+    // 重置前已完成的任务不因懒结算立刻重新发奖，只有新的完成才产生新流水。
+    for (const task of previewTodoService.list()) {
+      if (task.status !== 'done' || task.doneAt <= 0) continue
+      credited.add(`done:${task.id}:${dayKeyOf(task.doneAt)}`)
+    }
   },
 }

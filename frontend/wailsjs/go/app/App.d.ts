@@ -38,6 +38,8 @@ export function GameRedemptionFulfill(arg1:number):Promise<void>;
 
 export function GameRedemptionList():Promise<Array<game.Redemption>>;
 
+export function GameReset():Promise<void>;
+
 export function GameRewardAdd(arg1:string,arg2:number,arg3:string):Promise<void>;
 
 export function GameRewardList(arg1:boolean):Promise<Array<game.Reward>>;

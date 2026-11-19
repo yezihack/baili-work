@@ -4,7 +4,7 @@
  * 解析三类片段，解析成功就从标题里摘掉，交给后端对应字段落库：
  *   - 日期 / 时间 → unix 秒 dueAt（只给日期默认 9:00，与「提前 10 分钟提醒」配套）
  *   - #标签      → 标签数组（随标题一起存，见 utils/todo-tags）
- *   - !优先级    → 1 练气期 / 2 结丹期 / 3 元婴期（!、!!、!!! 或 !低/!中/!高、!1..!3）
+ *   - !优先级    → 1 次要 / 2 一般 / 3 重要（!、!!、!!! 或 !次要/!一般/!重要、!低/!中/!高、!1..!3）
  *
  * 解析不出来的内容一律原样留在标题里，不会悄悄丢用户输入。
  */
@@ -30,6 +30,9 @@ const PRIORITY_TOKENS: Record<string, TodoPriority> = {
   '!': 1,
   '!!': 2,
   '!!!': 3,
+  '!次要': 1,
+  '!一般': 2,
+  '!重要': 3,
   '!低': 1,
   '!中': 2,
   '!高': 3,
@@ -45,7 +48,7 @@ interface PriorityMatch {
 
 /** 只认「独立成词」的感叹号记号，避免吃掉「完成!」这种正常标点 */
 function extractPriority(text: string): PriorityMatch | null {
-  const m = /(^|\s)(!{1,3}|!\s?(?:低|中|高|[1-3]))(?=\s|$)/u.exec(text)
+  const m = /(^|\s)(!{1,3}|!\s?(?:次要|一般|重要|低|中|高|[1-3]))(?=\s|$)/u.exec(text)
   if (!m) return null
   const token = m[2].replace(/\s+/g, '')
   const level = PRIORITY_TOKENS[token]
@@ -170,8 +173,13 @@ function buildDue(
   date: DateMatch | null,
   time: TimeMatch | null,
 ): Date | null {
-  const hour = time?.hour ?? 9
-  const minute = time?.minute ?? 0
+  // 只给日期没给时刻时，落在当天 23:59:59（自然日语义，与行内「今天/明天」档位一致）；
+  // 明确给了时刻（如「下午3点」）才用该时刻。这样「明天」和快捷档位是同一口径，
+  // 不再出现 NLP 落 9:00、行内落 23:59 的两种解释。
+  const hasTime = time !== null
+  const hour = time?.hour ?? 23
+  const minute = time?.minute ?? 59
+  const second = hasTime ? 0 : 59
 
   if (!date) {
     // 只给了时刻没给日期：取今天该时刻，已过则顺延到明天
@@ -182,25 +190,25 @@ function buildDue(
   }
 
   if (date.year !== undefined && date.month !== undefined && date.day !== undefined) {
-    return new Date(date.year, date.month - 1, date.day, hour, minute, 0, 0)
+    return new Date(date.year, date.month - 1, date.day, hour, minute, second, 0)
   }
   if (date.month !== undefined && date.day !== undefined) {
     let year = now.getFullYear()
-    let d = new Date(year, date.month - 1, date.day, hour, minute, 0, 0)
+    let d = new Date(year, date.month - 1, date.day, hour, minute, second, 0)
     // 「11月20日」若已过去，按明年理解
     if (d.getTime() < new Date(year, now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime()) {
       year += 1
-      d = new Date(year, date.month - 1, date.day, hour, minute, 0, 0)
+      d = new Date(year, date.month - 1, date.day, hour, minute, second, 0)
     }
     return d
   }
   if (date.dayOffset !== undefined) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0)
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, second, 0)
     d.setDate(d.getDate() + date.dayOffset)
     return d
   }
   if (date.weekday !== undefined) {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0)
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, second, 0)
     let delta = (date.weekday - d.getDay() + 7) % 7
     if (date.nextWeek) {
       delta += 7

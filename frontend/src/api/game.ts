@@ -11,6 +11,7 @@ import {
   GameRedeem,
   GameRedemptionFulfill,
   GameRedemptionList,
+  GameReset,
   GameRewardAdd,
   GameRewardList,
   GameRewardUpdate,
@@ -129,5 +130,15 @@ export async function fulfillRedemption(id: number): Promise<void> {
     return
   }
   previewGameService.fulfill(id)
+  emitLocalIfPreview()
+}
+
+/** 重置修行进度：清空灵石/修为流水与兑换记录，重新发放起步灵石；奖励与任务保留 */
+export async function resetGame(): Promise<void> {
+  if (isWailsRuntime()) {
+    await GameReset()
+    return
+  }
+  previewGameService.reset()
   emitLocalIfPreview()
 }

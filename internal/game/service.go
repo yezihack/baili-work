@@ -14,6 +14,7 @@ func nowUnix() int64 { return time.Now().Unix() }
 // game_ledger 是 append-only 流水： idem_key 唯一，靠 INSERT OR IGNORE 去重。
 // game_focus_progress 由工单 02 的专注挂接读写，建表先行避免届时迁移。
 // game_streak_breaks 单独记录中断日：中断不含金额，不进流水账，避免 UI 出现伪记录。
+// game_reset_history 只记重置时刻：连续完成来自 TODO 统计，靠它把旧任务的连续天数截断在重置点。
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS game_ledger (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +57,10 @@ CREATE TABLE IF NOT EXISTS game_focus_progress (
   task_id     INTEGER PRIMARY KEY,
   started_at  INTEGER NOT NULL,
   accrued_sec INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS game_reset_history (
+  id  INTEGER PRIMARY KEY AUTOINCREMENT,
+  at  INTEGER NOT NULL
 );
 `
 
@@ -270,12 +275,41 @@ func (s *Service) BreakStreak(at int64) error {
 	return nil
 }
 
+// dayStartUnix 把时刻归到本地自然日的 0 点，用于按天比较而不受时分秒影响。
+func dayStartUnix(at int64) int64 {
+	t := time.Unix(at, 0)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location()).Unix()
+}
+
+// streakEpochDays 返回最近一次重置之后允许计入连续完成的最大天数（含重置当天）。
+// 连续完成由 TODO 统计给出，旧任务的完成日不能跨过重置点继续累计，故在入口处夹紧。
+func (s *Service) streakEpochDays() int {
+	var last sql.NullInt64
+	if err := s.db.QueryRow("SELECT MAX(at) FROM game_reset_history").Scan(&last); err != nil || !last.Valid {
+		return 0
+	}
+	days := int((dayStartUnix(nowUnix())-dayStartUnix(last.Int64))/86400) + 1
+	if days < 1 {
+		return 1
+	}
+	return days
+}
+
 // currentStreak 按注入源计算当前连续天数；若中断日落在今天或昨天则归零，BestStreak 不受影响。
+// 重置后当前与最佳都被截断在「重置以来的天数」内，避免旧 TODO 记录让进度瞬间回满。
 func (s *Service) currentStreak() (int, int) {
 	if s.streakSource == nil {
 		return 0, 0
 	}
 	current, best := s.streakSource()
+	if epoch := s.streakEpochDays(); epoch > 0 {
+		if current > epoch {
+			current = epoch
+		}
+		if best > epoch {
+			best = epoch
+		}
+	}
 	if current <= 0 {
 		return current, best
 	}
@@ -286,12 +320,44 @@ func (s *Service) currentStreak() (int, int) {
 	if !lastBreak.Valid {
 		return current, best
 	}
-	now := time.Unix(nowUnix(), 0)
-	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
-	if lastBreak.Int64 >= dayStart-24*3600 {
+	if lastBreak.Int64 >= dayStartUnix(nowUnix())-24*3600 {
 		return 0, best
 	}
 	return current, best
+}
+
+// Reset 重置修行进度：清空灵石/修为流水、兑换记录、中断日与专注进度，
+// 重新发放起步灵石并记录重置时刻。奖励商店与 TODO 任务不动。
+// 流水账平时 append-only；重置是用户显式发起的整账重开，属于唯一允许的清空入口。
+func (s *Service) Reset() error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启重置事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, stmt := range []string{
+		"DELETE FROM game_ledger",
+		"DELETE FROM game_redemptions",
+		"DELETE FROM game_streak_breaks",
+		"DELETE FROM game_focus_progress",
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("清空修行进度失败: %w", err)
+		}
+	}
+	now := nowUnix()
+	if _, err := tx.Exec("INSERT INTO game_reset_history(at) VALUES(?)", now); err != nil {
+		return fmt.Errorf("记录重置时刻失败: %w", err)
+	}
+	if _, err := tx.Exec(starterSQL,
+		now, CurrencyStone, StarterStone, ReasonStarter, starterIDKey); err != nil {
+		return fmt.Errorf("重新发放起步灵石失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交重置失败: %w", err)
+	}
+	return nil
 }
 
 // Profile 派生修行档案。首次读取时确保起步灵石已发放。

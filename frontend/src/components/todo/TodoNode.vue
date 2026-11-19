@@ -2,7 +2,7 @@
 /**
  * 递归任务节点：自身引用自身渲染子任务，形成树。
  *
- * 展示：优先级色条 + 勾选框 + 标题 + 标签 chip + 截止倒计时 + 时间/子项元信息，
+ * 展示：优先级色条 + 勾选框 + 标题 + 完成奖励预告 + 标签 chip + 截止倒计时 + 时间/子项元信息，
  * 悬停才浮出操作区（备注 / 加子任务 / 删除），保持列表静态时干净。
  *
  * 交互：
@@ -34,7 +34,13 @@ import {
 } from '@element-plus/icons-vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
 import { useTodoFocusStore } from '@/stores/todo-focus'
-import type { TodoDragHint, TodoDropPosition, TodoStatus, TodoTaskNode } from '@/types/todo'
+import type {
+  TodoDragHint,
+  TodoDropPosition,
+  TodoPriority,
+  TodoStatus,
+  TodoTaskNode,
+} from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
 import { focusProgress, focusRemainText } from '@/utils/todo-focus'
@@ -45,7 +51,8 @@ import {
   dueAtFromDayOffset,
   presetOfDueAt,
 } from '@/utils/todo-due'
-import { priorityMeta } from '@/utils/todo-priority'
+import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
+import { awardForPriority, awardRuleOf } from '@/utils/game-rules'
 import { splitTags } from '@/utils/todo-tags'
 
 const MAX_NOTE = 32 * 1024
@@ -61,7 +68,12 @@ const props = defineProps<{
   dropHint: TodoDragHint | null
   /** 刚刚被勾选完成的任务 id，用于落进「已完成」时闪一下 */
   highlight?: number | null
+  /** 紧凑模式（看板卡片）：常驻只留标题/优先级/截止/计时，其余点开再展开 */
+  compact?: boolean
 }>()
+
+/** 紧凑模式下是否展开完整编辑区（备注 / 截止 / 子任务 / 操作） */
+const expanded = ref(false)
 
 const emit = defineEmits<{
   (e: 'toggle', id: number): void
@@ -79,6 +91,7 @@ const emit = defineEmits<{
   (e: 'drag-hint', payload: TodoDragHint): void
   (e: 'drag-drop', payload: TodoDragHint): void
   (e: 'drag-end'): void
+  (e: 'priority', payload: { id: number; priority: TodoPriority }): void
 }>()
 
 const adding = ref(false)
@@ -126,6 +139,22 @@ const closedAt = computed(() => {
 const parsedTitle = computed(() => splitTags(props.node.title))
 const tags = computed(() => parsedTitle.value.tags)
 const meta = computed(() => priorityMeta(props.node.priority))
+
+/** 完成后可得的奖励：基础值按优先级，准时加成只影响灵石 */
+const rewardRule = computed(() => awardRuleOf(props.node.priority))
+const rewardBase = computed(() => awardForPriority(props.node.priority))
+const rewardOnTime = computed(() => awardForPriority(props.node.priority, true))
+const rewardShort = computed(
+  () => `${rewardBase.value.stone} 灵石 · ${rewardBase.value.cultivation} 修为`,
+)
+const rewardHint = computed(() => {
+  const base = `优先级 ${rewardRule.value.priority}（${rewardRule.value.label}）完成后可得 ${rewardBase.value.stone} 灵石 + ${rewardBase.value.cultivation} 修为`
+  const bonus =
+    props.node.dueAt > 0
+      ? `；准时完成灵石 ×1.2，即 ${rewardOnTime.value.stone} 灵石 + ${rewardOnTime.value.cultivation} 修为`
+      : '；没有截止时间，不享准时加成'
+  return `${base}${bonus}。同一任务同一自然日只发一次，撤销完成不回收。`
+})
 
 const noteCount = computed(() => Array.from(noteDraft.value).length)
 const noteTooLong = computed(() => noteCount.value > MAX_NOTE)
@@ -398,6 +427,10 @@ function onRemove(): void {
   emit('remove', props.node.id)
 }
 
+function onChangePriority(level: TodoPriority): void {
+  emit('priority', { id: props.node.id, priority: level })
+}
+
 // ---------------------------------------------------------------------------
 // 拖拽
 // ---------------------------------------------------------------------------
@@ -532,6 +565,15 @@ function onDragEnd(): void {
             {{ meta.label }}
           </span>
 
+          <!-- 完成奖励预告：按优先级分档，悬停看准时加成与幂等口径；紧凑态收起 -->
+          <span
+            v-if="!compact && !node.done && !isClosed"
+            class="hidden shrink-0 items-center whitespace-nowrap rounded-full bg-c-fill-faint px-1.5 py-px font-mono text-[10px] text-c-muted sm:inline-flex"
+            :title="rewardHint"
+          >
+            可得 {{ rewardShort }}
+          </span>
+
           <span
             v-if="countdown"
             class="shrink-0 rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums"
@@ -568,6 +610,20 @@ function onDragEnd(): void {
             <el-icon :size="10"><VideoPlay /></el-icon>
             开始
           </button>
+
+          <!-- 紧凑态：点开才展开备注 / 子任务 / 截止 / 操作区 -->
+          <button
+            v-if="compact"
+            type="button"
+            class="todo-expand"
+            :title="expanded ? '收起详情' : '展开详情：备注 / 子任务 / 截止 / 优先级'"
+            @click.stop="expanded = !expanded"
+          >
+            <el-icon :size="11" class="transition-transform duration-200" :class="expanded ? 'rotate-90' : ''">
+              <ArrowRight />
+            </el-icon>
+            <span>{{ expanded ? '收起' : '详情' }}</span>
+          </button>
         </div>
 
         <!-- 进行中进度条：顶部标题下一条极窄的推进条，扫光效果见 TodoFocusBar -->
@@ -580,7 +636,26 @@ function onDragEnd(): void {
           />
         </div>
 
-        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-c-placeholder">
+        <!-- 紧凑态常驻：优先级三色点就地切换（看板看法的精髓，展开/收起都在） -->
+        <div v-if="compact && !expanded" class="mt-1.5 flex items-center gap-1">
+          <button
+            v-for="p in TODO_PRIORITIES"
+            :key="p.value"
+            type="button"
+            class="h-2.5 w-2.5 shrink-0 rounded-full transition-transform hover:scale-125"
+            :class="[p.dot, node.priority === p.value ? 'scale-125 opacity-100' : 'opacity-30']"
+            :title="`设为${p.label} · ${p.hint}`"
+            @click.stop="onChangePriority(p.value)"
+          />
+          <span v-if="node.children.length" class="ml-1 text-[10px] text-c-placeholder">
+            {{ node.children.length }} 子项
+          </span>
+        </div>
+
+        <div
+          v-if="!compact || expanded"
+          class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-c-placeholder"
+        >
           <button
             v-for="tag in tags"
             :key="tag"
@@ -631,7 +706,7 @@ function onDragEnd(): void {
 
         <!-- 截止日期：今天 / 明天 / 后天 一键，其余靠日历，或干脆没有日期 -->
         <div
-          v-if="editingDue"
+          v-if="editingDue && (!compact || expanded)"
           class="todo-due"
           @keydown.esc="closeDuePanel"
         >
@@ -720,7 +795,7 @@ function onDragEnd(): void {
         </div>
 
         <!-- 内联加子任务 -->
-        <div v-if="adding" class="todo-editor">
+        <div v-if="adding && (!compact || expanded)" class="todo-editor">
           <el-icon class="shrink-0 text-c-placeholder" :size="12"><ArrowRight /></el-icon>
           <input
             ref="subInputEl"
@@ -736,7 +811,7 @@ function onDragEnd(): void {
 
         <!-- 备注预览（长文默认折叠） -->
         <div
-          v-if="!editingNote && node.note"
+          v-if="!editingNote && node.note && (!compact || expanded)"
           class="mt-1.5 flex items-start gap-1.5 rounded-md bg-c-fill-faint px-2 py-1.5 text-[12px] text-c-muted"
         >
           <el-icon class="mt-px shrink-0 text-brand-300/80" :size="12"><Memo /></el-icon>
@@ -754,7 +829,7 @@ function onDragEnd(): void {
         </div>
 
         <!-- 内联编辑备注 -->
-        <div v-if="editingNote" class="mt-2 space-y-1.5">
+        <div v-if="editingNote && (!compact || expanded)" class="mt-2 space-y-1.5">
           <textarea
             v-model="noteDraft"
             rows="3"
@@ -780,8 +855,8 @@ function onDragEnd(): void {
         </div>
       </div>
 
-      <!-- 操作区：悬停 / 聚焦时才浮出 -->
-      <div class="todo-actions">
+      <!-- 操作区：悬停 / 聚焦时才浮出；紧凑态需展开才用 -->
+      <div class="todo-actions" :class="compact && !expanded ? 'is-suppressed' : ''">
         <button
           type="button"
           class="todo-icon"
@@ -832,9 +907,9 @@ function onDragEnd(): void {
       </div>
     </div>
 
-    <!-- 子孙（递归） -->
+    <!-- 子孙（递归）：紧凑态随卡片展开才显示，子节点保持一致形态 -->
     <TransitionGroup
-      v-if="node.children.length"
+      v-if="node.children.length && (!compact || expanded)"
       name="todo"
       tag="div"
       class="todo-children"
@@ -849,6 +924,7 @@ function onDragEnd(): void {
         :dragging-id="draggingId"
         :drop-hint="dropHint"
         :highlight="highlight"
+        :compact="compact"
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
         @remove="(id) => emit('remove', id)"
@@ -864,6 +940,7 @@ function onDragEnd(): void {
         @drag-hint="(p) => emit('drag-hint', p)"
         @drag-drop="(p) => emit('drag-drop', p)"
         @drag-end="() => emit('drag-end')"
+        @priority="(p) => emit('priority', p)"
       />
     </TransitionGroup>
   </div>
@@ -1525,5 +1602,37 @@ function onDragEnd(): void {
 .todo-leave-to {
   opacity: 0;
   transform: scale(0.985);
+}
+
+/* ----- 紧凑态（看板卡片）----- */
+/* 展开 / 收起详情：默认大半透明，悬停整行才实，避免每张卡都抢眼 */
+.todo-expand {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  border-radius: 4px;
+  padding: 0 3px;
+  font-size: 10px;
+  color: var(--c-placeholder);
+  opacity: 0.55;
+  transition:
+    opacity 140ms ease,
+    color 140ms ease,
+    background-color 140ms ease;
+}
+.todo-row:hover .todo-expand,
+.todo-expand:focus-visible {
+  opacity: 1;
+}
+.todo-expand:hover {
+  background: var(--c-fill);
+  color: var(--c-secondary);
+}
+
+/* 紧凑态未展开时不显示悬停操作区，卡片只留标题 / 优先级 / 截止 / 计时 */
+.todo-actions.is-suppressed {
+  display: none;
 }
 </style>

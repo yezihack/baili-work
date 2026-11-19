@@ -456,8 +456,8 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
   if (!s) return null
   const c = colors.value
-  // 1 练气期 / 2 结丹期 / 3 元婴期：y 轴自下而上，元婴期排最上
-  const names = ['练气期', '结丹期', '元婴期']
+  // 1 次要 / 2 一般 / 3 重要：y 轴自下而上，重要排最上
+  const names = ['次要', '一般', '重要']
   const rows = [...s.byPriority].sort((a, b) => a.priority - b.priority)
   return {
     backgroundColor: 'transparent',

@@ -86,7 +86,7 @@ export async function searchTasks(keyword: string): Promise<TodoTask[]> {
   return previewTodoService.search(keyword)
 }
 
-/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期（默认优先级：练气期） */
+/** 新增任务；parentId<=0 表示根任务，dueAt<=0 表示无截止日期（默认优先级：次要） */
 export async function addTask(title: string, parentId = 0, dueAt = 0): Promise<TodoTask> {
   if (isWailsRuntime()) {
     return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask

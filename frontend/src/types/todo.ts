@@ -5,7 +5,7 @@
 
 /**
  * 优先级：数字越大越重要。
- * 1 = 练气期（默认）/ 2 = 结丹期 / 3 = 元婴期
+ * 1 = 次要（默认）/ 2 = 一般 / 3 = 重要
  */
 export type TodoPriority = 1 | 2 | 3
 
@@ -43,7 +43,7 @@ export interface TodoTask {
   note: string
   /** 截止时刻（unix 秒）；0 表示无截止日期 */
   dueAt: number
-  /** 优先级：1 练气期 / 2 结丹期 / 3 元婴期 */
+  /** 优先级：1 次要 / 2 一般 / 3 重要 */
   priority: TodoPriority
   /** 放弃时刻（unix 秒）；0 表示未放弃 */
   droppedAt: number

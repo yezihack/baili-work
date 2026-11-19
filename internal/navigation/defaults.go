@@ -26,20 +26,14 @@ func DefaultTree() []*Node {
 			Kind:  KindGroup,
 			Children: []*Node{
 				{
-					ID:          "page.todo",
-					Label:       "新增",
-					Icon:        "Plus",
-					Kind:        KindPage,
-					ViewKey:     "todo",
-					Description: "新增任务与子任务，树形管理、级联完成，支持人性化相对时间。",
-				},
-				{
-					ID:          "page.todo.board",
-					Label:       "任务列表",
-					Icon:        "Tickets",
-					Kind:        KindPage,
-					ViewKey:     "todo-board",
-					Description: "按优先级（元婴期 / 结丹期 / 练气期）分列的卡片看板，可直接拖动切换档位。",
+					ID:      "page.todo",
+					Label:   "任务",
+					Icon:    "Tickets",
+					Kind:    KindPage,
+					ViewKey: "todo",
+					// 录入 + 列表 + 看板已合并为一页，页内切换视图；描述里点明两种看法，
+					// 让用户从导航就能知道看板在这里，而不必再找独立的「任务列表」入口。
+					Description: "自然语言录入与树形管理，列表 / 看板两种看法自由切换，支持拖拽、计时与级联完成。",
 				},
 				{
 					ID:          "page.todo.calendar",

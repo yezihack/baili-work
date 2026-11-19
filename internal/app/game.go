@@ -115,3 +115,17 @@ func (a *App) GameRedemptionFulfill(id int64) error {
 	a.emitGameUpdated()
 	return nil
 }
+
+// GameReset 重置修行进度：清空灵石/修为流水与兑换记录，重新发放起步灵石。
+// 奖励商店与 TODO 任务保留；写操作完成后广播事件让前端重拉。
+func (a *App) GameReset() error {
+	if a.game == nil {
+		return errGameUnavailable
+	}
+	if err := a.game.Reset(); err != nil {
+		a.log.Warn().Err(err).Msg("重置修行进度失败")
+		return err
+	}
+	a.emitGameUpdated()
+	return nil
+}

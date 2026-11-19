@@ -48,15 +48,16 @@ type Realm struct {
 }
 
 // Realms 全部境界。修为只增，境界只能前移。
+// 难度按倍率累乘：筑基 100 起步，之后每级门槛依次 ×4、×8、×16。
 var Realms = []Realm{
 	{Name: "练气", At: 0, Index: 0},
 	{Name: "筑基", At: 100, Index: 1},
-	{Name: "结丹", At: 300, Index: 2},
-	{Name: "元婴", At: 700, Index: 3},
-	{Name: "化神", At: 1500, Index: 4},
+	{Name: "结丹", At: 400, Index: 2},
+	{Name: "元婴", At: 3200, Index: 3},
+	{Name: "化神", At: 51200, Index: 4},
 }
 
-// DoneAward 按优先级（1 练气 / 2 结丹 / 3 元婴）的一次完成发放量。
+// DoneAward 按优先级（1 次要 / 2 一般 / 3 重要）的一次完成发放量。
 type DoneAward struct {
 	Stone       int64
 	Cultivation int64

@@ -1,12 +1,12 @@
 /**
  * TODO 优先级展示元数据。
  *
- * 三档对应修仙三境，颜色沿用项目强调色的 CSS 变量（--ac-*），
+ * 三档按重要性命名，颜色沿用项目强调色的 CSS 变量（--ac-*），
  * 明暗主题下自动切换深浅，卡片的底色/边框/文字都走同一色系。
  *
- *   元婴期（3）紫 —— 最高，必须优先推进
- *   结丹期（2）金 —— 次之，排期推进
- *   练气期（1）青 —— 日常累积（新增任务默认落在这里）
+ *   重要（3）紫 —— 最高，必须优先推进
+ *   一般（2）金 —— 次之，排期推进
+ *   次要（1）青 —— 日常累积（新增任务默认落在这里）
  *
  * 注意：Tailwind 需要能在源码里看到完整类名，所以这里全部写成字面量，
  * 不要用字符串拼接拼出类名，否则会被 purge 掉。
@@ -16,7 +16,7 @@ import type { TodoPriority } from '@/types/todo'
 export interface TodoPriorityMeta {
   /** 数值（1..3） */
   value: TodoPriority
-  /** 档位名（元婴期 / 结丹期 / 练气期） */
+  /** 档位名（重要 / 一般 / 次要） */
   label: string
   /** 优先级档位 */
   rank: string
@@ -44,7 +44,7 @@ export interface TodoPriorityMeta {
 export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   {
     value: 3,
-    label: '元婴期',
+    label: '重要',
     rank: '最高',
     hint: '关键任务，优先推进',
     text: 'text-violet-300',
@@ -58,7 +58,7 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
   {
     value: 2,
-    label: '结丹期',
+    label: '一般',
     rank: '中',
     hint: '按计划排期推进',
     text: 'text-amber-300',
@@ -72,7 +72,7 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
   {
     value: 1,
-    label: '练气期',
+    label: '次要',
     rank: '低',
     hint: '日常杂事，随手清理',
     text: 'text-emerald-300',

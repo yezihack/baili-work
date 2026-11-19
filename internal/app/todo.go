@@ -78,7 +78,7 @@ func (a *App) TodoAddWithPriority(title string, parentID int64, priority int64, 
 	return t, nil
 }
 
-// TodoSetPriority 设置任务优先级：1 练气期 / 2 结丹期 / 3 元婴期。
+// TodoSetPriority 设置任务优先级：1 次要 / 2 一般 / 3 重要。
 func (a *App) TodoSetPriority(id int64, priority int64) error {
 	if a.todo == nil {
 		return errTodoUnavailable

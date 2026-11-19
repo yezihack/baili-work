@@ -79,6 +79,7 @@ func TestGameMethodsRejectUnavailableService(t *testing.T) {
 		{"GameRedeem", func() error { _, err := a.GameRedeem(1); return err }},
 		{"GameRedemptionList", func() error { _, err := a.GameRedemptionList(); return err }},
 		{"GameRedemptionFulfill", func() error { return a.GameRedemptionFulfill(1) }},
+		{"GameReset", func() error { return a.GameReset() }},
 	}
 	for _, c := range checks {
 		if err := c.call(); !errors.Is(err, errGameUnavailable) {

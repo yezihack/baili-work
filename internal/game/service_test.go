@@ -121,7 +121,7 @@ func TestProfileDerivesTotalsAndRealmBoundaries(t *testing.T) {
 	}
 
 	seedEntry(t, svc, 100, CurrencyStone, 200, ReasonTaskDone, "s1")
-	seedEntry(t, svc, 101, CurrencyCultivation, 350, ReasonTaskDone, "c1")
+	seedEntry(t, svc, 101, CurrencyCultivation, 450, ReasonTaskDone, "c1")
 	// 模拟一笔消费（负数）验证余额是净额派生
 	_, err = svc.db.Exec(`INSERT INTO game_ledger(at,kind,currency,amount,reason,ref_type,ref_id,idem_key,priority,meta)
 		VALUES(102,'spend','stone',-30,'redeem','redemption',1,'sp1',0,'')`)
@@ -136,14 +136,14 @@ func TestProfileDerivesTotalsAndRealmBoundaries(t *testing.T) {
 	if p.Stone != StarterStone+200-30 {
 		t.Fatalf("stone=%d, want %d", p.Stone, StarterStone+200-30)
 	}
-	if p.Cultivation != 350 {
-		t.Fatalf("cultivation=%d, want 350", p.Cultivation)
+	if p.Cultivation != 450 {
+		t.Fatalf("cultivation=%d, want 450", p.Cultivation)
 	}
 	if p.Realm != "结丹" || p.RealmIndex != 2 {
 		t.Fatalf("realm=%s/%d, want 结丹/2", p.Realm, p.RealmIndex)
 	}
-	if p.NextRealmAt != 700 {
-		t.Fatalf("nextRealmAt=%d, want 700", p.NextRealmAt)
+	if p.NextRealmAt != 3200 {
+		t.Fatalf("nextRealmAt=%d, want 3200", p.NextRealmAt)
 	}
 	if p.RealmProgress <= 0 || p.RealmProgress >= 1 {
 		t.Fatalf("realmProgress=%f, want (0,1)", p.RealmProgress)
@@ -159,14 +159,14 @@ func TestProfileRealmThresholds(t *testing.T) {
 	}{
 		{0, "练气", 0, 100},
 		{99, "练气", 0, 100},
-		{100, "筑基", 1, 300},
-		{299, "筑基", 1, 300},
-		{300, "结丹", 2, 700},
-		{699, "结丹", 2, 700},
-		{700, "元婴", 3, 1500},
-		{1499, "元婴", 3, 1500},
-		{1500, "化神", 4, 0},
-		{5000, "化神", 4, 0},
+		{100, "筑基", 1, 400},
+		{399, "筑基", 1, 400},
+		{400, "结丹", 2, 3200},
+		{3199, "结丹", 2, 3200},
+		{3200, "元婴", 3, 51200},
+		{51199, "元婴", 3, 51200},
+		{51200, "化神", 4, 0},
+		{60000, "化神", 4, 0},
 	}
 	for _, tc := range cases {
 		svc, err := NewWithDB(newTestDB(t))

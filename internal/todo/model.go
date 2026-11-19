@@ -5,11 +5,11 @@
 // 时间戳统一以「unix 秒」整型落库，避免不同 locale 下日期解析的歧义。
 package todo
 
-// 优先级取值。数字越大越高，用于「任务列表」看板的分列与配色。
+// 优先级取值。数字越大越重要，用于「任务列表」看板的分列与配色。
 const (
-	PriorityQi       = 1 // 练气期（默认，最低）
-	PriorityJindan   = 2 // 结丹期
-	PriorityYuanying = 3 // 元婴期（最高）
+	PriorityMinor     = 1 // 次要（默认，最低）
+	PriorityNormal    = 2 // 一般
+	PriorityImportant = 3 // 重要（最高）
 )
 
 // 任务状态。status 列是唯一真相源，done 列仅作兼容镜像（同一条 UPDATE 里同步写）。
@@ -68,7 +68,7 @@ type Task struct {
 	OrderNo   int64  `json:"orderNo"`   // 同层排序权重（越大越靠前；默认取创建时刻）
 	Note      string `json:"note"`      // 备注（可选，最多 32K 字）
 	DueAt     int64  `json:"dueAt"`     // 截止时刻（unix 秒）；0 表示无截止日期
-	Priority  int    `json:"priority"`  // 优先级：1 练气期 / 2 结丹期 / 3 元婴期
+	Priority  int    `json:"priority"`  // 优先级：1 次要 / 2 一般 / 3 重要
 	DroppedAt int64  `json:"droppedAt"` // 放弃时刻（unix 秒）；0 表示未放弃
 	FrozenAt  int64  `json:"frozenAt"`  // 冻结时刻（unix 秒）；0 表示未冻结
 	FailedAt  int64  `json:"failedAt"`  // 失败时刻（unix 秒）；0 表示未失败
@@ -118,7 +118,7 @@ type HeatCell struct {
 
 // PriorityBucket 按优先级统计在办任务的完成情况，供堆叠柱状图使用。
 type PriorityBucket struct {
-	Priority int `json:"priority"` // 1 练气期 / 2 结丹期 / 3 元婴期
+	Priority int `json:"priority"` // 1 次要 / 2 一般 / 3 重要
 	Total    int `json:"total"`    // 该优先级在办任务数（todo + done）
 	Done     int `json:"done"`     // 其中已完成
 	Todo     int `json:"todo"`     // 其中待办
@@ -174,21 +174,21 @@ type Stats struct {
 	AvgCycleHours float64 `json:"avgCycleHours"` // 已完成任务「创建→完成」平均耗时（小时）
 	// MedianCycleHours 同一批任务耗时中位数，抗极端值，和平均值一起看更有说服力。
 	MedianCycleHours float64 `json:"medianCycleHours"`
-	DueDone          int     `json:"dueDone"`     // 设了截止日期且已完成的样本数
-	OnTimeDone       int     `json:"onTimeDone"`  // 其中在截止前完成（守约）
-	OnTimeRate       float64 `json:"onTimeRate"`  // 守约率 = OnTimeDone / DueDone（0~1）
+	DueDone          int     `json:"dueDone"`    // 设了截止日期且已完成的样本数
+	OnTimeDone       int     `json:"onTimeDone"` // 其中在截止前完成（守约）
+	OnTimeRate       float64 `json:"onTimeRate"` // 守约率 = OnTimeDone / DueDone（0~1）
 }
 
 // ListOptions 任务查询条件，零值表示全部返回。由 List(opts...) 使用，
 // 主列表（树形渲染）传零值，搜索 / 提醒调度传具体条件。
 type ListOptions struct {
-	Search     string `json:"search"`      // 标题或备注模糊匹配
-	UndoneOnly bool   `json:"undone_only"` // 仅未完成
-	DoneOnly   bool   `json:"done_only"`   // 仅已完成
-	HasDue     bool   `json:"has_due"`     // 仅设置了截止日期的任务
-	DueBefore  int64  `json:"due_before"`  // >0 时只取 due_at < 该时刻
-	DueAfter   int64  `json:"due_after"`   // >0 时只取 due_at > 该时刻
-	RunningOnly bool  `json:"running_only"` // 仅「进行中」（未完成且已开始计时）
+	Search      string `json:"search"`       // 标题或备注模糊匹配
+	UndoneOnly  bool   `json:"undone_only"`  // 仅未完成
+	DoneOnly    bool   `json:"done_only"`    // 仅已完成
+	HasDue      bool   `json:"has_due"`      // 仅设置了截止日期的任务
+	DueBefore   int64  `json:"due_before"`   // >0 时只取 due_at < 该时刻
+	DueAfter    int64  `json:"due_after"`    // >0 时只取 due_at > 该时刻
+	RunningOnly bool   `json:"running_only"` // 仅「进行中」（未完成且已开始计时）
 }
 
 // ReorderItem 一次拖拽后单条任务的新位置。前端提交受影响兄弟组的全量顺序，

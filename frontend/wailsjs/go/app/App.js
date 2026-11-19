@@ -54,6 +54,10 @@ export function GameRedemptionList() {
   return window['go']['app']['App']['GameRedemptionList']();
 }
 
+export function GameReset() {
+  return window['go']['app']['App']['GameReset']();
+}
+
 export function GameRewardAdd(arg1, arg2, arg3) {
   return window['go']['app']['App']['GameRewardAdd'](arg1, arg2, arg3);
 }
