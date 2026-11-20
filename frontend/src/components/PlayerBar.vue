@@ -156,18 +156,6 @@ onBeforeUnmount(() => {
 
     <div class="player-center">
       <div class="transport" role="group" aria-label="播放控制">
-        <!-- 播放模式：点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
-        <button
-          class="music-icon-btn mode-btn"
-          :class="{ 'is-active': player.playMode !== 'sequence' }"
-          type="button"
-          :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
-          :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
-          @click="player.cyclePlayMode()"
-        >
-          <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
-          <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
-        </button>
         <button
           class="music-icon-btn"
           type="button"
@@ -239,6 +227,19 @@ onBeforeUnmount(() => {
       @click="player.currentTrack && player.toggleLike(player.currentTrack)"
     >
       <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
+    </button>
+
+    <!-- 播放模式：紧邻红心，点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+    <button
+      class="music-icon-btn utility-btn mode-btn"
+      :class="{ 'is-active': player.playMode !== 'sequence' }"
+      type="button"
+      :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+      :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+      @click="player.cyclePlayMode()"
+    >
+      <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
+      <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
     </button>
 
     <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列；图标与播放页队列按钮统一为 List -->

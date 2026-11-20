@@ -6,14 +6,17 @@
  * reorderQueue，不触碰账号云端歌单。当前曲目用竖条 + 图标 + 文案标识，
  * 不只靠颜色表达。
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Delete, Headset, Rank, VideoPlay } from '@element-plus/icons-vue'
 
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { formatDuration } from '@/utils/musicFormat'
+import { playModeMeta } from '@/utils/musicPlayMode'
 import MusicLikeButton from './MusicLikeButton.vue'
 
 const player = useMusicPlayerStore()
+/** 与状态栏、播放器条、播放页共用同一模式映射，队列内也能直接切换 */
+const modeMeta = computed(() => playModeMeta(player.playMode))
 
 const dragIndex = ref<number | null>(null)
 const dropTarget = ref<number | null>(null)
@@ -51,7 +54,22 @@ function onDragEnd(): void {
   <div class="queue-panel" aria-label="播放队列">
     <div class="queue-toolbar">
       <span class="text-xs text-c-muted">{{ player.queue.length }} 首曲目 · 本机会话</span>
-      <el-button v-if="player.queue.length" size="small" text :icon="Delete" @click="player.clearQueue()">清空</el-button>
+      <div class="queue-toolbar-actions">
+        <!-- 播放模式：放在「清空」左侧，点击循环切换顺序 / 随机 / 单曲循环 -->
+        <button
+          class="queue-mode-btn"
+          :class="{ 'is-active': player.playMode !== 'sequence' }"
+          type="button"
+          :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+          :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+          @click="player.cyclePlayMode()"
+        >
+          <el-icon :size="14"><component :is="modeMeta.icon" /></el-icon>
+          <span>{{ modeMeta.label }}</span>
+          <span v-if="player.playMode === 'repeat-one'" class="queue-mode-one" aria-hidden="true">1</span>
+        </button>
+        <el-button v-if="player.queue.length" size="small" text :icon="Delete" @click="player.clearQueue()">清空</el-button>
+      </div>
     </div>
     <p class="queue-hint">拖动左侧手柄可改变播放顺序；调整只影响本机队列，不会修改云端歌单。</p>
 
@@ -118,6 +136,46 @@ function onDragEnd(): void {
   gap: 8px;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--c-border-soft);
+}
+.queue-toolbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+.queue-mode-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--c-border-soft);
+  border-radius: var(--music-radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-secondary);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 150ms var(--music-ease), border-color 150ms var(--music-ease), background 150ms var(--music-ease);
+}
+.queue-mode-btn:hover {
+  border-color: var(--music-accent);
+  color: var(--c-strong);
+}
+.queue-mode-btn.is-active {
+  border-color: var(--music-accent);
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
+}
+.queue-mode-one {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  color: var(--music-accent);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
 }
 .queue-hint {
   margin-top: 8px;
