@@ -65,6 +65,7 @@ import {
   SetFavoriteNote,
   GetTheme as GetThemeRaw,
   SetTheme as SetThemeRaw,
+  MusicDiscover,
   MusicQRStart,
   MusicQRCheck,
   MusicLoginState,
@@ -90,6 +91,7 @@ import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
 import { PREVIEW_APP_INFO } from '@/api/preview'
 
 import type {
+  MusicDiscoveryResult,
   MusicQRSession,
   MusicQRProgress,
   MusicCredentialState,
@@ -357,6 +359,11 @@ export async function getAIModelStatus(): Promise<AIModelStatus[]> {
 /** 手动解除全部模型的限速冷却，立刻重新参与轮询 */
 export async function clearAICooldowns(): Promise<void> {
   await ClearAICooldowns()
+}
+
+/** 读取发现音乐：热门推荐、个性化推荐、每日推荐与榜单。 */
+export async function musicDiscover(): Promise<MusicDiscoveryResult> {
+  return (await MusicDiscover()) as unknown as MusicDiscoveryResult
 }
 
 /** 发起音乐模块扫码登录，返回二维码与倒计时。 */

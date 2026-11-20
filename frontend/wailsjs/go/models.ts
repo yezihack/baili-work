@@ -959,6 +959,92 @@ export namespace app {
 	        this.position_sec = source["position_sec"];
 	    }
 	}
+	export class MusicDiscoveryPlaylist {
+	    id: string;
+	    name: string;
+	    cover_url: string;
+	    track_count: number;
+	    play_count: number;
+	    update_frequency: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicDiscoveryPlaylist(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.cover_url = source["cover_url"];
+	        this.track_count = source["track_count"];
+	        this.play_count = source["play_count"];
+	        this.update_frequency = source["update_frequency"];
+	        this.description = source["description"];
+	    }
+	}
+	export class MusicTrack {
+	    id: string;
+	    title: string;
+	    artist: string;
+	    album: string;
+	    cover_url: string;
+	    duration_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicTrack(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.artist = source["artist"];
+	        this.album = source["album"];
+	        this.cover_url = source["cover_url"];
+	        this.duration_ms = source["duration_ms"];
+	    }
+	}
+	export class MusicDiscoveryResult {
+	    hot_playlists: MusicDiscoveryPlaylist[];
+	    personal_playlists: MusicDiscoveryPlaylist[];
+	    daily_tracks: MusicTrack[];
+	    charts: MusicDiscoveryPlaylist[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicDiscoveryResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hot_playlists = this.convertValues(source["hot_playlists"], MusicDiscoveryPlaylist);
+	        this.personal_playlists = this.convertValues(source["personal_playlists"], MusicDiscoveryPlaylist);
+	        this.daily_tracks = this.convertValues(source["daily_tracks"], MusicTrack);
+	        this.charts = this.convertValues(source["charts"], MusicDiscoveryPlaylist);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MusicLyricWord {
 	    text: string;
 	    start_ms: number;
@@ -1064,28 +1150,6 @@ export namespace app {
 	        this.duration_ms = source["duration_ms"];
 	        this.reason = source["reason"];
 	        this.message = source["message"];
-	    }
-	}
-	export class MusicTrack {
-	    id: string;
-	    title: string;
-	    artist: string;
-	    album: string;
-	    cover_url: string;
-	    duration_ms: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new MusicTrack(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.title = source["title"];
-	        this.artist = source["artist"];
-	        this.album = source["album"];
-	        this.cover_url = source["cover_url"];
-	        this.duration_ms = source["duration_ms"];
 	    }
 	}
 	export class MusicPlayAllResult {

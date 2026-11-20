@@ -84,6 +84,14 @@ func DefaultTree() []*Node {
 			Kind:  KindGroup,
 			Children: []*Node{
 				{
+					ID:          "page.music.discover",
+					Label:       "发现音乐",
+					Icon:        "Compass",
+					Kind:        KindPage,
+					ViewKey:     "music-discover",
+					Description: "发现音乐：热门推荐、个性化推荐、每日推荐与榜单，一次浏览并直接播放。",
+				},
+				{
 					ID:          "page.music.player",
 					Label:       "播放",
 					Icon:        "VideoPlay",

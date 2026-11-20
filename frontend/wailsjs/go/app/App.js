@@ -254,6 +254,10 @@ export function MusicDLNAStatus() {
   return window['go']['app']['App']['MusicDLNAStatus']();
 }
 
+export function MusicDiscover() {
+  return window['go']['app']['App']['MusicDiscover']();
+}
+
 export function MusicLoginState() {
   return window['go']['app']['App']['MusicLoginState']();
 }

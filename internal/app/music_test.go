@@ -30,6 +30,8 @@ type fakeCatalog struct {
 	playlistDetailErr error
 	lyrics            *music.WordLyrics
 	lyricsErr         error
+	discovery         *music.Discovery
+	discoveryErr      error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -72,6 +74,10 @@ func (f *fakeCatalog) GetPlaylistDetail(ctx context.Context, credential *music.C
 
 func (f *fakeCatalog) GetWordLyrics(ctx context.Context, credential *music.Credential, trackID string) (*music.WordLyrics, error) {
 	return f.lyrics, f.lyricsErr
+}
+
+func (f *fakeCatalog) GetDiscovery(ctx context.Context, credential *music.Credential) (*music.Discovery, error) {
+	return f.discovery, f.discoveryErr
 }
 
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {
@@ -288,5 +294,51 @@ func TestMusicQRExpiredCanRegenerate(t *testing.T) {
 	fresh, err := a.MusicQRStart()
 	if err != nil || fresh.Key != "fresh-key" || fresh.Status != music.QRStatusWaitingScan {
 		t.Fatalf("应可在原界面重新生成二维码: %+v err=%v", fresh, err)
+	}
+}
+
+// 用户视角：发现音乐一次性给出热门推荐、个性化推荐、每日推荐与榜单。
+func TestMusicDiscoverReturnsAllSections(t *testing.T) {
+	cat := &fakeCatalog{
+		discovery: &music.Discovery{
+			HotPlaylists: []*music.DiscoveryPlaylist{{
+				Playlist:  &music.Playlist{ID: "10", Name: "热门歌单", CoverURL: "https://example.test/hot.jpg", TrackCount: 20},
+				PlayCount: 1234,
+			}},
+			PersonalPlaylists: []*music.DiscoveryPlaylist{{
+				Playlist: &music.Playlist{ID: "11", Name: "私人雷达", CoverURL: "https://example.test/radar.jpg", TrackCount: 30},
+			}},
+			DailyTracks: []*music.Track{{ID: "20", Title: "每日一曲", Artist: "歌手", Duration: 180000}},
+			Charts: []*music.DiscoveryPlaylist{{
+				Playlist:        &music.Playlist{ID: "30", Name: "飙升榜", CoverURL: "https://example.test/chart.jpg", TrackCount: 100},
+				UpdateFrequency: "每天更新",
+			}},
+		},
+	}
+	a, _ := newMusicTestApp(t, cat)
+	if err := a.saveMusicCredential(&music.Credential{UserID: "u-5", Cookie: "cookie-5"}); err != nil {
+		t.Fatalf("写入测试凭证失败: %v", err)
+	}
+	res := a.MusicDiscover()
+	if res.Reason != musicReasonOK {
+		t.Fatalf("发现页应加载成功: %+v", res)
+	}
+	if len(res.HotPlaylists) != 1 || len(res.PersonalPlaylists) != 1 || len(res.DailyTracks) != 1 || len(res.Charts) != 1 {
+		t.Fatalf("四个段落都应返回数据: %+v", res)
+	}
+	if res.HotPlaylists[0].PlayCount != 1234 || res.Charts[0].UpdateFrequency != "每天更新" {
+		t.Fatalf("发现页扩展字段丢失: %+v", res)
+	}
+}
+
+// 用户视角：未登录访问发现音乐只给出原因码与文案，不抛原始错误。
+func TestMusicDiscoverRequiresLogin(t *testing.T) {
+	a, _ := newMusicTestApp(t, &fakeCatalog{})
+	res := a.MusicDiscover()
+	if res.Reason != musicReasonLoggedOut {
+		t.Fatalf("未登录时原因码不正确: %+v", res)
+	}
+	if res.Message == "" || len(res.DailyTracks) != 0 {
+		t.Fatalf("未登录时应给出空状态与文案: %+v", res)
 	}
 }

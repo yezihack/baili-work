@@ -237,3 +237,31 @@ export interface MusicDLNAStatus {
 
 /** 投屏遥控动作。 */
 export type MusicDLNAControlAction = 'play' | 'pause' | 'stop'
+
+// ---------------------------------------------------------------------------
+// 发现音乐
+//
+// 热门推荐、个性化推荐、每日推荐与榜单一次返回。歌单卡片复用歌单详情入口
+// 播放，每日推荐曲目直接填入本地播放队列；数据不落入工作台库（见 ADR-0003）。
+// ---------------------------------------------------------------------------
+
+/** 发现页歌单/榜单卡片。 */
+export interface MusicDiscoveryPlaylist {
+  id: string
+  name: string
+  cover_url: string
+  track_count: number
+  play_count: number
+  update_frequency: string
+  description: string
+}
+
+/** 发现页数据。reason 与搜索/歌单共用同一套原因码。 */
+export interface MusicDiscoveryResult {
+  hot_playlists: MusicDiscoveryPlaylist[]
+  personal_playlists: MusicDiscoveryPlaylist[]
+  daily_tracks: MusicTrack[]
+  charts: MusicDiscoveryPlaylist[]
+  reason: string
+  message: string
+}

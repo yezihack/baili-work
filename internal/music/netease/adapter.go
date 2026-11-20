@@ -8,6 +8,7 @@ package netease
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -645,4 +646,202 @@ func joinCatalogArtists(artists []types.Artist) string {
 		}
 	}
 	return strings.Join(names, " / ")
+}
+
+// 发现页的歌单列表端点。第三方库未封装这两个协议，沿用搜索端点的做法：
+// 复用客户端的 weapi 加解密，协议结构只留在本适配器内。
+const (
+	hotPlaylistsEndpoint      = musicDomain + "/weapi/personalized/playlist"
+	personalPlaylistsEndpoint = musicDomain + "/weapi/discovery/recommend/resource"
+)
+
+type discoveryPlaylistReq struct {
+	Limit  int  `json:"limit"`
+	Offset int  `json:"offset"`
+	Total  bool `json:"total"`
+}
+
+type discoveryPlaylistResp struct {
+	Code      int64                  `json:"code"`
+	Result    []discoveryPlaylistHit `json:"result"`
+	Recommend []discoveryPlaylistHit `json:"recommend"`
+}
+
+type discoveryPlaylistHit struct {
+	ID              int64   `json:"id"`
+	Name            string  `json:"name"`
+	CoverURL        string  `json:"picUrl"`
+	PlayCount       float64 `json:"playCount"`
+	PlayCountLegacy float64 `json:"playcount"` // 推荐资源端点用小写 c
+	TrackCount      float64 `json:"trackCount"`
+	Description     string  `json:"description"`
+	UpdateFrequency string  `json:"updateFrequency"`
+}
+
+// playCount 兼容「热门推荐」与「推荐资源」两个端点的字段大小写差异。
+// 上游部分响应用科学计数法返回播放量，因此用浮点字段接收后转整数展示。
+func (h discoveryPlaylistHit) playCount() int64 {
+	if h.PlayCount != 0 {
+		return int64(h.PlayCount)
+	}
+	return int64(h.PlayCountLegacy)
+}
+
+// GetDiscovery 读取发现页数据。单个段落失败时降级为空切片，避免一个非关键
+// 接口失效就整页不可用；凭证失效与全部段落失败才会返回领域错误。
+func (a *Adapter) GetDiscovery(ctx context.Context, credential *music.Credential) (*music.Discovery, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	out := &music.Discovery{
+		HotPlaylists:      []*music.DiscoveryPlaylist{},
+		PersonalPlaylists: []*music.DiscoveryPlaylist{},
+		DailyTracks:       []*music.Track{},
+		Charts:            []*music.DiscoveryPlaylist{},
+	}
+
+	hot, hotErr := a.fetchDiscoveryPlaylists(ctx, hotPlaylistsEndpoint, func(resp *discoveryPlaylistResp) []discoveryPlaylistHit {
+		return resp.Result
+	})
+	if hotErr == nil {
+		out.HotPlaylists = hot
+	}
+
+	personal, personalErr := a.fetchDiscoveryPlaylists(ctx, personalPlaylistsEndpoint, func(resp *discoveryPlaylistResp) []discoveryPlaylistHit {
+		return resp.Recommend
+	})
+	if personalErr == nil {
+		out.PersonalPlaylists = personal
+	}
+
+	daily, dailyErr := a.fetchDailyTracks(ctx)
+	if dailyErr == nil {
+		out.DailyTracks = daily
+	} else if errors.Is(dailyErr, music.ErrCredentialInvalid) {
+		return nil, dailyErr
+	}
+
+	charts, chartErr := a.fetchCharts(ctx)
+	if chartErr == nil {
+		out.Charts = charts
+	}
+
+	loaded := len(out.HotPlaylists) + len(out.PersonalPlaylists) + len(out.DailyTracks) + len(out.Charts)
+	if loaded == 0 {
+		return nil, fmt.Errorf("%w：发现页数据暂不可用", music.ErrCatalogUnavailable)
+	}
+	return out, nil
+}
+
+// fetchDiscoveryPlaylists 发起一次歌单列表请求，selectItems 从响应中取对应段落。
+func (a *Adapter) fetchDiscoveryPlaylists(ctx context.Context, endpoint string, selectItems func(*discoveryPlaylistResp) []discoveryPlaylistHit) ([]*music.DiscoveryPlaylist, error) {
+	req := &discoveryPlaylistReq{Limit: 12, Offset: 0, Total: true}
+	var resp discoveryPlaylistResp
+	if _, err := a.client.Request(ctx, endpoint, req, &resp, api.NewOptions("weapi.Discovery")); err != nil {
+		return nil, fmt.Errorf("%w：读取发现页歌单失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp.Code != 200 {
+		return nil, fmt.Errorf("%w：发现页歌单返回异常（%d）", music.ErrCatalogUnavailable, resp.Code)
+	}
+	if selectItems == nil {
+		return []*music.DiscoveryPlaylist{}, nil
+	}
+	items := selectItems(&resp)
+	out := make([]*music.DiscoveryPlaylist, 0, len(items))
+	for _, hit := range items {
+		if hit.ID == 0 {
+			continue
+		}
+		out = append(out, &music.DiscoveryPlaylist{
+			Playlist: &music.Playlist{
+				ID:         strconv.FormatInt(hit.ID, 10),
+				Name:       hit.Name,
+				CoverURL:   hit.CoverURL,
+				TrackCount: int(hit.TrackCount),
+			},
+			PlayCount:       hit.playCount(),
+			UpdateFrequency: hit.UpdateFrequency,
+			Description:     hit.Description,
+		})
+	}
+	return out, nil
+}
+
+// fetchDailyTracks 读取每日推荐曲目；301/400 表示音乐凭证失效。
+func (a *Adapter) fetchDailyTracks(ctx context.Context) ([]*music.Track, error) {
+	resp, err := a.weapi.RecommendSongs(ctx, &weapi.RecommendSongsReq{})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取每日推荐失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil {
+		return nil, fmt.Errorf("%w：曲库服务未返回每日推荐", music.ErrCatalogUnavailable)
+	}
+	if resp.Code == 301 || resp.Code == 400 {
+		return nil, fmt.Errorf("%w：曲库服务要求重新登录", music.ErrCredentialInvalid)
+	}
+	if resp.Code != 200 {
+		return nil, fmt.Errorf("%w：每日推荐返回异常（%d）", music.ErrCatalogUnavailable, resp.Code)
+	}
+	out := make([]*music.Track, 0, len(resp.Data.DailySongs))
+	for _, s := range resp.Data.DailySongs {
+		if s.Id == 0 {
+			continue
+		}
+		artists := make([]string, 0, len(s.Ar))
+		for _, ar := range s.Ar {
+			if name := strings.TrimSpace(ar.Name); name != "" {
+				artists = append(artists, name)
+			}
+		}
+		out = append(out, &music.Track{
+			ID:       strconv.FormatInt(s.Id, 10),
+			Title:    s.Name,
+			Artist:   strings.Join(artists, " / "),
+			Album:    s.Al.Name,
+			CoverURL: s.Al.PicUrl,
+			Duration: int(s.Dt),
+		})
+	}
+	return out, nil
+}
+
+// fetchCharts 读取榜单列表并映射为发现页卡片；榜单详情复用歌单详情接口。
+func (a *Adapter) fetchCharts(ctx context.Context) ([]*music.DiscoveryPlaylist, error) {
+	resp, err := a.weapi.TopList(ctx, &weapi.TopListReq{})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取榜单列表失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务未返回榜单列表", music.ErrCatalogUnavailable)
+	}
+	const maxCharts = 8
+	out := make([]*music.DiscoveryPlaylist, 0, len(resp.List))
+	for _, item := range resp.List {
+		if item.Id == 0 {
+			continue
+		}
+		out = append(out, &music.DiscoveryPlaylist{
+			Playlist: &music.Playlist{
+				ID:         strconv.FormatInt(item.Id, 10),
+				Name:       item.Name,
+				CoverURL:   item.CoverImgUrl,
+				TrackCount: item.TrackCount,
+			},
+			PlayCount:       item.PlayCount,
+			UpdateFrequency: item.UpdateFrequency,
+			Description:     descriptionFromTopList(item.Description),
+		})
+		if len(out) >= maxCharts {
+			break
+		}
+	}
+	return out, nil
+}
+
+// descriptionFromTopList 把榜单接口的指针简介安全地映射为字符串。
+func descriptionFromTopList(desc *string) string {
+	if desc == nil {
+		return ""
+	}
+	return *desc
 }

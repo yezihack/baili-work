@@ -87,12 +87,14 @@
 
 ```
 音乐（group.music，Icon: Headset）
+├── 发现音乐 page.music.discover   viewKey: music-discover  热门推荐 / 个性化推荐 / 每日推荐 / 榜单
 ├── 播放页   page.music.player    viewKey: music-player    播放器主界面 + 逐字歌词
 ├── 歌单     page.music.playlists viewKey: music-playlists 「我创建的 / 我收藏的」
 └── 搜索     page.music.search    viewKey: music-search    曲目 / 歌单 / 歌手搜索
 ```
 
-首版不含「发现 / 每日推荐 / 私人 FM」——属于 ADR 中刻意收敛的范围，避免放大易失效面。
+「发现音乐」在首版之后加入：沿用 ADR-0003 的曲库服务边界，新增推荐与榜单读取，但不引入私人 FM 等直播型能力；
+任一段落接口失效只降级为空卡片，不阻断其余页面。
 
 ### 3.2 仪表盘「正在播放卡」
 

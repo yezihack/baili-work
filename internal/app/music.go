@@ -591,6 +591,118 @@ func (a *App) MusicPlayAll(playlistID string) MusicPlayAllResult {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// 发现音乐绑定结构
+//
+// 发现页数据来自曲库服务的推荐与榜单接口，不落入工作台库（见 ADR-0003）。
+// 歌单卡片复用歌单详情入口播放；每日推荐曲目直接交给本地播放队列。
+// ---------------------------------------------------------------------------
+
+// MusicDiscoveryPlaylist 发现页歌单/榜单卡片视图。
+type MusicDiscoveryPlaylist struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	CoverURL        string `json:"cover_url"`
+	TrackCount      int    `json:"track_count"`
+	PlayCount       int64  `json:"play_count"`
+	UpdateFrequency string `json:"update_frequency"`
+	Description     string `json:"description"`
+}
+
+// MusicDiscoveryResult 发现页数据。Reason: ok / empty / logged_out /
+// credential_invalid / unavailable。单个段落无数据时返回空数组。
+type MusicDiscoveryResult struct {
+	HotPlaylists      []MusicDiscoveryPlaylist `json:"hot_playlists"`
+	PersonalPlaylists []MusicDiscoveryPlaylist `json:"personal_playlists"`
+	DailyTracks       []MusicTrack             `json:"daily_tracks"`
+	Charts            []MusicDiscoveryPlaylist `json:"charts"`
+	Reason            string                   `json:"reason"`
+	Message           string                   `json:"message"`
+}
+
+// toMusicDiscoveryPlaylist 把领域发现页歌单映射为绑定视图。
+func toMusicDiscoveryPlaylist(p *music.DiscoveryPlaylist) MusicDiscoveryPlaylist {
+	if p == nil {
+		return MusicDiscoveryPlaylist{}
+	}
+	out := MusicDiscoveryPlaylist{
+		PlayCount:       p.PlayCount,
+		UpdateFrequency: p.UpdateFrequency,
+		Description:     p.Description,
+	}
+	if p.Playlist != nil {
+		out.ID = p.Playlist.ID
+		out.Name = p.Playlist.Name
+		out.CoverURL = p.Playlist.CoverURL
+		out.TrackCount = p.Playlist.TrackCount
+	}
+	return out
+}
+
+// MusicDiscover 读取发现音乐数据：热门推荐、个性化推荐、每日推荐与榜单。
+// 失败统一返回 Reason + Message，不把曲库服务的原始错误抛给前端。
+func (a *App) MusicDiscover() MusicDiscoveryResult {
+	if a.musicCatalog == nil {
+		return MusicDiscoveryResult{Reason: musicReasonUnavailable, Message: musicMessageFromReason(musicReasonUnavailable)}
+	}
+	credential, reason := a.loadMusicCredentialForBinding()
+	if reason != "" {
+		return MusicDiscoveryResult{Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
+	defer cancel()
+	discovery, err := a.musicCatalog.GetDiscovery(ctx, credential)
+	if err != nil {
+		r := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Msg("读取发现音乐数据失败")
+		return MusicDiscoveryResult{Reason: r, Message: musicMessageFromReason(r)}
+	}
+	out := MusicDiscoveryResult{
+		HotPlaylists:      make([]MusicDiscoveryPlaylist, 0),
+		PersonalPlaylists: make([]MusicDiscoveryPlaylist, 0),
+		DailyTracks:       make([]MusicTrack, 0),
+		Charts:            make([]MusicDiscoveryPlaylist, 0),
+	}
+	if discovery == nil {
+		return MusicDiscoveryResult{
+			HotPlaylists: out.HotPlaylists, PersonalPlaylists: out.PersonalPlaylists,
+			DailyTracks: out.DailyTracks, Charts: out.Charts,
+			Reason: musicReasonEmpty, Message: "发现音乐暂不可用，请稍后重试",
+		}
+	}
+	for _, p := range discovery.HotPlaylists {
+		if p != nil {
+			out.HotPlaylists = append(out.HotPlaylists, toMusicDiscoveryPlaylist(p))
+		}
+	}
+	for _, p := range discovery.PersonalPlaylists {
+		if p != nil {
+			out.PersonalPlaylists = append(out.PersonalPlaylists, toMusicDiscoveryPlaylist(p))
+		}
+	}
+	for _, tr := range discovery.DailyTracks {
+		if tr != nil {
+			out.DailyTracks = append(out.DailyTracks, toMusicTrack(tr))
+		}
+	}
+	for _, p := range discovery.Charts {
+		if p != nil {
+			out.Charts = append(out.Charts, toMusicDiscoveryPlaylist(p))
+		}
+	}
+	count := len(out.HotPlaylists) + len(out.PersonalPlaylists) + len(out.DailyTracks) + len(out.Charts)
+	if count == 0 {
+		return MusicDiscoveryResult{
+			HotPlaylists: out.HotPlaylists, PersonalPlaylists: out.PersonalPlaylists,
+			DailyTracks: out.DailyTracks, Charts: out.Charts,
+			Reason: musicReasonEmpty, Message: "发现音乐暂不可用，请稍后重试",
+		}
+	}
+	out.Reason = musicReasonOK
+	out.Message = fmt.Sprintf("已加载 %d 条发现内容", count)
+	return out
+}
+
 // 逐字歌词绑定结构（ticket 04）
 //
 // 逐字歌词与普通歌词共用同一份领域数据：Words 非空时前端做字级高亮，

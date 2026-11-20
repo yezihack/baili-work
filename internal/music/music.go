@@ -97,6 +97,24 @@ type PlaylistDetail struct {
 	Tracks   []*Track  `json:"tracks"`
 }
 
+// DiscoveryPlaylist 发现页歌单卡片：在歌单基础上补充推荐位展示所需的
+// 播放量、更新频率与简介；榜单卡片同样复用这一结构。
+type DiscoveryPlaylist struct {
+	Playlist        *Playlist `json:"playlist"`
+	PlayCount       int64     `json:"play_count"`
+	UpdateFrequency string    `json:"update_frequency"`
+	Description     string    `json:"description"`
+}
+
+// Discovery 发现页数据：热门推荐、个性化推荐、每日推荐与榜单各自独立，
+// 任一段落无数据返回空切片，由 App 层统一给出空状态。
+type Discovery struct {
+	HotPlaylists      []*DiscoveryPlaylist `json:"hot_playlists"`
+	PersonalPlaylists []*DiscoveryPlaylist `json:"personal_playlists"`
+	DailyTracks       []*Track             `json:"daily_tracks"`
+	Charts            []*DiscoveryPlaylist `json:"charts"`
+}
+
 // PlayURL 曲目的临时播放地址。上游地址带时效与防盗链约束，
 // 只存在于适配器与音频转发端点内部，绝不作为 App 绑定返回值下发前端。
 type PlayURL struct {
@@ -160,6 +178,10 @@ type Catalog interface {
 	// GetWordLyrics 读取曲目的逐字歌词。上游只有逐行歌词时由适配器转换为领域结构；
 	// 曲目无歌词返回空的 WordLyrics 而非错误，接口失败返回 ErrCatalogUnavailable。
 	GetWordLyrics(ctx context.Context, credential *Credential, trackID string) (*WordLyrics, error)
+	// GetDiscovery 读取发现页的热门推荐、个性化推荐、每日推荐与榜单。
+	// 单个段落接口失败时降级为空切片，全部失败返回 ErrCatalogUnavailable；
+	// 凭证失效返回 ErrCredentialInvalid。
+	GetDiscovery(ctx context.Context, credential *Credential) (*Discovery, error)
 }
 
 // 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。

@@ -113,6 +113,22 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.music',
+    label: '音乐',
+    icon: 'Headset',
+    kind: 'group',
+    children: [
+      { id: 'page.music.discover', label: '发现音乐', icon: 'Compass', kind: 'page', viewKey: 'music-discover',
+        description: '热门推荐、个性化推荐、每日推荐与榜单，一次浏览并直接播放。' },
+      { id: 'page.music.player', label: '播放', icon: 'VideoPlay', kind: 'page', viewKey: 'music-player',
+        description: '播放页：当前曲目封面、信息与逐字歌词。' },
+      { id: 'page.music.search', label: '搜索', icon: 'Search', kind: 'page', viewKey: 'music-search',
+        description: '按关键词检索曲目、歌单与歌手。' },
+      { id: 'page.music.playlists', label: '歌单', icon: 'List', kind: 'page', viewKey: 'music-playlists',
+        description: '浏览账号下创建与收藏的歌单。' },
+    ],
+  },
+  {
     id: 'group.system',
     label: '系统管理',
     icon: 'Setting',

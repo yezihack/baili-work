@@ -139,6 +139,8 @@ export function MusicDLNASetVolume(arg1:number):Promise<app.MusicDLNAResult>;
 
 export function MusicDLNAStatus():Promise<app.MusicDLNAStatus>;
 
+export function MusicDiscover():Promise<app.MusicDiscoveryResult>;
+
 export function MusicLoginState():Promise<app.MusicCredentialState>;
 
 export function MusicLyrics(arg1:string):Promise<app.MusicLyrics>;
