@@ -129,10 +129,13 @@ function openSearch(): void {
 
 <style scoped>
 .music-player {
+  box-sizing: border-box;
   display: grid;
+  height: 100%;
   grid-template-columns: minmax(340px, 420px) minmax(360px, 1fr);
   align-items: stretch;
-  gap: 18px;
+  gap: 20px;
+  padding: 24px 30px 28px;
 }
 .player-stage {
   position: relative;
@@ -140,8 +143,8 @@ function openSearch(): void {
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
-  padding: 26px 26px 30px;
-  border-radius: 20px;
+  padding: 28px 28px 32px;
+  border-radius: var(--music-radius-panel);
 }
 .stage-aura {
   position: absolute;
@@ -176,7 +179,7 @@ function openSearch(): void {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--music-radius-card);
   background: linear-gradient(140deg, var(--c-surface-3), var(--c-surface-2));
   box-shadow: 0 34px 70px -34px var(--music-accent), 0 0 0 1px var(--music-glass-border);
 }
@@ -308,7 +311,6 @@ function openSearch(): void {
 }
 .lyrics-pane {
   min-width: 0;
-  height: calc(100vh - 186px);
   min-height: 520px;
 }
 .stage-btn:focus-visible {
@@ -317,6 +319,8 @@ function openSearch(): void {
 }
 @media (max-width: 980px) {
   .music-player {
+    height: auto;
+    min-height: 100%;
     grid-template-columns: 1fr;
   }
   .lyrics-pane {

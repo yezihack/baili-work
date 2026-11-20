@@ -290,6 +290,9 @@ void loadPlaylists()
 </template>
 
 <style scoped>
+.music-playlists {
+  padding: 24px 30px 40px;
+}
 .page-head {
   display: flex;
   align-items: flex-start;
@@ -386,8 +389,8 @@ void loadPlaylists()
   display: flex;
   align-items: flex-start;
   gap: 24px;
-  padding: 24px;
-  border-radius: 22px;
+  padding: 26px;
+  border-radius: var(--music-radius-panel);
   overflow: hidden;
 }
 .detail-hero::before {
@@ -486,18 +489,19 @@ void loadPlaylists()
   justify-content: center;
   min-height: 260px;
   border: 1px dashed var(--c-border);
-  border-radius: 16px;
+  border-radius: var(--music-radius-card);
   background: var(--c-surface-2);
   text-align: center;
 }
 .skeleton-card {
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 12px 12px 15px;
+  border: 1px solid var(--music-glass-border);
+  border-radius: var(--music-radius-card);
+  background: var(--music-glass);
 }
 .skeleton-cover {
   aspect-ratio: 1;
-  border-radius: 14px;
+  border-radius: var(--music-radius-cover);
 }
 .skeleton-line,
 .skeleton-cover {

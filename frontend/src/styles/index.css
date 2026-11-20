@@ -57,10 +57,14 @@
 
   /* 音乐模块视觉令牌：Apple 风格媒体体验的 Web 近似，不依赖任何官方前端包 */
   --music-accent: rgb(var(--ac-brand-500));
-  --music-radius-panel: 20px;
-  --music-radius-cover: 14px;
+  --music-radius-panel: 24px;
+  --music-radius-card: 22px;
+  --music-radius-cover: 16px;
+  --music-radius-inner: 12px;
   --music-radius-control: 999px;
   --music-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --music-ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --music-motion: 280ms;
   --music-glass: var(--c-surface);
   --music-glass-strong: var(--c-elevated);
   --music-glass-border: var(--c-border-soft);
@@ -337,16 +341,25 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   font-size: 12px;
 }
 .music-card {
-  padding: 0;
-  border: 0;
-  border-radius: 18px;
-  background: transparent;
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 12px 12px 15px;
+  border: 1px solid var(--music-glass-border);
+  border-radius: var(--music-radius-card);
+  background: var(--music-glass);
+  box-shadow: 0 10px 30px -22px rgb(15 23 42 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.05);
   text-align: left;
   cursor: pointer;
-  transition: transform 220ms var(--music-ease);
+  transition:
+    transform var(--music-motion) var(--music-ease-soft),
+    box-shadow var(--music-motion) var(--music-ease-soft),
+    border-color var(--music-motion) var(--music-ease);
 }
 .music-card:hover {
-  transform: translateY(-3px);
+  transform: translateY(-5px);
+  border-color: var(--music-glass-border);
+  box-shadow: 0 26px 52px -26px rgb(15 23 42 / 0.55), 0 0 0 1px var(--music-accent-wash);
 }
 .music-card:focus-visible,
 .music-icon-btn:focus-visible,
@@ -358,7 +371,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 .music-cover {
   position: relative;
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--music-radius-cover);
   background: linear-gradient(140deg, var(--c-surface-3), var(--c-surface-2));
   box-shadow: 0 14px 34px -24px rgb(15 23 42 / 0.5);
 }
@@ -366,6 +379,10 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 520ms var(--music-ease-soft);
+}
+.music-card:hover .music-cover img {
+  transform: scale(1.06);
 }
 .music-play-fab {
   position: absolute;
@@ -382,18 +399,23 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   color: var(--c-bg);
   cursor: pointer;
   opacity: 0;
-  transform: translateY(5px);
-  transition: opacity 180ms var(--music-ease), transform 180ms var(--music-ease), filter 180ms ease;
+  transform: translateY(6px) scale(0.92);
+  box-shadow: 0 10px 24px -10px rgb(15 23 42 / 0.6);
+  transition:
+    opacity 240ms var(--music-ease-soft),
+    transform 320ms var(--music-ease-soft),
+    filter 200ms ease;
 }
 .music-card:hover .music-play-fab,
 .music-card:focus-visible .music-play-fab,
 .music-card:focus-within .music-play-fab,
 .music-play-fab:focus-visible {
   opacity: 1;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
 }
 .music-play-fab:hover {
   filter: brightness(1.12);
+  transform: translateY(0) scale(1.08);
 }
 @media (hover: none) {
   .music-play-fab {
@@ -486,16 +508,16 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 }
 .music-track-list {
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: var(--music-radius-card);
 }
 .music-track-row {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--c-border-soft);
-  border-radius: 10px;
+  border-radius: var(--music-radius-inner);
   cursor: pointer;
   transition: background 160ms var(--music-ease);
 }

@@ -245,6 +245,9 @@ function openSettings(): void {
 </template>
 
 <style scoped>
+.music-search {
+  padding: 24px 30px 40px;
+}
 .page-head {
   margin-bottom: 20px;
 }
@@ -262,12 +265,12 @@ function openSettings(): void {
   font-size: 12px;
 }
 .search-shell {
-  padding: 6px;
-  border-radius: 18px;
+  padding: 7px;
+  border-radius: var(--music-radius-card);
 }
 .search-shell :deep(.el-input__wrapper) {
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--music-radius-cover);
   background: transparent;
   box-shadow: none;
 }
@@ -395,7 +398,7 @@ function openSettings(): void {
   justify-content: center;
   min-height: 260px;
   border: 1px dashed var(--c-border);
-  border-radius: 18px;
+  border-radius: var(--music-radius-card);
   background: var(--c-surface-2);
   text-align: center;
 }

@@ -391,6 +391,9 @@ void load()
 </template>
 
 <style scoped>
+.music-discover {
+  padding: 24px 30px 40px;
+}
 .page-head {
   display: flex;
   align-items: flex-start;
@@ -483,7 +486,11 @@ void load()
   min-height: 186px;
   gap: 15px;
   padding: 18px;
-  border-radius: 18px;
+  border-radius: var(--music-radius-card);
+  transition: border-color var(--music-motion) var(--music-ease), box-shadow var(--music-motion) var(--music-ease);
+}
+.daily-card:hover {
+  box-shadow: var(--music-shadow);
 }
 .daily-date {
   display: flex;
@@ -577,16 +584,21 @@ void load()
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 11px 12px;
   border: 1px solid transparent;
-  border-radius: 13px;
-  background: var(--c-surface-2);
+  border-radius: var(--music-radius-inner);
+  background: var(--music-glass);
   cursor: pointer;
-  transition: border-color 160ms var(--music-ease), background 160ms var(--music-ease);
+  transition:
+    transform var(--music-motion) var(--music-ease-soft),
+    border-color var(--music-motion) var(--music-ease),
+    box-shadow var(--music-motion) var(--music-ease-soft),
+    background var(--music-motion) var(--music-ease);
 }
 .chart-card:hover {
+  transform: translateY(-2px);
   border-color: var(--music-glass-border);
-  background: var(--c-surface);
+  box-shadow: 0 14px 30px -22px rgb(15 23 42 / 0.55);
 }
 .chart-rank {
   width: 22px;
@@ -670,8 +682,8 @@ void load()
   display: flex;
   align-items: flex-start;
   gap: 24px;
-  padding: 24px;
-  border-radius: 22px;
+  padding: 26px;
+  border-radius: var(--music-radius-panel);
   overflow: hidden;
 }
 .detail-hero::before {
@@ -745,13 +757,14 @@ void load()
   min-height: 92px;
 }
 .skeleton-card {
-  padding: 0;
-  border: 0;
-  background: transparent;
+  padding: 12px 12px 15px;
+  border: 1px solid var(--music-glass-border);
+  border-radius: var(--music-radius-card);
+  background: var(--music-glass);
 }
 .skeleton-cover {
   aspect-ratio: 1;
-  border-radius: 14px;
+  border-radius: var(--music-radius-cover);
 }
 .skeleton-line,
 .skeleton-cover {

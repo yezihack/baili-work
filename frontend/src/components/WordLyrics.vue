@@ -228,7 +228,7 @@ watch(activeLineIndex, () => {
   min-height: 320px;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 20px;
+  border-radius: var(--music-radius-panel);
 }
 .lyrics-head {
   display: flex;
@@ -264,8 +264,8 @@ watch(activeLineIndex, () => {
   gap: 1px;
   min-height: 44px;
   margin-bottom: 7px;
-  padding: 5px 8px;
-  border-radius: 10px;
+  padding: 5px 10px;
+  border-radius: var(--music-radius-inner);
   color: var(--c-muted);
   color: color-mix(in srgb, var(--c-muted) 74%, transparent);
   cursor: pointer;
@@ -296,7 +296,7 @@ watch(activeLineIndex, () => {
 }
 .lyric-word {
   white-space: pre;
-  transition: color 180ms var(--music-ease);
+  transition: color 300ms var(--music-ease-soft);
 }
 .lyric-word.is-sung {
   color: var(--music-accent);
