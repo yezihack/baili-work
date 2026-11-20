@@ -4,10 +4,10 @@
  *
  * 负责两类可持久化配置：
  *   1. AI 大模型接入（多候选：按顺序优先，遇到限速自动切换并临时下线）
- *   2. GitHub 榜单自动更新间隔
+ *   2. GitHub 榜单自动更新（启动后延迟一次）
  *
  * 所有改动通过后端 SaveSettings 持久化：AI 配置（含每档密钥加密）写入本地
- * SQLite 库，榜单自动更新间隔写入本地配置文件（configs/config.yaml）。
+ * SQLite 库，榜单自动更新的延迟分钟数写入本地配置文件（configs/config.yaml）。
  */
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -93,14 +93,14 @@ const form = reactive<AppSettings>({
 /** 各候选的限速冷却状态（后端进程内存，重启清空） */
 const aiStatuses = ref<AIModelStatus[]>([])
 
-// 自动更新预设（分钟）
+// 自动更新预设：应用启动后延迟多少分钟采集一次（当天成功过就不再重复）
 const refreshPresets = [
   { label: '关闭', value: 0 },
-  { label: '每 30 分钟', value: 30 },
-  { label: '每小时', value: 60 },
-  { label: '每 3 小时', value: 180 },
-  { label: '每 6 小时', value: 360 },
-  { label: '每 12 小时', value: 720 },
+  { label: '启动后 1 分钟', value: 1 },
+  { label: '启动后 3 分钟', value: 3 },
+  { label: '启动后 5 分钟', value: 5 },
+  { label: '启动后 10 分钟', value: 10 },
+  { label: '启动后 30 分钟', value: 30 },
 ]
 
 function newCandidate(): AICandidate {
@@ -613,11 +613,12 @@ onMounted(load)
         <section class="wb-card p-5">
           <h2 class="text-sm font-semibold text-c-text">GitHub 榜单自动更新</h2>
           <p class="mt-1 text-xs text-c-placeholder">
-            开启后，应用会按间隔在后台自动抓取榜单并写入本地数据库（「自身更新」）；也可在榜单页手动点「更新数据」。
+            开启后，应用每次启动会延迟所设分钟数，在后台抓取一次榜单并写入本地数据库（与榜单页「更新数据」同一套采集逻辑）。
+            同一自然日只要成功更新过一次就不再重复；失败不计数，下次启动仍会尝试。
           </p>
 
           <el-form label-position="top" class="mt-4">
-            <el-form-item label="自动采集间隔">
+            <el-form-item label="启动后延迟更新">
               <el-select v-model="form.autoRefreshMinutes" class="!w-64">
                 <el-option
                   v-for="r in refreshPresets"
@@ -632,6 +633,10 @@ onMounted(load)
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
             <div class="mb-1 font-medium text-c-secondary">运行环境</div>
             <div>榜单数据源：工作台库（snapshots / repo_profiles）</div>
+            <div class="mt-1">
+              当天记忆：最近一次成功采集的日期保存在本机 SQLite，跨进程保留；手动更新与自动更新共用，
+              同一自然日只采一次。只有采集成功才记，失败不会占用当天的名额。
+            </div>
             <div class="mt-1 text-c-placeholder">
               采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
               离线或被拦截时自动更新会失败，但不影响手动重读已有数据。

@@ -312,7 +312,7 @@ func (a *App) dashboardSystem() DashboardSystem {
 		Goroutines:     runtime.NumGoroutine(),
 		HeapAllocMB:    float64(ms.HeapAlloc) / bytesPerMB,
 		AutoRefreshMin: a.cfg.TrendShift.AutoRefreshMinutes,
-		AutoRefreshOn:  a.autoRefreshStop != nil,
+		AutoRefreshOn:  a.autoRefreshTimer != nil,
 	}
 	if !a.startedAt.IsZero() {
 		s.StartedAt = a.startedAt.Format("2006-01-02 15:04:05")

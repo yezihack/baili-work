@@ -1,0 +1,100 @@
+package app
+
+import (
+	"context"
+	"time"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"workbench/internal/store"
+)
+
+// ---------------------------------------------------------------------------
+// 榜单自动更新：启动后延迟一次 + 当天成功记忆
+// ---------------------------------------------------------------------------
+//
+// 与旧实现的差别：
+//   - 旧：time.NewTicker 每 N 分钟循环采，应用开着就反复写库；
+//   - 新：应用启动后等 N 分钟执行一次；只要当天有任意一次「采集成功」
+//     （自动或手动「更新数据」），后续定时器触发都跳过。
+//
+// 失败不写记忆：离线一次不会把整天锁死，下次启动仍会按延迟再试。
+
+// trendToday 返回本地自然日。"一天"按用户本地时间计，与 todo 截止日的口径一致。
+func trendToday() string {
+	return time.Now().Format("2006-01-02")
+}
+
+// trendUpdatedToday 读取最近一次成功采集的日期，判断是否就是今天。
+// 读取失败按「未更新」处理，让自动采集照常尝试，避免存储故障永久关掉更新。
+func (a *App) trendUpdatedToday() bool {
+	if a.store == nil {
+		return false
+	}
+	v, ok, err := a.store.GetSetting(store.SettingTrendLastUpdate)
+	if err != nil {
+		a.log.Warn().Err(err).Msg("读取榜单更新日期失败，按今天未更新处理")
+		return false
+	}
+	return ok && v == trendToday()
+}
+
+// markTrendUpdatedToday 记录今天已成功采集。写入失败只告警，不影响采集结果本身。
+func (a *App) markTrendUpdatedToday() {
+	if a.store == nil {
+		return
+	}
+	if err := a.store.PutSetting(store.SettingTrendLastUpdate, trendToday()); err != nil {
+		a.log.Warn().Err(err).Msg("写入榜单更新日期失败，下次启动可能重复采集")
+	}
+}
+
+// startAutoRefresh 按配置安排「启动后延迟一次」的自动采集。
+// 每次调用先取消旧安排，因此保存设置后可立即按新分钟数重排。
+// N <= 0 表示关闭；定时器触发后不再自我重启，是否再采由当天记忆决定。
+func (a *App) startAutoRefresh() {
+	if a.autoRefreshTimer != nil {
+		a.autoRefreshTimer.Stop()
+		a.autoRefreshTimer = nil
+	}
+	mins := a.cfg.TrendShift.AutoRefreshMinutes
+	if mins <= 0 {
+		return
+	}
+	a.autoRefreshTimer = time.AfterFunc(time.Duration(mins)*time.Minute, func() {
+		// 延迟期间可能已经手动「更新数据」成功，触发时再判一次
+		if a.trendUpdatedToday() {
+			a.log.Info().Msg("今日榜单数据已更新，跳过自动采集")
+			return
+		}
+		a.runAutoUpdate()
+	})
+	a.log.Info().Int("minutes", mins).Msg("已安排启动后延迟自动采集")
+}
+
+// runAutoUpdate 执行一次后台更新并向前端广播事件。
+func (a *App) runAutoUpdate() {
+	// 与手动更新共用同一把锁：既避免并发写库，也保证「检查当天记忆」与「采集」
+	// 是一个原子段——两次触发不会同时通过检查后各采一遍。
+	a.trendUpdateMu.Lock()
+	defer a.trendUpdateMu.Unlock()
+
+	if a.trendUpdatedToday() {
+		a.log.Info().Msg("今日榜单数据已更新，跳过自动采集")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	res := a.ts.Update(ctx)
+	if res.Success {
+		a.markTrendUpdatedToday()
+	}
+	if a.ctx != nil {
+		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）
+		wailsruntime.EventsEmit(a.ctx, "trend:updated", res.Meta)
+	}
+	if !res.Success {
+		a.log.Warn().Str("error", res.Error).Msg("后台自动采集失败")
+	}
+}

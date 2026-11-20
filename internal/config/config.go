@@ -69,7 +69,7 @@ type UI struct {
 // 数据与配置统一位于用户目录 ~/.bailiwork：workbench.db（本库）、
 // config.yaml、process-names.zh.json、logs/。
 type TrendShift struct {
-	// AutoRefreshMinutes 自动采集间隔（分钟）；<=0 表示关闭自动更新
+	// AutoRefreshMinutes 启动后延迟采集的分钟数；<=0 关闭；当天成功更新过则跳过（含手动更新）
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
 }
 

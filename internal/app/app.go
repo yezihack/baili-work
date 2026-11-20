@@ -61,8 +61,11 @@ type App struct {
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
 
-	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
-	autoRefreshStop chan struct{}
+	// autoRefreshTimer 是「启动后延迟一次」的自动采集定时器；nil 表示未启用或已触发。
+	// 每次保存设置会 Stop 旧定时器并按新间隔重新安排；触发后不再重复。
+	autoRefreshTimer *time.Timer
+	// trendUpdateMu 串行化手动「更新数据」与后台自动采集，避免两个采集同时写工作台库。
+	trendUpdateMu sync.Mutex
 
 	// TODO 到点提醒调度：stop/done 控制后台 goroutine 生命周期，
 	// reminded 记录本进程已提醒过的任务 ID，避免 30 秒一轮重复弹通知；
@@ -169,9 +172,9 @@ func (a *App) Startup(ctx context.Context) {
 
 // Shutdown Wails 退出回调。
 func (a *App) Shutdown(ctx context.Context) {
-	if a.autoRefreshStop != nil {
-		close(a.autoRefreshStop)
-		a.autoRefreshStop = nil
+	if a.autoRefreshTimer != nil {
+		a.autoRefreshTimer.Stop()
+		a.autoRefreshTimer = nil
 	}
 	// 到点提醒会查 SQLite 且会发系统通知，必须在 store.Close 之前停掉并等 goroutine 退出
 	a.stopTodoReminder()
@@ -434,6 +437,10 @@ func (a *App) RefreshTrendData() (trendshift.Meta, error) {
 // 写入工作台库、刷新内存模型。全程不依赖外部 Python 进程，也不再写 JSON 快照。
 // 返回采集摘要与最新元信息供前端展示。
 func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
+	// 与后台自动采集串行：两者共用一次成功的「当天记忆」，不允许并发写库
+	a.trendUpdateMu.Lock()
+	defer a.trendUpdateMu.Unlock()
+
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -455,6 +462,9 @@ func (a *App) UpdateTrendData() (trendshift.UpdateResult, error) {
 		wailsruntime.EventsEmit(a.ctx, "trend:update:log", final)
 	}
 	if res.Success {
+		// 手动更新也算「今天已运行」：与自动更新共享同一个当天记忆，
+		// 这样同一自然日只采集一次，后台定时器触发时会跳过。
+		a.markTrendUpdatedToday()
 		a.log.Info().Msg("TrendShift 数据更新完成")
 	} else {
 		a.log.Warn().Str("error", res.Error).Msg("TrendShift 数据更新失败")
@@ -1299,54 +1309,8 @@ func (a *App) ClearAICooldowns() {
 }
 
 // ---------------------------------------------------------------------------
-// 后台自动采集
+// 后台自动采集的实现见 trend_auto_update.go
 // ---------------------------------------------------------------------------
-
-// startAutoRefresh 按配置启动/重启后台自动采集定时器。
-//
-// AutoRefreshMinutes <= 0 时不启用（并关闭已存在的定时器）。
-// 每次调用都会先关闭旧定时器，因此可直接用于「保存设置后即时调整间隔」。
-func (a *App) startAutoRefresh() {
-	// 关闭旧定时器
-	if a.autoRefreshStop != nil {
-		close(a.autoRefreshStop)
-		a.autoRefreshStop = nil
-	}
-	mins := a.cfg.TrendShift.AutoRefreshMinutes
-	if mins <= 0 {
-		return
-	}
-	stop := make(chan struct{})
-	a.autoRefreshStop = stop
-
-	go func() {
-		ticker := time.NewTicker(time.Duration(mins) * time.Minute)
-		defer ticker.Stop()
-		a.log.Info().Int("minutes", mins).Msg("已启动后台自动采集")
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				a.runAutoUpdate()
-			}
-		}
-	}()
-}
-
-// runAutoUpdate 执行一次后台更新并向前端广播事件。
-func (a *App) runAutoUpdate() {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	res := a.ts.Update(ctx)
-	if a.ctx != nil {
-		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）
-		wailsruntime.EventsEmit(a.ctx, "trend:updated", res.Meta)
-	}
-	if !res.Success {
-		a.log.Warn().Str("error", res.Error).Msg("后台自动采集失败")
-	}
-}
 
 // OpenExternalLink 用系统默认浏览器打开外部链接。
 //

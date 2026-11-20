@@ -91,7 +91,7 @@ export const TASKBAR_METRICS = [
 /** 设置页整体配置 */
 export interface AppSettings {
   ai: AISettings
-  /** 榜单自动采集间隔（分钟），<=0 关闭 */
+  /** 应用启动后延迟采集榜单的分钟数，<=0 关闭；同一自然日仅成功更新一次（含手动更新） */
   autoRefreshMinutes: number
   /** 状态栏 / 任务栏资源显示偏好 */
   resourceBar: ResourceBarSettings

@@ -308,7 +308,7 @@ export async function getSettings(): Promise<AppSettings> {
   return raw as unknown as AppSettings
 }
 
-/** 持久化设置（AI 配置 + 自动更新间隔） */
+/** 持久化设置（AI 配置 + 启动后延迟更新） */
 export async function saveSettings(s: AppSettings): Promise<void> {
   await SaveSettings(s as never)
 }
