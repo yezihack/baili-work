@@ -104,6 +104,12 @@ export function MusicLoginState():Promise<app.MusicCredentialState>;
 
 export function MusicPlay(arg1:string):Promise<app.MusicPlayback>;
 
+export function MusicPlayAll(arg1:string):Promise<app.MusicPlayAllResult>;
+
+export function MusicPlaylistDetail(arg1:string):Promise<app.MusicPlaylistDetailResult>;
+
+export function MusicPlaylists(arg1:string):Promise<app.MusicPlaylistsResult>;
+
 export function MusicQRCheck(arg1:string):Promise<app.MusicQRProgress>;
 
 export function MusicQRStart():Promise<app.MusicQRSession>;

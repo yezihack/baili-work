@@ -13,6 +13,7 @@ import type { Component } from 'vue'
 import AboutView from './AboutView.vue'
 import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
+import MusicPlaylistsView from './MusicPlaylistsView.vue'
 import MusicSearchView from './MusicSearchView.vue'
 import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
@@ -57,6 +58,8 @@ const registry: Record<string, Component> = {
   'trend-favorites': TrendFavoritesView,
   // 音乐模块：搜索页（点击曲目即播放，播放器条常驻外壳）
   'music-search': MusicSearchView,
+  // 音乐模块：歌单页（我创建的 / 我收藏的，详情与「播放全部」填入播放队列）
+  'music-playlists': MusicPlaylistsView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

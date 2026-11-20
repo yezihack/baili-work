@@ -831,6 +831,157 @@ export namespace app {
 	        this.message = source["message"];
 	    }
 	}
+	export class MusicTrack {
+	    id: string;
+	    title: string;
+	    artist: string;
+	    album: string;
+	    cover_url: string;
+	    duration_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicTrack(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.artist = source["artist"];
+	        this.album = source["album"];
+	        this.cover_url = source["cover_url"];
+	        this.duration_ms = source["duration_ms"];
+	    }
+	}
+	export class MusicPlayAllResult {
+	    playlist_id: string;
+	    tracks: MusicTrack[];
+	    first: MusicPlayback;
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicPlayAllResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.playlist_id = source["playlist_id"];
+	        this.tracks = this.convertValues(source["tracks"], MusicTrack);
+	        this.first = this.convertValues(source["first"], MusicPlayback);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class MusicPlaylist {
+	    id: string;
+	    name: string;
+	    cover_url: string;
+	    track_count: number;
+	    ownership: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicPlaylist(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.cover_url = source["cover_url"];
+	        this.track_count = source["track_count"];
+	        this.ownership = source["ownership"];
+	    }
+	}
+	export class MusicPlaylistDetailResult {
+	    playlist: MusicPlaylist;
+	    tracks: MusicTrack[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicPlaylistDetailResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.playlist = this.convertValues(source["playlist"], MusicPlaylist);
+	        this.tracks = this.convertValues(source["tracks"], MusicTrack);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MusicPlaylistsResult {
+	    playlists: MusicPlaylist[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicPlaylistsResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.playlists = this.convertValues(source["playlists"], MusicPlaylist);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MusicQRProgress {
 	    key: string;
 	    status: number;
@@ -869,28 +1020,6 @@ export namespace app {
 	        this.expires_in = source["expires_in"];
 	        this.status = source["status"];
 	        this.message = source["message"];
-	    }
-	}
-	export class MusicTrack {
-	    id: string;
-	    title: string;
-	    artist: string;
-	    album: string;
-	    cover_url: string;
-	    duration_ms: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new MusicTrack(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.title = source["title"];
-	        this.artist = source["artist"];
-	        this.album = source["album"];
-	        this.cover_url = source["cover_url"];
-	        this.duration_ms = source["duration_ms"];
 	    }
 	}
 	export class MusicSearchResult {

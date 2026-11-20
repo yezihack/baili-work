@@ -71,6 +71,9 @@ import {
   MusicSearch,
   MusicPlay,
   MusicAudioProxyBase,
+  MusicPlaylists,
+  MusicPlaylistDetail,
+  MusicPlayAll,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -83,6 +86,9 @@ import type {
   MusicCredentialState,
   MusicSearchResult,
   MusicPlayback,
+  MusicPlaylistsResult,
+  MusicPlaylistDetailResult,
+  MusicPlayAllResult,
 } from '@/types/music'
 
 import type {
@@ -372,6 +378,21 @@ export async function musicPlay(trackID: string): Promise<MusicPlayback> {
 /** 本地音频转发基址（形如 http://127.0.0.1:PORT），未启动时为空串。 */
 export async function musicAudioProxyBase(): Promise<string> {
   return (await MusicAudioProxyBase()) as string
+}
+
+/** 读取账号下「我创建的 / 我收藏的」歌单列表。 */
+export async function musicPlaylists(kind: string): Promise<MusicPlaylistsResult> {
+  return (await MusicPlaylists(kind)) as unknown as MusicPlaylistsResult
+}
+
+/** 读取歌单详情与有序曲目列表。 */
+export async function musicPlaylistDetail(playlistID: string): Promise<MusicPlaylistDetailResult> {
+  return (await MusicPlaylistDetail(playlistID)) as unknown as MusicPlaylistDetailResult
+}
+
+/** 播放整张歌单：曲目按云端顺序下发，由前端填入本地播放队列。 */
+export async function musicPlayAll(playlistID: string): Promise<MusicPlayAllResult> {
+  return (await MusicPlayAll(playlistID)) as unknown as MusicPlayAllResult
 }
 
 /**

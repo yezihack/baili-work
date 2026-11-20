@@ -186,6 +186,18 @@ export function MusicPlay(arg1) {
   return window['go']['app']['App']['MusicPlay'](arg1);
 }
 
+export function MusicPlayAll(arg1) {
+  return window['go']['app']['App']['MusicPlayAll'](arg1);
+}
+
+export function MusicPlaylistDetail(arg1) {
+  return window['go']['app']['App']['MusicPlaylistDetail'](arg1);
+}
+
+export function MusicPlaylists(arg1) {
+  return window['go']['app']['App']['MusicPlaylists'](arg1);
+}
+
 export function MusicQRCheck(arg1) {
   return window['go']['app']['App']['MusicQRCheck'](arg1);
 }

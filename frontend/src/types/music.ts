@@ -75,4 +75,52 @@ export const MUSIC_REASON = {
   CREDENTIAL_INVALID: 'credential_invalid',
   UNAVAILABLE: 'unavailable',
   TRACK_UNAVAILABLE: 'track_unavailable',
+  PLAYLIST_UNAVAILABLE: 'playlist_unavailable',
 } as const
+
+// ---------------------------------------------------------------------------
+// 歌单浏览与批量播放（ticket 03）
+//
+// 歌单是曲库服务侧的账号云端数据，播放队列是本会话的本地状态；两者类型分开，
+// 不要混用。字段与 Go 绑定边界一致（snake_case）。
+// ---------------------------------------------------------------------------
+
+/** 歌单归属：我创建的 / 我收藏的。 */
+export const MUSIC_PLAYLIST_KIND = {
+  CREATED: 'created',
+  COLLECTED: 'collected',
+} as const
+
+/** 歌单卡片。 */
+export interface MusicPlaylist {
+  id: string
+  name: string
+  cover_url: string
+  track_count: number
+  /** created / collected */
+  ownership: string
+}
+
+/** 歌单列表结果。reason 还可能是 playlist_unavailable。 */
+export interface MusicPlaylistsResult {
+  playlists: MusicPlaylist[]
+  reason: string
+  message: string
+}
+
+/** 歌单详情结果：tracks 按云端顺序排列，供「播放全部」填入播放队列。 */
+export interface MusicPlaylistDetailResult {
+  playlist: MusicPlaylist
+  tracks: MusicTrack[]
+  reason: string
+  message: string
+}
+
+/** 批量播放结果：tracks 交给前端填队列，first 是首曲播放解析（不含真实地址）。 */
+export interface MusicPlayAllResult {
+  playlist_id: string
+  tracks: MusicTrack[]
+  first: MusicPlayback
+  reason: string
+  message: string
+}

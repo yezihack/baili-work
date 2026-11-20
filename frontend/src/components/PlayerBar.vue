@@ -6,11 +6,12 @@
  * Pinia 播放器 store；失败文案由 Go 绑定边界给出，这里只负责呈现与恢复动作。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Headset, Mute, VideoPause, VideoPlay, Volume, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowLeft, ArrowRight, Headset, Rank, VideoPause, VideoPlay, WarningFilled } from '@element-plus/icons-vue'
 
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useThemeStore } from '@/stores/theme'
 import { extractCoverAccent } from '@/utils/musicAccent'
+import MusicQueuePanel from './MusicQueuePanel.vue'
 
 const player = useMusicPlayerStore()
 const theme = useThemeStore()
@@ -18,6 +19,8 @@ const theme = useThemeStore()
 const audioRef = ref<HTMLAudioElement | null>(null)
 const seeking = ref(false)
 const previewTime = ref(0)
+/** ticket 03：队列抽屉开关，队列状态由播放器 store 持有 */
+const queueOpen = ref(false)
 const FALLBACK_ACCENT = 'rgb(var(--ac-brand-500))'
 
 const displayTime = computed(() => (seeking.value ? previewTime.value : player.currentTime))
@@ -160,9 +163,15 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="volume-row">
-      <el-icon :size="16" aria-hidden="true">
-        <Mute v-if="player.volume === 0" /><Volume v-else />
-      </el-icon>
+      <!-- 图标包没有音量图标，用内联 SVG 表达静音 / 音量档位（不用 emoji） -->
+      <svg class="volume-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+        <path v-if="player.volume === 0" d="M17 9l4 6M21 9l-4 6" />
+        <template v-else>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+          <path v-if="player.volume > 0.5" d="M18.5 6a8.5 8.5 0 0 1 0 12" />
+        </template>
+      </svg>
       <el-slider
         class="volume-slider"
         :model-value="player.volume"
@@ -174,6 +183,14 @@ onBeforeUnmount(() => {
         @input="player.setVolume"
       />
     </div>
+
+    <!-- ticket 03：队列入口，抽屉里可查看与拖拽排序本地播放队列 -->
+    <button class="player-btn queue-toggle" type="button" aria-label="查看播放队列" @click="queueOpen = true">
+      <el-icon :size="18"><Rank /></el-icon>
+    </button>
+    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
+      <MusicQueuePanel />
+    </el-drawer>
   </div>
 </template>
 
@@ -333,10 +350,16 @@ onBeforeUnmount(() => {
   gap: 8px;
   color: var(--c-muted);
 }
+.volume-icon {
+  flex-shrink: 0;
+}
 .volume-slider {
   flex: 1;
   min-width: 0;
   --el-slider-main-bg-color: var(--music-accent, rgb(var(--ac-brand-500)));
+}
+.queue-toggle {
+  flex-shrink: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .player-bar,
