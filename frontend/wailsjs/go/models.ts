@@ -230,6 +230,28 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class AutoThemeInfo {
+	    dark: boolean;
+	    sunrise: string;
+	    sunset: string;
+	    latitude: number;
+	    longitude: number;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AutoThemeInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dark = source["dark"];
+	        this.sunrise = source["sunrise"];
+	        this.sunset = source["sunset"];
+	        this.latitude = source["latitude"];
+	        this.longitude = source["longitude"];
+	        this.source = source["source"];
+	    }
+	}
 	export class UIPreferences {
 	    sidebarWidth: number;
 	    sidebarCollapsed: boolean;

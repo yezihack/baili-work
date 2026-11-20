@@ -36,6 +36,7 @@ import (
 	"workbench/internal/store"
 	"workbench/internal/todo"
 	"workbench/internal/trendshift"
+	"workbench/internal/themeauto"
 	"workbench/internal/version"
 	"workbench/internal/winui"
 )
@@ -121,6 +122,12 @@ type App struct {
 	// 否则会让任务栏按钮无谓重绘。
 	titleMu     sync.Mutex
 	windowTitle string
+
+	// 自动主题的经纬度缓存：命中后不再重复请求 IP 定位服务；首次定位异步进行，
+	// 不阻塞首屏。mu 保护缓存与「正在定位」标志，跨进程复用 store 的缓存。
+	themeAutoMu       sync.Mutex
+	themeAutoLoc      themeauto.Location
+	themeAutoFetching bool
 }
 
 // New 创建应用实例。
@@ -333,38 +340,49 @@ func (a *App) GetMenuTree() []*navigation.Node {
 	return a.nav.Tree()
 }
 
-// GetTheme 返回当前持久化的界面主题模式（"dark" / "light" / "system"）。
+// GetTheme 返回当前持久化的界面主题模式（"dark" / "light" / "auto"）。
 //
-// 优先读 SQLite settings 表；库未就绪或尚未设置时回退到配置文件默认值（system）。
+// 优先读 SQLite settings 表；库未就绪或尚未设置时回退到配置文件默认值（auto）。
+// 旧版持久化的 "system" 读取时映射为 "auto"，并由 SetTheme 落库完成迁移。
 func (a *App) GetTheme() string {
 	if a.store != nil {
 		if v, ok, err := a.store.GetSetting(store.SettingTheme); err == nil && ok && v != "" {
-			return v
+			return normalizeThemeMode(v)
 		}
 	}
-	return a.cfg.UI.Theme
+	return normalizeThemeMode(a.cfg.UI.Theme)
+}
+
+// normalizeThemeMode 把历史 "system" 值收敛到 "auto"，非法值按 auto 处理。
+func normalizeThemeMode(v string) string {
+	switch v {
+	case "dark", "light", "auto":
+		return v
+	default:
+		return "auto"
+	}
 }
 
 // SetTheme 切换界面主题模式并持久化，同时令原生窗口（标题栏/边框）跟随。
 //
-// theme 仅接受 "dark" / "light" / "system"；其它值按 system 处理。
-// system 模式下的实际明暗由 Go 侧读取系统偏好解析（前端也会实时跟随并再次调用本方法）。
+// theme 接受 "dark" / "light" / "auto"；旧值 "system" 与其它非法值均按 auto 处理。
+// auto 模式的实际明暗来自当天日出/日落（见 GetAutoTheme），而非系统偏好。
 func (a *App) SetTheme(theme string) error {
-	switch theme {
-	case "dark", "light", "system":
-		// 合法值
-	default:
-		theme = "system"
-	}
+	theme = normalizeThemeMode(theme)
 	if a.store != nil {
 		if err := a.store.PutSetting(store.SettingTheme, theme); err != nil {
 			a.log.Warn().Err(err).Msg("持久化主题模式失败")
 		}
 	}
 
-	dark := theme == "dark"
-	if theme == "system" {
-		dark = winui.SystemPrefersDark()
+	dark := false
+	switch theme {
+	case "dark":
+		dark = true
+	case "light":
+		dark = false
+	case "auto":
+		dark = a.GetAutoTheme().Dark
 	}
 	if err := winui.SetWindowThemeMode(dark); err != nil {
 		a.log.Warn().Bool("dark", dark).Err(err).Msg("应用原生窗口主题失败")

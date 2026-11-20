@@ -53,6 +53,8 @@ export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 
 export function GetAppInfo():Promise<app.AppInfo>;
 
+export function GetAutoTheme():Promise<app.AutoThemeInfo>;
+
 export function GetBootstrap():Promise<app.Bootstrap>;
 
 export function GetDashboard():Promise<app.Dashboard>;

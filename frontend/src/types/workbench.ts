@@ -71,7 +71,7 @@ export interface UIPreferences {
   sidebarWidth: number
   sidebarCollapsed: boolean
   homeViewKey: string
-  /** 主题模式：'dark' | 'light' | 'system' */
+  /** 主题模式：'dark' | 'light' | 'auto'（旧值 system 由后端映射为 auto） */
   theme: string
 }
 

@@ -82,6 +82,10 @@ export function GetAppInfo() {
   return window['go']['app']['App']['GetAppInfo']();
 }
 
+export function GetAutoTheme() {
+  return window['go']['app']['App']['GetAutoTheme']();
+}
+
 export function GetBootstrap() {
   return window['go']['app']['App']['GetBootstrap']();
 }

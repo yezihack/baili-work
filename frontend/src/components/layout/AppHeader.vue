@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Expand, Fold, Monitor, Moon, Sunny } from '@element-plus/icons-vue'
+import { Clock, Expand, Fold, Monitor, Moon, Sunny } from '@element-plus/icons-vue'
 import { computed } from 'vue'
 
 import logoUrl from '@/assets/images/bl-work-mark.svg'
@@ -13,11 +13,11 @@ const themeStore = useThemeStore()
 
 const collapseIcon = computed(() => (appStore.sidebarCollapsed ? Expand : Fold))
 
-/** 主题切换三态：暗 / 白 / 随系统 */
+/** 主题切换三态：暗 / 白 / 自动（按日出日落） */
 const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'dark', label: '暗色', icon: 'Moon' },
   { value: 'light', label: '白色', icon: 'Sunny' },
-  { value: 'system', label: '随系统', icon: 'Monitor' },
+  { value: 'auto', label: '自动', icon: 'Clock' },
 ]
 </script>
 
@@ -63,7 +63,7 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
         {{ navStore.groupCount }} 分组 / {{ navStore.pageCount }} 页面
       </span>
 
-      <!-- 主题切换：暗 / 白 / 随系统 -->
+      <!-- 主题切换：暗 / 白 / 自动 -->
       <div
         class="no-select flex items-center rounded-lg border border-c-border-soft bg-c-surface-2 p-0.5"
         role="group"

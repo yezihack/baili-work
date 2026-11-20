@@ -170,7 +170,7 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
     sidebarWidth: 248,
     sidebarCollapsed: false,
     homeViewKey: 'home',
-    theme: 'system',
+    theme: 'auto',
   },
   menu: PREVIEW_MENU,
 }

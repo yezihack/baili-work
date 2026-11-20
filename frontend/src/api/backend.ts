@@ -66,6 +66,7 @@ import {
   SetFavoriteNote,
   GetTheme as GetThemeRaw,
   SetTheme as SetThemeRaw,
+  GetAutoTheme as GetAutoThemeRaw,
   MusicDiscover,
   MusicQRStart,
   MusicQRCheck,
@@ -794,10 +795,10 @@ export async function setFavoriteNote(repo: string, note: string): Promise<void>
 }
 
 // ---------------------------------------------------------------------------
-// 主题（暗 / 白 / 随系统）
+// 主题（暗 / 白 / 自动）
 // ---------------------------------------------------------------------------
 
-/** 读取已持久化的主题模式：'dark' | 'light' | 'system' */
+/** 读取已持久化的主题模式：'dark' | 'light' | 'auto'（旧值 system 已由后端映射为 auto） */
 export async function GetTheme(): Promise<string> {
   return (await GetThemeRaw()) as string
 }
@@ -805,6 +806,21 @@ export async function GetTheme(): Promise<string> {
 /** 切换并持久化主题模式，同时令原生窗口标题栏/边框跟随 */
 export async function SetTheme(theme: string): Promise<void> {
   await SetThemeRaw(theme)
+}
+
+/** 「自动」主题按日出日落解析出的昼夜结果与当地日出/日落时间 */
+export interface AutoThemeInfo {
+  dark: boolean
+  sunrise: string
+  sunset: string
+  latitude: number
+  longitude: number
+  source: string
+}
+
+/** 读取后端按经纬度与当前时刻算出的自动主题状态 */
+export async function GetAutoTheme(): Promise<AutoThemeInfo> {
+  return (await GetAutoThemeRaw()) as AutoThemeInfo
 }
 
 // ---------------------------------------------------------------------------

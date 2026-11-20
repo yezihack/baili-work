@@ -13,13 +13,22 @@
         rel="stylesheet"
     >
     <script>
-        // 首屏防闪烁：在 body 绘制前按「已缓存主题 → 随系统」决定明暗，
+        // 首屏防闪烁：在 body 绘制前按「已缓存主题 → 自动(缓存昼夜/本地时段)」决定明暗，
         // 提前给 <html> 加/去 dark 类并铺好底色，避免浅色主题下先白后暗的跳变。
         (function () {
             try {
                 var m = localStorage.getItem('wb-theme');
-                if (m !== 'dark' && m !== 'light' && m !== 'system') m = 'system';
-                var dark = m === 'dark' || (m === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                if (m === 'system') m = 'auto'; // 旧值兼容
+                if (m !== 'dark' && m !== 'light' && m !== 'auto') m = 'auto';
+                var dark;
+                if (m === 'auto') {
+                    var cached = localStorage.getItem('wb-theme-auto-dark');
+                    dark = cached === '1' ? true
+                        : cached === '0' ? false
+                        : (new Date().getHours() < 6 || new Date().getHours() >= 18);
+                } else {
+                    dark = m === 'dark';
+                }
                 var el = document.documentElement;
                 el.classList.toggle('dark', dark);
                 el.style.background = dark ? '#0a0d13' : '#eef1f6';

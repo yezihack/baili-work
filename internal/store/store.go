@@ -62,8 +62,10 @@ const (
 	SettingAI = "ai"
 	// SettingResourceBar 存放状态栏 / 任务栏资源显示偏好（JSON）。
 	SettingResourceBar = "resourceBar"
-	// SettingTheme 存放界面主题模式（"dark" / "light" / "system"）。
+	// SettingTheme 存放界面主题模式（"dark" / "light" / "auto"；旧值 "system" 读取时映射为 auto）。
 	SettingTheme = "theme"
+	// SettingGeoLocation 缓存「自动」主题的经纬度定位结果（JSON：latitude/longitude/source）。
+	SettingGeoLocation = "theme.autoLocation"
 	// SettingTrendLastUpdate 记录最近一次「成功采集榜单」的自然日（YYYY-MM-DD，本地时区）。
 	// 自动更新与手动「更新数据」共用：同一自然日成功一次后不再重复采集。
 	SettingTrendLastUpdate = "trend.lastUpdateDate"
