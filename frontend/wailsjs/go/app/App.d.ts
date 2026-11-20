@@ -9,6 +9,7 @@ import {gpu} from '../models';
 import {hardware} from '../models';
 import {processes} from '../models';
 import {trendshift} from '../models';
+import {investledger} from '../models';
 import {ports} from '../models';
 import {todo} from '../models';
 
@@ -85,6 +86,28 @@ export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 export function GetZreadBrief(arg1:string):Promise<app.ZreadBrief>;
 
 export function KillGpuProcess(arg1:number):Promise<gpu.KillResult>;
+
+export function LedgerAddHolding(arg1:investledger.HoldingInput):Promise<number>;
+
+export function LedgerAddSnapshot(arg1:number,arg2:investledger.SnapshotInput):Promise<void>;
+
+export function LedgerArchiveHolding(arg1:number):Promise<void>;
+
+export function LedgerDeleteReport(arg1:number):Promise<void>;
+
+export function LedgerGenerateReport(arg1:number,arg2:boolean,arg3:string):Promise<investledger.Report>;
+
+export function LedgerHistory(arg1:number,arg2:number):Promise<investledger.HistoryResult>;
+
+export function LedgerListReports(arg1:number):Promise<Array<investledger.Report>>;
+
+export function LedgerLookupAsset(arg1:string,arg2:string):Promise<investledger.AssetLookup>;
+
+export function LedgerOverview():Promise<investledger.Overview>;
+
+export function LedgerRefreshDaily():Promise<investledger.RefreshResult>;
+
+export function LedgerUpdateHolding(arg1:number,arg2:investledger.HoldingInput):Promise<void>;
 
 export function ListFavorites():Promise<Array<favorites.Favorite>>;
 

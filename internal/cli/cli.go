@@ -26,6 +26,7 @@ import (
 	"workbench/internal/favorites"
 	"workbench/internal/game"
 	"workbench/internal/gpu"
+	"workbench/internal/investledger"
 	"workbench/internal/logging"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -251,6 +252,7 @@ func run(_ context.Context, f *flags) error {
 	var todoSvc *todo.Service
 	var favSvc *favorites.Service
 	var gameSvc *game.Service
+	var ledgerSvc *investledger.Service
 	if st != nil {
 		shared := st.DB()
 		var todoErr error
@@ -272,6 +274,14 @@ func run(_ context.Context, f *flags) error {
 		if gameErr != nil {
 			logger.Warn().Err(gameErr).Msg("初始化修行表失败，修行功能将不可用")
 			gameSvc = nil
+		}
+
+		// 跨平台投资账本：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
+		var ledgerErr error
+		ledgerSvc, ledgerErr = investledger.NewWithDB(shared)
+		if ledgerErr != nil {
+			logger.Warn().Err(ledgerErr).Msg("初始化投资账本失败，账本功能将不可用")
+			ledgerSvc = nil
 		}
 
 		// 首次启动把旧版三个分散库的数据合并进工作台库（旧文件原地保留备份）。
@@ -304,7 +314,7 @@ func run(_ context.Context, f *flags) error {
 		})
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc, ledgerSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

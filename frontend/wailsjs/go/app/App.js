@@ -150,6 +150,50 @@ export function KillGpuProcess(arg1) {
   return window['go']['app']['App']['KillGpuProcess'](arg1);
 }
 
+export function LedgerAddHolding(arg1) {
+  return window['go']['app']['App']['LedgerAddHolding'](arg1);
+}
+
+export function LedgerAddSnapshot(arg1, arg2) {
+  return window['go']['app']['App']['LedgerAddSnapshot'](arg1, arg2);
+}
+
+export function LedgerArchiveHolding(arg1) {
+  return window['go']['app']['App']['LedgerArchiveHolding'](arg1);
+}
+
+export function LedgerDeleteReport(arg1) {
+  return window['go']['app']['App']['LedgerDeleteReport'](arg1);
+}
+
+export function LedgerGenerateReport(arg1, arg2, arg3) {
+  return window['go']['app']['App']['LedgerGenerateReport'](arg1, arg2, arg3);
+}
+
+export function LedgerHistory(arg1, arg2) {
+  return window['go']['app']['App']['LedgerHistory'](arg1, arg2);
+}
+
+export function LedgerListReports(arg1) {
+  return window['go']['app']['App']['LedgerListReports'](arg1);
+}
+
+export function LedgerLookupAsset(arg1, arg2) {
+  return window['go']['app']['App']['LedgerLookupAsset'](arg1, arg2);
+}
+
+export function LedgerOverview() {
+  return window['go']['app']['App']['LedgerOverview']();
+}
+
+export function LedgerRefreshDaily() {
+  return window['go']['app']['App']['LedgerRefreshDaily']();
+}
+
+export function LedgerUpdateHolding(arg1, arg2) {
+  return window['go']['app']['App']['LedgerUpdateHolding'](arg1, arg2);
+}
+
 export function ListFavorites() {
   return window['go']['app']['App']['ListFavorites']();
 }

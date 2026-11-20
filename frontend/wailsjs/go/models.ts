@@ -1510,6 +1510,363 @@ export namespace hardware {
 
 }
 
+export namespace investledger {
+	
+	export class Allocation {
+	    assetType: string;
+	    label: string;
+	    balance: number;
+	    ratio: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Allocation(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.assetType = source["assetType"];
+	        this.label = source["label"];
+	        this.balance = source["balance"];
+	        this.ratio = source["ratio"];
+	    }
+	}
+	export class Analysis {
+	    sampleDays: number;
+	    startDate: string;
+	    endDate: string;
+	    cumulativeReturn: number;
+	    annualizedVolatility: number;
+	    maxDrawdown: number;
+	    winRate: number;
+	    bestDayReturn: number;
+	    bestDayDate: string;
+	    worstDayReturn: number;
+	    worstDayDate: string;
+	    recent30Return: number;
+	    currentStreak: number;
+	    streakKind: string;
+	    observations: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Analysis(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sampleDays = source["sampleDays"];
+	        this.startDate = source["startDate"];
+	        this.endDate = source["endDate"];
+	        this.cumulativeReturn = source["cumulativeReturn"];
+	        this.annualizedVolatility = source["annualizedVolatility"];
+	        this.maxDrawdown = source["maxDrawdown"];
+	        this.winRate = source["winRate"];
+	        this.bestDayReturn = source["bestDayReturn"];
+	        this.bestDayDate = source["bestDayDate"];
+	        this.worstDayReturn = source["worstDayReturn"];
+	        this.worstDayDate = source["worstDayDate"];
+	        this.recent30Return = source["recent30Return"];
+	        this.currentStreak = source["currentStreak"];
+	        this.streakKind = source["streakKind"];
+	        this.observations = source["observations"];
+	    }
+	}
+	export class AssetLookup {
+	    code: string;
+	    name: string;
+	    assetType: string;
+	    nav: number;
+	    navDate: string;
+	    source: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AssetLookup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.assetType = source["assetType"];
+	        this.nav = source["nav"];
+	        this.navDate = source["navDate"];
+	        this.source = source["source"];
+	    }
+	}
+	export class DailyProfitPoint {
+	    date: string;
+	    profit: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DailyProfitPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.profit = source["profit"];
+	    }
+	}
+	export class Snapshot {
+	    id: number;
+	    holdingId: number;
+	    date: string;
+	    balance: number;
+	    nav: number;
+	    dailyProfit: number;
+	    cumulativeProfit: number;
+	    source: string;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.holdingId = source["holdingId"];
+	        this.date = source["date"];
+	        this.balance = source["balance"];
+	        this.nav = source["nav"];
+	        this.dailyProfit = source["dailyProfit"];
+	        this.cumulativeProfit = source["cumulativeProfit"];
+	        this.source = source["source"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	export class Summary {
+	    id: number;
+	    platform: string;
+	    code: string;
+	    name: string;
+	    assetType: string;
+	    assetTypeLabel: string;
+	    buyDate: string;
+	    principal: number;
+	    shares: number;
+	    shareBasis: string;
+	    currentBalance: number;
+	    nav: number;
+	    navDate: string;
+	    dailyProfit: number;
+	    totalProfit: number;
+	    profitRate: number;
+	    annualizedRate: number;
+	    holdingDays: number;
+	    note: string;
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Summary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.platform = source["platform"];
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.assetType = source["assetType"];
+	        this.assetTypeLabel = source["assetTypeLabel"];
+	        this.buyDate = source["buyDate"];
+	        this.principal = source["principal"];
+	        this.shares = source["shares"];
+	        this.shareBasis = source["shareBasis"];
+	        this.currentBalance = source["currentBalance"];
+	        this.nav = source["nav"];
+	        this.navDate = source["navDate"];
+	        this.dailyProfit = source["dailyProfit"];
+	        this.totalProfit = source["totalProfit"];
+	        this.profitRate = source["profitRate"];
+	        this.annualizedRate = source["annualizedRate"];
+	        this.holdingDays = source["holdingDays"];
+	        this.note = source["note"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class HistoryResult {
+	    holding: Summary;
+	    snapshots: Snapshot[];
+	    analysis: Analysis;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.holding = this.convertValues(source["holding"], Summary);
+	        this.snapshots = this.convertValues(source["snapshots"], Snapshot);
+	        this.analysis = this.convertValues(source["analysis"], Analysis);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class HoldingInput {
+	    platform: string;
+	    code: string;
+	    name: string;
+	    assetType: string;
+	    buyDate: string;
+	    principal: number;
+	    shares: number;
+	    shareBasis: string;
+	    currentBalance: number;
+	    nav: number;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new HoldingInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.platform = source["platform"];
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.assetType = source["assetType"];
+	        this.buyDate = source["buyDate"];
+	        this.principal = source["principal"];
+	        this.shares = source["shares"];
+	        this.shareBasis = source["shareBasis"];
+	        this.currentBalance = source["currentBalance"];
+	        this.nav = source["nav"];
+	        this.note = source["note"];
+	    }
+	}
+	export class Totals {
+	    principal: number;
+	    currentBalance: number;
+	    dailyProfit: number;
+	    totalProfit: number;
+	    profitRate: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Totals(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.principal = source["principal"];
+	        this.currentBalance = source["currentBalance"];
+	        this.dailyProfit = source["dailyProfit"];
+	        this.totalProfit = source["totalProfit"];
+	        this.profitRate = source["profitRate"];
+	    }
+	}
+	export class Overview {
+	    holdings: Summary[];
+	    totals: Totals;
+	    allocation: Allocation[];
+	    daily: DailyProfitPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Overview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.holdings = this.convertValues(source["holdings"], Summary);
+	        this.totals = this.convertValues(source["totals"], Totals);
+	        this.allocation = this.convertValues(source["allocation"], Allocation);
+	        this.daily = this.convertValues(source["daily"], DailyProfitPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class RefreshResult {
+	    updated: number;
+	    skipped: number;
+	    latestDate: string;
+	    errors: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RefreshResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.updated = source["updated"];
+	        this.skipped = source["skipped"];
+	        this.latestDate = source["latestDate"];
+	        this.errors = source["errors"];
+	    }
+	}
+	export class Report {
+	    id: number;
+	    holdingId: number;
+	    kind: string;
+	    title: string;
+	    content: string;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Report(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.holdingId = source["holdingId"];
+	        this.kind = source["kind"];
+	        this.title = source["title"];
+	        this.content = source["content"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	
+	export class SnapshotInput {
+	    date: string;
+	    balance: number;
+	    nav: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SnapshotInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.balance = source["balance"];
+	        this.nav = source["nav"];
+	    }
+	}
+	
+
+}
+
 export namespace navigation {
 	
 	export class Node {

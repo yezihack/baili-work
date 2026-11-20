@@ -62,6 +62,22 @@ func DefaultTree() []*Node {
 			},
 		},
 		{
+			ID:    "group.invest",
+			Label: "投资账本",
+			Icon:  "Wallet",
+			Kind:  KindGroup,
+			Children: []*Node{
+				{
+					ID:          "page.invest.ledger",
+					Label:       "持仓账本",
+					Icon:        "TrendCharts",
+					Kind:        KindPage,
+					ViewKey:     "invest-ledger",
+					Description: "跨平台记录基金 / 股票持仓，自动补昨日收益，计算累计与年化收益，生成历史分析与 AI 报告。",
+				},
+			},
+		},
+		{
 			ID:    "group.system",
 			Label: "系统管理",
 			Icon:  "Setting",
