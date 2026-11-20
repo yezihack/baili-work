@@ -318,6 +318,10 @@ export function OpenExternalLink(arg1) {
   return window['go']['app']['App']['OpenExternalLink'](arg1);
 }
 
+export function Quit() {
+  return window['go']['app']['App']['Quit']();
+}
+
 export function RefreshTrendData() {
   return window['go']['app']['App']['RefreshTrendData']();
 }

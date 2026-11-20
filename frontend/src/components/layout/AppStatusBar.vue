@@ -13,10 +13,10 @@
  * 侧栏卡片负责「看全部」，状态栏负责「随时瞥一眼」，两处共用同一份 sessions。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Minus } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Minus, SwitchButton } from '@element-plus/icons-vue'
 
-import { fetchResourceOverview, isWailsRuntime, minimizeToTray } from '@/api/backend'
+import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '@/api/backend'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
 import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
@@ -177,6 +177,29 @@ async function onMinimize(): Promise<void> {
   }
 }
 
+async function onQuit(): Promise<void> {
+  if (previewMode) {
+    ElMessage.info('浏览器预览模式无法退出应用（桌面端可用）')
+    return
+  }
+  // 退出按钮位于状态栏、尺寸很小，先二次确认避免误触直接关掉应用。
+  try {
+    await ElMessageBox.confirm('确定退出百里觅码工作台吗？', '退出', {
+      confirmButtonText: '退出',
+      cancelButtonText: '取消',
+      type: 'warning',
+      confirmButtonClass: 'el-button--danger',
+    })
+  } catch {
+    return // 用户取消（或关闭弹窗）
+  }
+  try {
+    await quitApp()
+  } catch (err) {
+    ElMessage.error('退出失败：' + (err instanceof Error ? err.message : String(err)))
+  }
+}
+
 onMounted(() => {
   void tick()
   timer = window.setInterval(() => void tick(), POLL_MS)
@@ -258,6 +281,17 @@ onBeforeUnmount(() => {
           @click="onMinimize"
         >
           <el-icon :size="12"><Minus /></el-icon>
+        </button>
+      </el-tooltip>
+
+      <el-tooltip content="退出工作台" placement="top" :show-after="300">
+        <button
+          type="button"
+          class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-rose-400"
+          aria-label="退出工作台"
+          @click="onQuit"
+        >
+          <el-icon :size="12"><SwitchButton /></el-icon>
         </button>
       </el-tooltip>
     </div>

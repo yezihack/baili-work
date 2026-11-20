@@ -401,3 +401,14 @@ func (a *App) ShowMainWindow() {
 	wailsruntime.WindowShow(a.ctx)
 	wailsruntime.WindowUnminimise(a.ctx)
 }
+
+// Quit 完全退出应用（状态栏「退出」按钮入口）。
+// 先标记强制退出，让 cli 层的 OnBeforeClose 放行窗口关闭（否则会被拦截为隐藏到托盘），
+// 再请求 Wails 走正常关闭流程，触发 OnShutdown 释放数据库、监控与托盘资源。
+func (a *App) Quit() {
+	if a.ctx == nil {
+		return
+	}
+	tray.MarkQuit()
+	wailsruntime.Quit(a.ctx)
+}

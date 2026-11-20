@@ -51,6 +51,7 @@ import {
   ResetGpuMonitor,
   GetResourceOverview,
   MinimizeToTray,
+  Quit as QuitApp,
   ShowMainWindow,
   KillGpuProcess,
   TodoAdd,
@@ -723,6 +724,11 @@ export async function minimizeToTray(): Promise<void> {
 /** 从托盘恢复主窗口 */
 export async function showMainWindow(): Promise<void> {
   await ShowMainWindow()
+}
+
+/** 完全退出应用（标记强制退出后关闭进程，触发正常 Shutdown 清理） */
+export async function quitApp(): Promise<void> {
+  await QuitApp()
 }
 
 // ---------------------------------------------------------------------------

@@ -171,6 +171,8 @@ export function OpenAppPath(arg1:string):Promise<void>;
 
 export function OpenExternalLink(arg1:string):Promise<void>;
 
+export function Quit():Promise<void>;
+
 export function RefreshTrendData():Promise<trendshift.Meta>;
 
 export function RemoveFavorite(arg1:string):Promise<void>;
