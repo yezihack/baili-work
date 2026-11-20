@@ -26,6 +26,8 @@ import (
 	"workbench/internal/game"
 	"workbench/internal/gpu"
 	"workbench/internal/investledger"
+	"workbench/internal/music"
+	"workbench/internal/music/streamproxy"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/processes"
@@ -65,6 +67,12 @@ type App struct {
 	ledger *investledger.Service
 	// ledgerStop 控制账本后台刷新 goroutine，退出时先停再关库。
 	ledgerStop chan struct{}
+	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
+	// 为 nil 时音乐模块返回明确提示，不影响其他模块。
+	musicCatalog music.Catalog
+	// musicStreamProxy 进程内音频转发端点：前端 <audio> 指向它，由 Go 带
+	// Referer 转发上游音频流；随应用退出关闭。为 nil 时播放不可用但其余模块照常。
+	musicStreamProxy *streamproxy.Proxy
 
 	// autoRefreshTimer 是「启动后延迟一次」的自动采集定时器；nil 表示未启用或已触发。
 	// 每次保存设置会 Stop 旧定时器并按新间隔重新安排；触发后不再重复。
@@ -122,23 +130,35 @@ func New(
 	gameSvc *game.Service,
 	favSvc *favorites.Service,
 	ledgerSvc *investledger.Service,
+	catalog music.Catalog,
 ) *App {
 	a := &App{
-		cfg:    cfg,
-		log:    log,
-		nav:    nav,
-		ts:     ts,
-		ports:  portSvc,
-		gpu:    gpuSvc,
-		procs:  procSvc,
-		store:  st,
-		todo:   todoSvc,
-		game:   gameSvc,
-		fav:    favSvc,
-		ledger: ledgerSvc,
+		cfg:          cfg,
+		log:          log,
+		nav:          nav,
+		ts:           ts,
+		ports:        portSvc,
+		gpu:          gpuSvc,
+		procs:        procSvc,
+		store:        st,
+		todo:         todoSvc,
+		game:         gameSvc,
+		fav:          favSvc,
+		ledger:       ledgerSvc,
+		musicCatalog: catalog,
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
 	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)
+	// 音频转发端点同样需要回调 App 读取解密后的音乐凭证，故在 a 构造完后启动。
+	// 启动失败只影响音乐播放，不阻断工作台其余模块。
+	if catalog != nil {
+		proxy, err := streamproxy.New(catalog, a.loadMusicCredential, log)
+		if err != nil {
+			log.Warn().Err(err).Msg("启动音频转发端点失败，音乐播放将不可用")
+		} else {
+			a.musicStreamProxy = proxy
+		}
+	}
 	return a
 }
 
@@ -223,6 +243,14 @@ func (a *App) Shutdown(ctx context.Context) {
 		if err := a.fav.Close(); err != nil {
 			a.log.Warn().Err(err).Msg("关闭收藏服务失败")
 		}
+	}
+	// 停止音频转发端点：它持有曲库服务引用并按需读取凭证，须在 store 关闭前停掉。
+	if a.musicStreamProxy != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := a.musicStreamProxy.Close(ctx); err != nil {
+			a.log.Warn().Err(err).Msg("关闭音频转发端点失败")
+		}
+		cancel()
 	}
 	// 关闭工作台库（共享连接的唯一拥有者，必须最后关）
 	if a.store != nil {

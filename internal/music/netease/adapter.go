@@ -1,0 +1,648 @@
+// Package netease 把第三方曲库库封装成 music.Catalog 适配器。
+//
+// 第三方库的类型只出现在本文件内（见 ADR-0003 的许可证风险记录）；App 层
+// 通过 music.Catalog 接口使用它，因此上层既看不到库的任何类型，将来替换
+// 实现也无需改动绑定边界。
+package netease
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/chaunsin/netease-cloud-music/api"
+	"github.com/chaunsin/netease-cloud-music/api/types"
+	"github.com/chaunsin/netease-cloud-music/api/weapi"
+
+	"workbench/internal/music"
+)
+
+const musicDomain = "https://music.163.com"
+
+// Adapter 是第三方曲库服务的适配器，实现 music.Catalog。
+type Adapter struct {
+	client *api.Client
+	weapi  *weapi.Api
+}
+
+var _ music.Catalog = (*Adapter)(nil)
+
+// New 创建适配器。homeDir 供第三方库存放协议身份文件，传空则使用其默认目录。
+func New(homeDir string) (*Adapter, error) {
+	cfg := &api.Config{
+		Timeout: 15 * time.Second,
+		Retry:   0,
+		HomeDir: homeDir,
+	}
+	client, err := api.NewClient(cfg, nil)
+	if err != nil {
+		return nil, fmt.Errorf("初始化曲库服务客户端失败：%w", err)
+	}
+	return &Adapter{client: client, weapi: weapi.New(client)}, nil
+}
+
+// Close 释放第三方客户端的后台资源，由装配层在应用退出时调用。
+func (a *Adapter) Close(ctx context.Context) error {
+	if a == nil || a.client == nil {
+		return nil
+	}
+	return a.client.Close(ctx)
+}
+
+// CreateQRCode 发起扫码登录会话，生成二维码 PNG 的 data URL 供前端直接显示。
+func (a *Adapter) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
+	key, err := a.weapi.QrcodeCreateKey(ctx, &weapi.QrcodeCreateKeyReq{Type: 1})
+	if err != nil {
+		return nil, fmt.Errorf("%w：获取二维码会话失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if key.UniKey == "" {
+		return nil, fmt.Errorf("%w：曲库服务未返回二维码会话", music.ErrCatalogUnavailable)
+	}
+	qr, err := a.weapi.QrcodeGenerate(ctx, &weapi.QrcodeGenerateReq{
+		CodeKey:  key.UniKey,
+		Level:    1, // qrcode.Medium；用字面量避免把第三方类型带进领域层
+		Platform: "web",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w：生成二维码图片失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	return &music.QRCode{
+		Key:          key.UniKey,
+		URL:          musicDomain + "/login?codekey=" + key.UniKey,
+		ImageDataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(qr.Qrcode),
+		ExpiresIn:    180,
+		Status:       music.QRStatusWaitingScan,
+	}, nil
+}
+
+// QueryQRCode 查询扫码状态；803 成功时读取账号信息与访问凭据，组装领域凭证。
+func (a *Adapter) QueryQRCode(ctx context.Context, key string) (*music.QRProgress, error) {
+	resp, err := a.weapi.QrcodeCheck(ctx, &weapi.QrcodeCheckReq{Type: 1, Key: key})
+	if err != nil {
+		return nil, fmt.Errorf("%w：查询扫码状态失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	p := &music.QRProgress{Key: key, Status: int(resp.Code)}
+	if resp.Code != music.QRStatusSuccess {
+		return p, nil
+	}
+
+	token := a.client.GetCookieValue("MUSIC_U", "MUSIC_R_U")
+	if token == "" {
+		return nil, fmt.Errorf("%w：登录成功但未取得访问凭据", music.ErrCatalogUnavailable)
+	}
+	user, err := a.weapi.GetUserInfo(ctx, &weapi.GetUserInfoReq{})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取账号信息失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	credential := &music.Credential{Cookie: "MUSIC_U=" + token}
+	if user != nil {
+		if user.Account != nil {
+			credential.UserID = fmt.Sprintf("%d", user.Account.Id)
+		}
+		if user.Profile != nil {
+			credential.Nickname = user.Profile.Nickname
+		}
+	}
+	p.Credential = credential
+	return p, nil
+}
+
+// VerifyCredential 把已保存的音乐凭证注入客户端并读取账号信息，
+// 账号不存在时返回领域错误 ErrCredentialInvalid，避免把库原始错误上抛。
+func (a *Adapter) VerifyCredential(ctx context.Context, c *music.Credential) error {
+	if err := a.applyCredential(c); err != nil {
+		return err
+	}
+	resp, err := a.weapi.GetUserInfo(ctx, &weapi.GetUserInfoReq{})
+	if err != nil {
+		return fmt.Errorf("%w：校验账号信息失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Account == nil || resp.Account.Id == 0 {
+		return music.ErrCredentialInvalid
+	}
+	return nil
+}
+
+// applyCredential 把领域凭证的凭据注入客户端会话，供搜索、播放地址等后续请求复用。
+// 凭证无效（缺少 MUSIC_U）时直接返回领域错误，不向第三方库发出无凭据请求。
+func (a *Adapter) applyCredential(c *music.Credential) error {
+	if c == nil {
+		return music.ErrCredentialInvalid
+	}
+	token := tokenFromCookie(c.Cookie)
+	if token == "" {
+		return music.ErrCredentialInvalid
+	}
+	u, err := url.Parse(musicDomain)
+	if err != nil {
+		return fmt.Errorf("%w：解析曲库服务地址失败", music.ErrCatalogUnavailable)
+	}
+	a.client.SetCookies(u, []*http.Cookie{
+		{Name: "MUSIC_U", Value: token},
+		{Name: "os", Value: "pc"}, // 保证播放地址返回正常码率（见 SongPlayerV1 注释）
+	})
+	return nil
+}
+
+// 以下搜索请求/响应结构是本适配器私有的第三方协议细节，绝不离开本文件。
+// 曲库库 v0.8.1 未提供通用搜索方法，但底层 client.Request 复用 weapi 加解密，
+// 因此直接以 weapi 协议请求搜索端点，避免引入第二套加密实现。
+type searchReq struct {
+	types.ReqCommon
+	Keyword string `json:"s"`
+	Type    int    `json:"type"` // 1 = 曲目，10 = 歌单，100 = 歌手
+	Offset  int    `json:"offset"`
+	Limit   int    `json:"limit"`
+}
+
+// 搜索类型取曲库协议的字面量，避免把第三方枚举带进领域层。
+const (
+	searchTypeTrack    = 1
+	searchTypePlaylist = 10
+	searchTypeArtist   = 100
+)
+
+type searchResp struct {
+	Code    int            `json:"code"`
+	Message string         `json:"message"`
+	Result  searchRespData `json:"result"`
+}
+
+type searchRespData struct {
+	Songs     []searchSong      `json:"songs"`
+	Playlists []searchPlaylist  `json:"playlists"`
+	Artists   []searchArtistHit `json:"artists"`
+}
+
+type searchSong struct {
+	ID      int64          `json:"id"`
+	Name    string         `json:"name"`
+	Artists []searchArtist `json:"artists"`
+	Ar      []searchArtist `json:"ar"`
+	Album   searchAlbum    `json:"album"`
+	Al      searchAlbum    `json:"al"`
+	DT      int64          `json:"dt"` // 时长，毫秒
+}
+
+type searchArtist struct {
+	Name string `json:"name"`
+}
+
+type searchAlbum struct {
+	Name   string `json:"name"`
+	PicURL string `json:"picUrl"`
+}
+
+// searchPlaylist 是搜索结果里的歌单卡片：曲库搜索端点不返回归属标记，
+// 因此领域 Playlist 的 Ownership 留空（归属只在账号歌单列表里有意义）。
+type searchPlaylist struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	CoverURL   string `json:"coverImgUrl"`
+	TrackCount int64  `json:"trackCount"`
+}
+
+type searchArtistHit struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	PicURL string `json:"picUrl"`
+}
+
+// Search 按关键词分别检索曲目、歌单与歌手，把 weapi 的三类结果映射为领域结构。
+// 协议细节与第三方类型都留在本适配器内，上层只看到 music.SearchResult。
+func (a *Adapter) Search(ctx context.Context, credential *music.Credential, keyword string, limit int) (*music.SearchResult, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return emptySearchResult(), nil
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+
+	var trackResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypeTrack, &trackResp); err != nil {
+		return nil, fmt.Errorf("检索曲目失败：%w", err)
+	}
+	tracks := make([]*music.Track, 0, len(trackResp.Result.Songs))
+	for _, s := range trackResp.Result.Songs {
+		if tr := searchTrackToDomain(s); tr != nil {
+			tracks = append(tracks, tr)
+		}
+	}
+
+	var playlistResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypePlaylist, &playlistResp); err != nil {
+		return nil, fmt.Errorf("检索歌单失败：%w", err)
+	}
+	playlists := make([]*music.Playlist, 0, len(playlistResp.Result.Playlists))
+	for _, p := range playlistResp.Result.Playlists {
+		if p.ID == 0 {
+			continue
+		}
+		playlists = append(playlists, &music.Playlist{
+			ID:         strconv.FormatInt(p.ID, 10),
+			Name:       p.Name,
+			CoverURL:   p.CoverURL,
+			TrackCount: int(p.TrackCount),
+		})
+	}
+
+	var artistResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypeArtist, &artistResp); err != nil {
+		return nil, fmt.Errorf("检索歌手失败：%w", err)
+	}
+	artists := make([]*music.Artist, 0, len(artistResp.Result.Artists))
+	for _, hit := range artistResp.Result.Artists {
+		if hit.ID == 0 {
+			continue
+		}
+		artists = append(artists, &music.Artist{
+			ID:       strconv.FormatInt(hit.ID, 10),
+			Name:     hit.Name,
+			CoverURL: hit.PicURL,
+		})
+	}
+
+	return &music.SearchResult{Tracks: tracks, Playlists: playlists, Artists: artists}, nil
+}
+
+// search 发起一次 weapi 搜索请求，结果写入调用方提供的 reply。
+func (a *Adapter) search(ctx context.Context, keyword string, limit, searchType int, reply *searchResp) error {
+	req := &searchReq{Keyword: keyword, Type: searchType, Offset: 0, Limit: limit}
+	if _, err := a.client.Request(ctx, "https://music.163.com/weapi/search/get", req, reply, api.NewOptions("weapi.Search")); err != nil {
+		return fmt.Errorf("%w：搜索请求失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if reply.Code != 200 {
+		return fmt.Errorf("%w：曲库服务搜索返回异常（%d）", music.ErrCatalogUnavailable, reply.Code)
+	}
+	return nil
+}
+
+// emptySearchResult 返回三类都为空的结果，保证绑定边界拿到空数组而非 nil。
+func emptySearchResult() *music.SearchResult {
+	return &music.SearchResult{
+		Tracks:    []*music.Track{},
+		Playlists: []*music.Playlist{},
+		Artists:   []*music.Artist{},
+	}
+}
+
+// searchTrackToDomain 把 weapi 的歌曲结构映射为领域曲目，无有效标识时返回 nil。
+func searchTrackToDomain(s searchSong) *music.Track {
+	if s.ID == 0 {
+		return nil
+	}
+	artist := joinArtists(s.Artists)
+	if artist == "" {
+		artist = joinArtists(s.Ar)
+	}
+	album, cover := s.Album.Name, s.Album.PicURL
+	if album == "" {
+		album = s.Al.Name
+	}
+	if cover == "" {
+		cover = s.Al.PicURL
+	}
+	return &music.Track{
+		ID:       strconv.FormatInt(s.ID, 10),
+		Title:    s.Name,
+		Artist:   artist,
+		Album:    album,
+		CoverURL: cover,
+		Duration: int(s.DT),
+	}
+}
+
+// joinArtists 把歌手列表拼接为单个展示名。
+func joinArtists(artists []searchArtist) string {
+	names := make([]string, 0, len(artists))
+	for _, a := range artists {
+		if name := strings.TrimSpace(a.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " / ")
+}
+
+// GetPlayURL 解析曲目的临时播放地址与时长。下架 / 版权受限曲目映射为
+// ErrTrackUnavailable，接口或网络失败映射为 ErrCatalogUnavailable。
+func (a *Adapter) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(trackID), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("%w：曲目标识无效", music.ErrTrackUnavailable)
+	}
+	resp, err := a.weapi.SongPlayerV1(ctx, &weapi.SongPlayerV1Req{
+		Ids:   types.IntsString{id},
+		Level: types.LevelStandard,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w：解析播放地址失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务未返回播放地址", music.ErrCatalogUnavailable)
+	}
+	if len(resp.Data) == 0 {
+		return nil, music.ErrTrackUnavailable
+	}
+	data := resp.Data[0]
+	if data.Code != 200 || strings.TrimSpace(data.Url) == "" {
+		return nil, music.ErrTrackUnavailable
+	}
+	return &music.PlayURL{
+		URL:       data.Url,
+		Duration:  int(data.Time),
+		ExpiresIn: int(data.Expi),
+	}, nil
+}
+
+// 歌词协议细节只留在适配器内。YRC / KRC 的时间轴形如
+// [00:12.345]想(0,500)说(500,250)，括号内为「相对本行起点的毫秒偏移, 持续毫秒」；
+// LRC 只有行时间戳，适配器把它降级成一个覆盖整行的词，供逐字视图沿用同一结构。
+var (
+	lyricLinePattern = regexp.MustCompile(`^\[(\d+):(\d+(?:\.\d+)?)\](.*)$`)
+	lyricWordPattern = regexp.MustCompile(`([^()]+)\((\d+),(\d+)\)`)
+)
+
+// GetWordLyrics 读取曲目逐字歌词。优先用逐字（YRC），其次 KRC，
+// 最后降级到逐行 LRC；任何一级有内容即转换为领域结构返回。
+func (a *Adapter) GetWordLyrics(ctx context.Context, credential *music.Credential, trackID string) (*music.WordLyrics, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(trackID), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("%w：曲目标识无效", music.ErrTrackUnavailable)
+	}
+	resp, err := a.weapi.LyricV1(ctx, &weapi.LyricV1Req{Id: id})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取逐字歌词失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务未返回歌词", music.ErrCatalogUnavailable)
+	}
+	source := resp.Yrc.Lyric
+	if strings.TrimSpace(source) == "" {
+		source = resp.KLyric.Lyric
+	}
+	if strings.TrimSpace(source) == "" {
+		source = resp.Lrc.Lyric
+	}
+	lines := parseLyricSource(source)
+	return &music.WordLyrics{TrackID: trackID, Lines: lines}, nil
+}
+
+// parseLyricSource 把上游歌词文本转换为领域行序列。空串返回空切片，
+// 交给 App 层给出「暂无歌词」的空状态，不阻断播放。
+func parseLyricSource(source string) []music.LyricLine {
+	raw := make([]music.LyricLine, 0)
+	for _, text := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n") {
+		m := lyricLinePattern.FindStringSubmatch(strings.TrimSpace(text))
+		if m == nil {
+			continue
+		}
+		minutes, errMin := strconv.Atoi(m[1])
+		seconds, errSec := strconv.ParseFloat(m[2], 64)
+		if errMin != nil || errSec != nil {
+			continue
+		}
+		content := strings.TrimSpace(m[3])
+		if content == "" {
+			continue
+		}
+		start := minutes*60_000 + int(seconds*1000)
+		if start < 0 {
+			start = 0
+		}
+		raw = append(raw, lineFromContent(start, content))
+	}
+	if len(raw) == 0 {
+		return []music.LyricLine{}
+	}
+	sort.SliceStable(raw, func(i, j int) bool { return raw[i].StartMs < raw[j].StartMs })
+	// 行末时间缺省取下一行起点，最后一行给一个合理的展示时长。
+	const defaultLineMs = 4000
+	for i := range raw {
+		if raw[i].EndMs > raw[i].StartMs {
+			continue
+		}
+		end := raw[i].StartMs + defaultLineMs
+		if i+1 < len(raw) && raw[i+1].StartMs > raw[i].StartMs {
+			end = raw[i+1].StartMs
+		}
+		raw[i].EndMs = end
+		for j := range raw[i].Words {
+			if raw[i].Words[j].EndMs <= raw[i].Words[j].StartMs {
+				raw[i].Words[j].EndMs = end
+			}
+		}
+	}
+	return raw
+}
+
+// lineFromContent 解析一行内容：含 (start,duration) 时间轴则按字/词映射，
+// 否则整行作为一个词，实现逐行歌词到领域结构的降级。
+func lineFromContent(start int, content string) music.LyricLine {
+	matches := lyricWordPattern.FindAllStringSubmatch(content, -1)
+	line := music.LyricLine{StartMs: start}
+	if len(matches) == 0 {
+		line.Text = content
+		line.Words = []music.LyricWord{{Text: content, StartMs: start}}
+		return line
+	}
+	words := make([]music.LyricWord, 0, len(matches))
+	texts := make([]string, 0, len(matches))
+	end := start
+	for _, m := range matches {
+		offset, errOffset := strconv.Atoi(m[2])
+		duration, errDuration := strconv.Atoi(m[3])
+		if errOffset != nil || errDuration != nil || duration <= 0 {
+			continue
+		}
+		wordStart := start + offset
+		wordEnd := wordStart + duration
+		words = append(words, music.LyricWord{Text: strings.TrimSpace(m[1]), StartMs: wordStart, EndMs: wordEnd})
+		texts = append(texts, m[1])
+		if wordEnd > end {
+			end = wordEnd
+		}
+	}
+	if len(words) == 0 {
+		line.Text = content
+		line.Words = []music.LyricWord{{Text: content, StartMs: start}}
+		return line
+	}
+	line.Text = strings.Join(texts, "")
+	line.Words = words
+	line.EndMs = end
+	return line
+}
+
+// tokenFromCookie 从领域凭证的 Cookie 串里提取 MUSIC_U 值。
+func tokenFromCookie(cookie string) string {
+	for _, part := range strings.Split(cookie, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
+		if len(kv) == 2 && kv[0] == "MUSIC_U" {
+			return strings.TrimSpace(kv[1])
+		}
+	}
+	return ""
+}
+
+// ListPlaylists 读取账号下指定归属的歌单列表（ticket 03）。
+// 第三方协议结构只在本适配器内使用，向上只返回 music.Playlist。
+func (a *Adapter) ListPlaylists(ctx context.Context, credential *music.Credential, kind string) ([]*music.Playlist, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	resp, err := a.weapi.Playlist(ctx, &weapi.PlaylistReq{Uid: credential.UserID, Limit: "1000"})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取歌单列表失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务歌单列表返回异常", music.ErrCatalogUnavailable)
+	}
+	out := make([]*music.Playlist, 0, len(resp.Playlist))
+	for _, p := range resp.Playlist {
+		if p.Id == 0 {
+			continue
+		}
+		// 曲库协议里「收藏的歌单」带 subscribed 标记；创建的歌单（含「我喜欢的音乐」）不带。
+		ownership := music.PlaylistKindCreated
+		if p.Subscribed {
+			ownership = music.PlaylistKindCollected
+		}
+		if kind != ownership {
+			continue
+		}
+		out = append(out, &music.Playlist{
+			ID:         strconv.FormatInt(p.Id, 10),
+			Name:       p.Name,
+			CoverURL:   p.CoverImgUrl,
+			TrackCount: int(p.TrackCount),
+			Ownership:  ownership,
+		})
+	}
+	return out, nil
+}
+
+// GetPlaylistDetail 读取歌单详情与完整曲目列表（ticket 03）。
+//
+// 曲库详情接口只随附少量曲目详情，完整顺序由 TrackIds 给出；因此先收集详情接口
+// 已带的曲目，再分批用 SongDetail 补全，最后严格按 TrackIds 顺序输出。
+// 第三方协议结构只在本适配器内使用，向上只返回 music.PlaylistDetail。
+func (a *Adapter) GetPlaylistDetail(ctx context.Context, credential *music.Credential, playlistID string) (*music.PlaylistDetail, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(playlistID)
+	numericID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || numericID <= 0 {
+		return nil, fmt.Errorf("%w：歌单标识无效", music.ErrPlaylistUnavailable)
+	}
+	resp, err := a.weapi.PlaylistDetail(ctx, &weapi.PlaylistDetailReq{Id: id, N: "100000", S: "8"})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取歌单详情失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 || resp.Playlist.Id == 0 {
+		return nil, fmt.Errorf("%w：曲库服务未返回该歌单", music.ErrPlaylistUnavailable)
+	}
+	pl := resp.Playlist
+	ownership := music.PlaylistKindCreated
+	if strconv.FormatInt(pl.UserId, 10) != credential.UserID {
+		ownership = music.PlaylistKindCollected
+	}
+	base := &music.Playlist{
+		ID:         strconv.FormatInt(pl.Id, 10),
+		Name:       pl.Name,
+		CoverURL:   pl.CoverImgUrl,
+		TrackCount: int(pl.TrackCount),
+		Ownership:  ownership,
+	}
+
+	// 详情接口自带的曲目（通常不超过 10 首）先入表，避免只靠批量接口。
+	byID := make(map[int64]*music.Track, len(pl.Tracks))
+	for _, tr := range pl.Tracks {
+		if tr.Id == 0 {
+			continue
+		}
+		byID[tr.Id] = &music.Track{
+			ID:       strconv.FormatInt(tr.Id, 10),
+			Title:    tr.Name,
+			Artist:   joinCatalogArtists(tr.Ar),
+			Album:    tr.Al.Name,
+			CoverURL: tr.Al.PicUrl,
+			Duration: int(tr.Dt),
+		}
+	}
+
+	ids := make([]int64, 0, len(pl.TrackIds))
+	for _, ti := range pl.TrackIds {
+		if ti.Id != 0 {
+			ids = append(ids, ti.Id)
+		}
+	}
+	// 批量补全曲目详情；某一批失败时降级为已有信息，不让整张歌单打不开。
+	const batchSize = 100
+	for start := 0; start < len(ids); start += batchSize {
+		end := start + batchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		req := &weapi.SongDetailReq{C: make([]weapi.SongDetailReqList, 0, end-start)}
+		for _, id := range ids[start:end] {
+			req.C = append(req.C, weapi.SongDetailReqList{Id: strconv.FormatInt(id, 10)})
+		}
+		songs, songErr := a.weapi.SongDetail(ctx, req)
+		if songErr != nil || songs == nil || songs.Code != 200 {
+			continue
+		}
+		for _, s := range songs.Songs {
+			if s.Id == 0 {
+				continue
+			}
+			byID[s.Id] = &music.Track{
+				ID:       strconv.FormatInt(s.Id, 10),
+				Title:    s.Name,
+				Artist:   joinCatalogArtists(s.Ar),
+				Album:    s.Al.Name,
+				CoverURL: s.Al.PicUrl,
+				Duration: int(s.Dt),
+			}
+		}
+	}
+
+	tracks := make([]*music.Track, 0, len(ids))
+	for _, id := range ids {
+		if tr, ok := byID[id]; ok {
+			tracks = append(tracks, tr)
+			continue
+		}
+		// 补全失败时保留曲目标识：播放器按 ID 解析播放地址仍可工作。
+		tracks = append(tracks, &music.Track{ID: strconv.FormatInt(id, 10)})
+	}
+	return &music.PlaylistDetail{Playlist: base, Tracks: tracks}, nil
+}
+
+// joinCatalogArtists 把曲库歌单/歌曲详情里的歌手列表拼成单个展示名。
+func joinCatalogArtists(artists []types.Artist) string {
+	names := make([]string, 0, len(artists))
+	for _, a := range artists {
+		if name := strings.TrimSpace(a.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " / ")
+}

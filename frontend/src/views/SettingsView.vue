@@ -13,6 +13,8 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 
+import MusicLoginPanel from '@/components/MusicLoginPanel.vue'
+
 import {
   getSettings,
   saveSettings,
@@ -691,6 +693,9 @@ onMounted(load)
             </div>
           </div>
         </section>
+
+        <!-- 音乐凭证（扫码登录与状态展示；播放页等由后续 ticket 提供） -->
+        <MusicLoginPanel />
 
         <!-- 保存 -->
         <div class="flex items-center gap-3">

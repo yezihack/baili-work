@@ -78,6 +78,38 @@ func DefaultTree() []*Node {
 			},
 		},
 		{
+			ID:    "group.music",
+			Label: "音乐",
+			Icon:  "Headset",
+			Kind:  KindGroup,
+			Children: []*Node{
+				{
+					ID:          "page.music.player",
+					Label:       "播放",
+					Icon:        "VideoPlay",
+					Kind:        KindPage,
+					ViewKey:     "music-player",
+					Description: "播放页左侧展示当前曲目封面、信息与控制，右侧展示带时间轴的逐字歌词。",
+				},
+				{
+					ID:          "page.music.search",
+					Label:       "搜索",
+					Icon:        "Search",
+					Kind:        KindPage,
+					ViewKey:     "music-search",
+					Description: "按关键词检索曲目，点击结果立即播放；播放器条常驻底部，切换页面不中断。",
+				},
+				{
+					ID:          "page.music.playlists",
+					Label:       "歌单",
+					Icon:        "List",
+					Kind:        KindPage,
+					ViewKey:     "music-playlists",
+					Description: "浏览「我创建的 / 我收藏的」歌单，进入详情按云端顺序播放全部曲目并调整本地播放队列。",
+				},
+			},
+		},
+		{
 			ID:    "group.system",
 			Label: "系统管理",
 			Icon:  "Setting",

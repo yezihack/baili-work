@@ -64,11 +64,34 @@ import {
   SetFavoriteNote,
   GetTheme as GetThemeRaw,
   SetTheme as SetThemeRaw,
+  MusicQRStart,
+  MusicQRCheck,
+  MusicLoginState,
+  MusicClearCredential,
+  MusicSearch,
+  MusicPlay,
+  MusicAudioProxyBase,
+  MusicPlaylists,
+  MusicPlaylistDetail,
+  MusicPlayAll,
+  MusicLyrics as GoMusicLyrics,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
 
 import { PREVIEW_APP_INFO } from '@/api/preview'
+
+import type {
+  MusicQRSession,
+  MusicQRProgress,
+  MusicCredentialState,
+  MusicSearchResult,
+  MusicPlayback,
+  MusicPlaylistsResult,
+  MusicPlaylistDetailResult,
+  MusicPlayAllResult,
+  MusicLyrics,
+} from '@/types/music'
 
 import type {
   AppInfo,
@@ -322,6 +345,61 @@ export async function getAIModelStatus(): Promise<AIModelStatus[]> {
 /** 手动解除全部模型的限速冷却，立刻重新参与轮询 */
 export async function clearAICooldowns(): Promise<void> {
   await ClearAICooldowns()
+}
+
+/** 发起音乐模块扫码登录，返回二维码与倒计时。 */
+export async function musicQRStart(): Promise<MusicQRSession> {
+  return (await MusicQRStart()) as unknown as MusicQRSession
+}
+
+/** 查询扫码状态（801 等待扫码 / 802 待确认 / 803 成功 / 800 过期）。 */
+export async function musicQRCheck(key: string): Promise<MusicQRProgress> {
+  return (await MusicQRCheck(key)) as unknown as MusicQRProgress
+}
+
+/** 查询音乐凭证登录状态，凭证失效时给出可理解原因。 */
+export async function musicLoginState(): Promise<MusicCredentialState> {
+  return (await MusicLoginState()) as unknown as MusicCredentialState
+}
+
+/** 清除本机音乐凭证（重新登录入口），不影响 AI 密钥。 */
+export async function musicClearCredential(): Promise<void> {
+  await MusicClearCredential()
+}
+
+/** 按关键词搜索曲目、歌单与歌手，失败原因由 reason/message 给出可理解文案。 */
+export async function musicSearch(keyword: string): Promise<MusicSearchResult> {
+  return (await MusicSearch(keyword)) as unknown as MusicSearchResult
+}
+
+/** 解析曲目播放地址，真实音频流由本地转发端点提供。 */
+export async function musicPlay(trackID: string): Promise<MusicPlayback> {
+  return (await MusicPlay(trackID)) as unknown as MusicPlayback
+}
+
+/** 本地音频转发基址（形如 http://127.0.0.1:PORT），未启动时为空串。 */
+export async function musicAudioProxyBase(): Promise<string> {
+  return (await MusicAudioProxyBase()) as string
+}
+
+/** 读取账号下「我创建的 / 我收藏的」歌单列表。 */
+export async function musicPlaylists(kind: string): Promise<MusicPlaylistsResult> {
+  return (await MusicPlaylists(kind)) as unknown as MusicPlaylistsResult
+}
+
+/** 读取歌单详情与有序曲目列表。 */
+export async function musicPlaylistDetail(playlistID: string): Promise<MusicPlaylistDetailResult> {
+  return (await MusicPlaylistDetail(playlistID)) as unknown as MusicPlaylistDetailResult
+}
+
+/** 播放整张歌单：曲目按云端顺序下发，由前端填入本地播放队列。 */
+export async function musicPlayAll(playlistID: string): Promise<MusicPlayAllResult> {
+  return (await MusicPlayAll(playlistID)) as unknown as MusicPlayAllResult
+}
+
+/** 读取当前曲目的逐字歌词；无歌词或加载失败由 reason/message 给出空状态文案。 */
+export async function musicLyrics(trackID: string): Promise<MusicLyrics> {
+  return (await GoMusicLyrics(trackID)) as unknown as MusicLyrics
 }
 
 /**

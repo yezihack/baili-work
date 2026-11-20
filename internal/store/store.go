@@ -74,6 +74,9 @@ const (
 	// 值是一个 JSON 字符串数组（顺序与候选列表一致），作为整体加密后落库，
 	// 因此每个候选的密钥都不会以明文出现在 settings 表或配置文件里。
 	SecretAIKeys = "ai.apiKeys"
+	// SecretMusicCredential 存放音乐凭证（扫码登录所得）的 secrets 主键。
+	// 与 AI 密钥使用不同键位，互不通用：任一凭证失效或清除都不牵连另一方。
+	SecretMusicCredential = "music.credential"
 )
 
 // Open 打开（必要时创建）位于 path 的 SQLite 库，并初始化表结构。

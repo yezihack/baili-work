@@ -14,6 +14,9 @@ import AboutView from './AboutView.vue'
 import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
 import InvestLedgerView from './InvestLedgerView.vue'
+import MusicPlaylistsView from './MusicPlaylistsView.vue'
+import MusicPlayerView from './MusicPlayerView.vue'
+import MusicSearchView from './MusicSearchView.vue'
 import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
 import PortListView from './PortListView.vue'
@@ -57,6 +60,12 @@ const registry: Record<string, Component> = {
   'trend-favorites': TrendFavoritesView,
   // 投资账本：跨平台持仓、昨日收益、历史分析与 AI 报告
   'invest-ledger': InvestLedgerView,
+  // 音乐模块：播放页（左侧曲目与播放控制，右侧逐字歌词）
+  'music-player': MusicPlayerView,
+  // 音乐模块：搜索页（点击曲目即播放，播放器条常驻外壳）
+  'music-search': MusicSearchView,
+  // 音乐模块：歌单页（我创建的 / 我收藏的，详情与「播放全部」填入播放队列）
+  'music-playlists': MusicPlaylistsView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */
