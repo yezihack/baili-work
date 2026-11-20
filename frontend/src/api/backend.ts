@@ -60,6 +60,7 @@ import {
   TodoToggleDone,
   ListFavorites,
   AddFavorite,
+  AddFavoriteByRef,
   RemoveFavorite,
   SetFavoriteNote,
   GetTheme as GetThemeRaw,
@@ -146,7 +147,7 @@ import type { TodoTask, TodoStats } from '@/types/todo'
 
 import type { AIInterpretResult } from '@/types/trendshift'
 
-import type { Favorite, FavoriteInput } from '@/types/favorites'
+import type { AddFavoriteByRefResult, Favorite, FavoriteInput } from '@/types/favorites'
 
 /** Wails 运行时是否可用（浏览器里直接跑 npm run dev 时为 false） */
 export function isWailsRuntime(): boolean {
@@ -720,6 +721,14 @@ export async function listFavorites(): Promise<Favorite[]> {
 /** 新增/更新一条收藏（幂等） */
 export async function addFavorite(input: FavoriteInput): Promise<void> {
   await AddFavorite(input as never)
+}
+
+/**
+ * 按仓库地址添加收藏：接受完整 GitHub URL 或 owner/name。
+ * 后端负责解析、补全元数据与生成中文解读，返回每一步的结果供提示。
+ */
+export async function addFavoriteByRef(ref: string): Promise<AddFavoriteByRefResult> {
+  return (await AddFavoriteByRef(ref)) as unknown as AddFavoriteByRefResult
 }
 
 /** 移除一条收藏（幂等） */

@@ -17,12 +17,13 @@ import { ElMessage } from 'element-plus'
 import {
   isWailsRuntime,
   listFavorites,
+  addFavoriteByRef,
   removeFavorite,
   setFavoriteNote,
   openExternal,
   logger,
 } from '@/api/backend'
-import { SOURCE_LABELS, type Favorite } from '@/types/favorites'
+import { SOURCE_LABELS, type AddFavoriteByRefResult, type Favorite } from '@/types/favorites'
 import type { TabItem } from '@/types/tab'
 import FavStamp from '@/components/workbench/FavStamp.vue'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
@@ -48,6 +49,13 @@ const sortBy = ref<'time' | 'stars' | 'name'>('time')
 const editingRepo = ref('')
 const draftNote = ref('')
 const savingNote = ref(false)
+
+// 「添加仓库」对话框
+const addDialogOpen = ref(false)
+const addRefInput = ref('')
+const addingRef = ref(false)
+/** 上一次添加的结果提示，留在对话框里避免成功后一闪而过 */
+const addResult = ref<AddFavoriteByRefResult | null>(null)
 
 const filtered = computed<Favorite[]>(() => {
   const kw = keyword.value.trim().toLowerCase()
@@ -109,6 +117,76 @@ async function load(): Promise<void> {
     logger.error('读取收藏失败', error.value)
   } finally {
     loading.value = false
+  }
+}
+
+/** 打开「添加仓库」对话框，复位上一轮输入与结果 */
+function openAddDialog(): void {
+  addRefInput.value = ''
+  addResult.value = null
+  addDialogOpen.value = true
+}
+
+/**
+ * 提交仓库地址。接受完整 URL 或 owner/name，由后端解析并补全信息。
+ * 预览模式（脱离 Wails）下做纯本地模拟：按输入拼一条收藏加入当前列表，
+ * 不落库，方便单独调界面。
+ */
+async function submitAddRef(): Promise<void> {
+  const raw = addRefInput.value.trim()
+  if (!raw) {
+    ElMessage.warning('请输入仓库地址，例如 owner/name')
+    return
+  }
+  addingRef.value = true
+  try {
+    if (previewMode) {
+      const repo = raw
+        .replace(/^https?:\/\/(www\.)?github\.com\//i, '')
+        .replace(/\/.*$/, '')
+        .replace(/\.git$/i, '')
+        .split('/')
+        .slice(0, 2)
+        .join('/')
+      if (repo.split('/').length !== 2 || !repo.trim()) {
+        ElMessage.error('地址格式不正确，应为 owner/name 或 GitHub 链接')
+        return
+      }
+      if (!items.value.some((it) => it.repo === repo)) {
+        items.value = [
+          {
+            repo,
+            source: 'manual',
+            repo_url: `https://github.com/${repo}`,
+            language: '',
+            description: '',
+            description_zh: '',
+            problem_solved_zh: '',
+            tags: [],
+            stars: 0,
+            forks: 0,
+            score: 0,
+            note: '',
+            created_at: Math.floor(Date.now() / 1000),
+          },
+          ...items.value,
+        ]
+      }
+      ElMessage.success(`已添加 ${repo}（预览模式，未持久化）`)
+      addDialogOpen.value = false
+      return
+    }
+    const res = await addFavoriteByRef(raw)
+    addResult.value = res
+    await load()
+    ElMessage.success(`已添加收藏 ${res.repo}`)
+    // 解读生成失败不关闭对话框，让用户看到提示并可稍后手动重试。
+    if (!res.interpret_ok) return
+    addDialogOpen.value = false
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '添加收藏失败')
+  } finally {
+    addingRef.value = false
   }
 }
 
@@ -216,6 +294,10 @@ onMounted(() => {
         </div>
 
         <div class="flex shrink-0 items-center gap-1.5">
+          <el-button size="small" type="primary" plain @click="openAddDialog">
+            <el-icon class="mr-1"><Plus /></el-icon>
+            添加仓库
+          </el-button>
           <el-input
             v-model="keyword"
             size="small"
@@ -518,6 +600,55 @@ onMounted(() => {
         </article>
       </div>
     </div>
+
+    <!-- 添加仓库对话框 -->
+    <el-dialog
+      v-model="addDialogOpen"
+      title="添加仓库到收藏"
+      width="min(92vw, 520px)"
+      align-center
+      :close-on-click-modal="false"
+      @keyup.enter="submitAddRef"
+    >
+      <div class="add-dialog">
+        <p class="add-lead">
+          粘贴 GitHub 仓库地址，或直接输入 <code>owner/name</code>。会自动补全信息并生成中文解读。
+        </p>
+        <el-input
+          v-model="addRefInput"
+          size="large"
+          placeholder="https://github.com/owner/name  或  owner/name"
+          clearable
+          autofocus
+          :disabled="addingRef"
+        >
+          <template #prefix>
+            <el-icon><Link /></el-icon>
+          </template>
+        </el-input>
+        <div class="add-examples">
+          支持：
+          <code>https://github.com/anefzaoui/misterdownloadmanager/</code>
+          <span class="add-sep">·</span>
+          <code>anefzaoui/misterdownloadmanager</code>
+        </div>
+
+        <!-- 结果与提示：解读未就绪时留在此处，便于稍后手动重试 -->
+        <div v-if="addResult" class="add-result" :class="addResult.interpret_ok ? 'add-result-ok' : 'add-result-warn'">
+          <p class="add-result-repo">{{ addResult.repo }}</p>
+          <p class="add-result-msg">{{ addResult.message }}</p>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button size="small" :disabled="addingRef" @click="addDialogOpen = false">
+          {{ addResult && !addResult.interpret_ok ? '关闭' : '取消' }}
+        </el-button>
+        <el-button size="small" type="primary" :loading="addingRef" @click="submitAddRef">
+          {{ addingRef ? '添加中…' : '添加收藏' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -880,5 +1011,66 @@ onMounted(() => {
   .sk-line {
     animation: none;
   }
+}
+
+/* 添加仓库对话框 */
+.add-lead {
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--c-secondary);
+}
+
+.add-dialog code {
+  border: 1px solid var(--c-border-soft);
+  border-radius: 3px;
+  background: var(--c-fill-faint);
+  padding: 1px 4px;
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 11px;
+  color: var(--c-muted);
+}
+
+.add-examples {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--c-placeholder);
+}
+
+.add-sep {
+  margin: 0 4px;
+  opacity: 0.5;
+}
+
+.add-result {
+  margin-top: 14px;
+  border: 1px solid var(--c-border-soft);
+  border-left-width: 2px;
+  border-radius: 6px;
+  padding: 9px 11px;
+  background: var(--c-fill-faint);
+}
+
+.add-result-ok {
+  border-left-color: rgb(var(--ac-brand-500) / 0.7);
+}
+
+.add-result-warn {
+  border-left-color: rgb(var(--ac-amber-500) / 0.7);
+}
+
+.add-result-repo {
+  font-family: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-strong);
+}
+
+.add-result-msg {
+  margin-top: 3px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--c-muted);
 }
 </style>

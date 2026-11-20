@@ -19,6 +19,8 @@ export function AIInterpretRepo(arg1:string,arg2:string,arg3:string,arg4:number)
 
 export function AddFavorite(arg1:favorites.Input):Promise<void>;
 
+export function AddFavoriteByRef(arg1:string):Promise<app.AddFavoriteByRefResult>;
+
 export function ClearAICooldowns():Promise<void>;
 
 export function Ctx():Promise<context.Context>;

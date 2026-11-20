@@ -14,6 +14,10 @@ export function AddFavorite(arg1) {
   return window['go']['app']['App']['AddFavorite'](arg1);
 }
 
+export function AddFavoriteByRef(arg1) {
+  return window['go']['app']['App']['AddFavoriteByRef'](arg1);
+}
+
 export function ClearAICooldowns() {
   return window['go']['app']['App']['ClearAICooldowns']();
 }

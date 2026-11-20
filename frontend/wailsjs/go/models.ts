@@ -112,6 +112,34 @@ export namespace app {
 	        this.message = source["message"];
 	    }
 	}
+	export class AddFavoriteByRefResult {
+	    repo: string;
+	    repo_url: string;
+	    source: string;
+	    from_cache: boolean;
+	    meta_ok: boolean;
+	    interpret_ok: boolean;
+	    meta_note: string;
+	    interpret_note: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AddFavoriteByRefResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.repo = source["repo"];
+	        this.repo_url = source["repo_url"];
+	        this.source = source["source"];
+	        this.from_cache = source["from_cache"];
+	        this.meta_ok = source["meta_ok"];
+	        this.interpret_ok = source["interpret_ok"];
+	        this.meta_note = source["meta_note"];
+	        this.interpret_note = source["interpret_note"];
+	        this.message = source["message"];
+	    }
+	}
 	export class AppInfo {
 	    appName: string;
 	    appTitle: string;
