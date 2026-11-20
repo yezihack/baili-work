@@ -87,27 +87,33 @@ function openSettings(): void {
 
 <template>
   <div class="music-search" aria-label="音乐搜索">
-    <header class="mb-5">
-      <h1 class="font-display text-xl font-semibold text-c-strong">搜索音乐</h1>
-      <p class="mt-1 text-xs text-c-muted">按关键词查找曲目、歌单与歌手；点击曲目即开始播放。</p>
+    <header class="page-head">
+      <h1 class="page-title">搜索音乐</h1>
+      <p class="page-sub">按关键词查找曲目、歌单与歌手；点击曲目即开始播放。</p>
     </header>
 
-    <el-input
-      v-model="keyword"
-      size="large"
-      clearable
-      placeholder="搜索曲名、歌手、专辑或歌单"
-      aria-label="搜索关键词"
-      @keyup.enter="doSearch()"
-    >
-      <template #prefix><el-icon><Search /></el-icon></template>
-      <template #append>
-        <el-button :icon="Search" aria-label="搜索" :loading="loading" @click="doSearch()" />
-      </template>
-    </el-input>
+    <div class="search-shell music-glass">
+      <el-input
+        v-model="keyword"
+        size="large"
+        clearable
+        class="search-input"
+        placeholder="搜索曲名、歌手、专辑或歌单"
+        aria-label="搜索关键词"
+        @keyup.enter="doSearch()"
+      >
+        <template #prefix><el-icon :size="17"><Search /></el-icon></template>
+        <template #append>
+          <button class="search-submit" type="button" :aria-label="`搜索 ${keyword || '关键词'}`" :disabled="loading" @click="doSearch()">
+            <el-icon :size="16"><Search /></el-icon>
+            <span>搜索</span>
+          </button>
+        </template>
+      </el-input>
+    </div>
 
-    <div class="mt-3 flex flex-wrap items-center gap-2">
-      <span class="text-xs text-c-muted">热门搜索</span>
+    <div class="hot-row">
+      <span class="hot-label">热门搜索</span>
       <button
         v-for="word in hotKeywords"
         :key="word"
@@ -117,12 +123,12 @@ function openSettings(): void {
       >{{ word }}</button>
     </div>
 
-    <div class="mt-6" aria-live="polite">
+    <div class="results" aria-live="polite">
       <!-- 骨架屏 -->
-      <div v-if="loading" class="space-y-2" aria-busy="true">
+      <div v-if="loading" class="skeleton-list" aria-busy="true">
         <div v-for="i in 6" :key="i" class="skeleton-row">
           <div class="skeleton-cover" />
-          <div class="flex-1 space-y-2">
+          <div class="skeleton-meta">
             <div class="skeleton-line w-2/5" />
             <div class="skeleton-line w-1/4" />
           </div>
@@ -134,7 +140,7 @@ function openSettings(): void {
       <div v-else-if="showError()" class="state-card" role="alert">
         <el-icon :size="28" class="text-c-warning"><WarningFilled /></el-icon>
         <p class="mt-3 text-sm text-c-strong">{{ errorText }}</p>
-        <div class="mt-4 flex gap-2">
+        <div class="state-actions">
           <el-button size="small" :icon="Refresh" @click="doSearch()">重试</el-button>
           <el-button v-if="needLogin()" size="small" type="primary" @click="openSettings">
             前往登录
@@ -152,13 +158,16 @@ function openSettings(): void {
       <!-- 三类结果分组：曲目可点击播放，歌单与歌手仅作发现展示 -->
       <div v-else-if="hasResults" class="result-groups">
         <section v-if="result.tracks.length" class="result-group">
-          <h2 class="group-title">曲目 <span class="group-count">{{ result.tracks.length }}</span></h2>
-          <div class="track-list">
+          <div class="group-head">
+            <h2 class="music-section-title">曲目</h2>
+            <span class="group-count">{{ result.tracks.length }}</span>
+          </div>
+          <div class="music-track-list">
             <div
               v-for="track in result.tracks"
               :key="track.id"
-              class="track-row"
-              :class="{ 'track-row-current': isCurrent(track.id) }"
+              class="music-track-row"
+              :class="{ 'is-current': isCurrent(track.id) }"
               role="button"
               tabindex="0"
               :aria-label="`播放 ${track.title}，歌手 ${track.artist}`"
@@ -166,7 +175,7 @@ function openSettings(): void {
               @keydown.enter="playTrack(track)"
               @keydown.space.prevent="playTrack(track)"
             >
-              <div class="track-cover">
+              <div class="track-cover music-cover">
                 <img
                   v-if="track.cover_url"
                   :src="track.cover_url"
@@ -179,17 +188,20 @@ function openSettings(): void {
                 <p class="truncate text-sm font-semibold text-c-strong">{{ track.title }}</p>
                 <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || '未知专辑' }}</p>
               </div>
-              <span class="duration">{{ formatDuration(track.duration_ms) }}</span>
+              <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
               <el-icon class="row-play" :size="16"><VideoPlay /></el-icon>
             </div>
           </div>
         </section>
 
         <section v-if="result.playlists.length" class="result-group">
-          <h2 class="group-title">歌单 <span class="group-count">{{ result.playlists.length }}</span></h2>
-          <div class="track-list">
-            <div v-for="pl in result.playlists" :key="pl.id" class="result-row">
-              <div class="track-cover">
+          <div class="group-head">
+            <h2 class="music-section-title">歌单</h2>
+            <span class="group-count">{{ result.playlists.length }}</span>
+          </div>
+          <div class="music-track-list">
+            <div v-for="pl in result.playlists" :key="pl.id" class="music-track-row result-row">
+              <div class="track-cover music-cover">
                 <img v-if="pl.cover_url" :src="pl.cover_url" :alt="`${pl.name} 歌单封面`" loading="lazy" />
                 <el-icon v-else :size="18" class="text-c-muted"><List /></el-icon>
               </div>
@@ -202,10 +214,13 @@ function openSettings(): void {
         </section>
 
         <section v-if="result.artists.length" class="result-group">
-          <h2 class="group-title">歌手 <span class="group-count">{{ result.artists.length }}</span></h2>
-          <div class="track-list">
-            <div v-for="artist in result.artists" :key="artist.id" class="result-row">
-              <div class="track-cover is-round">
+          <div class="group-head">
+            <h2 class="music-section-title">歌手</h2>
+            <span class="group-count">{{ result.artists.length }}</span>
+          </div>
+          <div class="music-track-list">
+            <div v-for="artist in result.artists" :key="artist.id" class="music-track-row result-row">
+              <div class="track-cover is-round music-cover">
                 <img v-if="artist.cover_url" :src="artist.cover_url" :alt="`${artist.name} 头像`" loading="lazy" />
                 <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
               </div>
@@ -219,7 +234,9 @@ function openSettings(): void {
 
       <!-- 首次进入的引导 -->
       <div v-else class="state-card">
-        <el-icon :size="28" class="text-c-muted"><Search /></el-icon>
+        <div class="empty-art" aria-hidden="true">
+          <el-icon :size="26"><Search /></el-icon>
+        </div>
         <p class="mt-3 text-sm text-c-strong">输入关键词开始找歌</p>
         <p class="mt-1 text-xs text-c-muted">找到后点击曲目即可立即播放，切换页面也不会中断。</p>
       </div>
@@ -228,132 +245,147 @@ function openSettings(): void {
 </template>
 
 <style scoped>
+.page-head {
+  margin-bottom: 20px;
+}
+.page-title {
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 29px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.page-sub {
+  margin-top: 7px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.search-shell {
+  padding: 6px;
+  border-radius: 18px;
+}
+.search-shell :deep(.el-input__wrapper) {
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: none;
+}
+.search-shell :deep(.el-input__inner) {
+  height: 42px;
+  color: var(--c-strong);
+  font-size: 14px;
+}
+.search-shell :deep(.el-input__inner::placeholder) {
+  color: var(--c-placeholder);
+}
+.search-shell :deep(.el-input-group__append) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 4px 0 0;
+}
+.search-submit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: var(--music-radius-control);
+  background: var(--c-strong);
+  color: var(--c-bg);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.search-submit:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.search-submit:focus-visible,
+.hot-tag:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 2px;
+}
+.hot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.hot-label {
+  margin-right: 2px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+}
+.hot-tag {
+  padding: 5px 12px;
+  border: 1px solid var(--c-border-soft);
+  border-radius: var(--music-radius-control);
+  background: var(--c-surface-2);
+  color: var(--c-secondary);
+  cursor: pointer;
+  font-size: 11.5px;
+  transition: border-color 160ms var(--music-ease), color 160ms var(--music-ease), background 160ms var(--music-ease);
+}
+.hot-tag:hover {
+  border-color: var(--music-accent);
+  background: var(--music-accent-tint);
+  color: var(--c-strong);
+}
+.results {
+  margin-top: 26px;
+}
 .result-groups {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 26px;
 }
-.group-title {
+.group-head {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin-bottom: 8px;
-  color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 13px;
-  font-weight: 600;
+  gap: 9px;
+  margin-bottom: 10px;
 }
 .group-count {
   display: inline-flex;
-  min-width: 20px;
-  height: 18px;
+  min-width: 22px;
+  height: 19px;
   align-items: center;
   justify-content: center;
-  padding: 0 5px;
-  border-radius: 999px;
+  padding: 0 6px;
+  border-radius: var(--music-radius-control);
   background: var(--c-fill);
   color: var(--c-muted);
-  font-family: Manrope, sans-serif;
   font-size: 10px;
-  font-weight: 500;
-}
-.hot-tag {
-  padding: 3px 10px;
-  border: 1px solid var(--c-border);
-  border-radius: 999px;
-  background: var(--c-surface-2);
-  color: var(--c-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 150ms ease-out, color 150ms ease-out, background 150ms ease-out;
-}
-.hot-tag:hover {
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: var(--c-strong);
-}
-.hot-tag:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
-}
-.track-list {
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--c-surface);
-}
-.track-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--c-border-soft);
-  cursor: pointer;
-  transition: background 150ms ease-out;
-}
-.track-row:last-child {
-  border-bottom: 0;
-}
-.track-row:hover {
-  background: var(--c-fill-faint);
-}
-.track-row:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: -2px;
-}
-.track-row-current::before {
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  content: '';
+  font-weight: 600;
 }
 .track-cover {
-  display: flex;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--c-surface-3);
-}
-.track-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  border-radius: 8px;
 }
 .track-cover.is-round {
   border-radius: 50%;
 }
 .result-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--c-border-soft);
+  cursor: default;
 }
-.result-row:last-child {
-  border-bottom: 0;
-}
-.duration {
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+.result-row:hover {
+  background: transparent;
 }
 .row-play {
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
+  color: var(--music-accent);
   opacity: 0;
-  transition: opacity 150ms ease-out;
+  transition: opacity 150ms var(--music-ease);
 }
-.track-row:hover .row-play,
-.track-row:focus-visible .row-play,
-.track-row-current .row-play {
+.music-track-row:hover .row-play,
+.music-track-row:focus-visible .row-play,
+.music-track-row.is-current .row-play {
   opacity: 1;
 }
 .state-card {
@@ -361,46 +393,75 @@ function openSettings(): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
+  min-height: 260px;
   border: 1px dashed var(--c-border);
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--c-surface-2);
   text-align: center;
+}
+.empty-art {
+  display: inline-flex;
+  width: 62px;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--music-glass-border);
+  border-radius: 19px;
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
+}
+.state-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.skeleton-list {
+  border-radius: 14px;
 }
 .skeleton-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 14px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--c-border-soft);
+}
+.skeleton-row:last-child {
+  border-bottom: 0;
 }
 .skeleton-cover,
 .skeleton-line {
+  border-radius: 7px;
   background: linear-gradient(90deg, var(--c-surface-3), var(--c-fill), var(--c-surface-3));
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
-  border-radius: 6px;
 }
 .skeleton-cover {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
 }
 .skeleton-line {
   height: 10px;
 }
+.skeleton-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+@media (max-width: 560px) {
+  .page-title { font-size: 25px; }
+  .search-submit span { display: none; }
+  .search-submit { padding: 0 11px; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .skeleton-cover,
-  .skeleton-line {
-    animation: none;
-  }
   .hot-tag,
-  .track-row,
-  .row-play {
-    transition: none;
-  }
+  .row-play { transition: none; }
+  .skeleton-cover,
+  .skeleton-line { animation: none; }
 }
 </style>

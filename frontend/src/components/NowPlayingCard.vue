@@ -9,6 +9,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   ArrowRight,
+  DArrowRight,
   Headset,
   Loading,
   Search,
@@ -200,7 +201,7 @@ onBeforeUnmount(() => {
           :disabled="!player.hasNext"
           @click="player.next()"
         >
-          <el-icon :size="17"><ArrowRight /></el-icon>
+          <el-icon :size="17"><DArrowRight /></el-icon>
         </button>
       </div>
     </div>
@@ -258,11 +259,14 @@ onBeforeUnmount(() => {
 .np-card {
   position: relative;
   overflow: hidden;
-  padding: 14px 16px 16px;
-  transition: border-color 200ms ease, box-shadow 200ms ease;
+  padding: 16px;
+  border-radius: 18px;
+  transition: border-color 200ms var(--music-ease), box-shadow 200ms var(--music-ease), transform 200ms var(--music-ease);
 }
 .np-card:hover {
-  border-color: var(--c-border);
+  border-color: var(--music-glass-border);
+  box-shadow: var(--music-shadow);
+  transform: translateY(-2px);
 }
 
 /* 辉光：取色随曲目与主题切换做 300ms 过渡，与播放器条共用 --music-accent */
@@ -272,10 +276,10 @@ onBeforeUnmount(() => {
   top: -60px;
   width: 240px;
   height: 240px;
-  border-radius: 999px;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  opacity: 0.1;
-  filter: blur(44px);
+  border-radius: 50%;
+  background: var(--music-accent);
+  opacity: 0.12;
+  filter: blur(48px);
   pointer-events: none;
   transition: background 300ms ease, opacity 200ms ease;
 }
@@ -321,14 +325,14 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  padding: 4px 8px;
+  padding: 5px 10px;
   border: 1px solid var(--c-border-soft);
-  border-radius: 7px;
+  border-radius: var(--music-radius-control);
   background: var(--c-surface-2);
   color: var(--c-secondary);
   font-size: 11px;
   cursor: pointer;
-  transition: border-color 150ms ease, color 150ms ease, background 150ms ease;
+  transition: border-color 150ms var(--music-ease), color 150ms var(--music-ease), background 150ms var(--music-ease);
 }
 .np-open:hover {
   border-color: var(--music-accent, rgb(var(--ac-brand-500)));
@@ -348,10 +352,10 @@ onBeforeUnmount(() => {
   width: 56px;
   height: 56px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
   background: linear-gradient(135deg, var(--c-surface-3, var(--c-surface-2)), var(--c-surface-2));
-  box-shadow: 0 0 0 1px var(--music-accent, rgb(var(--ac-brand-500)));
+  box-shadow: 0 10px 26px -18px var(--music-accent), 0 0 0 1px var(--music-glass-border);
 }
 .np-cover img {
   width: 100%;
@@ -383,8 +387,8 @@ onBeforeUnmount(() => {
   margin-top: 8px;
 }
 .np-progress__bar {
-  height: 3px;
-  border-radius: 999px;
+  height: 4px;
+  border-radius: var(--music-radius-control);
   background: var(--c-fill);
   overflow: hidden;
 }
@@ -415,28 +419,27 @@ onBeforeUnmount(() => {
   height: 34px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--c-border-soft);
+  border: 1px solid transparent;
   border-radius: 50%;
-  background: var(--c-surface-2);
+  background: transparent;
   color: var(--c-secondary);
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, transform 150ms ease, border-color 150ms ease;
+  transition: background 150ms var(--music-ease), color 150ms var(--music-ease), transform 150ms var(--music-ease), border-color 150ms var(--music-ease);
 }
 .np-btn:hover:not(:disabled) {
   color: var(--c-strong);
-  border-color: var(--c-border);
+  background: var(--c-fill);
 }
 .np-btn:active:not(:disabled) {
   transform: scale(0.94);
 }
 .np-btn--main {
-  border-color: transparent;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: #fff;
+  background: var(--c-strong);
+  color: var(--c-bg);
 }
 .np-btn--main:hover:not(:disabled) {
-  color: #fff;
-  filter: brightness(1.08);
+  color: var(--c-bg);
+  filter: brightness(1.12);
 }
 .np-btn:disabled {
   opacity: 0.4;

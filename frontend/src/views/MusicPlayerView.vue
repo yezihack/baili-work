@@ -5,9 +5,10 @@
  * 左侧是当前曲目的封面、曲名/歌手与播放控制，右侧是逐字歌词；两者共享
  * 全局 Pinia 播放器 store，不另建播放器，也不持有独立播放状态。
  * 底部全局播放器条由外壳常驻，本页只做「所见即当前」的完整展示。
+ * 视觉采用 iOS「正在播放」式沉浸封面与取色氛围光，不改变任何播放逻辑。
  */
 import { computed } from 'vue'
-import { ArrowLeft, ArrowRight, Headset, Search, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import { DArrowLeft, DArrowRight, Headset, Search, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 
 import WordLyrics from '@/components/WordLyrics.vue'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
@@ -36,10 +37,12 @@ function openSearch(): void {
 
 <template>
   <div class="music-player" aria-label="音乐播放页">
-    <section class="player-stage wb-panel" aria-label="当前曲目">
+    <section class="player-stage music-glass" aria-label="当前曲目">
+      <div class="stage-aura" aria-hidden="true" />
+
       <header class="stage-head">
-        <h1 class="font-display text-xl font-semibold text-c-strong">正在播放</h1>
-        <p class="mt-1 text-xs text-c-muted">封面、曲目信息与逐字歌词随播放同步更新。</p>
+        <h1 class="music-section-title">正在播放</h1>
+        <p class="music-section-sub">封面、曲目信息与逐字歌词随播放同步更新。</p>
       </header>
 
       <div v-if="track" class="stage-body">
@@ -60,17 +63,17 @@ function openSearch(): void {
         <div class="stage-controls" role="group" aria-label="播放控制">
           <button
             type="button"
-            class="control-btn"
+            class="stage-btn"
             aria-label="上一首"
             title="上一首"
             :disabled="!player.hasPrev"
             @click="player.prev()"
           >
-            <el-icon :size="22"><ArrowLeft /></el-icon>
+            <el-icon :size="22"><DArrowLeft /></el-icon>
           </button>
           <button
             type="button"
-            class="control-btn control-btn-main"
+            class="stage-btn stage-btn-main"
             :aria-label="player.isPlaying ? '暂停' : '播放'"
             :title="player.isPlaying ? '暂停' : '播放'"
             @click="player.togglePlay()"
@@ -79,20 +82,20 @@ function openSearch(): void {
           </button>
           <button
             type="button"
-            class="control-btn"
+            class="stage-btn"
             aria-label="下一首"
             title="下一首"
             :disabled="!player.hasNext"
             @click="player.next()"
           >
-            <el-icon :size="22"><ArrowRight /></el-icon>
+            <el-icon :size="22"><DArrowRight /></el-icon>
           </button>
         </div>
 
         <div class="stage-progress">
           <span class="time-label">{{ formatTime(player.currentTime) }}</span>
           <el-slider
-            class="progress-slider"
+            class="music-slider progress-slider"
             :model-value="player.currentTime"
             :min="0"
             :max="player.duration || 1"
@@ -106,10 +109,12 @@ function openSearch(): void {
       </div>
 
       <div v-else class="stage-empty" role="status" aria-live="polite">
-        <el-icon :size="30" class="text-c-muted"><Headset /></el-icon>
-        <p class="mt-3 text-sm text-c-strong">还没有播放的曲目</p>
-        <p class="mt-1 text-xs text-c-muted">先去搜索页找一首，点击后即可在这里看封面与逐字歌词。</p>
-        <button type="button" class="search-btn" @click="openSearch">
+        <div class="empty-art" aria-hidden="true">
+          <el-icon :size="30"><Headset /></el-icon>
+        </div>
+        <p class="empty-title">还没有播放的曲目</p>
+        <p class="empty-desc">先去搜索页找一首，点击后即可在这里看封面与逐字歌词。</p>
+        <button type="button" class="music-primary-btn" @click="openSearch">
           <el-icon :size="14"><Search /></el-icon>
           <span>去搜索</span>
         </button>
@@ -125,35 +130,55 @@ function openSearch(): void {
 <style scoped>
 .music-player {
   display: grid;
-  grid-template-columns: minmax(320px, 420px) minmax(340px, 1fr);
-  align-items: start;
-  gap: 20px;
+  grid-template-columns: minmax(340px, 420px) minmax(360px, 1fr);
+  align-items: stretch;
+  gap: 18px;
 }
 .player-stage {
+  position: relative;
+  display: flex;
   min-width: 0;
-  padding: 20px;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 26px 26px 30px;
+  border-radius: 20px;
+}
+.stage-aura {
+  position: absolute;
+  top: -170px;
+  left: 50%;
+  width: 480px;
+  height: 480px;
+  border-radius: 50%;
+  background: var(--music-accent);
+  opacity: 0.16;
+  filter: blur(72px);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 .stage-head {
-  margin-bottom: 18px;
+  position: relative;
+  margin-bottom: 20px;
 }
 .stage-body {
+  position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
 }
 .stage-cover {
   display: flex;
   width: 100%;
-  max-width: 320px;
+  max-width: 310px;
   aspect-ratio: 1;
   align-items: center;
   justify-content: center;
-  border-radius: 16px;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
-  box-shadow: 0 0 0 1px var(--music-accent, rgb(var(--ac-brand-500))),
-    0 20px 48px -28px var(--music-accent, rgb(var(--ac-brand-500)));
-  transition: box-shadow 260ms ease-out;
+  border-radius: 20px;
+  background: linear-gradient(140deg, var(--c-surface-3), var(--c-surface-2));
+  box-shadow: 0 34px 70px -34px var(--music-accent), 0 0 0 1px var(--music-glass-border);
 }
 .stage-cover img {
   width: 100%;
@@ -162,66 +187,66 @@ function openSearch(): void {
 }
 .stage-meta {
   width: 100%;
-  margin-top: 18px;
+  margin-top: 22px;
   text-align: center;
 }
 .stage-title {
   overflow: hidden;
   color: var(--c-strong);
   font-family: Sora, Manrope, sans-serif;
-  font-size: 18px;
+  font-size: 24px;
   font-weight: 600;
+  letter-spacing: -0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .stage-artist {
   overflow: hidden;
-  margin-top: 4px;
+  margin-top: 5px;
   color: var(--c-muted);
-  font-family: Manrope, sans-serif;
-  font-size: 12.5px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .stage-controls {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: 20px;
+  gap: 18px;
+  margin-top: 22px;
 }
-.control-btn {
+.stage-btn {
   display: inline-flex;
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--c-border-soft);
-  border-radius: 50%;
+  border-radius: var(--music-radius-control);
   background: var(--c-surface-2);
   color: var(--c-secondary);
   cursor: pointer;
-  transition: color 160ms ease-out, border-color 160ms ease-out, transform 160ms ease-out;
+  transition: color 160ms var(--music-ease), border-color 160ms var(--music-ease), transform 160ms var(--music-ease);
 }
-.control-btn:hover:not(:disabled) {
+.stage-btn:hover:not(:disabled) {
   color: var(--c-strong);
   border-color: var(--c-border);
 }
-.control-btn:active:not(:disabled) {
+.stage-btn:active:not(:disabled) {
   transform: scale(0.94);
 }
-.control-btn-main {
-  width: 54px;
-  height: 54px;
+.stage-btn-main {
+  width: 58px;
+  height: 58px;
   border-color: transparent;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: #fff;
+  background: var(--c-strong);
+  color: var(--c-bg);
 }
-.control-btn-main:hover:not(:disabled) {
-  color: #fff;
-  filter: brightness(1.08);
+.stage-btn-main:hover:not(:disabled) {
+  color: var(--c-bg);
+  filter: brightness(1.12);
 }
-.control-btn:disabled {
-  opacity: 0.4;
+.stage-btn:disabled {
+  opacity: 0.36;
   cursor: not-allowed;
 }
 .stage-progress {
@@ -229,12 +254,11 @@ function openSearch(): void {
   width: 100%;
   align-items: center;
   gap: 10px;
-  margin-top: 20px;
+  margin-top: 26px;
 }
 .progress-slider {
   flex: 1;
   min-width: 0;
-  --el-slider-main-bg-color: var(--music-accent, rgb(var(--ac-brand-500)));
 }
 .time-label {
   min-width: 40px;
@@ -245,59 +269,64 @@ function openSearch(): void {
   text-align: center;
 }
 .stage-empty {
+  position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 320px;
+  min-height: 420px;
   text-align: center;
 }
-.search-btn {
+.empty-art {
   display: inline-flex;
+  width: 76px;
+  height: 76px;
   align-items: center;
-  gap: 5px;
-  margin-top: 16px;
-  padding: 7px 14px;
-  border: 1px solid rgb(var(--ac-brand-500) / 0.4);
-  border-radius: 8px;
-  background: rgb(var(--ac-brand-500) / 0.1);
-  color: rgb(var(--ac-brand-300));
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 160ms ease-out, border-color 160ms ease-out;
+  justify-content: center;
+  border: 1px solid var(--music-glass-border);
+  border-radius: 22px;
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
 }
-.search-btn:hover {
-  background: rgb(var(--ac-brand-500) / 0.2);
-  border-color: rgb(var(--ac-brand-500) / 0.7);
+.empty-title {
+  margin-top: 18px;
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+.empty-desc {
+  max-width: 280px;
+  margin-top: 6px;
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.stage-empty .music-primary-btn {
+  margin-top: 18px;
 }
 .lyrics-pane {
-  position: sticky;
-  top: 12px;
   min-width: 0;
-  height: calc(100vh - 160px);
+  height: calc(100vh - 186px);
+  min-height: 520px;
 }
-.control-btn:focus-visible,
-.search-btn:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
-}
-:deep(.el-slider__button-wrapper:focus-visible) {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
+.stage-btn:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 3px;
 }
 @media (max-width: 980px) {
   .music-player {
     grid-template-columns: 1fr;
   }
   .lyrics-pane {
-    position: static;
-    height: 440px;
+    height: 480px;
+    min-height: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .stage-cover,
-  .control-btn,
-  .search-btn {
+  .stage-btn {
     transition: none;
   }
 }

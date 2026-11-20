@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 逐字歌词面板（ticket 04）。
+ * 逐字歌词面板。
  *
  * 数据来自 Go 绑定边界的同一份领域结构：Words 非空时按字级高亮当前字，
  * 普通歌词视图只读每行的 Text 降级展示。播放进度与 seek 复用播放器 store，
@@ -74,7 +74,7 @@ function wordState(lineIndex: number, wordIndex: number): string {
   return ''
 }
 
-/** 点击歌词行跳转播放位置（复用 02 的播放器 seek 能力）。 */
+/** 点击歌词行跳转播放位置（复用播放器的 seek 能力）。 */
 function jumpTo(line: MusicLyricLine): void {
   if (!player.hasTrack) return
   player.seek(line.start_ms / 1000)
@@ -142,33 +142,33 @@ watch(activeLineIndex, () => {
 </script>
 
 <template>
-  <section class="word-lyrics" aria-label="逐字歌词">
+  <section class="word-lyrics music-glass" aria-label="逐字歌词">
     <header class="lyrics-head">
       <div class="min-w-0">
-        <h2 class="font-display text-base font-semibold text-c-strong">逐字歌词</h2>
+        <h2 class="music-section-title">歌词</h2>
         <p v-if="track" class="lyrics-subtitle">
           {{ track.title }} · {{ track.artist }}
         </p>
       </div>
-      <div class="mode-switch" role="group" aria-label="歌词显示方式">
+      <div class="music-segment" role="group" aria-label="歌词显示方式">
         <button
           type="button"
-          class="mode-btn"
+          class="music-segment-btn"
           :class="{ 'is-active': mode === 'word' }"
           :aria-pressed="mode === 'word'"
           @click="mode = 'word'"
         >
-          <el-icon :size="14"><EditPen /></el-icon>
+          <el-icon :size="13"><EditPen /></el-icon>
           <span>逐字</span>
         </button>
         <button
           type="button"
-          class="mode-btn"
+          class="music-segment-btn"
           :class="{ 'is-active': mode === 'plain' }"
           :aria-pressed="mode === 'plain'"
           @click="mode = 'plain'"
         >
-          <el-icon :size="14"><Document /></el-icon>
+          <el-icon :size="13"><Document /></el-icon>
           <span>普通</span>
         </button>
       </div>
@@ -181,10 +181,12 @@ watch(activeLineIndex, () => {
 
     <!-- 无曲目 / 无歌词 / 加载失败：统一空状态，不阻断播放 -->
     <div v-else-if="!track || showEmpty" class="lyrics-empty" role="status" aria-live="polite">
-      <el-icon :size="26" class="text-c-muted">
-        <WarningFilled v-if="emptyMessage && emptyMessage.includes('失败')" />
-        <Headset v-else />
-      </el-icon>
+      <div class="empty-art" aria-hidden="true">
+        <el-icon :size="26">
+          <WarningFilled v-if="emptyMessage && emptyMessage.includes('失败')" />
+          <Headset v-else />
+        </el-icon>
+      </div>
       <p class="empty-title">{{ !track ? '播放一首曲目即可查看歌词' : emptyMessage || '该曲目暂无歌词' }}</p>
       <p v-if="track && emptyMessage" class="empty-hint">歌词不可用不影响当前播放</p>
     </div>
@@ -225,110 +227,82 @@ watch(activeLineIndex, () => {
   height: 100%;
   min-height: 320px;
   flex-direction: column;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
   overflow: hidden;
+  border-radius: 20px;
 }
 .lyrics-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 10px;
+  padding: 20px 22px 16px;
   border-bottom: 1px solid var(--c-border-soft);
 }
 .lyrics-subtitle {
   overflow: hidden;
-  margin-top: 3px;
+  max-width: 340px;
+  margin-top: 4px;
   color: var(--c-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.mode-switch {
-  display: flex;
-  flex-shrink: 0;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 8px;
-  background: var(--c-surface-2);
-}
-.mode-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--c-muted);
-  font-size: 12px;
-  cursor: pointer;
-  transition: color 180ms ease-out, background 180ms ease-out;
-}
-.mode-btn:hover {
-  color: var(--c-strong);
-}
-.mode-btn.is-active {
-  background: var(--c-fill);
-  color: var(--c-strong);
-}
-.mode-btn:focus-visible,
-.lyrics-scroll:focus-visible,
-.lyric-line:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
-}
 .lyrics-scroll {
   flex: 1;
   min-height: 0;
-  padding: 24px 16px;
+  padding: 34px 26px;
   overflow-y: auto;
   scrollbar-width: thin;
   scroll-behavior: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 86%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12%, #000 86%, transparent);
 }
 .lyric-line {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px;
-  min-height: 36px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  align-content: center;
+  gap: 1px;
+  min-height: 44px;
+  margin-bottom: 7px;
+  padding: 5px 8px;
+  border-radius: 10px;
   color: var(--c-muted);
+  color: color-mix(in srgb, var(--c-muted) 74%, transparent);
   cursor: pointer;
   font-family: Manrope, Sora, sans-serif;
-  font-size: 14px;
-  line-height: 1.7;
-  text-align: center;
-  transition: color 200ms ease-out, transform 200ms ease-out, background 200ms ease-out;
+  font-size: 15px;
+  line-height: 1.65;
+  transition: color 240ms var(--music-ease), font-size 240ms var(--music-ease), transform 240ms var(--music-ease);
 }
 .lyric-line:hover {
-  background: var(--c-fill-faint);
   color: var(--c-secondary);
+  background: var(--c-fill-faint);
 }
 .lyric-line.is-passed {
-  color: var(--c-faint);
+  color: var(--c-placeholder);
 }
 .lyric-line.is-active {
   color: var(--c-strong);
   font-family: Sora, Manrope, sans-serif;
-  font-size: 20px;
-  font-weight: 500;
-  transform: scale(1.02);
+  font-size: 23px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  transform: translateX(2px);
+}
+.lyric-line:focus-visible,
+.lyrics-scroll:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 2px;
 }
 .lyric-word {
   white-space: pre;
-  transition: color 180ms ease-out, text-shadow 180ms ease-out;
+  transition: color 180ms var(--music-ease);
 }
 .lyric-word.is-sung {
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
+  color: var(--music-accent);
 }
 .lyric-word.is-current {
   color: var(--c-strong);
-  text-shadow: 0 0 12px var(--music-accent, rgb(var(--ac-brand-500)));
 }
 .lyric-plain {
   white-space: pre-wrap;
@@ -339,7 +313,7 @@ watch(activeLineIndex, () => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 16px;
   padding: 24px;
 }
 .skeleton-line {
@@ -362,9 +336,20 @@ watch(activeLineIndex, () => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 9px;
   padding: 24px;
   text-align: center;
+}
+.empty-art {
+  display: inline-flex;
+  width: 62px;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--music-glass-border);
+  border-radius: 19px;
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
 }
 .empty-title {
   color: var(--c-strong);
@@ -375,16 +360,21 @@ watch(activeLineIndex, () => {
   font-size: 11px;
 }
 .lyrics-tip {
-  padding: 8px 16px 12px;
+  padding: 10px 16px 13px;
   border-top: 1px solid var(--c-border-soft);
   color: var(--c-muted);
   font-size: 11px;
   text-align: center;
 }
+@media (max-width: 560px) {
+  .lyrics-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .lyric-line,
-  .lyric-word,
-  .mode-btn {
+  .lyric-word {
     transition: none;
   }
   .lyric-line.is-active {

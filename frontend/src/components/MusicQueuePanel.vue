@@ -60,12 +60,13 @@ function onDragEnd(): void {
       <p class="mt-1 text-xs text-c-muted">在歌单里点「播放全部」，或在搜索结果里点一首曲目。</p>
     </div>
 
-    <div v-else class="queue-list" aria-live="polite">
+    <div v-else class="music-track-list queue-list" aria-live="polite">
       <div
         v-for="(track, index) in player.queue"
         :key="`${track.id}-${index}`"
-        class="queue-row"
+        class="music-track-row queue-row"
         :class="{
+          'is-current': player.currentQueueIndex === index,
           'queue-row-current': player.currentQueueIndex === index,
           'queue-row-dragging': dragIndex === index,
           'queue-row-drop': dropTarget === index && dragIndex !== index,
@@ -113,12 +114,14 @@ function onDragEnd(): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--c-border-soft);
 }
 .queue-hint {
-  margin-top: 4px;
+  margin-top: 8px;
   color: var(--c-muted);
   font-size: 11px;
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .queue-empty {
   display: flex;
@@ -126,55 +129,35 @@ function onDragEnd(): void {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 200px;
+  min-height: 220px;
   text-align: center;
 }
 .queue-list {
-  margin-top: 12px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 10px;
-  overflow: hidden;
+  margin-top: 14px;
 }
 .queue-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--c-border-soft);
-  background: var(--c-surface);
-  cursor: pointer;
-  transition: background 150ms ease-out, opacity 150ms ease-out;
-}
-.queue-row:last-child {
-  border-bottom: 0;
-}
-.queue-row:hover {
-  background: var(--c-fill-faint);
-}
-.queue-row:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: -2px;
+  gap: 8px;
+  padding: 7px 8px;
 }
 .queue-row-current::before {
   position: absolute;
   left: 0;
-  top: 6px;
-  bottom: 6px;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
+  background: var(--music-accent);
   content: '';
 }
 .queue-row-dragging {
   opacity: 0.45;
 }
 .queue-row-drop {
-  box-shadow: inset 0 2px 0 var(--music-accent, rgb(var(--ac-brand-500)));
+  box-shadow: inset 0 2px 0 var(--music-accent);
 }
 .drag-handle {
   display: inline-flex;
-  color: var(--c-muted);
+  color: var(--c-placeholder);
   cursor: grab;
 }
 .drag-handle:active {
@@ -190,12 +173,12 @@ function onDragEnd(): void {
 }
 .queue-cover {
   display: flex;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--c-surface-3);
 }
@@ -208,7 +191,7 @@ function onDragEnd(): void {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
+  color: var(--music-accent);
   font-size: 11px;
   white-space: nowrap;
 }

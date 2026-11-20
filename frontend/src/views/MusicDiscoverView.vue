@@ -134,22 +134,24 @@ void load()
   <div class="music-discover" aria-label="发现音乐">
     <header class="page-head">
       <div>
-        <h1 class="font-display text-xl font-semibold text-c-strong">发现音乐</h1>
-        <p class="mt-1 text-xs text-c-muted">热门推荐、个性化推荐与榜单一次看完；点击卡片查看曲目，点击播放直接加入本地队列。</p>
+        <h1 class="page-title">发现音乐</h1>
+        <p class="page-sub">热门推荐、个性化推荐与榜单一次看完；点击卡片查看曲目，点击播放直接加入本地队列。</p>
       </div>
-      <el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <button class="music-icon-btn refresh-btn" type="button" aria-label="刷新发现音乐" title="刷新" :disabled="loading" @click="load">
+        <el-icon :size="17"><Refresh /></el-icon>
+      </button>
     </header>
 
-    <div v-if="hasError" class="error-card top-error" role="alert" aria-live="polite">
-      <el-icon :size="20" class="text-c-warning"><WarningFilled /></el-icon>
+    <div v-if="hasError" class="notice-card" role="alert" aria-live="polite">
+      <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
       <span>{{ errorText || result.message }}</span>
-      <div class="flex gap-2">
+      <div class="notice-actions">
         <el-button size="small" :icon="Refresh" @click="load">重试</el-button>
         <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
       </div>
     </div>
-    <div v-else-if="notice" class="error-card top-error" role="alert" aria-live="polite">
-      <el-icon :size="20" class="text-c-warning"><WarningFilled /></el-icon>
+    <div v-else-if="notice" class="notice-card" role="alert" aria-live="polite">
+      <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
       <span>{{ notice }}</span>
     </div>
 
@@ -165,40 +167,37 @@ void load()
       </div>
 
       <template v-else>
-        <div class="detail-head">
-          <div class="detail-cover">
+        <div class="detail-hero music-glass">
+          <div class="detail-cover music-cover">
             <img v-if="detail.playlist.cover_url" :src="detail.playlist.cover_url" :alt="`${detail.playlist.name} 封面`" />
             <el-icon v-else :size="42" class="text-c-muted"><Headset /></el-icon>
           </div>
           <div class="min-w-0 detail-meta">
-            <p class="text-xs text-c-muted">曲库歌单</p>
-            <h2 class="mt-1 font-display text-lg font-semibold text-c-strong">{{ detail.playlist.name }}</h2>
-            <p class="mt-2 text-xs text-c-muted">共 {{ detail.tracks.length }} 首曲目</p>
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <el-button
-                type="primary"
-                :icon="VideoPlay"
-                :loading="playAllLoading"
-                :disabled="!detail.tracks.length"
-                @click="playPlaylist(detail.playlist)"
-              >播放全部</el-button>
+            <p class="detail-kind">曲库歌单</p>
+            <h2 class="detail-title">{{ detail.playlist.name }}</h2>
+            <p class="detail-count">共 {{ detail.tracks.length }} 首曲目</p>
+            <div class="detail-actions">
+              <button class="music-primary-btn" type="button" :disabled="!detail.tracks.length || playAllLoading" @click="playPlaylist(detail.playlist)">
+                <el-icon :size="15"><VideoPlay /></el-icon>
+                <span>{{ playAllLoading ? '播放中…' : '播放全部' }}</span>
+              </button>
               <span class="hint">队列仅在本机会话生效，不影响云端歌单</span>
             </div>
           </div>
         </div>
 
-        <div v-if="detailError" class="error-card" role="alert" aria-live="polite">
-          <el-icon :size="20" class="text-c-warning"><WarningFilled /></el-icon>
+        <div v-if="detailError" class="notice-card" role="alert" aria-live="polite">
+          <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
           <span>{{ detailError }}</span>
           <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">重试</el-button>
         </div>
 
-        <div v-if="detail.tracks.length" class="track-list mt-4" aria-live="polite">
+        <div v-if="detail.tracks.length" class="music-track-list detail-tracks" aria-live="polite">
           <div
             v-for="(track, index) in detail.tracks"
             :key="`${track.id}-${index}`"
-            class="track-row"
-            :class="{ 'track-row-current': isCurrent(track.id) }"
+            class="music-track-row"
+            :class="{ 'is-current': isCurrent(track.id) }"
             role="button"
             tabindex="0"
             :aria-label="`${isCurrent(track.id) ? '正在播放' : '播放'} ${track.title}，歌手 ${track.artist}`"
@@ -206,8 +205,8 @@ void load()
             @keydown.enter="player.play(track)"
             @keydown.space.prevent="player.play(track)"
           >
-            <span class="track-index">{{ String(index + 1).padStart(2, '0') }}</span>
-            <div class="track-cover">
+            <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <div class="track-cover music-cover">
               <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
               <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
             </div>
@@ -219,10 +218,10 @@ void load()
               <el-icon :size="14"><VideoPlay /></el-icon>
               <span>正在播放</span>
             </span>
-            <span class="duration">{{ formatDuration(track.duration_ms) }}</span>
+            <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
           </div>
         </div>
-        <div v-else-if="!detailError" class="state-card mt-4">
+        <div v-else-if="!detailError" class="state-card">
           <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
           <p class="mt-3 text-sm text-c-strong">这张歌单还没有曲目</p>
         </div>
@@ -242,14 +241,14 @@ void load()
         <!-- 热门推荐 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="font-display text-base font-semibold text-c-strong">热门推荐</h2>
-            <span class="section-sub">曲库服务当前热门歌单</span>
+            <h2 class="music-section-title">热门推荐</h2>
+            <span class="music-section-sub">曲库服务当前热门歌单</span>
           </div>
           <div v-if="result.hot_playlists.length" class="card-grid">
             <div
-              v-for="(card, index) in result.hot_playlists"
+              v-for="card in result.hot_playlists"
               :key="card.id"
-              class="discover-card"
+              class="discover-card music-card"
               role="button"
               tabindex="0"
               :aria-label="`打开歌单 ${card.name}`"
@@ -257,19 +256,18 @@ void load()
               @keydown.enter="openPlaylist(card)"
               @keydown.space.prevent="openPlaylist(card)"
             >
-              <div class="card-cover">
+              <div class="card-cover music-cover">
                 <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
                 <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
-                <span class="card-rank">{{ String(index + 1).padStart(2, '0') }}</span>
                 <button
-                  class="card-play"
+                  class="music-play-fab"
                   type="button"
                   :aria-label="`播放歌单 ${card.name}`"
                   @click.stop="playPlaylist(card)"
                 ><el-icon :size="16"><VideoPlay /></el-icon></button>
               </div>
-              <p class="mt-3 truncate text-sm font-semibold text-c-strong">{{ card.name }}</p>
-              <p class="mt-1 text-xs text-c-muted">{{ formatCount(card.play_count) }} 次播放 · {{ card.track_count }} 首</p>
+              <p class="card-name">{{ card.name }}</p>
+              <p class="card-meta">{{ formatCount(card.play_count) }} 次播放 · {{ card.track_count }} 首</p>
             </div>
           </div>
           <div v-else class="state-card small">热门推荐暂不可用</div>
@@ -278,26 +276,22 @@ void load()
         <!-- 个性化推荐 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="font-display text-base font-semibold text-c-strong">个性化推荐</h2>
-            <span class="section-sub">根据账号收听口味生成</span>
+            <h2 class="music-section-title">个性化推荐</h2>
+            <span class="music-section-sub">根据账号收听口味生成</span>
           </div>
           <div class="personal-layout">
-            <div class="daily-card">
-              <div class="daily-date">
+            <div class="daily-card music-glass">
+              <div class="daily-date" aria-hidden="true">
                 <span class="daily-week">{{ dailyDate.week }}</span>
                 <strong>{{ dailyDate.day }}</strong>
               </div>
               <div class="min-w-0">
-                <p class="text-sm font-semibold text-c-strong">每日歌曲推荐</p>
-                <p class="mt-1 text-xs text-c-muted">根据你的口味生成，每天更新</p>
-                <el-button
-                  class="mt-3"
-                  size="small"
-                  type="primary"
-                  :icon="VideoPlay"
-                  :disabled="!result.daily_tracks.length"
-                  @click="playDaily"
-                >播放全部</el-button>
+                <p class="daily-title">每日歌曲推荐</p>
+                <p class="daily-desc">根据你的口味生成，每天更新</p>
+                <button class="music-primary-btn daily-play" type="button" :disabled="!result.daily_tracks.length" @click="playDaily">
+                  <el-icon :size="14"><VideoPlay /></el-icon>
+                  <span>播放全部</span>
+                </button>
               </div>
             </div>
 
@@ -305,7 +299,7 @@ void load()
               <div
                 v-for="card in result.personal_playlists"
                 :key="card.id"
-                class="discover-card"
+                class="discover-card music-card"
                 role="button"
                 tabindex="0"
                 :aria-label="`打开歌单 ${card.name}`"
@@ -313,29 +307,29 @@ void load()
                 @keydown.enter="openPlaylist(card)"
                 @keydown.space.prevent="openPlaylist(card)"
               >
-                <div class="card-cover">
+                <div class="card-cover music-cover">
                   <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
                   <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
                   <button
-                    class="card-play"
+                    class="music-play-fab"
                     type="button"
                     :aria-label="`播放歌单 ${card.name}`"
                     @click.stop="playPlaylist(card)"
                   ><el-icon :size="16"><VideoPlay /></el-icon></button>
                 </div>
-                <p class="mt-3 truncate text-sm font-semibold text-c-strong">{{ card.name }}</p>
-                <p class="mt-1 text-xs text-c-muted">{{ card.description || `${card.track_count} 首曲目` }}</p>
+                <p class="card-name">{{ card.name }}</p>
+                <p class="card-meta">{{ card.description || `${card.track_count} 首曲目` }}</p>
               </div>
             </div>
             <div v-else class="state-card small">个性化歌单暂不可用</div>
           </div>
 
-          <div v-if="result.daily_tracks.length" class="daily-tracks mt-4">
+          <div v-if="result.daily_tracks.length" class="daily-tracks">
             <div
               v-for="(track, index) in result.daily_tracks.slice(0, 8)"
               :key="`${track.id}-${index}`"
               class="daily-track"
-              :class="{ 'track-row-current': isCurrent(track.id) }"
+              :class="{ 'is-current': isCurrent(track.id) }"
               role="button"
               tabindex="0"
               :aria-label="`播放 ${track.title}`"
@@ -343,13 +337,13 @@ void load()
               @keydown.enter="player.play(track)"
               @keydown.space.prevent="player.play(track)"
             >
-              <span class="track-index">{{ String(index + 1).padStart(2, '0') }}</span>
+              <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
               <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-semibold text-c-strong">{{ track.title }}</p>
                 <p class="truncate text-xs text-c-muted">{{ track.artist }}</p>
               </div>
-              <span class="duration">{{ formatDuration(track.duration_ms) }}</span>
+              <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
             </div>
           </div>
         </section>
@@ -357,8 +351,8 @@ void load()
         <!-- 榜单 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="font-display text-base font-semibold text-c-strong">榜单</h2>
-            <span class="section-sub">热门榜单随时查看与播放</span>
+            <h2 class="music-section-title">榜单</h2>
+            <span class="music-section-sub">热门榜单随时查看与播放</span>
           </div>
           <div v-if="result.charts.length" class="chart-grid">
             <div
@@ -372,17 +366,17 @@ void load()
               @keydown.enter="openPlaylist(card)"
               @keydown.space.prevent="openPlaylist(card)"
             >
-              <span class="chart-rank">{{ index + 1 }}</span>
-              <div class="chart-cover">
+              <span class="chart-rank">{{ String(index + 1).padStart(2, '0') }}</span>
+              <div class="chart-cover music-cover">
                 <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
                 <el-icon v-else :size="30" class="text-c-muted"><Headset /></el-icon>
               </div>
               <div class="min-w-0">
-                <p class="truncate text-sm font-semibold text-c-strong">{{ card.name }}</p>
-                <p class="mt-1 truncate text-xs text-c-muted">{{ card.update_frequency || `${card.track_count} 首曲目` }}</p>
+                <p class="chart-name">{{ card.name }}</p>
+                <p class="chart-meta">{{ card.update_frequency || `${card.track_count} 首曲目` }}</p>
               </div>
               <button
-                class="chart-play"
+                class="music-play-fab chart-play"
                 type="button"
                 :aria-label="`播放榜单 ${card.name}`"
                 @click.stop="playPlaylist(card)"
@@ -402,368 +396,362 @@ void load()
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  margin-bottom: 28px;
 }
-.top-error {
+.page-title {
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 29px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.page-sub {
+  max-width: 680px;
+  margin-top: 7px;
+  color: var(--c-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.refresh-btn {
+  margin-top: 2px;
+}
+.notice-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  font-size: 13px;
+}
+.notice-actions {
+  display: flex;
+  gap: 8px;
 }
 .discover-section {
-  margin-bottom: 30px;
+  margin-bottom: 34px;
 }
 .section-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--c-border-soft);
-}
-.section-sub {
-  color: var(--c-muted);
-  font-size: 11px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 .card-grid,
 .grid-section {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 22px 18px;
 }
 .discover-card {
-  padding: 9px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
-  cursor: pointer;
-  transition: transform 180ms ease-out, border-color 180ms ease-out;
-}
-.discover-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
-}
-.discover-card:focus-visible,
-.chart-card:focus-visible,
-.daily-track:focus-visible,
-.back-btn:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
+  width: 100%;
+  min-width: 0;
 }
 .card-cover {
-  position: relative;
-  display: flex;
   aspect-ratio: 1;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
+}
+.card-name {
   overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
+  margin-top: 11px;
+  color: var(--c-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.card-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.card-rank {
-  position: absolute;
-  top: 6px;
-  left: 8px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 45%);
-  color: #fff;
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 10px;
-}
-.card-play,
-.chart-play {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(var(--ac-brand-500));
-  color: #fff;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 160ms ease-out;
-}
-.card-play {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 32px;
-  height: 32px;
-}
-.discover-card:hover .card-play,
-.discover-card:focus-within .card-play,
-.chart-card:hover .chart-play,
-.chart-card:focus-within .chart-play {
-  opacity: 1;
+.card-meta {
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .personal-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: 280px 1fr;
+  gap: 18px;
+  align-items: stretch;
 }
 .daily-card {
   display: flex;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  min-height: 186px;
+  gap: 15px;
+  padding: 18px;
+  border-radius: 18px;
 }
 .daily-date {
   display: flex;
-  width: 76px;
-  height: 92px;
+  width: 82px;
+  height: 104px;
   flex-shrink: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
-  background: linear-gradient(160deg, rgb(var(--ac-brand-500)), var(--c-surface-3));
-  color: #fff;
+  border: 1px solid var(--music-glass-border);
+  border-radius: 14px;
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
 }
 .daily-week {
   font-size: 11px;
+  font-weight: 600;
 }
 .daily-date strong {
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 38px;
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 40px;
+  font-weight: 600;
   line-height: 1.1;
+}
+.daily-title {
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+.daily-desc {
+  margin-top: 5px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.daily-play {
+  margin-top: 14px;
+  padding: 7px 14px;
+  font-size: 12px;
 }
 .radar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 18px 14px;
 }
 .daily-tracks {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 6px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 3px 12px;
+  margin-top: 20px;
 }
 .daily-track {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: 9px;
   cursor: pointer;
 }
 .daily-track:hover {
   background: var(--c-fill-faint);
 }
-.daily-track.track-row-current::before,
-.track-row.track-row-current::before {
-  position: absolute;
-  top: 7px;
-  bottom: 7px;
-  left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  content: '';
+.daily-track.is-current {
+  background: var(--music-accent-tint);
 }
 .daily-track img {
   width: 34px;
   height: 34px;
-  border-radius: 6px;
+  flex-shrink: 0;
+  border-radius: 7px;
   object-fit: cover;
+}
+.daily-track:focus-visible,
+.chart-card:focus-visible,
+.discover-card:focus-visible,
+.back-btn:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 3px;
 }
 .chart-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
 }
 .chart-card {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 10px;
-  background: var(--c-surface);
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--c-surface-2);
   cursor: pointer;
-  transition: border-color 160ms ease-out;
+  transition: border-color 160ms var(--music-ease), background 160ms var(--music-ease);
 }
 .chart-card:hover {
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
+  border-color: var(--music-glass-border);
+  background: var(--c-surface);
 }
 .chart-rank {
-  width: 18px;
+  width: 22px;
   flex-shrink: 0;
   color: var(--c-muted);
   font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 13px;
+  font-size: 12px;
   text-align: center;
 }
 .chart-cover {
-  display: flex;
-  width: 48px;
-  height: 48px;
+  width: 46px;
+  height: 46px;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  overflow: hidden;
-  background: var(--c-surface-3);
+  border-radius: 9px;
 }
-.chart-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.chart-name {
+  overflow: hidden;
+  color: var(--c-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-meta {
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--c-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chart-play {
-  position: absolute;
-  right: 8px;
+  position: static;
   width: 28px;
   height: 28px;
+  flex-shrink: 0;
+  opacity: 0;
+  transform: none;
+}
+.chart-card:hover .chart-play,
+.chart-card:focus-within .chart-play,
+.chart-play:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: none) {
+  .chart-play {
+    opacity: 1;
+    transform: none;
+  }
+}
+.track-cover {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+.now-playing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--music-accent);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .back-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-bottom: 16px;
-  padding: 5px 10px;
+  padding: 6px 11px;
   border: 1px solid var(--c-border-soft);
-  border-radius: 8px;
-  background: var(--c-surface);
+  border-radius: var(--music-radius-control);
+  background: var(--c-surface-2);
   color: var(--c-secondary);
   font-size: 12px;
   cursor: pointer;
 }
-.detail-head {
+.detail-hero {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 20px;
-  padding: 18px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 14px;
-  background: var(--c-surface);
+  gap: 24px;
+  padding: 24px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.detail-hero::before {
+  position: absolute;
+  top: -130px;
+  left: -60px;
+  width: 380px;
+  height: 380px;
+  border-radius: 50%;
+  background: var(--music-accent);
+  opacity: 0.12;
+  filter: blur(54px);
+  content: '';
+  pointer-events: none;
 }
 .detail-cover {
-  display: flex;
-  width: 140px;
-  height: 140px;
+  position: relative;
+  width: 172px;
+  height: 172px;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
 }
-.detail-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.detail-meta {
+  position: relative;
+  padding-top: 12px;
+}
+.detail-kind {
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.detail-title {
+  margin-top: 6px;
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+.detail-count {
+  margin-top: 8px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
 }
 .hint {
   color: var(--c-muted);
   font-size: 11px;
 }
-.error-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--c-border);
-  border-radius: 10px;
-  background: var(--c-surface-2);
-  color: var(--c-text);
-  font-size: 13px;
+.detail-tracks {
+  margin-top: 18px;
 }
 .state-card {
   display: flex;
-  min-height: 120px;
+  min-height: 130px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   border: 1px dashed var(--c-border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--c-surface-2);
   color: var(--c-muted);
   font-size: 12px;
 }
 .state-card.small {
-  min-height: 90px;
-}
-.track-list {
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--c-surface);
-}
-.track-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--c-border-soft);
-  cursor: pointer;
-}
-.track-row:last-child {
-  border-bottom: 0;
-}
-.track-row:hover {
-  background: var(--c-fill-faint);
-}
-.track-row:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: -2px;
-}
-.track-index {
-  width: 24px;
-  flex-shrink: 0;
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.track-cover {
-  display: flex;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--c-surface-3);
-}
-.track-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.now-playing {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
-  font-size: 11px;
-  white-space: nowrap;
-}
-.duration {
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+  min-height: 92px;
 }
 .skeleton-card {
-  padding: 9px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .skeleton-cover {
   aspect-ratio: 1;
-  border-radius: 9px;
+  border-radius: 14px;
 }
 .skeleton-line,
 .skeleton-cover {
@@ -773,7 +761,7 @@ void load()
 }
 .skeleton-line {
   height: 10px;
-  margin-top: 10px;
+  margin-top: 11px;
   border-radius: 5px;
 }
 @keyframes shimmer {
@@ -784,14 +772,14 @@ void load()
   .personal-layout { grid-template-columns: 1fr; }
 }
 @media (max-width: 720px) {
-  .detail-head { flex-direction: column; }
-  .detail-cover { width: 110px; height: 110px; }
+  .detail-hero { flex-direction: column; }
+  .detail-cover { width: 120px; height: 120px; }
+  .page-title { font-size: 25px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .discover-card,
   .chart-card,
-  .card-play,
-  .chart-play { transition: none; }
+  .music-play-fab { transition: none; }
   .skeleton-line,
   .skeleton-cover { animation: none; }
 }

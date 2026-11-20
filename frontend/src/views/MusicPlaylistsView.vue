@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 音乐歌单页：切换「我创建的 / 我收藏的」→ 卡片网格 → 歌单详情 →「播放全部」。
+ * 音乐歌单页：切换「我创建的 / 我收藏的」→ 封面网格 → 歌单详情 →「播放全部」。
  *
  * 曲目按云端顺序交给播放器 store 填入本地播放队列；队列的排序只发生在前端，
  * 不影响账号云端歌单（见 GLOSSARY.md）。失败文案来自 Go 绑定边界，
@@ -144,18 +144,18 @@ void loadPlaylists()
 
 <template>
   <div class="music-playlists" aria-label="音乐歌单">
-    <header class="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <header class="page-head">
       <div>
-        <h1 class="font-display text-xl font-semibold text-c-strong">歌单</h1>
-        <p class="mt-1 text-xs text-c-muted">浏览账号歌单，按云端顺序播放全部曲目；队列调整只在本机生效。</p>
+        <h1 class="page-title">歌单</h1>
+        <p class="page-sub">浏览账号歌单，按云端顺序播放全部曲目；队列调整只在本机生效。</p>
       </div>
-      <div v-if="!detail" class="segment" role="group" aria-label="歌单归属">
+      <div v-if="!detail" class="music-segment" role="group" aria-label="歌单归属">
         <button
           v-for="opt in kinds"
           :key="opt.value"
-          class="segment-btn"
+          class="music-segment-btn"
           type="button"
-          :class="{ active: kind === opt.value }"
+          :class="{ 'is-active': kind === opt.value }"
           :aria-pressed="kind === opt.value"
           @click="switchKind(opt.value)"
         >{{ opt.label }}</button>
@@ -174,8 +174,8 @@ void loadPlaylists()
       </div>
 
       <template v-else>
-        <div class="detail-head">
-          <div class="detail-cover">
+        <div class="detail-hero music-glass">
+          <div class="detail-cover music-cover">
             <img
               v-if="detail.playlist.cover_url"
               :src="detail.playlist.cover_url"
@@ -184,33 +184,34 @@ void loadPlaylists()
             <el-icon v-else :size="44" class="text-c-muted"><Headset /></el-icon>
           </div>
           <div class="min-w-0 detail-meta">
-            <p class="text-xs text-c-muted">{{ detail.playlist.ownership === 'collected' ? '我收藏的歌单' : '我创建的歌单' }}</p>
-            <h2 class="mt-1 font-display text-lg font-semibold text-c-strong">{{ detail.playlist.name }}</h2>
-            <p class="mt-2 text-xs text-c-muted">共 {{ detail.tracks.length }} 首曲目</p>
-            <div class="mt-4 flex flex-wrap items-center gap-2">
-              <el-button type="primary" :icon="VideoPlay" :loading="playAllLoading" :disabled="!detail.tracks.length" @click="playAllTracks">
-                播放全部
-              </el-button>
+            <p class="detail-kind">{{ detail.playlist.ownership === 'collected' ? '我收藏的歌单' : '我创建的歌单' }}</p>
+            <h2 class="detail-title">{{ detail.playlist.name }}</h2>
+            <p class="detail-count">共 {{ detail.tracks.length }} 首曲目</p>
+            <div class="detail-actions">
+              <button class="music-primary-btn" type="button" :disabled="!detail.tracks.length || playAllLoading" @click="playAllTracks">
+                <el-icon :size="15"><VideoPlay /></el-icon>
+                <span>{{ playAllLoading ? '播放中…' : '播放全部' }}</span>
+              </button>
               <span class="hint">队列仅在本机会话生效，不影响云端歌单</span>
             </div>
           </div>
         </div>
 
-        <div v-if="detailError" class="error-card" role="alert" aria-live="polite">
-          <el-icon :size="20" class="text-c-warning"><WarningFilled /></el-icon>
+        <div v-if="detailError" class="notice-card" role="alert" aria-live="polite">
+          <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
           <span>{{ detailError }}</span>
-          <div class="flex gap-2">
+          <div class="notice-actions">
             <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">重试</el-button>
             <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
           </div>
         </div>
 
-        <div v-if="detail.tracks.length" class="track-list mt-4" aria-live="polite">
+        <div v-if="detail.tracks.length" class="music-track-list detail-tracks" aria-live="polite">
           <div
             v-for="(track, index) in detail.tracks"
             :key="`${track.id}-${index}`"
-            class="track-row"
-            :class="{ 'track-row-current': isCurrent(track.id) }"
+            class="music-track-row"
+            :class="{ 'is-current': isCurrent(track.id) }"
             role="button"
             tabindex="0"
             :aria-label="`${isCurrent(track.id) ? '正在播放' : '播放'} ${track.title}，歌手 ${track.artist}`"
@@ -218,8 +219,8 @@ void loadPlaylists()
             @keydown.enter="player.play(track)"
             @keydown.space.prevent="player.play(track)"
           >
-            <span class="track-index">{{ String(index + 1).padStart(2, '0') }}</span>
-            <div class="track-cover">
+            <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
+            <div class="track-cover music-cover">
               <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
               <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
             </div>
@@ -231,10 +232,10 @@ void loadPlaylists()
               <el-icon :size="14"><VideoPlay /></el-icon>
               <span>正在播放</span>
             </span>
-            <span class="duration">{{ formatDuration(track.duration_ms) }}</span>
+            <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
           </div>
         </div>
-        <div v-else-if="!detailError" class="state-card mt-4">
+        <div v-else-if="!detailError" class="state-card">
           <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
           <p class="mt-3 text-sm text-c-strong">这张歌单还没有曲目</p>
         </div>
@@ -254,7 +255,7 @@ void loadPlaylists()
       <div v-else-if="showListError" class="state-card" role="alert">
         <el-icon :size="28" class="text-c-warning"><WarningFilled /></el-icon>
         <p class="mt-3 text-sm text-c-strong">{{ errorText }}</p>
-        <div class="mt-4 flex gap-2">
+        <div class="notice-actions centered">
           <el-button size="small" :icon="Refresh" @click="loadPlaylists">重试</el-button>
           <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
         </div>
@@ -264,18 +265,18 @@ void loadPlaylists()
         <button
           v-for="playlist in listResult.playlists"
           :key="playlist.id"
-          class="playlist-card"
+          class="playlist-card music-card"
           type="button"
           :aria-label="`打开歌单 ${playlist.name}，共 ${playlist.track_count} 首`"
           @click="openPlaylist(playlist)"
         >
-          <div class="card-cover">
+          <div class="card-cover music-cover">
             <img v-if="playlist.cover_url" :src="playlist.cover_url" :alt="`${playlist.name} 歌单封面`" loading="lazy" />
             <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
             <span class="card-play" aria-hidden="true"><el-icon :size="18"><VideoPlay /></el-icon></span>
           </div>
-          <p class="mt-3 truncate text-sm font-semibold text-c-strong">{{ playlist.name }}</p>
-          <p class="mt-1 text-xs text-c-muted">{{ playlist.track_count }} 首 · {{ playlist.ownership === 'collected' ? '我收藏的' : '我创建的' }}</p>
+          <p class="card-name">{{ playlist.name }}</p>
+          <p class="card-meta">{{ playlist.track_count }} 首 · {{ playlist.ownership === 'collected' ? '我收藏的' : '我创建的' }}</p>
         </button>
       </div>
 
@@ -289,150 +290,176 @@ void loadPlaylists()
 </template>
 
 <style scoped>
-.segment {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--c-border);
-  border-radius: 10px;
-  background: var(--c-surface-2);
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
 }
-.segment-btn {
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
+.page-title {
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 29px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+.page-sub {
+  max-width: 620px;
+  margin-top: 7px;
   color: var(--c-muted);
-  font-family: Manrope, sans-serif;
   font-size: 12px;
-  cursor: pointer;
-  transition: background 150ms ease-out, color 150ms ease-out;
-}
-.segment-btn:hover {
-  color: var(--c-strong);
-}
-.segment-btn.active {
-  background: var(--c-elevated);
-  color: var(--c-strong);
-  box-shadow: inset 0 0 0 1px var(--music-accent, rgb(var(--ac-brand-500)));
-}
-.segment-btn:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 1px;
+  line-height: 1.6;
 }
 .playlist-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 18px;
+  gap: 22px 18px;
 }
 .playlist-card {
-  padding: 10px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
-  text-align: left;
-  cursor: pointer;
-  transition: transform 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
-}
-.playlist-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
-  box-shadow: 0 10px 24px -18px var(--music-accent, rgb(var(--ac-brand-500)));
-}
-.playlist-card:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
+  width: 100%;
+  min-width: 0;
 }
 .card-cover {
-  position: relative;
   aspect-ratio: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
-}
-.card-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 .card-play {
   position: absolute;
   right: 10px;
   bottom: 10px;
   display: flex;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgb(var(--ac-brand-500));
-  color: #fff;
+  border-radius: var(--music-radius-control);
+  background: var(--c-strong);
+  color: var(--c-bg);
   opacity: 0;
   transform: translateY(4px);
-  transition: opacity 180ms ease-out, transform 180ms ease-out;
+  transition: opacity 180ms var(--music-ease), transform 180ms var(--music-ease);
 }
 .playlist-card:hover .card-play,
 .playlist-card:focus-visible .card-play {
   opacity: 1;
   transform: translateY(0);
 }
+@media (hover: none) {
+  .card-play {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.card-name {
+  overflow: hidden;
+  margin-top: 11px;
+  color: var(--c-strong);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-meta {
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--c-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .back-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 18px;
-  padding: 5px 10px;
+  margin-bottom: 16px;
+  padding: 6px 11px;
   border: 1px solid var(--c-border-soft);
-  border-radius: 8px;
-  background: var(--c-surface);
+  border-radius: var(--music-radius-control);
+  background: var(--c-surface-2);
   color: var(--c-secondary);
   font-size: 12px;
   cursor: pointer;
-  transition: border-color 150ms ease-out, color 150ms ease-out;
 }
-.back-btn:hover {
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: var(--c-strong);
-}
-.back-btn:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
-}
-.detail-head {
+.detail-hero {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 22px;
-  padding: 18px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 14px;
-  background: var(--c-surface);
-  box-shadow: 0 18px 40px -30px var(--card-accent, var(--music-accent, rgb(var(--ac-brand-500))));
+  gap: 24px;
+  padding: 24px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.detail-hero::before {
+  position: absolute;
+  top: -140px;
+  left: -70px;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  background: var(--card-accent, var(--music-accent));
+  opacity: 0.14;
+  filter: blur(56px);
+  content: '';
+  pointer-events: none;
 }
 .detail-cover {
-  display: flex;
-  width: 150px;
-  height: 150px;
+  position: relative;
+  width: 178px;
+  height: 178px;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
-  box-shadow: 0 0 0 1px var(--card-accent, transparent);
 }
-.detail-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.detail-meta {
+  position: relative;
+  padding-top: 12px;
+}
+.detail-kind {
+  color: var(--c-muted);
+  font-size: 11px;
+}
+.detail-title {
+  margin-top: 6px;
+  color: var(--c-strong);
+  font-family: Sora, Manrope, sans-serif;
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+.detail-count {
+  margin-top: 8px;
+  color: var(--c-muted);
+  font-size: 12px;
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
 }
 .hint {
   color: var(--c-muted);
   font-size: 11px;
 }
-.error-card {
+.detail-tracks {
+  margin-top: 18px;
+}
+.track-cover {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+.now-playing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--music-accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.notice-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -440,105 +467,37 @@ void loadPlaylists()
   margin-top: 16px;
   padding: 12px 14px;
   border: 1px solid var(--c-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--c-surface-2);
   color: var(--c-text);
   font-size: 13px;
 }
-.track-list {
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--c-surface);
-}
-.track-row {
-  position: relative;
+.notice-actions {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--c-border-soft);
-  cursor: pointer;
-  transition: background 150ms ease-out;
+  gap: 8px;
 }
-.track-row:last-child {
-  border-bottom: 0;
-}
-.track-row:hover {
-  background: var(--c-fill-faint);
-}
-.track-row:focus-visible {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: -2px;
-}
-.track-row-current::before {
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  content: '';
-}
-.track-index {
-  width: 24px;
-  flex-shrink: 0;
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.track-cover {
-  display: flex;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--c-surface-3);
-}
-.track-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.now-playing {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
-  font-size: 11px;
-  white-space: nowrap;
-}
-.duration {
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+.notice-actions.centered {
+  margin-top: 16px;
 }
 .state-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 220px;
+  min-height: 260px;
   border: 1px dashed var(--c-border);
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--c-surface-2);
   text-align: center;
 }
 .skeleton-card {
-  padding: 10px;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .skeleton-cover {
   aspect-ratio: 1;
-  border-radius: 9px;
+  border-radius: 14px;
 }
 .skeleton-line,
 .skeleton-cover {
@@ -548,7 +507,7 @@ void loadPlaylists()
 }
 .skeleton-line {
   height: 10px;
-  margin-top: 10px;
+  margin-top: 11px;
   border-radius: 5px;
 }
 @keyframes shimmer {
@@ -556,20 +515,15 @@ void loadPlaylists()
   100% { background-position: -200% 0; }
 }
 @media (max-width: 720px) {
-  .detail-head { flex-direction: column; }
-  .detail-cover { width: 120px; height: 120px; }
+  .page-head { flex-direction: column; }
+  .detail-hero { flex-direction: column; }
+  .detail-cover { width: 124px; height: 124px; }
+  .page-title { font-size: 25px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .playlist-card,
-  .segment-btn,
-  .back-btn,
-  .card-play,
-  .track-row {
-    transition: none;
-  }
+  .card-play { transition: none; }
   .skeleton-line,
-  .skeleton-cover {
-    animation: none;
-  }
+  .skeleton-cover { animation: none; }
 }
 </style>

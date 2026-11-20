@@ -4,9 +4,20 @@
  *
  * 封面 / 曲名 / 歌手 + 播放控制 + 进度拖拽 + 音量调节。状态全部来自
  * Pinia 播放器 store；失败文案由 Go 绑定边界给出，这里只负责呈现与恢复动作。
+ * 视觉采用 macOS Music 底部播放条的通透材质与克制控件。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, Headset, Rank, VideoPause, VideoPlay, WarningFilled } from '@element-plus/icons-vue'
+import {
+  DArrowLeft,
+  DArrowRight,
+  Headset,
+  Monitor,
+  Mute,
+  Rank,
+  VideoPause,
+  VideoPlay,
+  WarningFilled,
+} from '@element-plus/icons-vue'
 
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useThemeStore } from '@/stores/theme'
@@ -20,7 +31,7 @@ const theme = useThemeStore()
 const audioRef = ref<HTMLAudioElement | null>(null)
 const seeking = ref(false)
 const previewTime = ref(0)
-/** ticket 03：队列抽屉开关，队列状态由播放器 store 持有 */
+/** 队列抽屉开关，队列状态由播放器 store 持有 */
 const queueOpen = ref(false)
 /** DLNA 投屏设备选择弹窗 */
 const castOpen = ref(false)
@@ -105,13 +116,13 @@ onBeforeUnmount(() => {
     />
 
     <!-- 错误提示：图标 + 文案，role=alert 让读屏软件播报，不靠颜色单独表达 -->
-    <div v-if="player.message" class="player-message" role="alert" aria-live="polite">
+    <div v-if="player.message" class="player-message music-glass" role="alert" aria-live="polite">
       <el-icon><WarningFilled /></el-icon>
       <span>{{ player.message }}</span>
     </div>
 
     <div class="player-cover-info">
-      <div class="cover">
+      <div class="cover music-cover">
         <img
           v-if="player.coverURL"
           :src="player.coverURL"
@@ -131,18 +142,18 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="player-center">
-      <div class="transport">
+      <div class="transport" role="group" aria-label="播放控制">
         <button
-          class="player-btn"
+          class="music-icon-btn"
           type="button"
           aria-label="上一首"
           :disabled="!player.hasPrev"
           @click="player.prev()"
         >
-          <el-icon :size="18"><ArrowLeft /></el-icon>
+          <el-icon :size="18"><DArrowLeft /></el-icon>
         </button>
         <button
-          class="player-btn player-btn-main"
+          class="play-btn"
           type="button"
           :aria-label="player.isPlaying ? '暂停' : '播放'"
           :disabled="!player.hasTrack"
@@ -151,19 +162,19 @@ onBeforeUnmount(() => {
           <el-icon :size="20"><VideoPause v-if="player.isPlaying" /><VideoPlay v-else /></el-icon>
         </button>
         <button
-          class="player-btn"
+          class="music-icon-btn"
           type="button"
           aria-label="下一首"
           :disabled="!player.hasNext"
           @click="player.next()"
         >
-          <el-icon :size="18"><ArrowRight /></el-icon>
+          <el-icon :size="18"><DArrowRight /></el-icon>
         </button>
       </div>
       <div class="progress-row">
         <span class="time-label">{{ formatTime(player.currentTime) }}</span>
         <el-slider
-          class="progress-slider"
+          class="music-slider progress-slider"
           :model-value="displayTime"
           :min="0"
           :max="sliderMax"
@@ -178,18 +189,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="volume-row">
-      <!-- 图标包没有音量图标，用内联 SVG 表达静音 / 音量档位（不用 emoji） -->
-      <svg class="volume-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-        <path v-if="player.volume === 0" d="M17 9l4 6M21 9l-4 6" />
-        <template v-else>
-          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-          <path v-if="player.volume > 0.5" d="M18.5 6a8.5 8.5 0 0 1 0 12" />
-        </template>
-      </svg>
+    <div class="volume-row" :class="{ 'is-casting': player.dlnaCasting }">
+      <el-icon class="volume-icon" :size="16"><Mute /></el-icon>
       <el-slider
-        class="volume-slider"
+        class="music-slider volume-slider"
         :model-value="player.volume"
         :min="0"
         :max="1"
@@ -200,22 +203,20 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <!-- ticket 03：队列入口，抽屉里可查看与拖拽排序本地播放队列 -->
-    <button class="player-btn queue-toggle" type="button" aria-label="查看播放队列" @click="queueOpen = true">
+    <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列 -->
+    <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
       <el-icon :size="18"><Rank /></el-icon>
     </button>
     <button
-      class="player-btn cast-toggle"
+      class="music-icon-btn utility-btn"
       :class="{ 'is-active': player.dlnaCasting }"
       type="button"
       :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
       @click="openCastDialog"
     >
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 19h.01M3 15a6 6 0 0 1 6 6M3 11a10 10 0 0 1 10 10" />
-        <path d="M5 5h14a2 2 0 0 1 2 2v10" />
-      </svg>
+      <el-icon :size="18"><Monitor /></el-icon>
     </button>
+
     <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
       <MusicQueuePanel />
     </el-drawer>
@@ -275,14 +276,17 @@ onBeforeUnmount(() => {
 .player-bar {
   position: relative;
   display: flex;
-  align-items: center;
-  gap: 24px;
-  height: 72px;
+  height: 76px;
   flex-shrink: 0;
-  padding: 0 20px;
-  border-top: 1px solid var(--c-border);
-  background: var(--c-surface);
-  transition: background 200ms ease-out, border-color 200ms ease-out;
+  align-items: center;
+  gap: 20px;
+  padding: 0 22px;
+  border-top: 1px solid var(--music-glass-border);
+  background: var(--music-glass-strong);
+  box-shadow: 0 -18px 50px -36px rgb(15 23 42 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  transition: background 200ms var(--music-ease), border-color 200ms var(--music-ease);
 }
 .player-bar audio {
   display: none;
@@ -291,39 +295,27 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 50%;
   bottom: calc(100% + 8px);
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 6px;
   max-width: 90%;
-  padding: 6px 12px;
-  border: 1px solid var(--c-border);
-  border-radius: 8px;
-  background: var(--c-elevated);
+  padding: 7px 13px;
+  border-radius: 10px;
   color: var(--c-text);
   font-size: 12px;
-  box-shadow: var(--shadow-panel, 0 12px 32px -18px rgba(0, 0, 0, 0.6));
+  transform: translateX(-50%);
 }
 .player-cover-info {
   display: flex;
+  width: 268px;
+  min-width: 0;
   align-items: center;
   gap: 12px;
-  width: 280px;
-  min-width: 0;
 }
 .cover {
-  width: 46px;
-  height: 46px;
+  width: 48px;
+  height: 48px;
   flex-shrink: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3), var(--c-surface-2));
-  box-shadow: 0 0 0 1px var(--music-accent, rgb(var(--ac-brand-500)));
-}
-.cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 .cover-placeholder {
   display: flex;
@@ -337,7 +329,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: var(--c-strong);
   font-family: Sora, Manrope, sans-serif;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -346,7 +338,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   margin-top: 2px;
   color: var(--c-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -356,73 +348,62 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 .transport {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
-.player-btn {
+.play-btn {
   display: inline-flex;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: transparent;
-  color: var(--c-secondary);
+  background: var(--c-strong);
+  color: var(--c-bg);
   cursor: pointer;
-  transition: color 150ms ease-out, background 150ms ease-out, transform 150ms ease-out;
+  transition: transform 160ms var(--music-ease), filter 160ms ease;
 }
-.player-btn:hover:not(:disabled) {
-  background: var(--c-fill);
-  color: var(--c-strong);
+.play-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
 }
-.player-btn:active:not(:disabled) {
+.play-btn:active:not(:disabled) {
   transform: scale(0.94);
 }
-.player-btn-main {
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: #fff;
-}
-.player-btn-main:hover:not(:disabled) {
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: #fff;
-  filter: brightness(1.08);
-}
-.player-btn:focus-visible,
-:deep(.el-slider__button-wrapper:focus-visible) {
-  outline: 2px solid var(--music-accent, rgb(var(--ac-brand-500)));
-  outline-offset: 2px;
-}
-.player-btn:disabled {
-  opacity: 0.4;
+.play-btn:disabled {
+  opacity: 0.36;
   cursor: not-allowed;
+}
+.play-btn:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 3px;
 }
 .progress-row {
   display: flex;
-  width: 100%;
+  width: min(100%, 560px);
   align-items: center;
   gap: 10px;
 }
 .progress-slider {
   flex: 1;
   min-width: 0;
-  --el-slider-main-bg-color: var(--music-accent, rgb(var(--ac-brand-500)));
 }
 .time-label {
-  min-width: 36px;
+  min-width: 34px;
   color: var(--c-muted);
   font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 .volume-row {
   display: flex;
-  width: 150px;
+  width: 142px;
   align-items: center;
   gap: 8px;
   color: var(--c-muted);
@@ -433,21 +414,17 @@ onBeforeUnmount(() => {
 .volume-slider {
   flex: 1;
   min-width: 0;
-  --el-slider-main-bg-color: var(--music-accent, rgb(var(--ac-brand-500)));
 }
-.queue-toggle {
-  flex-shrink: 0;
+.volume-row.is-casting {
+  opacity: 0.62;
 }
-.cast-toggle {
-  flex-shrink: 0;
-}
-.cast-toggle.is-active {
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
-  color: #fff;
+.utility-btn {
+  width: 32px;
+  height: 32px;
 }
 .cast-inline {
   margin-left: 4px;
-  color: var(--music-accent, rgb(var(--ac-brand-500)));
+  color: var(--music-accent);
   font-weight: 600;
 }
 .cast-hint {
@@ -464,7 +441,7 @@ onBeforeUnmount(() => {
   margin-bottom: 14px;
   padding: 10px 12px;
   border: 1px solid var(--c-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--c-surface-2);
   color: var(--c-text);
   font-size: 13px;
@@ -496,19 +473,19 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--c-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--c-surface-2);
   color: var(--c-text);
   cursor: pointer;
   text-align: left;
-  transition: border-color 150ms ease-out, background 150ms ease-out;
+  transition: border-color 150ms var(--music-ease), background 150ms var(--music-ease);
 }
 .cast-device:hover {
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
+  border-color: var(--music-accent);
 }
 .cast-device.active {
-  border-color: var(--music-accent, rgb(var(--ac-brand-500)));
-  background: var(--c-fill);
+  border-color: var(--music-accent);
+  background: var(--music-accent-tint);
 }
 .cast-dot {
   width: 8px;
@@ -518,7 +495,7 @@ onBeforeUnmount(() => {
   background: var(--c-muted);
 }
 .cast-device.active .cast-dot {
-  background: var(--music-accent, rgb(var(--ac-brand-500)));
+  background: var(--music-accent);
 }
 .cast-device-name {
   overflow: hidden;
@@ -540,11 +517,26 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .cast-message {
-  color: var(--c-warn, #e6a23c);
+  color: var(--c-warning);
+}
+@media (max-width: 1080px) {
+  .volume-row {
+    display: none;
+  }
+  .player-cover-info {
+    width: 220px;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .player-bar {
+    background: var(--c-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .player-bar,
-  .player-btn {
+  .play-btn {
     transition: none;
   }
 }
