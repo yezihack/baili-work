@@ -15,10 +15,14 @@ import (
 
 // fakeCatalog 是曲库服务的替身：按预设顺序吐出扫码状态，不依赖真实网络。
 type fakeCatalog struct {
-	qr        *music.QRCode
-	progress  []*music.QRProgress
-	calls     int
-	verifyErr error
+	qr           *music.QRCode
+	progress     []*music.QRProgress
+	calls        int
+	verifyErr    error
+	searchTracks []*music.Track
+	searchErr    error
+	playURL      *music.PlayURL
+	playErr      error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -39,6 +43,14 @@ func (f *fakeCatalog) QueryQRCode(ctx context.Context, key string) (*music.QRPro
 
 func (f *fakeCatalog) VerifyCredential(ctx context.Context, credential *music.Credential) error {
 	return f.verifyErr
+}
+
+func (f *fakeCatalog) SearchTracks(ctx context.Context, credential *music.Credential, keyword string, limit int) ([]*music.Track, error) {
+	return f.searchTracks, f.searchErr
+}
+
+func (f *fakeCatalog) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {
+	return f.playURL, f.playErr
 }
 
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {

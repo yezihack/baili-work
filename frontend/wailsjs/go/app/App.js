@@ -170,6 +170,10 @@ export function MinimizeToTray() {
   return window['go']['app']['App']['MinimizeToTray']();
 }
 
+export function MusicAudioProxyBase() {
+  return window['go']['app']['App']['MusicAudioProxyBase']();
+}
+
 export function MusicClearCredential() {
   return window['go']['app']['App']['MusicClearCredential']();
 }
@@ -178,12 +182,20 @@ export function MusicLoginState() {
   return window['go']['app']['App']['MusicLoginState']();
 }
 
+export function MusicPlay(arg1) {
+  return window['go']['app']['App']['MusicPlay'](arg1);
+}
+
 export function MusicQRCheck(arg1) {
   return window['go']['app']['App']['MusicQRCheck'](arg1);
 }
 
 export function MusicQRStart() {
   return window['go']['app']['App']['MusicQRStart']();
+}
+
+export function MusicSearch(arg1) {
+  return window['go']['app']['App']['MusicSearch'](arg1);
 }
 
 export function NotImplemented(arg1) {

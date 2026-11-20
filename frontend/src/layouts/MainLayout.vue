@@ -4,6 +4,7 @@ import { onBeforeUnmount, onMounted } from 'vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
+import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/workbench/ViewContainer.vue'
 import { useTabsStore } from '@/stores/tabs'
@@ -18,6 +19,8 @@ import { useTabsStore } from '@/stores/tabs'
  *   │ Sidebar  ├───────────────────────────────┤
  *   │ 树形导航  │ ViewContainer（内容区）        │
  *   ├──────────┴───────────────────────────────┤
+ *   │ PlayerBar（全局播放器条，跨 tab 常驻）     │
+ *   ├──────────────────────────────────────────┤
  *   │ AppStatusBar（状态栏）                     │
  *   └──────────────────────────────────────────┘
  */
@@ -47,6 +50,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <ViewContainer />
       </section>
     </div>
+
+    <!-- 全局播放器条只挂载一次：切换选项卡只换 ViewContainer 内容，不销毁播放器 -->
+    <PlayerBar />
 
     <AppStatusBar />
   </div>

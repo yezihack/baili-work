@@ -813,6 +813,24 @@ export namespace app {
 	        this.user_id = source["user_id"];
 	    }
 	}
+	export class MusicPlayback {
+	    track_id: string;
+	    duration_ms: number;
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicPlayback(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.track_id = source["track_id"];
+	        this.duration_ms = source["duration_ms"];
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	}
 	export class MusicQRProgress {
 	    key: string;
 	    status: number;
@@ -853,6 +871,63 @@ export namespace app {
 	        this.message = source["message"];
 	    }
 	}
+	export class MusicTrack {
+	    id: string;
+	    title: string;
+	    artist: string;
+	    album: string;
+	    cover_url: string;
+	    duration_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicTrack(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.artist = source["artist"];
+	        this.album = source["album"];
+	        this.cover_url = source["cover_url"];
+	        this.duration_ms = source["duration_ms"];
+	    }
+	}
+	export class MusicSearchResult {
+	    tracks: MusicTrack[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicSearchResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tracks = this.convertValues(source["tracks"], MusicTrack);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class ProcessNameStatus {
 	    aiEnabled: boolean;
 	    builtinCount: number;

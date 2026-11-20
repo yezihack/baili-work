@@ -40,3 +40,39 @@ export interface MusicCredentialState {
   nickname: string
   user_id: string
 }
+
+/** 曲目：字段与 Go 绑定边界一致（snake_case）。 */
+export interface MusicTrack {
+  id: string
+  title: string
+  artist: string
+  album: string
+  cover_url: string
+  /** 时长，毫秒 */
+  duration_ms: number
+}
+
+/** 搜索结果。reason: ok / empty / logged_out / credential_invalid / unavailable。 */
+export interface MusicSearchResult {
+  tracks: MusicTrack[]
+  reason: string
+  message: string
+}
+
+/** 播放解析结果。reason: ok / logged_out / credential_invalid / unavailable / track_unavailable。 */
+export interface MusicPlayback {
+  track_id: string
+  duration_ms: number
+  reason: string
+  message: string
+}
+
+/** 搜索与播放的原因码，与 Go 侧保持一致。 */
+export const MUSIC_REASON = {
+  OK: 'ok',
+  EMPTY: 'empty',
+  LOGGED_OUT: 'logged_out',
+  CREDENTIAL_INVALID: 'credential_invalid',
+  UNAVAILABLE: 'unavailable',
+  TRACK_UNAVAILABLE: 'track_unavailable',
+} as const

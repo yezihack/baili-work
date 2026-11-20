@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"workbench/internal/music"
@@ -16,12 +17,12 @@ import (
 
 // MusicQRSession 扫码登录的二维码会话。
 type MusicQRSession struct {
-	Key       string `json:"key"`         // 会话标识，供前端轮询
-	QRURL     string `json:"qr_url"`      // 二维码内容
-	QRImage   string `json:"qr_image"`    // 可直接显示的 PNG data URL
-	ExpiresIn int    `json:"expires_in"`  // 有效期（秒）
-	Status    int    `json:"status"`      // 初始状态码
-	Message   string `json:"message"`     // 状态文案
+	Key       string `json:"key"`        // 会话标识，供前端轮询
+	QRURL     string `json:"qr_url"`     // 二维码内容
+	QRImage   string `json:"qr_image"`   // 可直接显示的 PNG data URL
+	ExpiresIn int    `json:"expires_in"` // 有效期（秒）
+	Status    int    `json:"status"`     // 初始状态码
+	Message   string `json:"message"`    // 状态文案
 }
 
 // MusicQRProgress 扫码轮询结果。
@@ -184,4 +185,181 @@ func (a *App) MusicClearCredential() error {
 		return fmt.Errorf("清除音乐凭证失败：%w", err)
 	}
 	return nil
+}
+
+// ---------------------------------------------------------------------------
+// 搜索与播放绑定结构（ticket 02）
+//
+// 字段统一 snake_case；上游播放地址与第三方库类型都不越过此边界。失败时通过
+// Reason + Message 给出可理解文案与恢复动作，前端无需捕获原始错误。
+// ---------------------------------------------------------------------------
+
+// MusicTrack 曲目视图，只含前端展示所需字段。
+type MusicTrack struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Artist   string `json:"artist"`
+	Album    string `json:"album"`
+	CoverURL string `json:"cover_url"`
+	Duration int    `json:"duration_ms"`
+}
+
+// MusicSearchResult 搜索结果。Reason: ok / empty / logged_out /
+// credential_invalid / unavailable。
+type MusicSearchResult struct {
+	Tracks  []MusicTrack `json:"tracks"`
+	Reason  string       `json:"reason"`
+	Message string       `json:"message"`
+}
+
+// MusicPlayback 播放解析结果。Reason: ok / logged_out / credential_invalid /
+// unavailable / track_unavailable。真实音频地址不在此处下发，前端用
+// MusicAudioProxyBase 与 track_id 拼出本地转发地址。
+type MusicPlayback struct {
+	TrackID  string `json:"track_id"`
+	Duration int    `json:"duration_ms"`
+	Reason   string `json:"reason"`
+	Message  string `json:"message"`
+}
+
+const (
+	musicReasonOK                = "ok"
+	musicReasonEmpty             = "empty"
+	musicReasonLoggedOut         = "logged_out"
+	musicReasonCredentialInvalid = "credential_invalid"
+	musicReasonUnavailable       = "unavailable"
+	musicReasonTrackUnavailable  = "track_unavailable"
+)
+
+// musicSearchLimit 单次搜索返回的曲目上限。
+const musicSearchLimit = 30
+
+// musicReasonFromErr 把领域错误转换为前端可理解的原因码，绝不把第三方库
+// 的原始错误（含请求细节）越过绑定边界。
+func musicReasonFromErr(err error) string {
+	switch {
+	case errors.Is(err, music.ErrCredentialInvalid):
+		return musicReasonCredentialInvalid
+	case errors.Is(err, music.ErrTrackUnavailable):
+		return musicReasonTrackUnavailable
+	case errors.Is(err, music.ErrCatalogUnavailable):
+		return musicReasonUnavailable
+	default:
+		return musicReasonUnavailable
+	}
+}
+
+// musicMessageFromReason 给出原因码对应的中文文案与恢复动作。
+func musicMessageFromReason(reason string) string {
+	switch reason {
+	case musicReasonLoggedOut:
+		return "尚未登录音乐模块，请先在「基础设置」扫码登录"
+	case musicReasonCredentialInvalid:
+		return music.ErrCredentialInvalid.Error()
+	case musicReasonUnavailable:
+		return music.ErrCatalogUnavailable.Error()
+	case musicReasonTrackUnavailable:
+		return music.ErrTrackUnavailable.Error()
+	case musicReasonEmpty:
+		return "未找到相关曲目，换个关键词试试"
+	default:
+		return "操作失败，请稍后重试"
+	}
+}
+
+// loadMusicCredentialForBinding 读取凭证并把读取失败统一转成领域原因码，
+// 供搜索与播放两个绑定方法共用。
+func (a *App) loadMusicCredentialForBinding() (*music.Credential, string) {
+	c, ok, err := a.loadMusicCredential()
+	if err != nil {
+		a.log.Warn().Err(err).Msg("读取音乐凭证失败")
+		return nil, musicReasonUnavailable
+	}
+	if !ok || c == nil {
+		return nil, musicReasonLoggedOut
+	}
+	return c, ""
+}
+
+// MusicSearch 关键词搜索曲目，返回可直接渲染的曲目视图。
+func (a *App) MusicSearch(keyword string) MusicSearchResult {
+	if a.musicCatalog == nil {
+		return MusicSearchResult{Reason: musicReasonUnavailable, Message: musicMessageFromReason(musicReasonUnavailable)}
+	}
+	credential, reason := a.loadMusicCredentialForBinding()
+	if reason != "" {
+		return MusicSearchResult{Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
+	defer cancel()
+	tracks, err := a.musicCatalog.SearchTracks(ctx, credential, keyword, musicSearchLimit)
+	if err != nil {
+		reason := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Str("keyword", keyword).Msg("搜索曲目失败")
+		return MusicSearchResult{Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	out := make([]MusicTrack, 0, len(tracks))
+	for _, tr := range tracks {
+		if tr == nil {
+			continue
+		}
+		out = append(out, MusicTrack{
+			ID:       tr.ID,
+			Title:    tr.Title,
+			Artist:   tr.Artist,
+			Album:    tr.Album,
+			CoverURL: tr.CoverURL,
+			Duration: tr.Duration,
+		})
+	}
+	if len(out) == 0 {
+		return MusicSearchResult{Reason: musicReasonEmpty, Message: musicMessageFromReason(musicReasonEmpty)}
+	}
+	return MusicSearchResult{
+		Tracks:  out,
+		Reason:  musicReasonOK,
+		Message: fmt.Sprintf("找到 %d 首曲目", len(out)),
+	}
+}
+
+// MusicPlay 解析曲目播放地址。真实音频流由本地转发端点提供，
+// 本方法只做前置校验并把结果交给前端拼装代理地址。
+func (a *App) MusicPlay(trackID string) MusicPlayback {
+	if strings.TrimSpace(trackID) == "" {
+		return MusicPlayback{Reason: musicReasonTrackUnavailable, Message: "未选择曲目，请重试"}
+	}
+	if a.musicCatalog == nil {
+		return MusicPlayback{Reason: musicReasonUnavailable, Message: musicMessageFromReason(musicReasonUnavailable)}
+	}
+	credential, reason := a.loadMusicCredentialForBinding()
+	if reason != "" {
+		return MusicPlayback{Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
+	defer cancel()
+	playURL, err := a.musicCatalog.GetPlayURL(ctx, credential, trackID)
+	if err != nil {
+		reason := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Str("track_id", trackID).Msg("解析播放地址失败")
+		return MusicPlayback{Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	duration := 0
+	if playURL != nil {
+		duration = playURL.Duration
+	}
+	return MusicPlayback{
+		TrackID:  trackID,
+		Duration: duration,
+		Reason:   musicReasonOK,
+		Message:  "已获取播放地址",
+	}
+}
+
+// MusicAudioProxyBase 返回本地音频转发基址（形如 http://127.0.0.1:PORT）。
+// 未启动时返回空串，前端据此降级提示，不会白屏。
+func (a *App) MusicAudioProxyBase() string {
+	if a == nil || a.musicStreamProxy == nil {
+		return ""
+	}
+	return a.musicStreamProxy.BaseURL()
 }
