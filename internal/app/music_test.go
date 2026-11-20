@@ -23,6 +23,11 @@ type fakeCatalog struct {
 	searchErr    error
 	playURL      *music.PlayURL
 	playErr      error
+	// ticket 03：歌单浏览与批量播放（只新增字段，不改动 ticket 01/02 的替身行为）
+	playlists         map[string][]*music.Playlist
+	playlistErr       error
+	playlistDetail    *music.PlaylistDetail
+	playlistDetailErr error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -51,6 +56,16 @@ func (f *fakeCatalog) SearchTracks(ctx context.Context, credential *music.Creden
 
 func (f *fakeCatalog) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {
 	return f.playURL, f.playErr
+}
+
+// ticket 03：歌单列表按归属返回替身数据，不依赖真实网络。
+func (f *fakeCatalog) ListPlaylists(ctx context.Context, credential *music.Credential, kind string) ([]*music.Playlist, error) {
+	return f.playlists[kind], f.playlistErr
+}
+
+// ticket 03：歌单详情返回替身数据，不依赖真实网络。
+func (f *fakeCatalog) GetPlaylistDetail(ctx context.Context, credential *music.Credential, playlistID string) (*music.PlaylistDetail, error) {
+	return f.playlistDetail, f.playlistDetailErr
 }
 
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {

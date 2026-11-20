@@ -293,3 +293,149 @@ func tokenFromCookie(cookie string) string {
 	}
 	return ""
 }
+
+// ListPlaylists 读取账号下指定归属的歌单列表（ticket 03）。
+// 第三方协议结构只在本适配器内使用，向上只返回 music.Playlist。
+func (a *Adapter) ListPlaylists(ctx context.Context, credential *music.Credential, kind string) ([]*music.Playlist, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	resp, err := a.weapi.Playlist(ctx, &weapi.PlaylistReq{Uid: credential.UserID, Limit: "1000"})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取歌单列表失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务歌单列表返回异常", music.ErrCatalogUnavailable)
+	}
+	out := make([]*music.Playlist, 0, len(resp.Playlist))
+	for _, p := range resp.Playlist {
+		if p.Id == 0 {
+			continue
+		}
+		// 曲库协议里「收藏的歌单」带 subscribed 标记；创建的歌单（含「我喜欢的音乐」）不带。
+		ownership := music.PlaylistKindCreated
+		if p.Subscribed {
+			ownership = music.PlaylistKindCollected
+		}
+		if kind != ownership {
+			continue
+		}
+		out = append(out, &music.Playlist{
+			ID:         strconv.FormatInt(p.Id, 10),
+			Name:       p.Name,
+			CoverURL:   p.CoverImgUrl,
+			TrackCount: int(p.TrackCount),
+			Ownership:  ownership,
+		})
+	}
+	return out, nil
+}
+
+// GetPlaylistDetail 读取歌单详情与完整曲目列表（ticket 03）。
+//
+// 曲库详情接口只随附少量曲目详情，完整顺序由 TrackIds 给出；因此先收集详情接口
+// 已带的曲目，再分批用 SongDetail 补全，最后严格按 TrackIds 顺序输出。
+// 第三方协议结构只在本适配器内使用，向上只返回 music.PlaylistDetail。
+func (a *Adapter) GetPlaylistDetail(ctx context.Context, credential *music.Credential, playlistID string) (*music.PlaylistDetail, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(playlistID)
+	numericID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || numericID <= 0 {
+		return nil, fmt.Errorf("%w：歌单标识无效", music.ErrPlaylistUnavailable)
+	}
+	resp, err := a.weapi.PlaylistDetail(ctx, &weapi.PlaylistDetailReq{Id: id, N: "100000", S: "8"})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取歌单详情失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 || resp.Playlist.Id == 0 {
+		return nil, fmt.Errorf("%w：曲库服务未返回该歌单", music.ErrPlaylistUnavailable)
+	}
+	pl := resp.Playlist
+	ownership := music.PlaylistKindCreated
+	if strconv.FormatInt(pl.UserId, 10) != credential.UserID {
+		ownership = music.PlaylistKindCollected
+	}
+	base := &music.Playlist{
+		ID:         strconv.FormatInt(pl.Id, 10),
+		Name:       pl.Name,
+		CoverURL:   pl.CoverImgUrl,
+		TrackCount: int(pl.TrackCount),
+		Ownership:  ownership,
+	}
+
+	// 详情接口自带的曲目（通常不超过 10 首）先入表，避免只靠批量接口。
+	byID := make(map[int64]*music.Track, len(pl.Tracks))
+	for _, tr := range pl.Tracks {
+		if tr.Id == 0 {
+			continue
+		}
+		byID[tr.Id] = &music.Track{
+			ID:       strconv.FormatInt(tr.Id, 10),
+			Title:    tr.Name,
+			Artist:   joinCatalogArtists(tr.Ar),
+			Album:    tr.Al.Name,
+			CoverURL: tr.Al.PicUrl,
+			Duration: int(tr.Dt),
+		}
+	}
+
+	ids := make([]int64, 0, len(pl.TrackIds))
+	for _, ti := range pl.TrackIds {
+		if ti.Id != 0 {
+			ids = append(ids, ti.Id)
+		}
+	}
+	// 批量补全曲目详情；某一批失败时降级为已有信息，不让整张歌单打不开。
+	const batchSize = 100
+	for start := 0; start < len(ids); start += batchSize {
+		end := start + batchSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		req := &weapi.SongDetailReq{C: make([]weapi.SongDetailReqList, 0, end-start)}
+		for _, id := range ids[start:end] {
+			req.C = append(req.C, weapi.SongDetailReqList{Id: strconv.FormatInt(id, 10)})
+		}
+		songs, songErr := a.weapi.SongDetail(ctx, req)
+		if songErr != nil || songs == nil || songs.Code != 200 {
+			continue
+		}
+		for _, s := range songs.Songs {
+			if s.Id == 0 {
+				continue
+			}
+			byID[s.Id] = &music.Track{
+				ID:       strconv.FormatInt(s.Id, 10),
+				Title:    s.Name,
+				Artist:   joinCatalogArtists(s.Ar),
+				Album:    s.Al.Name,
+				CoverURL: s.Al.PicUrl,
+				Duration: int(s.Dt),
+			}
+		}
+	}
+
+	tracks := make([]*music.Track, 0, len(ids))
+	for _, id := range ids {
+		if tr, ok := byID[id]; ok {
+			tracks = append(tracks, tr)
+			continue
+		}
+		// 补全失败时保留曲目标识：播放器按 ID 解析播放地址仍可工作。
+		tracks = append(tracks, &music.Track{ID: strconv.FormatInt(id, 10)})
+	}
+	return &music.PlaylistDetail{Playlist: base, Tracks: tracks}, nil
+}
+
+// joinCatalogArtists 把曲库歌单/歌曲详情里的歌手列表拼成单个展示名。
+func joinCatalogArtists(artists []types.Artist) string {
+	names := make([]string, 0, len(artists))
+	for _, a := range artists {
+		if name := strings.TrimSpace(a.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " / ")
+}

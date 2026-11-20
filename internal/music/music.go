@@ -58,6 +58,29 @@ type Track struct {
 	Duration int    `json:"duration_ms"` // 时长，毫秒
 }
 
+// 歌单归属：账号下的歌单分「创建的」与「收藏的」两类（见 GLOSSARY.md）。
+const (
+	PlaylistKindCreated   = "created"   // 我创建的
+	PlaylistKindCollected = "collected" // 我收藏的
+)
+
+// Playlist 歌单：曲库服务侧账号下曲目的有序集合，是账号云端数据，
+// 不是工作台里的仓库收藏，也不是本地播放队列（见 GLOSSARY.md）。
+type Playlist struct {
+	ID         string `json:"id"`          // 曲库服务侧歌单标识
+	Name       string `json:"name"`        // 歌单名称
+	CoverURL   string `json:"cover_url"`   // 封面地址
+	TrackCount int    `json:"track_count"` // 曲目数
+	Ownership  string `json:"ownership"`   // created / collected
+}
+
+// PlaylistDetail 歌单详情：歌单元信息与其有序曲目列表。
+// 曲目按歌单云端顺序排列，供「播放全部」一次性填入本地播放队列。
+type PlaylistDetail struct {
+	Playlist *Playlist `json:"playlist"`
+	Tracks   []*Track  `json:"tracks"`
+}
+
 // PlayURL 曲目的临时播放地址。上游地址带时效与防盗链约束，
 // 只存在于适配器与音频转发端点内部，绝不作为 App 绑定返回值下发前端。
 type PlayURL struct {
@@ -85,6 +108,12 @@ type Catalog interface {
 	// GetPlayURL 解析曲目的临时播放地址。
 	// 曲目下架或版权受限返回 ErrTrackUnavailable，接口失败返回 ErrCatalogUnavailable。
 	GetPlayURL(ctx context.Context, credential *Credential, trackID string) (*PlayURL, error)
+	// ListPlaylists 读取账号下指定归属的歌单列表（kind 取 PlaylistKindCreated / PlaylistKindCollected）。
+	// 凭证失效返回 ErrCredentialInvalid，接口失败返回 ErrCatalogUnavailable。
+	ListPlaylists(ctx context.Context, credential *Credential, kind string) ([]*Playlist, error)
+	// GetPlaylistDetail 读取歌单详情与完整曲目列表。
+	// 歌单不存在或无权限返回 ErrPlaylistUnavailable，接口失败返回 ErrCatalogUnavailable。
+	GetPlaylistDetail(ctx context.Context, credential *Credential, playlistID string) (*PlaylistDetail, error)
 }
 
 // 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。
@@ -95,6 +124,8 @@ var (
 	ErrCatalogUnavailable = errors.New("曲库服务暂不可用，请稍后重试")
 	// ErrTrackUnavailable 曲目下架或版权受限，暂时无法播放，可换一首。
 	ErrTrackUnavailable = errors.New("该曲目暂时无法播放，请换一首试试")
+	// ErrPlaylistUnavailable 歌单不存在、已删除或无权限查看。
+	ErrPlaylistUnavailable = errors.New("该歌单暂时无法查看，请回到列表重新选择")
 )
 
 // StatusMessage 把扫码状态码转成面向用户的中文文案（图标由前端补充）。
