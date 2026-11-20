@@ -1,0 +1,86 @@
+// Package music 定义音乐模块的领域结构与曲库服务边界。
+//
+// 本包只承载领域口径（见 GLOSSARY.md）：音乐模块以曲库服务为外部数据源，
+// 通过音乐凭证取得访问用户账号的资格。曲库服务的第三方实现（含其类型）
+// 被隔离在 internal/music 的适配器内，App 层只依赖本包的领域结构与 Catalog
+// 接口，不得把第三方库的类型泄漏到 Wails 绑定边界。
+package music
+
+import (
+	"context"
+	"errors"
+)
+
+// 扫码登录状态码，与曲库服务协议保持一致。
+const (
+	QRStatusExpired        = 800 // 二维码已过期，前端应引导重新生成
+	QRStatusWaitingScan    = 801 // 等待扫码
+	QRStatusWaitingConfirm = 802 // 待确认
+	QRStatusSuccess        = 803 // 扫码成功
+)
+
+// QRCode 是一次扫码登录会话的二维码，供前端展示与轮询。
+type QRCode struct {
+	Key          string // 会话标识，供后续轮询
+	URL          string // 二维码内容（扫码后跳转的地址）
+	ImageDataURL string // 可直接显示的 PNG data URL，免去前端引入二维码库
+	ExpiresIn    int    // 有效期，单位秒
+	Status       int    // 初始状态码，一般为 QRStatusWaitingScan
+}
+
+// QRProgress 是一次扫码轮询的结果。
+type QRProgress struct {
+	Key    string      // 会话标识
+	Status int         // 状态码：800 / 801 / 802 / 803
+	// Credential 仅在 QRStatusSuccess 时非空，由 App 层负责落库，
+	// 绝不作为绑定返回值下发前端。
+	Credential *Credential
+}
+
+// Credential 是音乐凭证：用户扫码登录后在曲库服务侧获得的账号凭据。
+//
+// 它是领域结构，不是第三方库类型。Cookie 等敏感字段只在加密后落入
+// 工作台库 secrets，明文不出现在 settings 表或绑定返回值中。
+type Credential struct {
+	UserID   string `json:"user_id"` // 曲库服务侧账号标识
+	Nickname string `json:"nickname"` // 账号昵称，供登录状态展示
+	Cookie   string `json:"cookie"`   // 访问曲库服务的凭据原文
+}
+
+// Catalog 是曲库服务的可注入边界。
+//
+// App 层持有此接口而非具体实现，使扫码登录、凭证校验等能力可用替身测试，
+// 第三方库升级或替换（见 ADR-0003 的许可证风险）也不影响上层。
+type Catalog interface {
+	// CreateQRCode 发起扫码登录，返回二维码与会话标识。
+	CreateQRCode(ctx context.Context) (*QRCode, error)
+	// QueryQRCode 查询扫码状态；成功时附带音乐凭证。
+	QueryQRCode(ctx context.Context, key string) (*QRProgress, error)
+	// VerifyCredential 校验音乐凭证是否仍然有效。
+	// 失效返回 ErrCredentialInvalid，其余失败返回 ErrCatalogUnavailable 或包装错误。
+	VerifyCredential(ctx context.Context, credential *Credential) error
+}
+
+// 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。
+var (
+	// ErrCredentialInvalid 音乐凭证已失效，需重新扫码登录。
+	ErrCredentialInvalid = errors.New("音乐凭证已失效，请重新扫码登录")
+	// ErrCatalogUnavailable 曲库服务暂不可用，仅影响音乐模块。
+	ErrCatalogUnavailable = errors.New("曲库服务暂不可用，请稍后重试")
+)
+
+// StatusMessage 把扫码状态码转成面向用户的中文文案（图标由前端补充）。
+func StatusMessage(code int) string {
+	switch code {
+	case QRStatusExpired:
+		return "二维码已过期，请重新生成"
+	case QRStatusWaitingScan:
+		return "请使用曲库服务的 App 扫码"
+	case QRStatusWaitingConfirm:
+		return "已扫码，请在 App 上确认登录"
+	case QRStatusSuccess:
+		return "登录成功"
+	default:
+		return "未知状态，请重新生成二维码"
+	}
+}

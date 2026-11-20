@@ -793,6 +793,66 @@ export namespace app {
 	        this.errors = source["errors"];
 	    }
 	}
+	export class MusicCredentialState {
+	    logged_in: boolean;
+	    reason: string;
+	    message: string;
+	    nickname: string;
+	    user_id: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicCredentialState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.logged_in = source["logged_in"];
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	        this.nickname = source["nickname"];
+	        this.user_id = source["user_id"];
+	    }
+	}
+	export class MusicQRProgress {
+	    key: string;
+	    status: number;
+	    message: string;
+	    logged_in: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicQRProgress(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.status = source["status"];
+	        this.message = source["message"];
+	        this.logged_in = source["logged_in"];
+	    }
+	}
+	export class MusicQRSession {
+	    key: string;
+	    qr_url: string;
+	    qr_image: string;
+	    expires_in: number;
+	    status: number;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicQRSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.qr_url = source["qr_url"];
+	        this.qr_image = source["qr_image"];
+	        this.expires_in = source["expires_in"];
+	        this.status = source["status"];
+	        this.message = source["message"];
+	    }
+	}
 	export class ProcessNameStatus {
 	    aiEnabled: boolean;
 	    builtinCount: number;
