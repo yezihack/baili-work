@@ -41,12 +41,15 @@ const props = withDefaults(
     zones?: GaugeZone[]
     /** 指针 / 轴心配色 */
     accent?: string
+    /** 紧凑模式：小卡里放大刻度与读数字号，避免等比缩放后小字读不清 */
+    compact?: boolean
     ariaLabel?: string
   }>(),
   {
     sub: '',
     tickCount: 10,
     segments: 20,
+    compact: false,
     zones: () => [
       { upTo: 35, color: '#4dd0e1' },
       { upTo: 75, color: '#38bdf8' },
@@ -169,7 +172,7 @@ const readingText = computed(() => props.format(shown.value))
         :x="t.x"
         :y="t.y"
         :fill="t.color"
-        font-size="10"
+        :font-size="compact ? 14 : 10"
         font-weight="600"
         text-anchor="middle"
       >
@@ -195,7 +198,7 @@ const readingText = computed(() => props.format(shown.value))
         :x="CX"
         :y="CY + 46"
         :fill="readingColor"
-        font-size="27"
+        :font-size="compact ? 30 : 27"
         font-weight="700"
         text-anchor="middle"
       >
@@ -206,7 +209,7 @@ const readingText = computed(() => props.format(shown.value))
         :x="CX"
         :y="CY + 66"
         fill="var(--c-placeholder)"
-        font-size="11"
+        :font-size="compact ? 12 : 11"
         text-anchor="middle"
       >
         {{ sub }}
