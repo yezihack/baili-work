@@ -123,6 +123,20 @@ export function MusicAudioProxyBase():Promise<string>;
 
 export function MusicClearCredential():Promise<void>;
 
+export function MusicDLNACast(arg1:string,arg2:string):Promise<app.MusicDLNAResult>;
+
+export function MusicDLNAControl(arg1:string):Promise<app.MusicDLNAResult>;
+
+export function MusicDLNADevices():Promise<app.MusicDLNADevicesResult>;
+
+export function MusicDLNADisconnect():Promise<app.MusicDLNAResult>;
+
+export function MusicDLNASeek(arg1:number):Promise<app.MusicDLNAResult>;
+
+export function MusicDLNASetVolume(arg1:number):Promise<app.MusicDLNAResult>;
+
+export function MusicDLNAStatus():Promise<app.MusicDLNAStatus>;
+
 export function MusicLoginState():Promise<app.MusicCredentialState>;
 
 export function MusicLyrics(arg1:string):Promise<app.MusicLyrics>;

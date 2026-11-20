@@ -75,6 +75,13 @@ import {
   MusicPlaylistDetail,
   MusicPlayAll,
   MusicLyrics as GoMusicLyrics,
+  MusicDLNADevices,
+  MusicDLNACast,
+  MusicDLNAControl,
+  MusicDLNASetVolume,
+  MusicDLNASeek,
+  MusicDLNAStatus as GoMusicDLNAStatus,
+  MusicDLNADisconnect,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -91,6 +98,10 @@ import type {
   MusicPlaylistDetailResult,
   MusicPlayAllResult,
   MusicLyrics,
+  MusicDLNADevice,
+  MusicDLNADevicesResult,
+  MusicDLNAResult,
+  MusicDLNAStatus,
 } from '@/types/music'
 
 import type {
@@ -400,6 +411,49 @@ export async function musicPlayAll(playlistID: string): Promise<MusicPlayAllResu
 /** 读取当前曲目的逐字歌词；无歌词或加载失败由 reason/message 给出空状态文案。 */
 export async function musicLyrics(trackID: string): Promise<MusicLyrics> {
   return (await GoMusicLyrics(trackID)) as unknown as MusicLyrics
+}
+
+// ---------------------------------------------------------------------------
+// DLNA 投屏
+// ---------------------------------------------------------------------------
+
+/** 搜索局域网内的 DLNA 渲染设备（小爱音箱等）。 */
+export async function musicDLNADevices(): Promise<MusicDLNADevicesResult> {
+  const raw = await MusicDLNADevices()
+  return {
+    ...(raw as unknown as MusicDLNADevicesResult),
+    devices: (raw?.devices ?? []) as unknown as MusicDLNADevice[],
+  }
+}
+
+/** 把曲目投到指定设备并开始播放。 */
+export async function musicDLNACast(deviceID: string, trackID: string): Promise<MusicDLNAResult> {
+  return (await MusicDLNACast(deviceID, trackID)) as unknown as MusicDLNAResult
+}
+
+/** 遥控音箱：播放 / 暂停 / 停止。 */
+export async function musicDLNAControl(action: 'play' | 'pause' | 'stop'): Promise<MusicDLNAResult> {
+  return (await MusicDLNAControl(action)) as unknown as MusicDLNAResult
+}
+
+/** 设置音箱音量（0-100）。 */
+export async function musicDLNASetVolume(volume: number): Promise<MusicDLNAResult> {
+  return (await MusicDLNASetVolume(volume)) as unknown as MusicDLNAResult
+}
+
+/** 跳转播放进度（秒）。 */
+export async function musicDLNASeek(seconds: number): Promise<MusicDLNAResult> {
+  return (await MusicDLNASeek(seconds)) as unknown as MusicDLNAResult
+}
+
+/** 读取当前投屏会话状态。 */
+export async function musicDLNAStatus(): Promise<MusicDLNAStatus> {
+  return (await GoMusicDLNAStatus()) as unknown as MusicDLNAStatus
+}
+
+/** 结束投屏。 */
+export async function musicDLNADisconnect(): Promise<MusicDLNAResult> {
+  return (await MusicDLNADisconnect()) as unknown as MusicDLNAResult
 }
 
 /**

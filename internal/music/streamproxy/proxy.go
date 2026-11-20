@@ -1,8 +1,9 @@
 // Package streamproxy 提供进程内的本地音频转发端点。
 //
 // 曲库服务返回的播放地址带防盗链约束（要求特定 Referer）且有时效，直接交给
-// 前端 <audio> 会被 CDN 拒绝。本包在 127.0.0.1 的随机端口上监听，由 Go 侧
-// 带 Referer 向上游取流再转发给前端；上游地址始终不越过 Wails 绑定边界。
+// 前端 <audio> 会被 CDN 拒绝。本包在随机端口上监听所有网卡：前端仍用
+// 127.0.0.1 访问，DLNA 音箱则用局域网地址访问同一端点，由 Go 侧带 Referer
+// 向上游取流再转发；上游地址始终不越过 Wails 绑定边界。
 // 端点随应用启动创建、随退出关闭，不引入 Node 运行时，也无需用户部署服务。
 package streamproxy
 
@@ -13,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,23 +40,29 @@ type Proxy struct {
 	server   *http.Server
 	listener net.Listener
 	baseURL  string
+	port     int
 }
 
-// New 创建并启动转发端点，监听 127.0.0.1 的随机端口。
+// New 创建并启动转发端点，监听所有网卡的随机端口。
+// 前端用 127.0.0.1 访问（见 BaseURL），DLNA 设备用局域网地址访问（见 LANBaseURL）。
 func New(catalog music.Catalog, load CredentialLoader, log zerolog.Logger) (*Proxy, error) {
 	if catalog == nil {
 		return nil, errors.New("曲库服务未就绪，无法启动音频转发")
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	// 监听所有网卡而非仅 127.0.0.1：DLNA 音箱需要主动拉取音频流，
+	// 只监听回环地址时设备拿到的地址永远不可达。
+	listener, err := net.Listen("tcp", ":0")
 	if err != nil {
 		return nil, fmt.Errorf("监听本地音频转发端口失败：%w", err)
 	}
+	port := listener.Addr().(*net.TCPAddr).Port
 	p := &Proxy{
 		catalog:  catalog,
 		load:     load,
 		log:      log,
 		listener: listener,
-		baseURL:  "http://" + listener.Addr().String(),
+		baseURL:  "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+		port:     port,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/stream/", p.handleStream)
@@ -76,6 +84,76 @@ func (p *Proxy) BaseURL() string {
 		return ""
 	}
 	return p.baseURL
+}
+
+// LANBaseURL 返回 DLNA 设备可访问的转发基址。
+//
+// remoteHost 传入已发现设备的 IP：用 UDP connect 让操作系统按路由表选出
+// 真正通往该设备的本机网卡地址，避免多网卡（Wi-Fi / 网线 / 虚拟交换机）
+// 环境下拿到错误 IP。没有可用局域网地址时返回空串，调用方据此降级提示。
+func (p *Proxy) LANBaseURL(remoteHost string) string {
+	if p == nil || p.port == 0 {
+		return ""
+	}
+	ip := localIPFor(remoteHost)
+	if ip == "" {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(ip, strconv.Itoa(p.port))
+}
+
+// localIPFor 选出访问 remoteHost 时本机使用的 IPv4 地址。
+func localIPFor(remoteHost string) string {
+	if strings.TrimSpace(remoteHost) != "" {
+		conn, err := net.Dial("udp4", net.JoinHostPort(remoteHost, "1900"))
+		if err == nil {
+			defer conn.Close()
+			if addr, ok := conn.LocalAddr().(*net.UDPAddr); ok && addr.IP.To4() != nil {
+				return addr.IP.To4().String()
+			}
+		}
+	}
+	// 没有目标主机时退化为枚举网卡，优先取常见私网地址。
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	var fallback string
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP.To4() == nil {
+				continue
+			}
+			ip := ipNet.IP.To4().String()
+			if strings.HasPrefix(ip, "192.168.") || strings.HasPrefix(ip, "10.") || isPrivate172(ip) {
+				return ip
+			}
+			if fallback == "" {
+				fallback = ip
+			}
+		}
+	}
+	return fallback
+}
+
+func isPrivate172(ip string) bool {
+	if !strings.HasPrefix(ip, "172.") {
+		return false
+	}
+	parts := strings.Split(ip, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	second, err := strconv.Atoi(parts[1])
+	return err == nil && second >= 16 && second <= 31
 }
 
 // Close 平滑关闭转发端点；未启动或已关闭时为空操作。

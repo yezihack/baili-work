@@ -27,6 +27,7 @@ import (
 	"workbench/internal/gpu"
 	"workbench/internal/investledger"
 	"workbench/internal/music"
+	"workbench/internal/music/dlna"
 	"workbench/internal/music/streamproxy"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -73,6 +74,9 @@ type App struct {
 	// musicStreamProxy 进程内音频转发端点：前端 <audio> 指向它，由 Go 带
 	// Referer 转发上游音频流；随应用退出关闭。为 nil 时播放不可用但其余模块照常。
 	musicStreamProxy *streamproxy.Proxy
+	// musicDLNA 投屏控制器：发现局域网 DLNA 渲染设备（小爱音箱等），
+	// 把 musicStreamProxy 的局域网地址推给设备并遥控播放。
+	musicDLNA *dlna.Renderer
 
 	// autoRefreshTimer 是「启动后延迟一次」的自动采集定时器；nil 表示未启用或已触发。
 	// 每次保存设置会 Stop 旧定时器并按新间隔重新安排；触发后不再重复。
@@ -146,6 +150,7 @@ func New(
 		fav:          favSvc,
 		ledger:       ledgerSvc,
 		musicCatalog: catalog,
+		musicDLNA:    dlna.NewRenderer(log),
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
 	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)

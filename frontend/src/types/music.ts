@@ -182,3 +182,58 @@ export interface MusicLyrics {
   reason: string
   message: string
 }
+
+// ---------------------------------------------------------------------------
+// DLNA 投屏（小爱音箱等 MediaRenderer）
+//
+// 工作台作为 UPnP 控制点：音箱主动拉取本地转发端点的音频流。这里只承载
+// 设备视图与遥控结果，真正的播放地址与凭证永远不会下发到前端。
+// ---------------------------------------------------------------------------
+
+/** 局域网内发现的 DLNA 渲染设备。 */
+export interface MusicDLNADevice {
+  id: string
+  name: string
+  host: string
+}
+
+/** 设备搜索结果。reason: ok / empty / unavailable。 */
+export interface MusicDLNADevicesResult {
+  devices: MusicDLNADevice[]
+  reason: string
+  message: string
+}
+
+/**
+ * 投屏控制结果。
+ * reason: ok / empty / no_devices / not_casting / device_not_found /
+ * logged_out / credential_invalid / track_unavailable / unavailable。
+ */
+export interface MusicDLNAResult {
+  ok: boolean
+  reason: string
+  message: string
+  device_id: string
+  device_name: string
+  track_id: string
+  /** 音箱当前音量，0-100 */
+  volume: number
+  /** PLAYING / PAUSED / STOPPED 等设备上报状态 */
+  transport_state: string
+  /** 设备上报的播放位置，单位秒 */
+  position_sec: number
+}
+
+/** 当前投屏会话状态，供播放器条同步进度与音量。 */
+export interface MusicDLNAStatus {
+  active: boolean
+  device_id: string
+  device_name: string
+  track_id: string
+  volume: number
+  transport_state: string
+  position_sec: number
+}
+
+/** 投屏遥控动作。 */
+export type MusicDLNAControlAction = 'play' | 'pause' | 'stop'

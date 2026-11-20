@@ -222,6 +222,34 @@ export function MusicClearCredential() {
   return window['go']['app']['App']['MusicClearCredential']();
 }
 
+export function MusicDLNACast(arg1, arg2) {
+  return window['go']['app']['App']['MusicDLNACast'](arg1, arg2);
+}
+
+export function MusicDLNAControl(arg1) {
+  return window['go']['app']['App']['MusicDLNAControl'](arg1);
+}
+
+export function MusicDLNADevices() {
+  return window['go']['app']['App']['MusicDLNADevices']();
+}
+
+export function MusicDLNADisconnect() {
+  return window['go']['app']['App']['MusicDLNADisconnect']();
+}
+
+export function MusicDLNASeek(arg1) {
+  return window['go']['app']['App']['MusicDLNASeek'](arg1);
+}
+
+export function MusicDLNASetVolume(arg1) {
+  return window['go']['app']['App']['MusicDLNASetVolume'](arg1);
+}
+
+export function MusicDLNAStatus() {
+  return window['go']['app']['App']['MusicDLNAStatus']();
+}
+
 export function MusicLoginState() {
   return window['go']['app']['App']['MusicLoginState']();
 }

@@ -1,8 +1,23 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
-import { musicAudioProxyBase, musicPlay } from '@/api/backend'
-import { MUSIC_REASON, type MusicTrack } from '@/types/music'
+import {
+  musicAudioProxyBase,
+  musicPlay,
+  musicDLNADevices,
+  musicDLNACast,
+  musicDLNAControl,
+  musicDLNASetVolume,
+  musicDLNASeek,
+  musicDLNAStatus,
+  musicDLNADisconnect,
+} from '@/api/backend'
+import {
+  MUSIC_REASON,
+  type MusicTrack,
+  type MusicDLNADevice,
+  type MusicDLNAResult,
+} from '@/types/music'
 
 /**
  * 播放器状态由前端单一持有，挂载在全局外壳中，切换选项卡不销毁、不中断。
@@ -33,6 +48,17 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   /** 由全局播放器条挂载的真实 <audio> 元素 */
   const audioEl = shallowRef<HTMLAudioElement | null>(null)
 
+  // DLNA 投屏：音箱主动拉取本地转发端点，工作台只做遥控。
+  const dlnaCasting = ref(false)
+  const dlnaDevices = ref<MusicDLNADevice[]>([])
+  const dlnaDeviceID = ref('')
+  const dlnaDeviceName = ref('')
+  const dlnaVolume = ref(50)
+  const dlnaScanning = ref(false)
+  const dlnaMessage = ref('')
+  /** 音量拖动做防抖，避免每个 input 事件都发一次 SOAP */
+  let dlnaVolumeTimer: ReturnType<typeof setTimeout> | null = null
+
   const hasTrack = computed(() => currentTrack.value !== null)
   const coverURL = computed(() => currentTrack.value?.cover_url || '')
   const currentIndex = computed(() => {
@@ -49,6 +75,29 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     () => currentIndex.value >= 0 && currentIndex.value < sessionTracks.value.length - 1,
   )
 
+  /** 把 Go 侧的投屏结果同步到界面状态；失败时返回 false 由调用方决定降级动作。 */
+  function applyDLNA(result: MusicDLNAResult): boolean {
+    if (!result || !result.ok) {
+      dlnaMessage.value = result?.message || '投屏操作失败，请重试'
+      return false
+    }
+    dlnaMessage.value = ''
+    dlnaCasting.value = true
+    if (result.device_id) dlnaDeviceID.value = result.device_id
+    if (result.device_name) dlnaDeviceName.value = result.device_name
+    if (typeof result.volume === 'number' && result.volume >= 0) {
+      dlnaVolume.value = result.volume
+      volume.value = Math.min(1, Math.max(0, result.volume / 100))
+    }
+    if (result.transport_state) {
+      isPlaying.value = result.transport_state === 'PLAYING'
+    }
+    if (typeof result.position_sec === 'number') {
+      currentTime.value = result.position_sec
+    }
+    return true
+  }
+
   function attachAudio(el: HTMLAudioElement | null): void {
     audioEl.value = el
     if (el) el.volume = volume.value
@@ -60,12 +109,28 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
 
   function setVolume(value: number): void {
     volume.value = Math.min(1, Math.max(0, value))
+    if (dlnaCasting.value) {
+      // 投屏时音量属于音箱，拖动只更新本地显示并防抖下发。
+      dlnaVolume.value = Math.round(volume.value * 100)
+      if (dlnaVolumeTimer) clearTimeout(dlnaVolumeTimer)
+      dlnaVolumeTimer = setTimeout(() => {
+        dlnaVolumeTimer = null
+        void musicDLNASetVolume(dlnaVolume.value).then(applyDLNA)
+      }, 250)
+      return
+    }
     if (audioEl.value) audioEl.value.volume = volume.value
   }
 
   function seek(seconds: number): void {
     const target = Math.min(Math.max(0, seconds), duration.value || 0)
     currentTime.value = target
+    if (dlnaCasting.value) {
+      void musicDLNASeek(Math.round(target)).then((res) => {
+        if (applyDLNA(res)) currentTime.value = target
+      })
+      return
+    }
     if (audioEl.value && Number.isFinite(audioEl.value.duration)) {
       audioEl.value.currentTime = target
     }
@@ -100,6 +165,19 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       duration.value = (result.duration_ms || track.duration_ms || 0) / 1000
       currentTime.value = 0
 
+      // 投屏中切歌/点队列：只把新曲目推给音箱，不恢复本地播放。
+      if (dlnaCasting.value && dlnaDeviceID.value) {
+        const cast = await musicDLNACast(dlnaDeviceID.value, track.id)
+        if (applyDLNA(cast)) {
+          audioEl.value?.pause()
+          return
+        }
+        // 推送失败则退出投屏状态，让本次操作回落到本地播放。
+        dlnaCasting.value = false
+        dlnaDeviceID.value = ''
+        dlnaDeviceName.value = ''
+      }
+
       const el = audioEl.value
       if (!el) {
         reason.value = MUSIC_REASON.UNAVAILABLE
@@ -125,6 +203,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   }
 
   async function togglePlay(): Promise<void> {
+    if (dlnaCasting.value) {
+      const action = isPlaying.value ? 'pause' : 'play'
+      void musicDLNAControl(action).then(applyDLNA)
+      return
+    }
     const el = audioEl.value
     if (!el || !currentTrack.value) return
     if (el.paused) {
@@ -205,6 +288,105 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     queue.value = []
   }
 
+  // ---------------------------------------------------------------------------
+  // DLNA 投屏
+  // ---------------------------------------------------------------------------
+
+  /** 搜索局域网 DLNA 渲染设备（小爱音箱需在 App 内开启「DLNA 音乐播放」）。 */
+  async function scanDLNADevices(): Promise<void> {
+    dlnaScanning.value = true
+    dlnaMessage.value = ''
+    try {
+      const res = await musicDLNADevices()
+      dlnaDevices.value = res.devices || []
+      if (res.reason !== MUSIC_REASON.OK) {
+        dlnaMessage.value = res.message || '搜索设备失败'
+      } else if (!dlnaDevices.value.length) {
+        dlnaMessage.value = res.message || '没有搜到设备，请确认音箱已开启 DLNA 音乐播放'
+      }
+      if (dlnaDevices.value.length && !dlnaDevices.value.some((d) => d.id === dlnaDeviceID.value)) {
+        dlnaDeviceID.value = dlnaDevices.value[0].id
+      }
+    } catch (err) {
+      dlnaMessage.value = err instanceof Error ? err.message : '搜索设备失败'
+    } finally {
+      dlnaScanning.value = false
+    }
+  }
+
+  /** 投屏当前曲目；成功后本地音频自动暂停，进度与歌词由音箱状态驱动。 */
+  async function startCast(deviceID: string): Promise<void> {
+    const track = currentTrack.value
+    if (!track) {
+      dlnaMessage.value = '请先选择一首曲目'
+      return
+    }
+    dlnaScanning.value = true
+    dlnaMessage.value = ''
+    try {
+      // 与本地播放共用播放地址前置校验，凭证失效时给出统一提示。
+      const prepared = await musicPlay(track.id)
+      if (prepared.reason !== MUSIC_REASON.OK) {
+        dlnaMessage.value = prepared.message || '投屏失败，请重试'
+        return
+      }
+      duration.value = (prepared.duration_ms || track.duration_ms || 0) / 1000
+      const result = await musicDLNACast(deviceID, track.id)
+      if (applyDLNA(result)) audioEl.value?.pause()
+    } catch (err) {
+      dlnaMessage.value = err instanceof Error ? err.message : '投屏失败，请重试'
+    } finally {
+      dlnaScanning.value = false
+    }
+  }
+
+  /** 结束投屏并恢复本地播放。 */
+  async function stopCast(): Promise<void> {
+    if (dlnaVolumeTimer) {
+      clearTimeout(dlnaVolumeTimer)
+      dlnaVolumeTimer = null
+    }
+    try {
+      const result = await musicDLNADisconnect()
+      dlnaMessage.value = result.ok ? '' : result.message || '结束投屏失败'
+    } catch (err) {
+      dlnaMessage.value = err instanceof Error ? err.message : '结束投屏失败'
+    }
+    dlnaCasting.value = false
+    dlnaDeviceID.value = ''
+    dlnaDeviceName.value = ''
+    const el = audioEl.value
+    if (el && currentTrack.value) {
+      try {
+        await el.play()
+      } catch {
+        // 自动播放被浏览器拒绝时保持暂停，用户点播放键即可继续。
+      }
+    }
+  }
+
+  /** 播放器条定时调用：同步音箱上报的进度、播放状态与音量。 */
+  async function syncDLNAStatus(): Promise<void> {
+    if (!dlnaCasting.value) return
+    try {
+      const st = await musicDLNAStatus()
+      if (!st.active) {
+        dlnaCasting.value = false
+        dlnaDeviceID.value = ''
+        dlnaDeviceName.value = ''
+        return
+      }
+      if (typeof st.position_sec === 'number') currentTime.value = st.position_sec
+      if (st.transport_state) isPlaying.value = st.transport_state === 'PLAYING'
+      if (typeof st.volume === 'number') {
+        dlnaVolume.value = st.volume
+        volume.value = Math.min(1, Math.max(0, st.volume / 100))
+      }
+    } catch {
+      // 状态同步失败不影响正在进行的投屏。
+    }
+  }
+
   return {
     currentTrack,
     isPlaying,
@@ -238,5 +420,17 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     reorderQueue,
     playQueueIndex,
     clearQueue,
+    // DLNA 投屏
+    dlnaCasting,
+    dlnaDevices,
+    dlnaDeviceID,
+    dlnaDeviceName,
+    dlnaVolume,
+    dlnaScanning,
+    dlnaMessage,
+    scanDLNADevices,
+    startCast,
+    stopCast,
+    syncDLNAStatus,
   }
 })
