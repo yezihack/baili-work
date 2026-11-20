@@ -95,17 +95,29 @@ async function onCast(): Promise<void> {
   if (player.dlnaCasting) castOpen.value = false
 }
 
+/** 应用退出 / 页面隐藏时把最新进度立即落盘，减少重启后的进度回退。 */
+function flushOnExit(): void {
+  player.flushPlayback()
+}
+
 onMounted(() => {
   player.attachAudio(audioRef.value)
+  // 音频元素就绪后恢复上次的队列、曲目与进度；失败时保留队列让用户点播放重试。
+  void player.restorePlayback()
   // 加载本地红心状态，供播放器条与各页面的红心按钮共用。
   void player.loadLikedState()
   // 投屏期间定时同步音箱上报的进度；未投屏时 store 内部直接返回，无网络开销。
   dlnaTimer = setInterval(() => {
     void player.syncDLNAStatus()
   }, 4000)
+  window.addEventListener('pagehide', flushOnExit)
+  window.addEventListener('beforeunload', flushOnExit)
 })
 
 onBeforeUnmount(() => {
+  flushOnExit()
+  window.removeEventListener('pagehide', flushOnExit)
+  window.removeEventListener('beforeunload', flushOnExit)
   player.detachAudio()
   if (dlnaTimer) clearInterval(dlnaTimer)
   applyAccent(FALLBACK_ACCENT)

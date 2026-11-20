@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 播放队列面板：查看本地会话队列、拖拽排序、点击任一曲目切换播放。
+ * 播放队列面板：查看本地队列、拖拽排序、点击任一曲目切换播放。
  *
- * 队列是本地会话状态（见 GLOSSARY.md）：这里的拖拽只调用 store 的
- * reorderQueue，不触碰账号云端歌单。当前曲目用竖条 + 图标 + 文案标识，
- * 不只靠颜色表达。
+ * 队列是本地状态并在本地落盘（见 GLOSSARY.md），重启后仍在：这里的拖拽
+ * 只调用 store 的 reorderQueue，不触碰账号云端歌单。当前曲目用竖条 + 图标
+ * + 文案标识，不只靠颜色表达。
  */
 import { computed, ref } from 'vue'
 import { Delete, Headset, Rank, VideoPlay } from '@element-plus/icons-vue'

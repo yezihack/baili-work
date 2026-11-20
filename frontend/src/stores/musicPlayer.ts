@@ -30,13 +30,74 @@ import {
  * ticket 02 提供「点击曲目即播放」与最小会话历史（支撑上一首 / 下一首）；
  * ticket 03 在此基础上扩展本地播放队列（填充 / 拖拽排序 / 当前曲目标识）。
  *
- * 播放队列是本地会话状态（见 GLOSSARY.md）：填充与排序只改这里的内存数组，
- * 不调用任何曲库写接口，因此不会影响账号云端的歌单。
+ * 播放队列是本地状态（见 GLOSSARY.md）：填充与排序只改这里的内存数组，
+ * 不调用任何曲库写接口，因此不会影响账号云端的歌单。队列与当前播放进度会
+ * 在本地落盘，应用重启后恢复；音乐凭证与投屏会话不随快照持久化。
  */
 export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   // 本地记忆的偏好设置（播放模式与音量）：读写失败一律静默降级，不影响播放。
   const STORAGE_PLAY_MODE = 'bailiwork.music.play-mode'
   const STORAGE_VOLUME = 'bailiwork.music.volume'
+  /** 播放快照：重启后恢复队列、当前曲目、进度与播放状态（纯本地，不随凭证同步）。 */
+  const STORAGE_PLAYBACK = 'bailiwork.music.playback'
+
+  interface PlaybackSnapshot {
+    queue: MusicTrack[]
+    sessionTracks: MusicTrack[]
+    currentTrack: MusicTrack | null
+    currentTime: number
+    duration: number
+    isPlaying: boolean
+    shuffleHistory: string[]
+  }
+
+  /** 反序列化时对字段做归一，避免旧快照或手工篡改的本地数据污染 store。 */
+  function normalizeTrack(value: unknown): MusicTrack | null {
+    if (!value || typeof value !== 'object') return null
+    const t = value as Partial<MusicTrack>
+    if (typeof t.id !== 'string' || !t.id) return null
+    return {
+      id: t.id,
+      title: typeof t.title === 'string' ? t.title : '',
+      artist: typeof t.artist === 'string' ? t.artist : '',
+      album: typeof t.album === 'string' ? t.album : '',
+      cover_url: typeof t.cover_url === 'string' ? t.cover_url : '',
+      duration_ms:
+        typeof t.duration_ms === 'number' && Number.isFinite(t.duration_ms) ? t.duration_ms : 0,
+    }
+  }
+
+  function loadPlayback(): PlaybackSnapshot | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_PLAYBACK)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as Partial<PlaybackSnapshot>
+      const tracks = (value: unknown): MusicTrack[] =>
+        Array.isArray(value)
+          ? value
+              .map(normalizeTrack)
+              .filter((t): t is MusicTrack => t !== null)
+          : []
+      const nonNegative = (value: unknown): number =>
+        typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+      return {
+        queue: tracks(parsed.queue),
+        // 旧快照可能没有 sessionTracks，用队列兜底保证上一首/下一首可用。
+        sessionTracks: tracks(parsed.sessionTracks ?? parsed.queue),
+        currentTrack: normalizeTrack(parsed.currentTrack),
+        currentTime: nonNegative(parsed.currentTime),
+        duration: nonNegative(parsed.duration),
+        isPlaying: parsed.isPlaying === true,
+        shuffleHistory: Array.isArray(parsed.shuffleHistory)
+          ? parsed.shuffleHistory.filter((s): s is string => typeof s === 'string')
+          : [],
+      }
+    } catch {
+      return null
+    }
+  }
+
+  const restored = loadPlayback()
 
   function loadPlayMode(): PlayMode {
     try {
@@ -61,27 +122,29 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     return 0.8
   }
 
-  const currentTrack = ref<MusicTrack | null>(null)
+  const currentTrack = ref<MusicTrack | null>(restored?.currentTrack ?? null)
+  /** 启动时是否自动续播；真正的 isPlaying 由 <audio> 的 play/pause 事件驱动。 */
+  const shouldResumeOnStart = restored?.isPlaying === true
   const isPlaying = ref(false)
   /** 当前播放位置，单位秒 */
-  const currentTime = ref(0)
+  const currentTime = ref(restored?.currentTime ?? 0)
   /** 曲目总时长，单位秒 */
-  const duration = ref(0)
+  const duration = ref(restored?.duration ?? 0)
   /** 音量：从本地存储恢复上次设置 */
   const volume = ref(loadVolume())
   /** 播放模式（顺序 / 随机 / 单曲循环），从本地存储恢复，决定播完后的推进方式 */
   const playMode = ref<PlayMode>(loadPlayMode())
   /** 随机模式下已听曲目的历史栈，用于「上一首」回到真正听过的位置 */
-  const shuffleHistory = ref<string[]>([])
+  const shuffleHistory = ref<string[]>(restored?.shuffleHistory ?? [])
   const proxyBase = ref('')
   const loading = ref(false)
   /** 最近一次失败的原因码与可理解文案（由 Go 绑定边界给出） */
   const reason = ref('')
   const message = ref('')
-  /** 本会话已点播曲目，仅用于上一首 / 下一首定位，不等同于播放队列 */
-  const sessionTracks = ref<MusicTrack[]>([])
-  /** ticket 03：播放队列（本地会话状态），顺序由用户拖拽决定，不影响云端歌单 */
-  const queue = ref<MusicTrack[]>([])
+  /** 已点播曲目，仅用于上一首 / 下一首定位，不等同于播放队列；随快照恢复 */
+  const sessionTracks = ref<MusicTrack[]>(restored?.sessionTracks ?? restored?.queue ?? [])
+  /** 播放队列（本地状态，重启后恢复），顺序由用户拖拽决定，不影响云端歌单 */
+  const queue = ref<MusicTrack[]>(restored?.queue ?? [])
   /** 由全局播放器条挂载的真实 <audio> 元素 */
   const audioEl = shallowRef<HTMLAudioElement | null>(null)
 
@@ -174,6 +237,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   function seek(seconds: number): void {
     const target = Math.min(Math.max(0, seconds), duration.value || 0)
     currentTime.value = target
+    // 手动拖动进度是明确的用户意图，立即落盘而不是等节流窗口。
+    persistPlayback()
     if (dlnaCasting.value) {
       void musicDLNASeek(Math.round(target)).then((res) => {
         if (applyDLNA(res)) currentTime.value = target
@@ -185,12 +250,44 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
   }
 
+  /** play() 的可选参数：恢复播放时指定起始进度，或只就绪不自动播放。 */
+  interface PlayOptions {
+    startTime?: number
+    autoPlay?: boolean
+  }
+
+  /** 元数据就绪后再定位，否则 <audio> 会忽略 currentTime 赋值；超时则放弃以免卡住。 */
+  async function seekAfterMetadata(el: HTMLAudioElement, seconds: number): Promise<void> {
+    if (el.readyState < 1) {
+      await new Promise<void>((resolve) => {
+        let settled = false
+        const done = () => {
+          if (settled) return
+          settled = true
+          el.removeEventListener('loadedmetadata', done)
+          resolve()
+        }
+        el.addEventListener('loadedmetadata', done)
+        setTimeout(done, 2500)
+      })
+    }
+    const total = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration.value
+    // 留一点余量，避免恰好定位到结尾触发 ended。
+    const target = total > 0 ? Math.min(seconds, Math.max(0, total - 0.25)) : seconds
+    try {
+      el.currentTime = target
+    } catch {
+      // 个别内核在元数据未就绪时会拒绝 seek，保留 store 里的进度即可。
+    }
+    currentTime.value = target
+  }
+
   /**
    * 点击曲目即播放：先解析播放地址，再把 <audio> 指向本地转发端点。
    * @returns 是否成功开始播放（或已就绪等待用户点播放键）；失败时已写入 reason/message。
    *          自动推进流程据此跳过不可播放的曲目，避免弹一次错误就卡住。
    */
-  async function play(track: MusicTrack): Promise<boolean> {
+  async function play(track: MusicTrack, options: PlayOptions = {}): Promise<boolean> {
     loading.value = true
     reason.value = ''
     message.value = ''
@@ -216,7 +313,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       }
       currentTrack.value = track
       duration.value = (result.duration_ms || track.duration_ms || 0) / 1000
-      currentTime.value = 0
+      const startAt = Math.max(0, options.startTime ?? 0)
+      currentTime.value = startAt
 
       // 投屏中切歌/点队列：只把新曲目推给音箱，不恢复本地播放。
       if (dlnaCasting.value && dlnaDeviceID.value) {
@@ -239,6 +337,12 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       }
       el.src = `${base}/stream/${encodeURIComponent(track.id)}`
       el.load()
+      // 恢复上次进度：必须等元数据就绪后再 seek，否则赋值无效。
+      if (startAt > 0) await seekAfterMetadata(el, startAt)
+      if (options.autoPlay === false) {
+        isPlaying.value = false
+        return true
+      }
       try {
         await el.play()
         isPlaying.value = true
@@ -370,6 +474,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
 
   function onTimeUpdate(seconds: number): void {
     currentTime.value = seconds
+    schedulePersist()
   }
 
   function onLoadedMetadata(seconds: number): void {
@@ -421,7 +526,74 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   })
 
   // ---------------------------------------------------------------------------
-  // ticket 03：播放队列（本地会话状态）
+  // 播放快照：队列 / 当前曲目 / 进度重启后恢复，纯本地不随凭证同步
+  // ---------------------------------------------------------------------------
+
+  let persistTimer: ReturnType<typeof setTimeout> | null = null
+
+  function persistPlayback(): void {
+    if (persistTimer) {
+      clearTimeout(persistTimer)
+      persistTimer = null
+    }
+    try {
+      const snapshot: PlaybackSnapshot = {
+        queue: queue.value,
+        sessionTracks: sessionTracks.value,
+        currentTrack: currentTrack.value,
+        currentTime: currentTime.value,
+        duration: duration.value,
+        isPlaying: isPlaying.value,
+        shuffleHistory: shuffleHistory.value,
+      }
+      localStorage.setItem(STORAGE_PLAYBACK, JSON.stringify(snapshot))
+    } catch {
+      // 隐私模式 / 配额耗尽时静默降级，播放本身不受影响。
+    }
+  }
+
+  /** timeupdate 每几百毫秒触发一次，节流到 3 秒写一次，避免频繁写本地存储。 */
+  function schedulePersist(): void {
+    if (persistTimer) return
+    persistTimer = setTimeout(() => {
+      persistTimer = null
+      persistPlayback()
+    }, 3000)
+  }
+
+  /** 退出或页面隐藏时立即落盘，把重启后的进度回退压到最小。 */
+  function flushPlayback(): void {
+    persistPlayback()
+  }
+
+  watch([queue, sessionTracks, currentTrack, shuffleHistory], persistPlayback, { deep: true })
+  watch(isPlaying, persistPlayback)
+
+  /**
+   * 应用启动后恢复上次播放：重建音频地址并跳到退出时的进度。
+   * 由 PlayerBar 在 attachAudio 之后调用；重启后 Go 侧投屏会话已消失，统一回到本地播放。
+   * 解析失败（未登录 / 凭证失效 / 音频服务未就绪）时保留已恢复的曲目与队列，
+   * 让用户点播放键再试，而不是把队列清空或弹出刺耳的错误。
+   */
+  async function restorePlayback(): Promise<void> {
+    const track = currentTrack.value
+    if (!track || !audioEl.value) return
+    dlnaCasting.value = false
+    dlnaDeviceID.value = ''
+    dlnaDeviceName.value = ''
+    const resumeAt = currentTime.value
+    const shouldResume = shouldResumeOnStart
+    const ok = await play(track, { startTime: resumeAt, autoPlay: shouldResume })
+    if (!ok) {
+      reason.value = ''
+      message.value = '已恢复上次的播放队列，点击播放可重新连接曲库'
+      return
+    }
+    if (!shouldResume && resumeAt > 0) message.value = '已恢复到上次的播放位置，点击播放继续'
+  }
+
+  // ---------------------------------------------------------------------------
+  // 播放队列（本地状态，重启后恢复）
   // ---------------------------------------------------------------------------
 
   /** 用整张歌单的曲目填充队列并播放第一首；只改内存，不回写云端歌单。 */
@@ -643,6 +815,9 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     clearQueue,
     // 播放模式与偏好记忆
     cyclePlayMode,
+    // 播放快照：启动恢复与退出落盘
+    restorePlayback,
+    flushPlayback,
     // 曲目红心
     loadLikedState,
     isLiked,
