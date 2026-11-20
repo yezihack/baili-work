@@ -14,6 +14,7 @@ import AboutView from './AboutView.vue'
 import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
 import MusicPlaylistsView from './MusicPlaylistsView.vue'
+import MusicPlayerView from './MusicPlayerView.vue'
 import MusicSearchView from './MusicSearchView.vue'
 import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
@@ -56,6 +57,8 @@ const registry: Record<string, Component> = {
   'todo-game': TodoGameView,
   // 仓库收藏：从任意榜单一键收藏，集中查看地址 / 简介 / 解决了什么 / 备注
   'trend-favorites': TrendFavoritesView,
+  // 音乐模块：播放页（左侧曲目与播放控制，右侧逐字歌词）
+  'music-player': MusicPlayerView,
   // 音乐模块：搜索页（点击曲目即播放，播放器条常驻外壳）
   'music-search': MusicSearchView,
   // 音乐模块：歌单页（我创建的 / 我收藏的，详情与「播放全部」填入播放队列）

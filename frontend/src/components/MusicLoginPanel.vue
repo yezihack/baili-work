@@ -16,14 +16,17 @@ import {
   musicClearCredential,
 } from '@/api/backend'
 import {
+  MUSIC_REASON,
   MUSIC_QR_STATUS,
+  isMusicProblemReason,
+  needsMusicLogin,
   type MusicQRSession,
   type MusicCredentialState,
 } from '@/types/music'
 
 const state = ref<MusicCredentialState>({
   logged_in: false,
-  reason: 'logged_out',
+  reason: MUSIC_REASON.LOGGED_OUT,
   message: '',
   nickname: '',
   user_id: '',
@@ -59,7 +62,7 @@ async function refreshState(): Promise<void> {
   } catch (err) {
     state.value = {
       logged_in: false,
-      reason: 'unavailable',
+      reason: MUSIC_REASON.UNAVAILABLE,
       message: '音乐登录状态读取失败：' + errText(err),
       nickname: '',
       user_id: '',
@@ -158,7 +161,7 @@ onUnmounted(stopTimers)
 
     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs" role="status" aria-live="polite">
       <el-icon v-if="state.logged_in"><SuccessFilled /></el-icon>
-      <el-icon v-else-if="state.reason === 'credential_invalid' || state.reason === 'unavailable'">
+      <el-icon v-else-if="isMusicProblemReason(state.reason)">
         <WarningFilled />
       </el-icon>
       <el-icon v-else><Loading /></el-icon>
@@ -166,7 +169,7 @@ onUnmounted(stopTimers)
         {{ state.logged_in ? `已登录：${state.nickname || state.user_id}` : state.message }}
       </span>
       <el-button
-        v-if="state.reason === 'credential_invalid'"
+        v-if="needsMusicLogin(state.reason)"
         link
         type="primary"
         size="small"

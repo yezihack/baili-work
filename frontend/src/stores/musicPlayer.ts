@@ -139,17 +139,18 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
   }
 
-  function step(delta: number): void {
+  /** 跳到相邻曲目并播放（上一首 / 下一首的共用实现）。 */
+  function skip(delta: number): void {
     const target = sessionTracks.value[currentIndex.value + delta]
     if (target) void play(target)
   }
 
   function next(): void {
-    step(1)
+    skip(1)
   }
 
   function prev(): void {
-    step(-1)
+    skip(-1)
   }
 
   function onTimeUpdate(seconds: number): void {

@@ -23,6 +23,7 @@ import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { MUSIC_REASON, type MusicCredentialState } from '@/types/music'
+import { formatTime } from '@/utils/musicFormat'
 
 const player = useMusicPlayerStore()
 const navStore = useNavigationStore()
@@ -30,7 +31,7 @@ const tabsStore = useTabsStore()
 
 const credential = ref<MusicCredentialState>({
   logged_in: false,
-  reason: 'logged_out',
+  reason: MUSIC_REASON.LOGGED_OUT,
   message: '',
   nickname: '',
   user_id: '',
@@ -43,8 +44,8 @@ type ViewState = 'checking' | 'invalid' | 'unavailable' | 'logged-out' | 'no-tra
 const viewState = computed<ViewState>(() => {
   if (checking.value) return 'checking'
   if (player.reason === MUSIC_REASON.CREDENTIAL_INVALID) return 'invalid'
-  if (credential.value.reason === 'credential_invalid') return 'invalid'
-  if (credential.value.reason === 'unavailable') return 'unavailable'
+  if (credential.value.reason === MUSIC_REASON.CREDENTIAL_INVALID) return 'invalid'
+  if (credential.value.reason === MUSIC_REASON.UNAVAILABLE) return 'unavailable'
   if (!credential.value.logged_in) return 'logged-out'
   if (!player.hasTrack) return 'no-track'
   return 'track'
@@ -56,13 +57,6 @@ const progressPercent = computed(() => {
   if (!d || d <= 0) return 0
   return Math.min(100, Math.max(0, (player.currentTime / d) * 100))
 })
-
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00'
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
-}
 
 /** 空态的短标题与说明：图标 + 文案，状态不只靠颜色表达 */
 const emptyTitle = computed(() => {
@@ -94,7 +88,7 @@ async function refreshCredential(): Promise<void> {
   } catch {
     credential.value = {
       logged_in: false,
-      reason: 'unavailable',
+      reason: MUSIC_REASON.UNAVAILABLE,
       message: '音乐登录状态暂不可用，请稍后重试',
       nickname: '',
       user_id: '',
@@ -104,9 +98,9 @@ async function refreshCredential(): Promise<void> {
   }
 }
 
-/** 一键打开音乐模块：优先播放页，回退搜索页（自适应 ticket 03/04 的注册情况） */
+/** 一键打开音乐模块：直达播放页，封面与逐字歌词在那里完整呈现。 */
 function openMusicModule(): void {
-  const node = navStore.findByViewKey('music-player') ?? navStore.findByViewKey('music-search')
+  const node = navStore.findByViewKey('music-player')
   if (!node) return
   tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
 }
@@ -245,7 +239,7 @@ onBeforeUnmount(() => {
           class="np-action"
           @click="openMusicModule"
         >
-          <el-icon :size="13"><Search /></el-icon>去搜索
+          <el-icon :size="13"><ArrowRight /></el-icon>去播放页
         </button>
         <button
           v-else-if="viewState === 'invalid'"

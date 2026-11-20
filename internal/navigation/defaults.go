@@ -68,6 +68,14 @@ func DefaultTree() []*Node {
 			Kind:  KindGroup,
 			Children: []*Node{
 				{
+					ID:          "page.music.player",
+					Label:       "播放",
+					Icon:        "VideoPlay",
+					Kind:        KindPage,
+					ViewKey:     "music-player",
+					Description: "播放页左侧展示当前曲目封面、信息与控制，右侧展示带时间轴的逐字歌词。",
+				},
+				{
 					ID:          "page.music.search",
 					Label:       "搜索",
 					Icon:        "Search",

@@ -43,7 +43,7 @@ func TestMusicPlaylistsListsCreatedAndCollected(t *testing.T) {
 		t.Fatalf("我收藏的歌单列表不正确: %+v", collected)
 	}
 	if collected.Playlists[0].ID != "201" || collected.Playlists[0].Ownership != music.PlaylistKindCollected {
-		t.Fatalf("收藏歌单归属不正确: %+v", collected.Playlists[0])
+		t.Fatalf("已收藏歌单归属不正确: %+v", collected.Playlists[0])
 	}
 
 	// 锁定 snake_case 绑定契约，Wails 生成的前端类型依赖此形状。
@@ -180,8 +180,8 @@ func TestMusicPlayAllFillsOrderedQueueAndResolvesFirstTrack(t *testing.T) {
 	}
 }
 
-// 用户视角：首曲不可播时仍把整张歌单填入队列，提示用户可换一首，而不是整页失败。
-func TestMusicPlayAllKeepsQueueWhenFirstTrackUnavailable(t *testing.T) {
+// 用户视角：首曲不可播时不返回无法开始的队列，而是给出失败原因与恢复动作。
+func TestMusicPlayAllFailsWhenFirstTrackUnavailable(t *testing.T) {
 	cat := &fakeCatalog{
 		playlistDetail: &music.PlaylistDetail{
 			Playlist: &music.Playlist{ID: "101", Name: "通勤", TrackCount: 2, Ownership: music.PlaylistKindCreated},
@@ -198,11 +198,8 @@ func TestMusicPlayAllKeepsQueueWhenFirstTrackUnavailable(t *testing.T) {
 	}
 
 	got := a.MusicPlayAll("101")
-	if got.Reason != musicReasonOK || len(got.Tracks) != 2 {
-		t.Fatalf("首曲不可播不应清空队列: %+v", got)
-	}
-	if got.First.Reason != musicReasonTrackUnavailable {
-		t.Fatalf("应给出首曲不可播原因: %+v", got.First)
+	if got.Reason != musicReasonTrackUnavailable || len(got.Tracks) != 0 {
+		t.Fatalf("首曲不可播时不应下发无法播放的队列: %+v", got)
 	}
 	if !strings.Contains(got.Message, "换一首") {
 		t.Fatalf("应提示用户可换一首: %q", got.Message)

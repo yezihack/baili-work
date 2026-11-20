@@ -19,7 +19,7 @@ type fakeCatalog struct {
 	progress     []*music.QRProgress
 	calls        int
 	verifyErr    error
-	searchTracks []*music.Track
+	searchResult *music.SearchResult
 	searchErr    error
 	playURL      *music.PlayURL
 	playErr      error
@@ -52,8 +52,8 @@ func (f *fakeCatalog) VerifyCredential(ctx context.Context, credential *music.Cr
 	return f.verifyErr
 }
 
-func (f *fakeCatalog) SearchTracks(ctx context.Context, credential *music.Credential, keyword string, limit int) ([]*music.Track, error) {
-	return f.searchTracks, f.searchErr
+func (f *fakeCatalog) Search(ctx context.Context, credential *music.Credential, keyword string, limit int) (*music.SearchResult, error) {
+	return f.searchResult, f.searchErr
 }
 
 func (f *fakeCatalog) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {

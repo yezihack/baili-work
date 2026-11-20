@@ -204,12 +204,50 @@ type MusicTrack struct {
 	Duration int    `json:"duration_ms"`
 }
 
-// MusicSearchResult 搜索结果。Reason: ok / empty / logged_out /
-// credential_invalid / unavailable。
+// toMusicTrack 把领域曲目映射为绑定视图，消除搜索与歌单详情间的字段复制。
+func toMusicTrack(tr *music.Track) MusicTrack {
+	if tr == nil {
+		return MusicTrack{}
+	}
+	return MusicTrack{
+		ID:       tr.ID,
+		Title:    tr.Title,
+		Artist:   tr.Artist,
+		Album:    tr.Album,
+		CoverURL: tr.CoverURL,
+		Duration: tr.Duration,
+	}
+}
+
+// toMusicPlaylist 把领域歌单映射为绑定视图，供歌单列表、详情与搜索结果共用。
+func toMusicPlaylist(p *music.Playlist) MusicPlaylist {
+	if p == nil {
+		return MusicPlaylist{}
+	}
+	return MusicPlaylist{
+		ID:         p.ID,
+		Name:       p.Name,
+		CoverURL:   p.CoverURL,
+		TrackCount: p.TrackCount,
+		Ownership:  p.Ownership,
+	}
+}
+
+// MusicArtist 歌手视图，供搜索结果的「歌手」分类展示。
+type MusicArtist struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	CoverURL string `json:"cover_url"`
+}
+
+// MusicSearchResult 搜索结果，分曲目、歌单与歌手三类。
+// Reason: ok / empty / logged_out / credential_invalid / unavailable。
 type MusicSearchResult struct {
-	Tracks  []MusicTrack `json:"tracks"`
-	Reason  string       `json:"reason"`
-	Message string       `json:"message"`
+	Tracks    []MusicTrack    `json:"tracks"`
+	Playlists []MusicPlaylist `json:"playlists"`
+	Artists   []MusicArtist   `json:"artists"`
+	Reason    string          `json:"reason"`
+	Message   string          `json:"message"`
 }
 
 // MusicPlayback 播放解析结果。Reason: ok / logged_out / credential_invalid /
@@ -266,7 +304,7 @@ func musicMessageFromReason(reason string) string {
 	case musicReasonPlaylistUnavailable:
 		return music.ErrPlaylistUnavailable.Error()
 	case musicReasonEmpty:
-		return "未找到相关曲目，换个关键词试试"
+		return "未找到相关结果，换个关键词试试"
 	default:
 		return "操作失败，请稍后重试"
 	}
@@ -286,7 +324,7 @@ func (a *App) loadMusicCredentialForBinding() (*music.Credential, string) {
 	return c, ""
 }
 
-// MusicSearch 关键词搜索曲目，返回可直接渲染的曲目视图。
+// MusicSearch 关键词搜索，返回曲目、歌单与歌手三类可直接渲染的视图。
 func (a *App) MusicSearch(keyword string) MusicSearchResult {
 	if a.musicCatalog == nil {
 		return MusicSearchResult{Reason: musicReasonUnavailable, Message: musicMessageFromReason(musicReasonUnavailable)}
@@ -297,34 +335,50 @@ func (a *App) MusicSearch(keyword string) MusicSearchResult {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
 	defer cancel()
-	tracks, err := a.musicCatalog.SearchTracks(ctx, credential, keyword, musicSearchLimit)
+	result, err := a.musicCatalog.Search(ctx, credential, keyword, musicSearchLimit)
 	if err != nil {
-		reason := musicReasonFromErr(err)
-		a.log.Warn().Err(err).Str("keyword", keyword).Msg("搜索曲目失败")
-		return MusicSearchResult{Reason: reason, Message: musicMessageFromReason(reason)}
+		r := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Str("keyword", keyword).Msg("搜索失败")
+		return MusicSearchResult{Reason: r, Message: musicMessageFromReason(r)}
 	}
-	out := make([]MusicTrack, 0, len(tracks))
-	for _, tr := range tracks {
-		if tr == nil {
-			continue
+
+	out := MusicSearchResult{
+		Tracks:    make([]MusicTrack, 0),
+		Playlists: make([]MusicPlaylist, 0),
+		Artists:   make([]MusicArtist, 0),
+	}
+	if result != nil {
+		for _, tr := range result.Tracks {
+			if tr != nil {
+				out.Tracks = append(out.Tracks, toMusicTrack(tr))
+			}
 		}
-		out = append(out, MusicTrack{
-			ID:       tr.ID,
-			Title:    tr.Title,
-			Artist:   tr.Artist,
-			Album:    tr.Album,
-			CoverURL: tr.CoverURL,
-			Duration: tr.Duration,
-		})
+		for _, p := range result.Playlists {
+			if p != nil {
+				out.Playlists = append(out.Playlists, toMusicPlaylist(p))
+			}
+		}
+		for _, artist := range result.Artists {
+			if artist == nil {
+				continue
+			}
+			out.Artists = append(out.Artists, MusicArtist{
+				ID:       artist.ID,
+				Name:     artist.Name,
+				CoverURL: artist.CoverURL,
+			})
+		}
 	}
-	if len(out) == 0 {
-		return MusicSearchResult{Reason: musicReasonEmpty, Message: musicMessageFromReason(musicReasonEmpty)}
+	total := len(out.Tracks) + len(out.Playlists) + len(out.Artists)
+	if total == 0 {
+		return MusicSearchResult{
+			Tracks: out.Tracks, Playlists: out.Playlists, Artists: out.Artists,
+			Reason: musicReasonEmpty, Message: musicMessageFromReason(musicReasonEmpty),
+		}
 	}
-	return MusicSearchResult{
-		Tracks:  out,
-		Reason:  musicReasonOK,
-		Message: fmt.Sprintf("找到 %d 首曲目", len(out)),
-	}
+	out.Reason = musicReasonOK
+	out.Message = fmt.Sprintf("找到 %d 条结果", total)
+	return out
 }
 
 // MusicPlay 解析曲目播放地址。真实音频流由本地转发端点提供，
@@ -419,13 +473,7 @@ func (a *App) MusicPlaylists(kind string) MusicPlaylistsResult {
 		if p == nil {
 			continue
 		}
-		out = append(out, MusicPlaylist{
-			ID:         p.ID,
-			Name:       p.Name,
-			CoverURL:   p.CoverURL,
-			TrackCount: p.TrackCount,
-			Ownership:  p.Ownership,
-		})
+		out = append(out, toMusicPlaylist(p))
 	}
 	if len(out) == 0 {
 		return MusicPlaylistsResult{Reason: musicReasonEmpty, Message: "这里还没有歌单，去曲库服务里创建或收藏一张吧"}
@@ -475,30 +523,17 @@ func (a *App) MusicPlaylistDetail(playlistID string) MusicPlaylistDetailResult {
 		if tr == nil {
 			continue
 		}
-		out = append(out, MusicTrack{
-			ID:       tr.ID,
-			Title:    tr.Title,
-			Artist:   tr.Artist,
-			Album:    tr.Album,
-			CoverURL: tr.CoverURL,
-			Duration: tr.Duration,
-		})
+		out = append(out, toMusicTrack(tr))
 	}
 	message := "这张歌单还没有曲目"
 	if len(out) > 0 {
 		message = fmt.Sprintf("共 %d 首曲目", len(out))
 	}
 	return MusicPlaylistDetailResult{
-		Playlist: MusicPlaylist{
-			ID:         playlist.ID,
-			Name:       playlist.Name,
-			CoverURL:   playlist.CoverURL,
-			TrackCount: playlist.TrackCount,
-			Ownership:  playlist.Ownership,
-		},
-		Tracks:  out,
-		Reason:  musicReasonOK,
-		Message: message,
+		Playlist: toMusicPlaylist(playlist),
+		Tracks:   out,
+		Reason:   musicReasonOK,
+		Message:  message,
 	}
 }
 
@@ -513,9 +548,10 @@ type MusicPlayAllResult struct {
 	Message    string        `json:"message"`
 }
 
-// MusicPlayAll 「播放全部」：读取歌单详情，把曲目按云端顺序交给前端填充播放队列，
-// 并解析首曲播放地址。队列本身是本地会话状态，由前端 Pinia store 持有与排序，
-// 因此这里的调整不会影响云端歌单（见 GLOSSARY.md）。
+// MusicPlayAll 「播放全部」：读取歌单详情，先解析首曲播放地址，成功后才把
+// 曲目按云端顺序交给前端填充本地播放队列。首曲不可播时直接返回失败原因且
+// 不下发队列——一个无法开始播放的队列没有意义（见 ticket 03 L12）。
+// 队列本身是本地会话状态，由前端 Pinia store 持有与排序，不影响云端歌单。
 func (a *App) MusicPlayAll(playlistID string) MusicPlayAllResult {
 	detail := a.MusicPlaylistDetail(playlistID)
 	if detail.Reason != musicReasonOK {
@@ -525,36 +561,33 @@ func (a *App) MusicPlayAll(playlistID string) MusicPlayAllResult {
 		return MusicPlayAllResult{PlaylistID: playlistID, Reason: musicReasonEmpty, Message: "这张歌单还没有曲目"}
 	}
 
-	tracks := detail.Tracks
-	first := MusicPlayback{TrackID: tracks[0].ID, Reason: musicReasonOK, Message: "已获取播放地址"}
-	if a.musicCatalog != nil {
-		credential, reason := a.loadMusicCredentialForBinding()
-		if reason != "" {
-			first = MusicPlayback{TrackID: tracks[0].ID, Reason: reason, Message: musicMessageFromReason(reason)}
-		} else {
-			ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
-			defer cancel()
-			playURL, err := a.musicCatalog.GetPlayURL(ctx, credential, tracks[0].ID)
-			if err != nil {
-				playReason := musicReasonFromErr(err)
-				a.log.Warn().Err(err).Str("track_id", tracks[0].ID).Msg("解析歌单首曲播放地址失败")
-				first = MusicPlayback{TrackID: tracks[0].ID, Reason: playReason, Message: musicMessageFromReason(playReason)}
-			} else if playURL != nil {
-				first.Duration = playURL.Duration
-			}
-		}
+	credential, reason := a.loadMusicCredentialForBinding()
+	if reason != "" {
+		return MusicPlayAllResult{PlaylistID: playlistID, Reason: reason, Message: musicMessageFromReason(reason)}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
+	defer cancel()
+	playURL, err := a.musicCatalog.GetPlayURL(ctx, credential, detail.Tracks[0].ID)
+	if err != nil {
+		playReason := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Str("track_id", detail.Tracks[0].ID).Msg("解析歌单首曲播放地址失败")
+		return MusicPlayAllResult{PlaylistID: playlistID, Reason: playReason, Message: musicMessageFromReason(playReason)}
 	}
 
-	message := fmt.Sprintf("已将 %d 首曲目加入播放队列", len(tracks))
-	if first.Reason != musicReasonOK {
-		message = fmt.Sprintf("已将 %d 首曲目加入播放队列，但首曲无法播放，请换一首", len(tracks))
+	first := MusicPlayback{
+		TrackID: detail.Tracks[0].ID,
+		Reason:  musicReasonOK,
+		Message: "已获取播放地址",
+	}
+	if playURL != nil {
+		first.Duration = playURL.Duration
 	}
 	return MusicPlayAllResult{
 		PlaylistID: playlistID,
-		Tracks:     tracks,
+		Tracks:     detail.Tracks,
 		First:      first,
 		Reason:     musicReasonOK,
-		Message:    message,
+		Message:    fmt.Sprintf("已将 %d 首曲目加入播放队列", len(detail.Tracks)),
 	}
 }
 

@@ -11,10 +11,10 @@ import (
 // 用户视角：搜索「周杰伦」拿到曲目列表，封面、曲名、歌手、专辑与时长都正确
 // 映射到绑定结构，且字段名为 snake_case（Wails 生成的前端类型依赖此契约）。
 func TestMusicSearchMapsTracksWithSnakeCaseFields(t *testing.T) {
-	cat := &fakeCatalog{searchTracks: []*music.Track{
+	cat := &fakeCatalog{searchResult: &music.SearchResult{Tracks: []*music.Track{
 		{ID: "42", Title: "晴天", Artist: "周杰伦", Album: "叶惠美", CoverURL: "https://img.test/42", Duration: 269000},
 		{ID: "43", Title: "七里香", Artist: "周杰伦", Album: "七里香", CoverURL: "https://img.test/43", Duration: 299000},
-	}}
+	}}}
 	a, _ := newMusicTestApp(t, cat)
 	if err := a.saveMusicCredential(&music.Credential{UserID: "u-1", Cookie: "MUSIC_U=token"}); err != nil {
 		t.Fatalf("写入音乐凭证失败: %v", err)
@@ -47,9 +47,60 @@ func TestMusicSearchMapsTracksWithSnakeCaseFields(t *testing.T) {
 	}
 }
 
+// 用户视角：同一关键词的搜索结果区分曲目、歌单与歌手三类，各字段按 snake_case 映射。
+func TestMusicSearchDistinguishesTracksPlaylistsAndArtists(t *testing.T) {
+	cat := &fakeCatalog{searchResult: &music.SearchResult{
+		Tracks: []*music.Track{
+			{ID: "42", Title: "晴天", Artist: "周杰伦", Album: "叶惠美", CoverURL: "https://img.test/42", Duration: 269000},
+		},
+		Playlists: []*music.Playlist{
+			{ID: "101", Name: "周杰伦精选", CoverURL: "https://img.test/101", TrackCount: 30},
+		},
+		Artists: []*music.Artist{
+			{ID: "1001", Name: "周杰伦", CoverURL: "https://img.test/artist"},
+		},
+	}}
+	a, _ := newMusicTestApp(t, cat)
+	if err := a.saveMusicCredential(&music.Credential{UserID: "u-1", Cookie: "MUSIC_U=token"}); err != nil {
+		t.Fatalf("写入音乐凭证失败: %v", err)
+	}
+
+	got := a.MusicSearch("周杰伦")
+	if got.Reason != musicReasonOK {
+		t.Fatalf("搜索结果不正确: %+v", got)
+	}
+	if len(got.Tracks) != 1 || len(got.Playlists) != 1 || len(got.Artists) != 1 {
+		t.Fatalf("三类搜索结果都应返回: %+v", got)
+	}
+	if got.Tracks[0].ID != "42" {
+		t.Fatalf("曲目映射不正确: %+v", got.Tracks[0])
+	}
+	playlist := got.Playlists[0]
+	if playlist.ID != "101" || playlist.Name != "周杰伦精选" || playlist.CoverURL != "https://img.test/101" || playlist.TrackCount != 30 {
+		t.Fatalf("歌单字段映射不正确: %+v", playlist)
+	}
+	artist := got.Artists[0]
+	if artist.ID != "1001" || artist.Name != "周杰伦" || artist.CoverURL != "https://img.test/artist" {
+		t.Fatalf("歌手字段映射不正确: %+v", artist)
+	}
+
+	blob, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("序列化搜索结果失败: %v", err)
+	}
+	for _, key := range []string{`"tracks"`, `"playlists"`, `"artists"`, `"track_count"`, `"cover_url"`, `"name"`} {
+		if !strings.Contains(string(blob), key) {
+			t.Fatalf("绑定结果缺少 snake_case 字段 %s: %s", key, blob)
+		}
+	}
+	if strings.Contains(string(blob), "coverUrl") || strings.Contains(string(blob), "trackCount") {
+		t.Fatalf("绑定结果不应出现 camelCase 字段: %s", blob)
+	}
+}
+
 // 用户视角：无结果时给出空状态文案，而不是抛错或白屏。
 func TestMusicSearchEmptyResult(t *testing.T) {
-	a, _ := newMusicTestApp(t, &fakeCatalog{searchTracks: []*music.Track{}})
+	a, _ := newMusicTestApp(t, &fakeCatalog{searchResult: &music.SearchResult{}})
 	if err := a.saveMusicCredential(&music.Credential{UserID: "u-1", Cookie: "MUSIC_U=token"}); err != nil {
 		t.Fatalf("写入音乐凭证失败: %v", err)
 	}

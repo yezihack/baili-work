@@ -367,7 +367,7 @@ export async function musicClearCredential(): Promise<void> {
   await MusicClearCredential()
 }
 
-/** 按关键词搜索曲目，失败原因由 reason/message 给出可理解文案。 */
+/** 按关键词搜索曲目、歌单与歌手，失败原因由 reason/message 给出可理解文案。 */
 export async function musicSearch(keyword: string): Promise<MusicSearchResult> {
   return (await MusicSearch(keyword)) as unknown as MusicSearchResult
 }

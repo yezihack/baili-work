@@ -10,6 +10,7 @@ import { ref } from 'vue'
 import { Delete, Headset, Rank, VideoPlay } from '@element-plus/icons-vue'
 
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
+import { formatDuration } from '@/utils/musicFormat'
 
 const player = useMusicPlayerStore()
 
@@ -43,11 +44,6 @@ function onDragEnd(): void {
   dropTarget.value = null
 }
 
-function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '--:--'
-  const total = Math.floor(ms / 1000)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
 </script>
 
 <template>

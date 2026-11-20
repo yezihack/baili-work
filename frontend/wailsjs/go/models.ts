@@ -793,6 +793,22 @@ export namespace app {
 	        this.errors = source["errors"];
 	    }
 	}
+	export class MusicArtist {
+	    id: string;
+	    name: string;
+	    cover_url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicArtist(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.cover_url = source["cover_url"];
+	    }
+	}
 	export class MusicCredentialState {
 	    logged_in: boolean;
 	    reason: string;
@@ -1113,6 +1129,8 @@ export namespace app {
 	}
 	export class MusicSearchResult {
 	    tracks: MusicTrack[];
+	    playlists: MusicPlaylist[];
+	    artists: MusicArtist[];
 	    reason: string;
 	    message: string;
 	
@@ -1123,6 +1141,8 @@ export namespace app {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.tracks = this.convertValues(source["tracks"], MusicTrack);
+	        this.playlists = this.convertValues(source["playlists"], MusicPlaylist);
+	        this.artists = this.convertValues(source["artists"], MusicArtist);
 	        this.reason = source["reason"];
 	        this.message = source["message"];
 	    }

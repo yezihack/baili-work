@@ -58,6 +58,22 @@ type Track struct {
 	Duration int    `json:"duration_ms"` // 时长，毫秒
 }
 
+// Artist 歌手：曲库服务侧的歌手身份与展示信息，仅用于搜索结果展示，
+// 不落入工作台库（见 GLOSSARY.md「曲库服务」）。
+type Artist struct {
+	ID       string `json:"id"`        // 曲库服务侧歌手标识
+	Name     string `json:"name"`      // 歌手名
+	CoverURL string `json:"cover_url"` // 歌手头像
+}
+
+// SearchResult 关键词搜索的三类结果：曲目、歌单与歌手。
+// 三类各自独立，任一类无结果返回空切片，由 App 层统一给出空状态。
+type SearchResult struct {
+	Tracks    []*Track    `json:"tracks"`
+	Playlists []*Playlist `json:"playlists"`
+	Artists   []*Artist   `json:"artists"`
+}
+
 // 歌单归属：账号下的歌单分「创建的」与「收藏的」两类（见 GLOSSARY.md）。
 const (
 	PlaylistKindCreated   = "created"   // 我创建的
@@ -129,9 +145,9 @@ type Catalog interface {
 	// VerifyCredential 校验音乐凭证是否仍然有效。
 	// 失效返回 ErrCredentialInvalid，其余失败返回 ErrCatalogUnavailable 或包装错误。
 	VerifyCredential(ctx context.Context, credential *Credential) error
-	// SearchTracks 按关键词检索曲目。无结果返回空切片而非错误。
+	// Search 按关键词检索曲目、歌单与歌手。无结果的三类各自返回空切片而非错误。
 	// 凭证失效返回 ErrCredentialInvalid，接口失败返回 ErrCatalogUnavailable。
-	SearchTracks(ctx context.Context, credential *Credential, keyword string, limit int) ([]*Track, error)
+	Search(ctx context.Context, credential *Credential, keyword string, limit int) (*SearchResult, error)
 	// GetPlayURL 解析曲目的临时播放地址。
 	// 曲目下架或版权受限返回 ErrTrackUnavailable，接口失败返回 ErrCatalogUnavailable。
 	GetPlayURL(ctx context.Context, credential *Credential, trackID string) (*PlayURL, error)

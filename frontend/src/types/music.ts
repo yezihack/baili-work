@@ -52,9 +52,18 @@ export interface MusicTrack {
   duration_ms: number
 }
 
-/** 搜索结果。reason: ok / empty / logged_out / credential_invalid / unavailable。 */
+/** 歌手：字段与 Go 绑定边界一致（snake_case）。 */
+export interface MusicArtist {
+  id: string
+  name: string
+  cover_url: string
+}
+
+/** 搜索结果，分曲目、歌单与歌手三类。 */
 export interface MusicSearchResult {
   tracks: MusicTrack[]
+  playlists: MusicPlaylist[]
+  artists: MusicArtist[]
   reason: string
   message: string
 }
@@ -77,6 +86,26 @@ export const MUSIC_REASON = {
   TRACK_UNAVAILABLE: 'track_unavailable',
   PLAYLIST_UNAVAILABLE: 'playlist_unavailable',
 } as const
+
+/** 需要展示错误卡片与恢复动作的原因码（凭证失效 / 未登录 / 不可用 / 歌单不可用）。 */
+export function isMusicErrorReason(reason: string): boolean {
+  return (
+    reason === MUSIC_REASON.UNAVAILABLE ||
+    reason === MUSIC_REASON.CREDENTIAL_INVALID ||
+    reason === MUSIC_REASON.LOGGED_OUT ||
+    reason === MUSIC_REASON.PLAYLIST_UNAVAILABLE
+  )
+}
+
+/** 凭证失效或接口不可用：组件用警示图标提示，区别于「尚未登录」。 */
+export function isMusicProblemReason(reason: string): boolean {
+  return reason === MUSIC_REASON.CREDENTIAL_INVALID || reason === MUSIC_REASON.UNAVAILABLE
+}
+
+/** 需要引导用户去扫码登录的原因码。 */
+export function needsMusicLogin(reason: string): boolean {
+  return reason === MUSIC_REASON.CREDENTIAL_INVALID || reason === MUSIC_REASON.LOGGED_OUT
+}
 
 // ---------------------------------------------------------------------------
 // 歌单浏览与批量播放（ticket 03）

@@ -157,10 +157,17 @@ func (a *Adapter) applyCredential(c *music.Credential) error {
 type searchReq struct {
 	types.ReqCommon
 	Keyword string `json:"s"`
-	Type    int    `json:"type"` // 1 = 曲目
+	Type    int    `json:"type"` // 1 = 曲目，10 = 歌单，100 = 歌手
 	Offset  int    `json:"offset"`
 	Limit   int    `json:"limit"`
 }
+
+// 搜索类型取曲库协议的字面量，避免把第三方枚举带进领域层。
+const (
+	searchTypeTrack    = 1
+	searchTypePlaylist = 10
+	searchTypeArtist   = 100
+)
 
 type searchResp struct {
 	Code    int            `json:"code"`
@@ -169,7 +176,9 @@ type searchResp struct {
 }
 
 type searchRespData struct {
-	Songs []searchSong `json:"songs"`
+	Songs     []searchSong      `json:"songs"`
+	Playlists []searchPlaylist  `json:"playlists"`
+	Artists   []searchArtistHit `json:"artists"`
 }
 
 type searchSong struct {
@@ -191,53 +200,127 @@ type searchAlbum struct {
 	PicURL string `json:"picUrl"`
 }
 
-// SearchTracks 按关键词检索曲目，把 weapi 的歌曲结构映射为领域曲目。
-// 协议细节与第三方类型都留在本适配器内，上层只看到 music.Track。
-func (a *Adapter) SearchTracks(ctx context.Context, credential *music.Credential, keyword string, limit int) ([]*music.Track, error) {
+// searchPlaylist 是搜索结果里的歌单卡片：曲库搜索端点不返回归属标记，
+// 因此领域 Playlist 的 Ownership 留空（归属只在账号歌单列表里有意义）。
+type searchPlaylist struct {
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	CoverURL   string `json:"coverImgUrl"`
+	TrackCount int64  `json:"trackCount"`
+}
+
+type searchArtistHit struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	PicURL string `json:"picUrl"`
+}
+
+// Search 按关键词分别检索曲目、歌单与歌手，把 weapi 的三类结果映射为领域结构。
+// 协议细节与第三方类型都留在本适配器内，上层只看到 music.SearchResult。
+func (a *Adapter) Search(ctx context.Context, credential *music.Credential, keyword string, limit int) (*music.SearchResult, error) {
 	if err := a.applyCredential(credential); err != nil {
 		return nil, err
 	}
 	keyword = strings.TrimSpace(keyword)
 	if keyword == "" {
-		return []*music.Track{}, nil
+		return emptySearchResult(), nil
 	}
 	if limit <= 0 {
 		limit = 30
 	}
-	req := &searchReq{Keyword: keyword, Type: 1, Offset: 0, Limit: limit}
-	var reply searchResp
-	if _, err := a.client.Request(ctx, "https://music.163.com/weapi/search/get", req, &reply, api.NewOptions("weapi.SearchTracks")); err != nil {
-		return nil, fmt.Errorf("%w：搜索曲目失败：%v", music.ErrCatalogUnavailable, err)
+
+	var trackResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypeTrack, &trackResp); err != nil {
+		return nil, fmt.Errorf("检索曲目失败：%w", err)
 	}
-	if reply.Code != 200 {
-		return nil, fmt.Errorf("%w：曲库服务搜索返回异常（%d）", music.ErrCatalogUnavailable, reply.Code)
+	tracks := make([]*music.Track, 0, len(trackResp.Result.Songs))
+	for _, s := range trackResp.Result.Songs {
+		if tr := searchTrackToDomain(s); tr != nil {
+			tracks = append(tracks, tr)
+		}
 	}
-	tracks := make([]*music.Track, 0, len(reply.Result.Songs))
-	for _, s := range reply.Result.Songs {
-		if s.ID == 0 {
+
+	var playlistResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypePlaylist, &playlistResp); err != nil {
+		return nil, fmt.Errorf("检索歌单失败：%w", err)
+	}
+	playlists := make([]*music.Playlist, 0, len(playlistResp.Result.Playlists))
+	for _, p := range playlistResp.Result.Playlists {
+		if p.ID == 0 {
 			continue
 		}
-		artist := joinArtists(s.Artists)
-		if artist == "" {
-			artist = joinArtists(s.Ar)
-		}
-		album, cover := s.Album.Name, s.Album.PicURL
-		if album == "" {
-			album = s.Al.Name
-		}
-		if cover == "" {
-			cover = s.Al.PicURL
-		}
-		tracks = append(tracks, &music.Track{
-			ID:       strconv.FormatInt(s.ID, 10),
-			Title:    s.Name,
-			Artist:   artist,
-			Album:    album,
-			CoverURL: cover,
-			Duration: int(s.DT),
+		playlists = append(playlists, &music.Playlist{
+			ID:         strconv.FormatInt(p.ID, 10),
+			Name:       p.Name,
+			CoverURL:   p.CoverURL,
+			TrackCount: int(p.TrackCount),
 		})
 	}
-	return tracks, nil
+
+	var artistResp searchResp
+	if err := a.search(ctx, keyword, limit, searchTypeArtist, &artistResp); err != nil {
+		return nil, fmt.Errorf("检索歌手失败：%w", err)
+	}
+	artists := make([]*music.Artist, 0, len(artistResp.Result.Artists))
+	for _, hit := range artistResp.Result.Artists {
+		if hit.ID == 0 {
+			continue
+		}
+		artists = append(artists, &music.Artist{
+			ID:       strconv.FormatInt(hit.ID, 10),
+			Name:     hit.Name,
+			CoverURL: hit.PicURL,
+		})
+	}
+
+	return &music.SearchResult{Tracks: tracks, Playlists: playlists, Artists: artists}, nil
+}
+
+// search 发起一次 weapi 搜索请求，结果写入调用方提供的 reply。
+func (a *Adapter) search(ctx context.Context, keyword string, limit, searchType int, reply *searchResp) error {
+	req := &searchReq{Keyword: keyword, Type: searchType, Offset: 0, Limit: limit}
+	if _, err := a.client.Request(ctx, "https://music.163.com/weapi/search/get", req, reply, api.NewOptions("weapi.Search")); err != nil {
+		return fmt.Errorf("%w：搜索请求失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if reply.Code != 200 {
+		return fmt.Errorf("%w：曲库服务搜索返回异常（%d）", music.ErrCatalogUnavailable, reply.Code)
+	}
+	return nil
+}
+
+// emptySearchResult 返回三类都为空的结果，保证绑定边界拿到空数组而非 nil。
+func emptySearchResult() *music.SearchResult {
+	return &music.SearchResult{
+		Tracks:    []*music.Track{},
+		Playlists: []*music.Playlist{},
+		Artists:   []*music.Artist{},
+	}
+}
+
+// searchTrackToDomain 把 weapi 的歌曲结构映射为领域曲目，无有效标识时返回 nil。
+func searchTrackToDomain(s searchSong) *music.Track {
+	if s.ID == 0 {
+		return nil
+	}
+	artist := joinArtists(s.Artists)
+	if artist == "" {
+		artist = joinArtists(s.Ar)
+	}
+	album, cover := s.Album.Name, s.Album.PicURL
+	if album == "" {
+		album = s.Al.Name
+	}
+	if cover == "" {
+		cover = s.Al.PicURL
+	}
+	return &music.Track{
+		ID:       strconv.FormatInt(s.ID, 10),
+		Title:    s.Name,
+		Artist:   artist,
+		Album:    album,
+		CoverURL: cover,
+		Duration: int(s.DT),
+	}
 }
 
 // joinArtists 把歌手列表拼接为单个展示名。

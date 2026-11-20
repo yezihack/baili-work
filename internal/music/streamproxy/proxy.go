@@ -58,9 +58,6 @@ func New(catalog music.Catalog, load CredentialLoader, log zerolog.Logger) (*Pro
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/stream/", p.handleStream)
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
 	p.server = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,

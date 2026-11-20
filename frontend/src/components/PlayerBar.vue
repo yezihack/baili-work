@@ -11,6 +11,7 @@ import { ArrowLeft, ArrowRight, Headset, Rank, VideoPause, VideoPlay, WarningFil
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useThemeStore } from '@/stores/theme'
 import { extractCoverAccent } from '@/utils/musicAccent'
+import { formatTime } from '@/utils/musicFormat'
 import MusicQueuePanel from './MusicQueuePanel.vue'
 
 const player = useMusicPlayerStore()
@@ -25,13 +26,6 @@ const FALLBACK_ACCENT = 'rgb(var(--ac-brand-500))'
 
 const displayTime = computed(() => (seeking.value ? previewTime.value : player.currentTime))
 const sliderMax = computed(() => player.duration || 1)
-
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00'
-  const m = Math.floor(sec / 60)
-  const s = Math.floor(sec % 60)
-  return `${m}:${String(s).padStart(2, '0')}`
-}
 
 function onSeekInput(value: number): void {
   seeking.value = true

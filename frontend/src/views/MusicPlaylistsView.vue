@@ -16,11 +16,14 @@ import { useThemeStore } from '@/stores/theme'
 import {
   MUSIC_PLAYLIST_KIND,
   MUSIC_REASON,
+  isMusicErrorReason,
+  needsMusicLogin,
   type MusicPlaylist,
   type MusicPlaylistDetailResult,
   type MusicPlaylistsResult,
 } from '@/types/music'
 import { extractCoverAccent } from '@/utils/musicAccent'
+import { formatDuration } from '@/utils/musicFormat'
 
 const player = useMusicPlayerStore()
 const tabs = useTabsStore()
@@ -41,27 +44,10 @@ const detailError = ref('')
 const playAllLoading = ref(false)
 const cardAccent = ref('')
 
-const showListError = computed(
-  () =>
-    listResult.value.reason === MUSIC_REASON.UNAVAILABLE ||
-    listResult.value.reason === MUSIC_REASON.CREDENTIAL_INVALID ||
-    listResult.value.reason === MUSIC_REASON.LOGGED_OUT ||
-    listResult.value.reason === MUSIC_REASON.PLAYLIST_UNAVAILABLE,
-)
-const showDetailError = computed(
-  () =>
-    detail.value?.reason === MUSIC_REASON.UNAVAILABLE ||
-    detail.value?.reason === MUSIC_REASON.CREDENTIAL_INVALID ||
-    detail.value?.reason === MUSIC_REASON.LOGGED_OUT ||
-    detail.value?.reason === MUSIC_REASON.PLAYLIST_UNAVAILABLE,
-)
+const showListError = computed(() => isMusicErrorReason(listResult.value.reason))
+const showDetailError = computed(() => isMusicErrorReason(detail.value?.reason ?? ''))
 const needLogin = computed(
-  () =>
-    (showListError.value || showDetailError.value) &&
-    (listResult.value.reason === MUSIC_REASON.CREDENTIAL_INVALID ||
-      listResult.value.reason === MUSIC_REASON.LOGGED_OUT ||
-      detail.value?.reason === MUSIC_REASON.CREDENTIAL_INVALID ||
-      detail.value?.reason === MUSIC_REASON.LOGGED_OUT),
+  () => needsMusicLogin(listResult.value.reason) || needsMusicLogin(detail.value?.reason ?? ''),
 )
 
 /** 封面取色：详情页大封面给局部辉光；跨域或失败时回退品牌色。 */
@@ -147,12 +133,6 @@ async function playAllTracks(): Promise<void> {
 
 function isCurrent(id: string): boolean {
   return player.currentTrack?.id === id
-}
-
-function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '--:--'
-  const total = Math.floor(ms / 1000)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
 function openSettings(): void {
