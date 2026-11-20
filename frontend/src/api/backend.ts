@@ -71,6 +71,7 @@ import {
   MusicSearch,
   MusicPlay,
   MusicAudioProxyBase,
+  MusicLyrics as GoMusicLyrics,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -83,6 +84,7 @@ import type {
   MusicCredentialState,
   MusicSearchResult,
   MusicPlayback,
+  MusicLyrics,
 } from '@/types/music'
 
 import type {
@@ -372,6 +374,11 @@ export async function musicPlay(trackID: string): Promise<MusicPlayback> {
 /** 本地音频转发基址（形如 http://127.0.0.1:PORT），未启动时为空串。 */
 export async function musicAudioProxyBase(): Promise<string> {
   return (await MusicAudioProxyBase()) as string
+}
+
+/** 读取当前曲目的逐字歌词；无歌词或加载失败由 reason/message 给出空状态文案。 */
+export async function musicLyrics(trackID: string): Promise<MusicLyrics> {
+  return (await GoMusicLyrics(trackID)) as unknown as MusicLyrics
 }
 
 /**

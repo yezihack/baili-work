@@ -9,6 +9,7 @@ import { ref } from 'vue'
 import { Search, VideoPlay, WarningFilled, Box, Refresh } from '@element-plus/icons-vue'
 
 import { musicSearch } from '@/api/backend'
+import WordLyrics from '@/components/WordLyrics.vue'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
 import { MUSIC_REASON, type MusicSearchResult, type MusicTrack } from '@/types/music'
@@ -75,6 +76,7 @@ function openSettings(): void {
 
 <template>
   <div class="music-search" aria-label="音乐搜索">
+   <div class="music-main">
     <header class="mb-5">
       <h1 class="font-display text-xl font-semibold text-c-strong">搜索曲目</h1>
       <p class="mt-1 text-xs text-c-muted">输入关键词并按回车，找到曲目后点击即可播放。</p>
@@ -176,10 +178,32 @@ function openSettings(): void {
         <p class="mt-1 text-xs text-c-muted">找到后点击曲目即可立即播放，切换页面也不会中断。</p>
       </div>
     </div>
+   </div>
+
+    <!-- 歌词区：复用同一播放器状态，不新增页面或导航节点 -->
+    <aside v-if="player.hasTrack" class="lyrics-pane" aria-label="逐字歌词面板">
+      <WordLyrics />
+    </aside>
   </div>
 </template>
 
 <style scoped>
+.music-search {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+.music-main {
+  flex: 1;
+  min-width: 0;
+}
+.lyrics-pane {
+  position: sticky;
+  top: 12px;
+  width: 360px;
+  max-height: calc(100vh - 160px);
+  flex-shrink: 0;
+}
 .hot-tag {
   padding: 3px 10px;
   border: 1px solid var(--c-border);
@@ -301,6 +325,16 @@ function openSettings(): void {
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+@media (max-width: 900px) {
+  .music-search {
+    flex-direction: column;
+  }
+  .lyrics-pane {
+    position: static;
+    width: 100%;
+    max-height: 440px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .skeleton-cover,

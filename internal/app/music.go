@@ -363,3 +363,82 @@ func (a *App) MusicAudioProxyBase() string {
 	}
 	return a.musicStreamProxy.BaseURL()
 }
+
+// ---------------------------------------------------------------------------
+// 逐字歌词绑定结构（ticket 04）
+//
+// 逐字歌词与普通歌词共用同一份领域数据：Words 非空时前端做字级高亮，
+// 普通歌词视图只读每行的 Text。所有时间轴均为毫秒，与播放器进度口径一致。
+// ---------------------------------------------------------------------------
+
+// MusicLyricWord 一个字/词及其时间区间，单位毫秒。
+type MusicLyricWord struct {
+	Text    string `json:"text"`
+	StartMs int    `json:"start_ms"`
+	EndMs   int    `json:"end_ms"`
+}
+
+// MusicLyricLine 一行歌词，带整行时间轴与行内字级时间轴。
+type MusicLyricLine struct {
+	StartMs int              `json:"start_ms"`
+	EndMs   int              `json:"end_ms"`
+	Text    string           `json:"text"`
+	Words   []MusicLyricWord `json:"words"`
+}
+
+// MusicLyrics 逐字歌词读取结果。
+// Reason: ok / empty / logged_out / credential_invalid / unavailable。
+// 无论成功或失败都返回结构一致的视图，前端据此渲染空状态，不阻断播放。
+type MusicLyrics struct {
+	TrackID string           `json:"track_id"`
+	Lines   []MusicLyricLine `json:"lines"`
+	Reason  string           `json:"reason"`
+	Message string           `json:"message"`
+}
+
+// MusicLyrics 读取当前曲目的逐字歌词。
+//
+// 只暴露领域视图，第三方库的歌词结构与原始请求错误都不越过绑定边界；
+// 曲目无歌词、加载失败时同样返回可渲染的空状态，前端不因此中断播放。
+func (a *App) MusicLyrics(trackID string) MusicLyrics {
+	if strings.TrimSpace(trackID) == "" {
+		return MusicLyrics{Reason: musicReasonTrackUnavailable, Message: "未选择曲目，暂无歌词", Lines: []MusicLyricLine{}}
+	}
+	if a.musicCatalog == nil {
+		return MusicLyrics{Reason: musicReasonUnavailable, Message: musicMessageFromReason(musicReasonUnavailable), Lines: []MusicLyricLine{}}
+	}
+	credential, reason := a.loadMusicCredentialForBinding()
+	if reason != "" {
+		return MusicLyrics{Reason: reason, Message: musicMessageFromReason(reason), Lines: []MusicLyricLine{}}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), musicRequestTimeout)
+	defer cancel()
+	lyrics, err := a.musicCatalog.GetWordLyrics(ctx, credential, trackID)
+	if err != nil {
+		r := musicReasonFromErr(err)
+		a.log.Warn().Err(err).Str("track_id", trackID).Msg("读取逐字歌词失败")
+		return MusicLyrics{Reason: r, Message: musicMessageFromReason(r), Lines: []MusicLyricLine{}}
+	}
+	if lyrics == nil || len(lyrics.Lines) == 0 {
+		return MusicLyrics{Reason: musicReasonEmpty, Message: "该曲目暂无歌词，先安心听歌吧", Lines: []MusicLyricLine{}}
+	}
+	lines := make([]MusicLyricLine, 0, len(lyrics.Lines))
+	for _, ln := range lyrics.Lines {
+		words := make([]MusicLyricWord, 0, len(ln.Words))
+		for _, w := range ln.Words {
+			words = append(words, MusicLyricWord{Text: w.Text, StartMs: w.StartMs, EndMs: w.EndMs})
+		}
+		lines = append(lines, MusicLyricLine{
+			StartMs: ln.StartMs,
+			EndMs:   ln.EndMs,
+			Text:    ln.Text,
+			Words:   words,
+		})
+	}
+	return MusicLyrics{
+		TrackID: trackID,
+		Lines:   lines,
+		Reason:  musicReasonOK,
+		Message: fmt.Sprintf("已加载 %d 行歌词", len(lines)),
+	}
+}

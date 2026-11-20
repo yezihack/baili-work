@@ -76,3 +76,32 @@ export const MUSIC_REASON = {
   UNAVAILABLE: 'unavailable',
   TRACK_UNAVAILABLE: 'track_unavailable',
 } as const
+
+/**
+ * 逐字歌词（ticket 04）。字段与 Go 绑定边界一致（snake_case）。
+ * 时间轴单位均为毫秒，与播放器 currentTime（秒）按 1000 换算。
+ */
+
+/** 一个字/词及其时间区间。 */
+export interface MusicLyricWord {
+  text: string
+  start_ms: number
+  end_ms: number
+}
+
+/** 一行歌词，带整行时间轴与行内字级时间轴。 */
+export interface MusicLyricLine {
+  start_ms: number
+  end_ms: number
+  /** 整行纯文本，普通歌词视图读取此字段降级展示 */
+  text: string
+  words: MusicLyricWord[]
+}
+
+/** 逐字歌词读取结果。reason: ok / empty / logged_out / credential_invalid / unavailable。 */
+export interface MusicLyrics {
+  track_id: string
+  lines: MusicLyricLine[]
+  reason: string
+  message: string
+}

@@ -23,6 +23,8 @@ type fakeCatalog struct {
 	searchErr    error
 	playURL      *music.PlayURL
 	playErr      error
+	lyrics       *music.WordLyrics
+	lyricsErr    error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -51,6 +53,10 @@ func (f *fakeCatalog) SearchTracks(ctx context.Context, credential *music.Creden
 
 func (f *fakeCatalog) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {
 	return f.playURL, f.playErr
+}
+
+func (f *fakeCatalog) GetWordLyrics(ctx context.Context, credential *music.Credential, trackID string) (*music.WordLyrics, error) {
+	return f.lyrics, f.lyricsErr
 }
 
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {

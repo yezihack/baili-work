@@ -66,6 +66,33 @@ type PlayURL struct {
 	ExpiresIn int    `json:"expires_in"`  // 有效期，秒
 }
 
+// LyricWord 一个字/词及其在时间轴上的区间，单位毫秒。
+// 逐字歌词的最小展示单元，供前端高亮当前字。
+type LyricWord struct {
+	Text    string `json:"text"`
+	StartMs int    `json:"start_ms"`
+	EndMs   int    `json:"end_ms"`
+}
+
+// LyricLine 一行歌词，携带整行时间轴与行内字/词级时间轴。
+//
+// Text 是整行纯文本，供普通歌词视图降级展示；Words 在曲库服务只返回逐行
+// 歌词时由适配器降级生成（整行作为一个词），因此逐字视图不会因为没有
+// 字级数据而崩溃。
+type LyricLine struct {
+	StartMs int         `json:"start_ms"`
+	EndMs   int         `json:"end_ms"`
+	Text    string      `json:"text"`
+	Words   []LyricWord `json:"words"`
+}
+
+// WordLyrics 逐字歌词：按需从曲库服务读取，不落入工作台库。
+// 逐字歌词与普通歌词共用这一份领域数据，区别只在前端的展示精度。
+type WordLyrics struct {
+	TrackID string      `json:"track_id"`
+	Lines   []LyricLine `json:"lines"`
+}
+
 // Catalog 是曲库服务的可注入边界。
 //
 // App 层持有此接口而非具体实现，使扫码登录、凭证校验、搜索与播放地址解析
@@ -85,6 +112,9 @@ type Catalog interface {
 	// GetPlayURL 解析曲目的临时播放地址。
 	// 曲目下架或版权受限返回 ErrTrackUnavailable，接口失败返回 ErrCatalogUnavailable。
 	GetPlayURL(ctx context.Context, credential *Credential, trackID string) (*PlayURL, error)
+	// GetWordLyrics 读取曲目的逐字歌词。上游只有逐行歌词时由适配器转换为领域结构；
+	// 曲目无歌词返回空的 WordLyrics 而非错误，接口失败返回 ErrCatalogUnavailable。
+	GetWordLyrics(ctx context.Context, credential *Credential, trackID string) (*WordLyrics, error)
 }
 
 // 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。
