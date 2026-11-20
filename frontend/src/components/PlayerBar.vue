@@ -217,44 +217,55 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 红心：喜欢 / 取消喜欢当前曲目，本地为准、尽力同步云端 -->
-    <button
-      class="music-icon-btn utility-btn like-btn"
-      :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
-      type="button"
-      :disabled="!player.hasTrack"
-      :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
-      :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
-      @click="player.currentTrack && player.toggleLike(player.currentTrack)"
+    <el-tooltip
+      :content="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢当前曲目' : '喜欢当前曲目'"
+      placement="top"
+      :show-after="300"
     >
-      <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
-    </button>
+      <button
+        class="music-icon-btn utility-btn like-btn"
+        :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
+        type="button"
+        :disabled="!player.hasTrack"
+        :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
+        :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
+        @click="player.currentTrack && player.toggleLike(player.currentTrack)"
+      >
+        <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
+      </button>
+    </el-tooltip>
 
     <!-- 播放模式：紧邻红心，点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
-    <button
-      class="music-icon-btn utility-btn mode-btn"
-      :class="{ 'is-active': player.playMode !== 'sequence' }"
-      type="button"
-      :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
-      :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
-      @click="player.cyclePlayMode()"
-    >
-      <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
-      <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
-    </button>
+    <el-tooltip :content="`播放模式：${modeMeta.label}（点击切换）`" placement="top" :show-after="300">
+      <button
+        class="music-icon-btn utility-btn mode-btn"
+        :class="{ 'is-active': player.playMode !== 'sequence' }"
+        type="button"
+        :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+        @click="player.cyclePlayMode()"
+      >
+        <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
+        <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
+      </button>
+    </el-tooltip>
 
     <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列；图标与播放页队列按钮统一为 List -->
-    <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
-      <el-icon :size="18"><List /></el-icon>
-    </button>
-    <button
-      class="music-icon-btn utility-btn"
-      :class="{ 'is-active': player.dlnaCasting }"
-      type="button"
-      :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
-      @click="openCastDialog"
-    >
-      <CastIcon :size="18" />
-    </button>
+    <el-tooltip content="查看播放队列" placement="top" :show-after="300">
+      <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
+        <el-icon :size="18"><List /></el-icon>
+      </button>
+    </el-tooltip>
+    <el-tooltip :content="player.dlnaCasting ? '投屏设置（正在投屏）' : '投屏到音箱'" placement="top" :show-after="300">
+      <button
+        class="music-icon-btn utility-btn"
+        :class="{ 'is-active': player.dlnaCasting }"
+        type="button"
+        :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
+        @click="openCastDialog"
+      >
+        <CastIcon :size="18" />
+      </button>
+    </el-tooltip>
 
     <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
       <MusicQueuePanel />
