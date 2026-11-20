@@ -143,12 +143,11 @@ onBeforeUnmount(() => {
   min-width: 176px;
   padding: 5px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(22, 30, 43, 0.97);
-  backdrop-filter: blur(12px);
+  border: 1px solid var(--c-border);
+  background: var(--c-elevated);
   box-shadow:
-    0 18px 44px -12px rgba(0, 0, 0, 0.7),
-    0 2px 10px -2px rgba(0, 0, 0, 0.5);
+    0 18px 44px -12px rgba(0, 0, 0, 0.28),
+    0 2px 10px -2px rgba(0, 0, 0, 0.14);
 }
 
 .wb-context-menu__item {

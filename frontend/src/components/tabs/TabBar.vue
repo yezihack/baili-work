@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Delete } from '@element-plus/icons-vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { ArrowDown, ArrowLeft, ArrowRight, Delete } from '@element-plus/icons-vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import TabContextMenu from '@/components/tabs/TabContextMenu.vue'
 import TabStripItem from '@/components/tabs/TabItem.vue'
@@ -11,13 +11,17 @@ import type { ContextMenuItem } from '@/types/contextMenu'
  * 多选项卡栏，行为对齐浏览器：
  *   - 单击切换、中键/关闭按钮关闭；
  *   - 右键弹出菜单：关闭当前 / 关闭其他 / 关闭所有 / 关闭左侧 / 关闭右侧；
- *   - 拖拽调整顺序。
+ *   - 拖拽调整顺序；
+ *   - 标签过多时两端出现滚动箭头，右侧下拉按钮可列出全部标签。
  */
 const tabsStore = useTabsStore()
 
 const listRef = ref<HTMLElement | null>(null)
 const draggingKey = ref('')
 const dragOverKey = ref('')
+const canScrollLeft = ref(false)
+const canScrollRight = ref(false)
+let resizeObserver: ResizeObserver | null = null
 
 const menu = ref({
   visible: false,
@@ -65,17 +69,51 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   ]
 })
 
-// 激活的选项卡始终可见
+function updateScrollState(): void {
+  const el = listRef.value
+  if (!el) return
+  canScrollLeft.value = el.scrollLeft > 1
+  canScrollRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+}
+
+function scrollTabs(direction: -1 | 1): void {
+  const el = listRef.value
+  if (!el) return
+  const step = Math.max(180, Math.round(el.clientWidth * 0.7))
+  el.scrollBy({ left: direction * step, behavior: 'smooth' })
+}
+
+// 激活的选项卡始终可见，并在标签数量/容器尺寸变化后刷新箭头状态
 watch(
   () => [tabsStore.activeKey, tabsStore.tabs.length],
   async () => {
     await nextTick()
     const index = tabsStore.activeIndex
-    if (index < 0) return
-    const el = listRef.value?.children[index] as HTMLElement | undefined
-    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (index >= 0) {
+      const el = listRef.value?.children[index] as HTMLElement | undefined
+      el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    updateScrollState()
   },
 )
+
+onMounted(() => {
+  updateScrollState()
+  window.addEventListener('resize', updateScrollState)
+  if (typeof ResizeObserver !== 'undefined' && listRef.value) {
+    resizeObserver = new ResizeObserver(updateScrollState)
+    resizeObserver.observe(listRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateScrollState)
+  resizeObserver?.disconnect()
+})
+
+function onDropdownCommand(key: string): void {
+  tabsStore.activate(key)
+}
 
 function openMenu(event: MouseEvent, key: string): void {
   menu.value = { visible: true, x: event.clientX, y: event.clientY, targetKey: key }
@@ -142,7 +180,22 @@ function onDragOver(key: string): void {
 
 <template>
   <div class="wb-tabbar no-select" @contextmenu="onBarContextMenu">
-    <div ref="listRef" class="wb-tabbar__list" @dragover.prevent>
+    <button
+      v-if="canScrollLeft"
+      type="button"
+      class="wb-tabbar__scroll"
+      title="向左滚动标签"
+      @click="scrollTabs(-1)"
+    >
+      <el-icon :size="14"><ArrowLeft /></el-icon>
+    </button>
+
+    <div
+      ref="listRef"
+      class="wb-tabbar__list"
+      @dragover.prevent
+      @scroll.passive="updateScrollState"
+    >
       <TabStripItem
         v-for="tab in tabsStore.tabs"
         :key="tab.key"
@@ -160,7 +213,40 @@ function onDragOver(key: string): void {
       />
     </div>
 
+    <button
+      v-if="canScrollRight"
+      type="button"
+      class="wb-tabbar__scroll"
+      title="向右滚动标签"
+      @click="scrollTabs(1)"
+    >
+      <el-icon :size="14"><ArrowRight /></el-icon>
+    </button>
+
     <div class="wb-tabbar__actions">
+      <el-dropdown trigger="click" placement="bottom-end" @command="onDropdownCommand">
+        <button type="button" class="wb-tabbar__action" title="全部标签">
+          <el-icon :size="15"><ArrowDown /></el-icon>
+        </button>
+        <template #dropdown>
+          <el-dropdown-menu class="wb-tabbar__menu">
+            <el-dropdown-item
+              v-for="tab in tabsStore.tabs"
+              :key="tab.key"
+              :command="tab.key"
+            >
+              <span
+                class="wb-tabbar__menu-item"
+                :class="{ 'is-active': tab.key === tabsStore.activeKey }"
+              >
+                <el-icon v-if="tab.icon" :size="13"><component :is="tab.icon" /></el-icon>
+                <span class="wb-tabbar__menu-title">{{ tab.title }}</span>
+              </span>
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+
       <el-tooltip content="关闭所有选项卡" placement="bottom" :show-after="300">
         <button
           type="button"
@@ -194,6 +280,23 @@ function onDragOver(key: string): void {
   background: var(--c-surface);
 }
 
+.wb-tabbar__scroll {
+  display: grid;
+  width: 26px;
+  flex: 0 0 26px;
+  place-items: center;
+  border-right: 1px solid var(--c-border-soft);
+  color: var(--c-muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.wb-tabbar__scroll:hover {
+  background: var(--c-hover);
+  color: var(--c-strong);
+}
+
 .wb-tabbar__list {
   display: flex;
   min-width: 0;
@@ -212,6 +315,7 @@ function onDragOver(key: string): void {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
+  gap: 2px;
   padding: 0 8px;
   border-left: 1px solid var(--c-border-soft);
 }
@@ -236,5 +340,34 @@ function onDragOver(key: string): void {
 .wb-tabbar__action:disabled {
   color: var(--c-placeholder);
   cursor: not-allowed;
+}
+
+.wb-tabbar__menu-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  color: var(--c-text);
+}
+
+.wb-tabbar__menu-item.is-active {
+  color: rgb(var(--ac-brand-500));
+  font-weight: 600;
+}
+
+.wb-tabbar__menu-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>
+
+<style>
+/* 下拉菜单被 Teleport 到 body，需用非 scoped 样式限制高度 */
+.wb-tabbar__menu.el-dropdown-menu {
+  max-height: 320px;
+  overflow-y: auto;
 }
 </style>
