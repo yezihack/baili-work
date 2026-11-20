@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -281,6 +283,128 @@ func (a *Adapter) GetPlayURL(ctx context.Context, credential *music.Credential, 
 		Duration:  int(data.Time),
 		ExpiresIn: int(data.Expi),
 	}, nil
+}
+
+// 歌词协议细节只留在适配器内。YRC / KRC 的时间轴形如
+// [00:12.345]想(0,500)说(500,250)，括号内为「相对本行起点的毫秒偏移, 持续毫秒」；
+// LRC 只有行时间戳，适配器把它降级成一个覆盖整行的词，供逐字视图沿用同一结构。
+var (
+	lyricLinePattern = regexp.MustCompile(`^\[(\d+):(\d+(?:\.\d+)?)\](.*)$`)
+	lyricWordPattern = regexp.MustCompile(`([^()]+)\((\d+),(\d+)\)`)
+)
+
+// GetWordLyrics 读取曲目逐字歌词。优先用逐字（YRC），其次 KRC，
+// 最后降级到逐行 LRC；任何一级有内容即转换为领域结构返回。
+func (a *Adapter) GetWordLyrics(ctx context.Context, credential *music.Credential, trackID string) (*music.WordLyrics, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(trackID), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("%w：曲目标识无效", music.ErrTrackUnavailable)
+	}
+	resp, err := a.weapi.LyricV1(ctx, &weapi.LyricV1Req{Id: id})
+	if err != nil {
+		return nil, fmt.Errorf("%w：读取逐字歌词失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务未返回歌词", music.ErrCatalogUnavailable)
+	}
+	source := resp.Yrc.Lyric
+	if strings.TrimSpace(source) == "" {
+		source = resp.KLyric.Lyric
+	}
+	if strings.TrimSpace(source) == "" {
+		source = resp.Lrc.Lyric
+	}
+	lines := parseLyricSource(source)
+	return &music.WordLyrics{TrackID: trackID, Lines: lines}, nil
+}
+
+// parseLyricSource 把上游歌词文本转换为领域行序列。空串返回空切片，
+// 交给 App 层给出「暂无歌词」的空状态，不阻断播放。
+func parseLyricSource(source string) []music.LyricLine {
+	raw := make([]music.LyricLine, 0)
+	for _, text := range strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n") {
+		m := lyricLinePattern.FindStringSubmatch(strings.TrimSpace(text))
+		if m == nil {
+			continue
+		}
+		minutes, errMin := strconv.Atoi(m[1])
+		seconds, errSec := strconv.ParseFloat(m[2], 64)
+		if errMin != nil || errSec != nil {
+			continue
+		}
+		content := strings.TrimSpace(m[3])
+		if content == "" {
+			continue
+		}
+		start := minutes*60_000 + int(seconds*1000)
+		if start < 0 {
+			start = 0
+		}
+		raw = append(raw, lineFromContent(start, content))
+	}
+	if len(raw) == 0 {
+		return []music.LyricLine{}
+	}
+	sort.SliceStable(raw, func(i, j int) bool { return raw[i].StartMs < raw[j].StartMs })
+	// 行末时间缺省取下一行起点，最后一行给一个合理的展示时长。
+	const defaultLineMs = 4000
+	for i := range raw {
+		if raw[i].EndMs > raw[i].StartMs {
+			continue
+		}
+		end := raw[i].StartMs + defaultLineMs
+		if i+1 < len(raw) && raw[i+1].StartMs > raw[i].StartMs {
+			end = raw[i+1].StartMs
+		}
+		raw[i].EndMs = end
+		for j := range raw[i].Words {
+			if raw[i].Words[j].EndMs <= raw[i].Words[j].StartMs {
+				raw[i].Words[j].EndMs = end
+			}
+		}
+	}
+	return raw
+}
+
+// lineFromContent 解析一行内容：含 (start,duration) 时间轴则按字/词映射，
+// 否则整行作为一个词，实现逐行歌词到领域结构的降级。
+func lineFromContent(start int, content string) music.LyricLine {
+	matches := lyricWordPattern.FindAllStringSubmatch(content, -1)
+	line := music.LyricLine{StartMs: start}
+	if len(matches) == 0 {
+		line.Text = content
+		line.Words = []music.LyricWord{{Text: content, StartMs: start}}
+		return line
+	}
+	words := make([]music.LyricWord, 0, len(matches))
+	texts := make([]string, 0, len(matches))
+	end := start
+	for _, m := range matches {
+		offset, errOffset := strconv.Atoi(m[2])
+		duration, errDuration := strconv.Atoi(m[3])
+		if errOffset != nil || errDuration != nil || duration <= 0 {
+			continue
+		}
+		wordStart := start + offset
+		wordEnd := wordStart + duration
+		words = append(words, music.LyricWord{Text: strings.TrimSpace(m[1]), StartMs: wordStart, EndMs: wordEnd})
+		texts = append(texts, m[1])
+		if wordEnd > end {
+			end = wordEnd
+		}
+	}
+	if len(words) == 0 {
+		line.Text = content
+		line.Words = []music.LyricWord{{Text: content, StartMs: start}}
+		return line
+	}
+	line.Text = strings.Join(texts, "")
+	line.Words = words
+	line.EndMs = end
+	return line
 }
 
 // tokenFromCookie 从领域凭证的 Cookie 串里提取 MUSIC_U 值。

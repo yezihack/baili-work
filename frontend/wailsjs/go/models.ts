@@ -813,6 +813,95 @@ export namespace app {
 	        this.user_id = source["user_id"];
 	    }
 	}
+	export class MusicLyricWord {
+	    text: string;
+	    start_ms: number;
+	    end_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLyricWord(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.start_ms = source["start_ms"];
+	        this.end_ms = source["end_ms"];
+	    }
+	}
+	export class MusicLyricLine {
+	    start_ms: number;
+	    end_ms: number;
+	    text: string;
+	    words: MusicLyricWord[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLyricLine(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.start_ms = source["start_ms"];
+	        this.end_ms = source["end_ms"];
+	        this.text = source["text"];
+	        this.words = this.convertValues(source["words"], MusicLyricWord);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class MusicLyrics {
+	    track_id: string;
+	    lines: MusicLyricLine[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLyrics(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.track_id = source["track_id"];
+	        this.lines = this.convertValues(source["lines"], MusicLyricLine);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class MusicPlayback {
 	    track_id: string;
 	    duration_ms: number;

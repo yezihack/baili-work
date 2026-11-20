@@ -182,6 +182,10 @@ export function MusicLoginState() {
   return window['go']['app']['App']['MusicLoginState']();
 }
 
+export function MusicLyrics(arg1) {
+  return window['go']['app']['App']['MusicLyrics'](arg1);
+}
+
 export function MusicPlay(arg1) {
   return window['go']['app']['App']['MusicPlay'](arg1);
 }

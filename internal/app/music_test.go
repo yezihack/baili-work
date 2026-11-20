@@ -28,6 +28,8 @@ type fakeCatalog struct {
 	playlistErr       error
 	playlistDetail    *music.PlaylistDetail
 	playlistDetailErr error
+	lyrics            *music.WordLyrics
+	lyricsErr         error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -66,6 +68,10 @@ func (f *fakeCatalog) ListPlaylists(ctx context.Context, credential *music.Crede
 // ticket 03：歌单详情返回替身数据，不依赖真实网络。
 func (f *fakeCatalog) GetPlaylistDetail(ctx context.Context, credential *music.Credential, playlistID string) (*music.PlaylistDetail, error) {
 	return f.playlistDetail, f.playlistDetailErr
+}
+
+func (f *fakeCatalog) GetWordLyrics(ctx context.Context, credential *music.Credential, trackID string) (*music.WordLyrics, error) {
+	return f.lyrics, f.lyricsErr
 }
 
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {

@@ -74,6 +74,7 @@ import {
   MusicPlaylists,
   MusicPlaylistDetail,
   MusicPlayAll,
+  MusicLyrics as GoMusicLyrics,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -89,6 +90,7 @@ import type {
   MusicPlaylistsResult,
   MusicPlaylistDetailResult,
   MusicPlayAllResult,
+  MusicLyrics,
 } from '@/types/music'
 
 import type {
@@ -393,6 +395,11 @@ export async function musicPlaylistDetail(playlistID: string): Promise<MusicPlay
 /** 播放整张歌单：曲目按云端顺序下发，由前端填入本地播放队列。 */
 export async function musicPlayAll(playlistID: string): Promise<MusicPlayAllResult> {
   return (await MusicPlayAll(playlistID)) as unknown as MusicPlayAllResult
+}
+
+/** 读取当前曲目的逐字歌词；无歌词或加载失败由 reason/message 给出空状态文案。 */
+export async function musicLyrics(trackID: string): Promise<MusicLyrics> {
+  return (await GoMusicLyrics(trackID)) as unknown as MusicLyrics
 }
 
 /**
