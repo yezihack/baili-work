@@ -59,6 +59,9 @@ screenshots/
 id_rsa*
 id_ed25519*
 
+# 音乐平台凭证导出文件（含 MUSIC_U / Cookie，绝不入库）
+cookie.json
+
 # SQLite 附属文件（WAL / SHM 含未落盘数据）
 *.sqlite
 *.sqlite3
