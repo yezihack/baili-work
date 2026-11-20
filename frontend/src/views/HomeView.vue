@@ -20,6 +20,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import EChart from '@/components/workbench/EChart.vue'
 import KpiCard from '@/components/workbench/KpiCard.vue'
 import ResourceCompareGroup from '@/components/workbench/ResourceCompareGroup.vue'
+import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
@@ -988,6 +989,11 @@ const warnings = computed<string[]>(() => {
             :style="`--i: ${i}`"
           />
         </section>
+
+        <!-- 一·五、正在播放卡：音乐模块播放状态的只读快照与快捷入口 -->
+        <div class="mt-4">
+          <NowPlayingCard />
+        </div>
 
         <!-- 二、资源对照：整机 | 工作台自身 -->
         <section class="mt-4">
