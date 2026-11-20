@@ -12,7 +12,6 @@ import {
   DArrowRight,
   Headset,
   List,
-  Monitor,
   Mute,
   Star,
   StarFilled,
@@ -26,6 +25,7 @@ import { useThemeStore } from '@/stores/theme'
 import { extractCoverAccent } from '@/utils/musicAccent'
 import { formatTime } from '@/utils/musicFormat'
 import { playModeMeta } from '@/utils/musicPlayMode'
+import CastIcon from './CastIcon.vue'
 import MusicQueuePanel from './MusicQueuePanel.vue'
 
 const player = useMusicPlayerStore()
@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
       :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
       @click="openCastDialog"
     >
-      <el-icon :size="18"><Monitor /></el-icon>
+      <CastIcon :size="18" />
     </button>
 
     <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
