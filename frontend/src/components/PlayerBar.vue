@@ -11,9 +11,9 @@ import {
   DArrowLeft,
   DArrowRight,
   Headset,
+  List,
   Monitor,
   Mute,
-  Rank,
   Star,
   StarFilled,
   VideoPause,
@@ -241,9 +241,9 @@ onBeforeUnmount(() => {
       <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
     </button>
 
-    <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列 -->
+    <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列；图标与播放页队列按钮统一为 List -->
     <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
-      <el-icon :size="18"><Rank /></el-icon>
+      <el-icon :size="18"><List /></el-icon>
     </button>
     <button
       class="music-icon-btn utility-btn"
