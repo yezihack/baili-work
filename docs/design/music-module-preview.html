@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>音乐模块设计方案 · 可视化预览</title>
+<style>
+  :root{
+    --bg:#0a0d13; --surface:#0c1018; --surface2:#111722; --surface3:#161e2b;
+    --border:rgba(255,255,255,.08); --border-soft:rgba(255,255,255,.05);
+    --text:#e2e8f0; --strong:#f1f5f9; --muted:#94a3b8; --faint:#64748b;
+    --brand:#f5a524; --accent:#a78bfa; --accent2:#c084fc;
+    --success:#34d399; --danger:#f87171;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"Manrope","Sora","Microsoft YaHei",system-ui,sans-serif;
+    font-size:13px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:32px 24px 64px}
+  h1,h2,h3{font-family:"Sora","Manrope",sans-serif;margin:0;font-weight:600}
+  h1{font-size:24px;color:var(--strong);letter-spacing:-.02em}
+  h2{font-size:15px;color:var(--strong);margin-bottom:4px}
+  h3{font-size:12px;color:var(--text)}
+  p{margin:0;color:var(--muted)}
+  .eyebrow{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--brand);font-weight:700}
+  .lead{margin-top:8px;font-size:12px;color:var(--muted)}
+  header{padding-bottom:24px;border-bottom:1px solid var(--border)}
+  .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .tag{font-size:10px;padding:4px 10px;border-radius:999px;background:var(--surface3);border:1px solid var(--border);color:var(--muted)}
+  .tag.on{color:var(--brand);border-color:rgba(245,165,36,.35);background:rgba(245,165,36,.08)}
+  section{margin-top:32px}
+  .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border-soft)}
+  .sec-head span{font-size:10px;color:var(--faint)}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+  .grid{display:grid;gap:12px}
+  .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  @media(max-width:820px){.g2,.g3,.g4{grid-template-columns:1fr}}
+
+  /* 色板 */
+  .swatch{height:56px;border-radius:8px;border:1px solid var(--border);position:relative;overflow:hidden}
+  .swatch::after{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(255,255,255,.06),transparent)}
+  .sw-label{margin-top:7px;font-size:11px;color:var(--text);font-weight:600}
+  .sw-hex{font-size:10px;color:var(--faint);font-family:"JetBrains Mono",monospace}
+  .accent-demo{margin-top:12px;padding:12px;border-radius:8px;background:var(--surface2);border:1px solid var(--border)}
+  .bar{height:4px;border-radius:99px;background:var(--surface3);overflow:hidden;margin-top:8px}
+  .bar>i{display:block;height:100%;width:38%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px}
+
+  /* 信息架构 */
+  .tree{font-family:"JetBrains Mono",monospace;font-size:11px;line-height:2}
+  .tree .node{color:var(--text)}
+  .tree .key{color:var(--faint)}
+  .tree .music{color:var(--brand);font-weight:700}
+  .tree .child{padding-left:26px;color:var(--muted)}
+  .tree .child b{color:var(--accent)}
+
+  /* 线框 */
+  .frame{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+  .frame-bar{height:32px;background:var(--surface2);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:6px}
+  .frame-bar i{width:6px;height:6px;border-radius:50%;background:var(--faint);display:block}
+  .frame-bar span{margin-left:8px;font-size:10px;color:var(--faint)}
+  .frame-body{padding:14px}
+  .player-layout{display:grid;grid-template-columns:200px 1fr;gap:14px}
+  @media(max-width:520px){.player-layout{grid-template-columns:1fr}}
+  .cover{
+    aspect-ratio:1;border-radius:10px;
+    background:linear-gradient(145deg,#3b2f6b 0%,#6d4bb0 45%,#a78bfa 100%);
+    display:flex;align-items:center;justify-content:center;position:relative;
+    box-shadow:0 16px 40px -20px rgba(167,139,250,.7)
+  }
+  .cover svg{width:46px;height:46px;fill:rgba(255,255,255,.82)}
+  .track-title{font-family:"Sora",sans-serif;font-size:14px;color:var(--strong);font-weight:600;margin-top:10px}
+  .track-sub{font-size:10px;color:var(--muted)}
+  .lyric{text-align:center;padding:18px 8px}
+  .lyric .l{font-size:11px;color:var(--faint);margin:12px 0}
+  .lyric .l.cur{font-family:"Sora",sans-serif;font-size:19px;color:var(--strong);font-weight:600;margin:16px 0}
+  .lyric .cur em{font-style:normal;color:var(--accent2)}
+  .seg{display:inline-flex;background:var(--surface3);border-radius:7px;padding:3px;gap:2px}
+  .seg span{font-size:10px;padding:4px 10px;border-radius:5px;color:var(--muted)}
+  .seg span.on{background:var(--surface);color:var(--strong);box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .plist-card{display:flex;flex-direction:column;gap:7px}
+  .mini-cover{aspect-ratio:1;border-radius:7px;background:linear-gradient(140deg,#2b3a5c,#5b7fc7)}
+  .mini-cover.p2{background:linear-gradient(140deg,#5c2b3f,#c75b86)}
+  .mini-cover.p3{background:linear-gradient(140deg,#2b5c4a,#5bc79b)}
+  .plist-name{font-size:11px;color:var(--text);font-weight:600}
+  .plist-meta{font-size:9px;color:var(--faint)}
+  .searchbox{height:34px;border-radius:7px;background:var(--surface3);border:1px solid var(--border);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--faint);font-size:11px}
+  .searchbox svg{width:14px;height:14px;fill:var(--faint)}
+  .chiprow{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .chip{font-size:9px;padding:3px 8px;border-radius:99px;background:var(--surface3);border:1px solid var(--border);color:var(--muted)}
+  .row{display:flex;align-items:center;gap:9px;padding:7px;border-radius:7px;margin-top:4px}
+  .row.playing{background:rgba(167,139,250,.07);box-shadow:inset 3px 0 0 var(--accent)}
+  .row .thumb{width:30px;height:30px;border-radius:5px;background:linear-gradient(140deg,#4a3a7a,#8a6fd0);flex:none}
+  .row .thumb.b{background:linear-gradient(140deg,#3a4a7a,#6f8ad0)}
+  .row .meta{flex:1;min-width:0}
+  .row .meta b{display:block;font-size:10px;color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .meta small{font-size:9px;color:var(--faint)}
+  .row .dur{font-family:"JetBrains Mono",monospace;font-size:9px;color:var(--faint)}
+
+  /* 播放器条 */
+  .pbar{display:flex;align-items:center;gap:14px;padding:10px 14px;background:var(--surface2);border:1px solid var(--border);border-radius:10px}
+  .pbar .now{display:flex;align-items:center;gap:10px;min-width:170px}
+  .pbar .now .t{width:34px;height:34px;border-radius:6px;background:linear-gradient(140deg,#4a3a7a,#8a6fd0);flex:none}
+  .pbar .now b{display:block;font-size:11px;color:var(--strong)}
+  .pbar .now small{font-size:9px;color:var(--faint)}
+  .ctrls{display:flex;align-items:center;gap:10px;color:var(--muted)}
+  .ctrls .play{width:30px;height:30px;border-radius:50%;background:var(--strong);display:grid;place-items:center;color:#0a0d13}
+  .ctrls svg{width:15px;height:15px;fill:currentColor}
+  .ctrls .play svg{width:14px;height:14px;fill:#0a0d13}
+  .progress{flex:1;display:flex;align-items:center;gap:8px;min-width:120px}
+  .progress .line{height:4px;border-radius:99px;background:var(--surface3);flex:1;position:relative}
+  .progress .line i{position:absolute;inset:0 auto 0 0;width:38%;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  .progress .line i::after{content:'';position:absolute;right:-4px;top:-3px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(167,139,250,.25)}
+  .progress time{font-family:"JetBrains Mono",monospace;font-size:9px;color:var(--faint)}
+  .vol{display:flex;align-items:center;gap:6px;color:var(--muted)}
+  .vol svg{width:15px;height:15px;fill:currentColor}
+  .vol .vline{width:54px;height:3px;border-radius:99px;background:var(--surface3);position:relative}
+  .vol .vline i{position:absolute;inset:0 auto 0 0;width:62%;background:var(--muted);border-radius:99px}
+
+  /* 校验清单 */
+  .checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 20px}
+  @media(max-width:620px){.checks{grid-template-columns:1fr}}
+  .check{display:flex;gap:8px;align-items:flex-start;font-size:11px;color:var(--muted)}
+  .check i{width:14px;height:14px;border-radius:4px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.4);flex:none;display:grid;place-items:center;margin-top:2px}
+  .check i svg{width:9px;height:9px;fill:var(--success)}
+
+  .note{margin-top:10px;font-size:10px;color:var(--faint);padding:10px 12px;background:var(--surface2);border-left:2px solid var(--brand);border-radius:0 6px 6px 0}
+  code{font-family:"JetBrains Mono",monospace;font-size:10px;color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Bailiwork · Music Module</div>
+    <h1>音乐模块 · 设计方案预览</h1>
+    <p class="lead">工作台内独立音乐模块：左侧「音乐」导航分组 + 仪表盘「正在播放卡」。以工作台现有设计系统为骨架，用「专辑封面取色」获得模块身份感。</p>
+    <div class="tags">
+      <span class="tag on">暗色 OLED</span>
+      <span class="tag on">封面动态取色</span>
+      <span class="tag">Sora / Manrope</span>
+      <span class="tag">Element Plus Icons</span>
+      <span class="tag">Vue 3 + Pinia</span>
+      <span class="tag">首版：核心播放闭环</span>
+    </div>
+  </header>
+
+  <!-- 设计系统 -->
+  <section>
+    <div class="sec-head"><h2>01 · 设计系统</h2><span>全局令牌沿用，音乐局部用封面取色</span></div>
+    <div class="grid g4">
+      <div>
+        <div class="swatch" style="background:#f5a524"></div>
+        <div class="sw-label">品牌琥珀</div><div class="sw-hex">brand-500 #F5A524</div>
+      </div>
+      <div>
+        <div class="swatch" style="background:#a78bfa"></div>
+        <div class="sw-label">封面取色（暗）</div><div class="sw-hex">--music-accent #A78BFA</div>
+      </div>
+      <div>
+        <div class="swatch" style="background:#0a0d13"></div>
+        <div class="sw-label">外壳底色</div><div class="sw-hex">shell-950 #0A0D13</div>
+      </div>
+      <div>
+        <div class="swatch" style="background:#161e2b"></div>
+        <div class="sw-label">表面三级</div><div class="sw-hex">shell-800 #161E2B</div>
+      </div>
+    </div>
+    <div class="accent-demo">
+      <h3>封面取色应用</h3>
+      <p style="font-size:10px;margin-top:2px">从当前专辑封面提取主色 → 去饱和至 60–75% → 提亮至 55–65%（暗色）→ 对比不足回退品牌琥珀。</p>
+      <div class="bar"><i></i></div>
+      <p style="font-size:9px;margin-top:6px">进度条填充 / 当前曲目竖条 / 封面卡辉光，随曲目切换 300ms 过渡</p>
+    </div>
+  </section>
+
+  <!-- 信息架构 -->
+  <section>
+    <div class="sec-head"><h2>02 · 信息架构</h2><span>导航分组 + 仪表盘快捷卡</span></div>
+    <div class="grid g2">
+      <div class="card">
+        <h3>左侧导航分组</h3>
+        <div class="tree" style="margin-top:10px">
+          <div class="node music">▾ 音乐（group.music · Headset）</div>
+          <div class="child">├─ 播放页 <span class="key">music-player</span></div>
+          <div class="child">├─ 歌单　 <span class="key">music-playlists</span></div>
+          <div class="child">└─ 搜索　 <span class="key">music-search</span></div>
+        </div>
+        <div class="note">首版不含「发现 / 每日推荐 / 私人 FM」——刻意收敛易失效面。</div>
+      </div>
+      <div class="card">
+        <h3>仪表盘「正在播放卡」</h3>
+        <div style="display:flex;gap:12px;align-items:center;margin-top:12px">
+          <div style="width:56px;height:56px;border-radius:8px;flex:none;background:linear-gradient(145deg,#3b2f6b,#a78bfa);display:grid;place-items:center">
+            <svg viewBox="0 0 24 24" style="width:22px;height:22px;fill:rgba(255,255,255,.85)"><path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg>
+          </div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:12px;color:var(--strong);font-weight:600">夜航星</div>
+            <div style="font-size:10px;color:var(--muted)">歌手 · 专辑</div>
+            <div class="bar" style="margin-top:6px"><i></i></div>
+          </div>
+          <div class="ctrls">
+            <span class="play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+          </div>
+        </div>
+        <div class="note">播放状态的只读快照与快捷入口；状态以音乐模块为准，不持有独立状态。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 页面线框 -->
+  <section>
+    <div class="sec-head"><h2>03 · 核心页面线框</h2><span>播放页 / 歌单页 / 搜索页</span></div>
+
+    <div class="frame">
+      <div class="frame-bar"><i></i><i></i><i></i><span>music-player · 播放页</span></div>
+      <div class="frame-body">
+        <div class="player-layout">
+          <div>
+            <div class="cover"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm12-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></svg></div>
+            <div class="track-title">夜航星</div>
+            <div class="track-sub">歌手 · 专辑名</div>
+          </div>
+          <div class="lyric">
+            <div style="font-size:10px;color:var(--faint);margin-bottom:8px">逐字歌词 <span style="margin-left:10px;color:var(--faint)">[歌词 / 逐字歌词]</span></div>
+            <div class="l">城市灯火在身后退去</div>
+            <div class="l cur">像<em>星</em>辰落进<em>海</em>面</div>
+            <div class="l">我们沿着夜的方向</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid g2" style="margin-top:12px">
+      <div class="frame">
+        <div class="frame-bar"><i></i><i></i><i></i><span>music-playlists · 歌单页</span></div>
+        <div class="frame-body">
+          <div class="seg"><span class="on">我创建的</span><span>我收藏的</span></div>
+          <div class="grid g3" style="margin-top:12px">
+            <div class="plist-card"><div class="mini-cover"></div><div class="plist-name">深夜编码</div><div class="plist-meta">32 首 · 创建的</div></div>
+            <div class="plist-card"><div class="mini-cover p2"></div><div class="plist-name">专注白噪音</div><div class="plist-meta">18 首 · 收藏的</div></div>
+            <div class="plist-card"><div class="mini-cover p3"></div><div class="plist-name">周末漫游</div><div class="plist-meta">45 首 · 收藏的</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="frame">
+        <div class="frame-bar"><i></i><i></i><i></i><span>music-search · 搜索页</span></div>
+        <div class="frame-body">
+          <div class="searchbox">
+            <svg viewBox="0 0 24 24"><path d="M10 2a8 8 0 1 0 4.9 14.3l5.4 5.4 1.4-1.4-5.4-5.4A8 8 0 0 0 10 2zm0 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12z"/></svg>
+            搜索曲目、歌单或歌手…
+          </div>
+          <div class="chiprow"><span class="chip">深夜</span><span class="chip">纯音乐</span><span class="chip">Lo-fi</span><span class="chip">专注</span></div>
+          <div style="margin-top:10px">
+            <div class="row playing"><div class="thumb"></div><div class="meta"><b>夜航星</b><small>歌手 · 专辑名</small></div><div class="dur">04:12</div></div>
+            <div class="row"><div class="thumb b"></div><div class="meta"><b>城市漫游</b><small>歌手 · 专辑名</small></div><div class="dur">03:48</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 播放器条 -->
+  <section>
+    <div class="sec-head"><h2>04 · 全局播放器条</h2><span>底部常驻 · 切换 tab 不中断</span></div>
+    <div class="pbar">
+      <div class="now">
+        <div class="t"></div>
+        <div><b>夜航星</b><small>歌手</small></div>
+      </div>
+      <div class="ctrls">
+        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm12 0h2v12h-2zM19 6l-9 6 9 6z" transform="rotate(180 12 12)"/></svg>
+        <span class="play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+        <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm12 0h2v12h-2zM5 6l9 6-9 6z"/></svg>
+      </div>
+      <div class="progress">
+        <time>01:34</time><div class="line"><i></i></div><time>04:12</time>
+      </div>
+      <div class="vol">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+        <div class="vline"><i></i></div>
+      </div>
+      <div class="ctrls">
+        <svg viewBox="0 0 24 24"><path d="M4 6h12v2H4zm0 5h12v2H4zm0 5h8v2H4zm13-4l5 4-5 4z"/></svg>
+      </div>
+    </div>
+    <div class="note">播放状态由 Pinia 单一持有；曲目从歌单 / 搜索结果进入播放队列，队列支持拖拽排序。</div>
+  </section>
+
+  <!-- 可访问性 -->
+  <section>
+    <div class="sec-head"><h2>05 · 可访问性清单</h2><span>交付前核验</span></div>
+    <div class="card checks">
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>无 emoji 图标，统一 SVG / Element Plus Icons</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>可点击元素 cursor-pointer + hover 反馈无位移</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>焦点环可见 focus-visible:ring-2</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>文本对比度 ≥ 4.5:1，亮色收敛取色亮度</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>封面图有 alt，错误用 aria-live 播报</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>状态不只靠颜色，配合图标与文案</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>尊重 prefers-reduced-motion</div>
+      <div class="check"><i><svg viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></i>窄屏歌词区可折叠，无横向滚动</div>
+    </div>
+  </section>
+
+  <p style="margin-top:32px;font-size:10px;color:var(--faint)">配套文档：<code>docs/design/music-module-design.md</code> · 领域口径：<code>GLOSSARY.md</code> · 技术决策：<code>docs/adr/0003-go-direct-netease-api.md</code></p>
+
+</div>
+</body>
+</html>
