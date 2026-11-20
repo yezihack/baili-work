@@ -14,16 +14,19 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Minus, SwitchButton } from '@element-plus/icons-vue'
+import { List, Minus, SwitchButton } from '@element-plus/icons-vue'
 
 import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '@/api/backend'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
 import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
+import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusRemainText } from '@/utils/todo-focus'
+import { playModeMeta } from '@/utils/musicPlayMode'
+import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
 
 const POLL_MS = 2000
 const GB = 1024 ** 3
@@ -32,6 +35,12 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const focusStore = useTodoFocusStore()
+const player = useMusicPlayerStore()
+
+/** 状态栏播放模式按钮的图标与文案，与播放器条、播放页共用同一映射 */
+const modeMeta = computed(() => playModeMeta(player.playMode))
+/** 播放模式切换的悬停说明：当前模式 + 行为，点击循环到下一种 */
+const modeHint = computed(() => `播放模式：${modeMeta.value.label} · ${modeMeta.value.hint}（点击切换）`)
 
 const previewMode = !isWailsRuntime()
 const overview = ref<ResourceOverview | null>(null)
@@ -268,6 +277,34 @@ onBeforeUnmount(() => {
         <span v-if="hasValues" class="text-c-divider">|</span>
       </template>
 
+      <!-- 音乐快捷控制：模式切换 + 队列入口，与底部播放器条、播放页共用同一份 store -->
+      <span class="text-c-divider" aria-hidden="true">|</span>
+      <el-tooltip :content="modeHint" placement="top" :show-after="300">
+        <button
+          type="button"
+          class="sb-music-btn relative grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+          :class="{ 'is-active': player.playMode !== 'sequence' }"
+          :aria-label="modeHint"
+          @click="player.cyclePlayMode()"
+        >
+          <el-icon :size="12"><component :is="modeMeta.icon" /></el-icon>
+          <span v-if="player.playMode === 'repeat-one'" class="sb-mode-one" aria-hidden="true">1</span>
+        </button>
+      </el-tooltip>
+      <!-- 队列浮层：从状态栏按钮向上弹出，与播放器条/播放页共用 MusicQueuePanel -->
+      <el-popover placement="top-end" :width="360" trigger="click" :show-after="80">
+        <template #reference>
+          <button
+            type="button"
+            class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+            aria-label="播放队列"
+          >
+            <el-icon :size="12"><List /></el-icon>
+          </button>
+        </template>
+        <MusicQueuePanel />
+      </el-popover>
+
       <el-tooltip
         v-if="settings.showMinimize"
         content="最小化到系统托盘"
@@ -297,3 +334,20 @@ onBeforeUnmount(() => {
     </div>
   </footer>
 </template>
+
+<style scoped>
+/* 音乐模式按钮：非顺序模式用当前封面取色高亮，与播放器条、播放页保持一致 */
+.sb-music-btn.is-active {
+  color: var(--music-accent);
+}
+/* 单曲循环的「1」角标，状态栏图标仅 16px，角标需足够小 */
+.sb-mode-one {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  color: var(--music-accent);
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1;
+}
+</style>
