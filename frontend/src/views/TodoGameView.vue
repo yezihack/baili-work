@@ -421,7 +421,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
             </div>
             <ul class="mt-3 flex flex-col gap-1 text-[11px] leading-relaxed text-c-secondary">
               <li>· 准时完成：灵石 ×1.2、修为不变；按勾选完成时刻与截止时间比较。</li>
-              <li>· 专注：每满 25 分钟 +5 灵石 +3 修为，按任务与开始时刻去重。</li>
+              <li>· 专注：跨会话累计每满 24 小时 +1 灵石 +1 修为，按任务与开始时刻去重。</li>
               <li>
                 · 起步 {{ STARTER_STONE }} 灵石 / 0 修为；同一任务同一自然日只发一次，撤销完成不回收。
               </li>

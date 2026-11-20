@@ -12,7 +12,7 @@ func nowUnix() int64 { return time.Now().Unix() }
 
 // schemaSQL 建表语句。全部落在本应用的唯一物理库「工作台库」中，与 todos 共用连接。
 // game_ledger 是 append-only 流水： idem_key 唯一，靠 INSERT OR IGNORE 去重。
-// game_focus_progress 由工单 02 的专注挂接读写，建表先行避免届时迁移。
+// game_focus_progress 记录每任务跨会话累计的专注秒数，满 FocusBlockSec 发一块奖励。
 // game_streak_breaks 单独记录中断日：中断不含金额，不进流水账，避免 UI 出现伪记录。
 // game_reset_history 只记重置时刻：连续完成来自 TODO 统计，靠它把旧任务的连续天数截断在重置点。
 const schemaSQL = `
@@ -477,11 +477,10 @@ func (s *Service) CreditForDone(taskIDs []int64, priorityOf func(int64) int, don
 	return nil
 }
 
-// CreditForFocus 按已完成的有效专注块数发放，按 (任务, 会话起始时刻) 幂等。
-// 一次会话只写两条流水（灵石/修为各一），不足一块不发。
+// CreditForFocus 按跨会话累计的专注时长发奖：每满 FocusBlockSec（24 小时）发一块，
+// 余数留到下次会话继续累计；按 (任务, 会话起始时刻) 幂等，同一会话重复结算不重复累计。
 func (s *Service) CreditForFocus(taskID int64, startedAt int64, accruedSec int64) error {
-	blocks := accruedSec / FocusBlockSec
-	if blocks <= 0 {
+	if accruedSec <= 0 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -490,11 +489,33 @@ func (s *Service) CreditForFocus(taskID int64, startedAt int64, accruedSec int64
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, e := range awardPair(FocusStone*blocks, FocusCultivation*blocks) {
-		if _, err := tx.Exec(insertAwardSQL,
-			startedAt, e.currency, e.amount, ReasonFocus, taskID,
-			"focus:"+fmt.Sprint(taskID)+":"+fmt.Sprint(startedAt)+":"+e.suffix, 0); err != nil {
-			return fmt.Errorf("写入专注奖励失败: %w", err)
+	var prevAccrued, prevStarted int64
+	err = tx.QueryRow(`SELECT accrued_sec, started_at FROM game_focus_progress WHERE task_id = ?`, taskID).Scan(&prevAccrued, &prevStarted)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("读取专注累计进度失败: %w", err)
+	}
+	// 同一会话重复结算：直接跳过，避免把本次时长重复累加。
+	if err == nil && prevStarted == startedAt {
+		return nil
+	}
+
+	total := prevAccrued + accruedSec
+	blocks := total / FocusBlockSec
+	remainder := total % FocusBlockSec
+	if _, err := tx.Exec(`
+		INSERT INTO game_focus_progress(task_id, started_at, accrued_sec) VALUES(?, ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET started_at=excluded.started_at, accrued_sec=excluded.accrued_sec`,
+		taskID, startedAt, remainder); err != nil {
+		return fmt.Errorf("更新专注累计进度失败: %w", err)
+	}
+
+	if blocks > 0 {
+		for _, e := range awardPair(FocusStone*blocks, FocusCultivation*blocks) {
+			if _, err := tx.Exec(insertAwardSQL,
+				startedAt, e.currency, e.amount, ReasonFocus, taskID,
+				"focus:"+fmt.Sprint(taskID)+":"+fmt.Sprint(startedAt)+":"+e.suffix, 0); err != nil {
+				return fmt.Errorf("写入专注奖励失败: %w", err)
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

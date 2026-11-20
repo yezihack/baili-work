@@ -82,28 +82,38 @@ func TestGameAwardSinkCreditsDoneByPriorityAndDueAt(t *testing.T) {
 	}
 }
 
-// 专注按会话起始时刻幂等，满 25 分钟记一笔 5 灵石 / 3 修为，不足不发。
+// 专注按跨会话累计每满 24 小时 +1 灵石 +1 修为，按会话起始时刻去重。
 func TestGameAwardSinkSettlesFocusByStartedAt(t *testing.T) {
 	a, _, _ := newGameAwardTestApp(t)
 	sink := NewGameAwardSink(a.game, zerolog.Nop())
-	task := todo.Task{ID: 42, StartedAt: 1700000000, Priority: 2}
 
-	if err := sink.OnFocusSettled(task, 25*60); err != nil {
+	// 第一次 12 小时：不足一块，只累计不发
+	if err := sink.OnFocusSettled(todo.Task{ID: 42, StartedAt: 1700000000, Priority: 2}, 12*60*60); err != nil {
 		t.Fatalf("结算专注失败: %v", err)
 	}
 	p, err := a.GameProfile()
 	if err != nil {
 		t.Fatalf("读取档案失败: %v", err)
 	}
-	if p.Stone != game.StarterStone+game.FocusStone || p.Cultivation != game.FocusCultivation {
-		t.Fatalf("满 25 分钟的专注奖励错误: %+v", p)
+	if p.Stone != game.StarterStone || p.Cultivation != 0 {
+		t.Fatalf("未满一块不应发奖: %+v", p)
 	}
 
-	if err := sink.OnFocusSettled(task, 50*60); err != nil {
-		t.Fatalf("重复结算失败: %v", err)
+	// 新会话再 12 小时：累计满一块，发 1 灵石 + 1 修为
+	if err := sink.OnFocusSettled(todo.Task{ID: 42, StartedAt: 1700003600, Priority: 2}, 12*60*60); err != nil {
+		t.Fatalf("结算专注失败: %v", err)
 	}
-	if err := sink.OnFocusSettled(task, 10*60); err != nil {
-		t.Fatalf("不足一块的结算失败: %v", err)
+	p, err = a.GameProfile()
+	if err != nil {
+		t.Fatalf("读取档案失败: %v", err)
+	}
+	if p.Stone != game.StarterStone+game.FocusStone || p.Cultivation != game.FocusCultivation {
+		t.Fatalf("累计满 24 小时的专注奖励错误: %+v", p)
+	}
+
+	// 同一会话重复结算：不重复累计、不重发
+	if err := sink.OnFocusSettled(todo.Task{ID: 42, StartedAt: 1700003600, Priority: 2}, 12*60*60); err != nil {
+		t.Fatalf("重复结算失败: %v", err)
 	}
 	p2, err := a.GameProfile()
 	if err != nil {
@@ -113,16 +123,16 @@ func TestGameAwardSinkSettlesFocusByStartedAt(t *testing.T) {
 		t.Fatalf("同一会话重复结算不应重发: before=%+v after=%+v", p, p2)
 	}
 
-	// 新会话满两块发两份
-	if err := sink.OnFocusSettled(todo.Task{ID: 42, StartedAt: 1700003600}, 50*60); err != nil {
+	// 再一个新会话满 24 小时：再发一块
+	if err := sink.OnFocusSettled(todo.Task{ID: 42, StartedAt: 1700007200, Priority: 2}, 24*60*60); err != nil {
 		t.Fatalf("新会话结算失败: %v", err)
 	}
 	p3, err := a.GameProfile()
 	if err != nil {
 		t.Fatalf("第三次读取档案失败: %v", err)
 	}
-	if p3.Stone != p.Stone+2*game.FocusStone || p3.Cultivation != p.Cultivation+2*game.FocusCultivation {
-		t.Fatalf("新会话两块奖励错误: %+v", p3)
+	if p3.Stone != p.Stone+game.FocusStone || p3.Cultivation != p.Cultivation+game.FocusCultivation {
+		t.Fatalf("新会话满一块奖励错误: %+v", p3)
 	}
 }
 

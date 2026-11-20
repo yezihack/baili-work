@@ -292,14 +292,21 @@ func TestCreditForFocusPaysPerCompletedBlock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new game service: %v", err)
 	}
-	startedAt := int64(1_700_000_000)
-	// 65 分钟 → 2 个完整 25 分钟块 → 灵石 10、修为 6；不足一块的 15 分钟不计
-	if err := svc.CreditForFocus(42, startedAt, 65*60); err != nil {
+	// 第一次 12 小时：不足 24 小时，只累计不发
+	if err := svc.CreditForFocus(42, 1_700_000_000, 12*60*60); err != nil {
 		t.Fatalf("credit focus: %v", err)
 	}
 	p, _ := svc.Profile()
-	if p.Stone != StarterStone+10 || p.Cultivation != 6 {
-		t.Fatalf("stone=%d cultivation=%d, want %d/6", p.Stone, p.Cultivation, StarterStone+10)
+	if p.Stone != StarterStone || p.Cultivation != 0 {
+		t.Fatalf("未满一块不应发奖: %+v", p)
+	}
+	// 第二次再 12 小时：累计满 24 小时，发 1 灵石 + 1 修为
+	if err := svc.CreditForFocus(42, 1_700_004_200, 12*60*60); err != nil {
+		t.Fatalf("credit focus again: %v", err)
+	}
+	p, _ = svc.Profile()
+	if p.Stone != StarterStone+FocusStone || p.Cultivation != FocusCultivation {
+		t.Fatalf("stone=%d cultivation=%d, want %d/%d", p.Stone, p.Cultivation, StarterStone+FocusStone, FocusCultivation)
 	}
 	entries, _ := svc.Ledger(100)
 	if len(entries) != 3 {
@@ -321,15 +328,16 @@ func TestCreditForFocusIsIdempotentPerSession(t *testing.T) {
 		t.Fatalf("new game service: %v", err)
 	}
 	startedAt := int64(1_700_000_000)
-	if err := svc.CreditForFocus(42, startedAt, 50*60); err != nil {
+	if err := svc.CreditForFocus(42, startedAt, 24*60*60); err != nil {
 		t.Fatalf("credit focus: %v", err)
 	}
-	if err := svc.CreditForFocus(42, startedAt, 50*60); err != nil {
+	// 同一会话重复结算：不重复累计、不重复发奖
+	if err := svc.CreditForFocus(42, startedAt, 24*60*60); err != nil {
 		t.Fatalf("credit focus again: %v", err)
 	}
 	p, _ := svc.Profile()
-	if p.Stone != StarterStone+2*FocusStone || p.Cultivation != 2*FocusCultivation {
-		t.Fatalf("stone=%d cultivation=%d, want %d/%d", p.Stone, p.Cultivation, StarterStone+2*FocusStone, 2*FocusCultivation)
+	if p.Stone != StarterStone+FocusStone || p.Cultivation != FocusCultivation {
+		t.Fatalf("stone=%d cultivation=%d, want %d/%d", p.Stone, p.Cultivation, StarterStone+FocusStone, FocusCultivation)
 	}
 }
 
@@ -338,10 +346,11 @@ func TestCreditForFocusNoBonusForShortSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new game service: %v", err)
 	}
-	if err := svc.CreditForFocus(42, 1_700_000_000, 24*60+59); err != nil {
+	// 差 1 秒不足一块：不发奖，但进度要如实累计，供下次会话接着算
+	short := int64(24*60*60 - 1)
+	if err := svc.CreditForFocus(42, 1_700_000_000, short); err != nil {
 		t.Fatalf("credit focus: %v", err)
 	}
-	// 不足一块时不应产生专注流水（起步笔在启动播种，不算在内）
 	entries, _ := svc.Ledger(100)
 	if extra := ledgerWithoutStarter(entries); len(extra) != 0 {
 		t.Fatalf("short session should not create any ledger entry, got %+v", extra)
@@ -349,6 +358,13 @@ func TestCreditForFocusNoBonusForShortSession(t *testing.T) {
 	p, _ := svc.Profile()
 	if p.Stone != StarterStone {
 		t.Fatalf("stone=%d, want starter only", p.Stone)
+	}
+	var accrued int64
+	if err := svc.db.QueryRow(`SELECT accrued_sec FROM game_focus_progress WHERE task_id=42`).Scan(&accrued); err != nil {
+		t.Fatalf("read focus progress: %v", err)
+	}
+	if accrued != short {
+		t.Fatalf("accrued=%d, want %d", accrued, short)
 	}
 }
 

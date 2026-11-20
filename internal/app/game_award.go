@@ -49,7 +49,7 @@ func (s *gameAwardSink) OnTaskDone(tasks []todo.Task, at int64) error {
 	return err
 }
 
-// OnFocusSettled 按会话起始时刻发放专注奖励；不足 25 分钟由 game 层跳过。
+// OnFocusSettled 按会话起始时刻发放专注奖励；跨会话累计不足 24 小时由 game 层记账不发。
 func (s *gameAwardSink) OnFocusSettled(task todo.Task, accruedSec int64) error {
 	if s.game == nil || accruedSec <= 0 {
 		return nil

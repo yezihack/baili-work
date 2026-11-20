@@ -12,10 +12,10 @@ export const STARTER_STONE = 50
 /** 准时加成，千分比：1200 = 灵石 ×1.2 */
 export const ON_TIME_PERMILL = 1200
 
-/** 一个有效专注块 = 25 分钟，每块 5 灵石 + 3 修为 */
-export const FOCUS_BLOCK_SEC = 25 * 60
-export const FOCUS_STONE = 5
-export const FOCUS_CULTIVATION = 3
+/** 一个有效专注块 = 跨会话累计 24 小时，每块 1 灵石 + 1 修为（基准 0.5 修为进位） */
+export const FOCUS_BLOCK_SEC = 24 * 60 * 60
+export const FOCUS_STONE = 1
+export const FOCUS_CULTIVATION = 1
 
 /** 境界阶梯：按修为阈值升序，与后端 Realms 一致；难度按 ×4 → ×8 → ×16 累乘 */
 export const REALMS = [

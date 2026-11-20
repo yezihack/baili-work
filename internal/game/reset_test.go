@@ -22,7 +22,7 @@ func TestResetClearsProgressAndKeepsRewards(t *testing.T) {
 	if _, err := svc.Redeem(rewardID); err != nil {
 		t.Fatalf("redeem: %v", err)
 	}
-	if _, err := svc.db.Exec(`INSERT INTO game_focus_progress(task_id, started_at, accrued_sec) VALUES(7, ?, 1500)`, now); err != nil {
+	if _, err := svc.db.Exec(`INSERT INTO game_focus_progress(task_id, started_at, accrued_sec) VALUES(7, ?, ?)`, now, FocusBlockSec); err != nil {
 		t.Fatalf("seed focus progress: %v", err)
 	}
 	if err := svc.BreakStreak(now); err != nil {

@@ -34,10 +34,10 @@ const (
 // 数值常量：集中定义，便于按实际使用数据微调。
 const (
 	StarterStone       int64 = 50
-	FocusBlockSec      int64 = 25 * 60
-	FocusStone         int64 = 5
-	FocusCultivation   int64 = 3
-	OnTimeBonusPermill int64 = 1200 // 千分比：1200 = 1.2 倍
+	FocusBlockSec      int64 = 24 * 60 * 60 // 跨会话累计满 24 小时发一块
+	FocusStone         int64 = 1
+	FocusCultivation   int64 = 1 // 参考基准 0.5 修为，按整数进位为 1
+	OnTimeBonusPermill int64 = 1200          // 千分比：1200 = 1.2 倍
 )
 
 // Realm 境界阶梯，按修为阈值升序。阈值 0 为练气，登顶后不再有下一境。
