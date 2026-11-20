@@ -4,7 +4,8 @@
  *
  * 四个出口覆盖真实场景：
  *   - 标记完成：状态转 done（级联子任务，与勾选完成一致）；
- *   - 追加 10 / 30 分钟：接着倒计时，下一秒的进度从 0 继续往上走；
+ *   - 追加时间：滑块在 30 分钟 / 1 / 2 / 4 / 8 / 16 / 24 / 48 小时八档里选，
+ *     确认后接着倒计时，下一秒的进度从 0 继续往上走；
  *   - 标记失败：状态转 failed，不计入完成度，可在「已失败」里恢复。
  * 右上角 × 或「稍后再说」只是先不表态，任务会停在「已到点」状态（卡片和行内都会提示）。
  *
@@ -20,13 +21,24 @@ import { FOCUS_EXTEND_OPTIONS, focusElapsedText, focusSpanText } from '@/utils/t
 const store = useTodoFocusStore()
 const busy = ref(false)
 
-const session = computed(() => store.promptSession)
-const open = computed(() => Boolean(session.value))
+/** 滑块选中的档位索引；每次弹窗从最低档（30 分钟）开始 */
+const extendIndex = ref(0)
+const extendOption = computed(() => FOCUS_EXTEND_OPTIONS[extendIndex.value])
 
-// 换了一条任务就解除忙碌态，免得上一轮的 loading 卡在按钮上
-watch(open, (v) => {
-  if (!v) busy.value = false
-})
+const session = computed(() => store.promptSession)
+
+// 换了一条任务（或关掉弹窗）就解除忙碌态并把档位复位，免得上一轮的选择串到新任务
+watch(
+  () => session.value?.task.id,
+  () => {
+    busy.value = false
+    extendIndex.value = 0
+  },
+)
+
+function formatExtendTip(index: number): string {
+  return FOCUS_EXTEND_OPTIONS[index]?.label ?? ''
+}
 
 async function run(fn: () => Promise<unknown>): Promise<void> {
   if (busy.value) return
@@ -45,10 +57,10 @@ function onFinish(): void {
   void run(() => store.finish(id))
 }
 
-function onExtend(sec: number): void {
+function onExtend(): void {
   const id = session.value?.task.id
   if (id === undefined) return
-  void run(() => store.extend(id, sec))
+  void run(() => store.extend(id, extendOption.value.sec))
 }
 
 function onFail(): void {
@@ -102,18 +114,45 @@ function onFail(): void {
             <button type="button" class="focus-btn is-primary" :disabled="busy" @click="onFinish">
               标记完成
             </button>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button
-                v-for="opt in FOCUS_EXTEND_OPTIONS"
-                :key="opt.sec"
-                type="button"
-                class="focus-btn"
+
+            <!-- 追加时长：离散滑块选中哪一档，由下方确认按钮落地 -->
+            <div class="focus-extend">
+              <div class="focus-extend__head">
+                <span class="focus-extend__label">追加时长</span>
+                <span class="focus-extend__value">{{ extendOption.label }}</span>
+              </div>
+              <el-slider
+                v-model="extendIndex"
+                class="focus-extend__slider"
+                :min="0"
+                :max="FOCUS_EXTEND_OPTIONS.length - 1"
+                :step="1"
+                :show-stops="true"
+                :format-tooltip="formatExtendTip"
                 :disabled="busy"
-                @click="onExtend(opt.sec)"
+                aria-label="追加时长"
+              />
+              <div class="focus-extend__ticks" aria-hidden="true">
+                <span
+                  v-for="(opt, i) in FOCUS_EXTEND_OPTIONS"
+                  :key="opt.sec"
+                  class="focus-extend__tick"
+                  :class="{ 'is-active': i === extendIndex }"
+                  :style="{ left: `${(i / (FOCUS_EXTEND_OPTIONS.length - 1)) * 100}%` }"
+                >
+                  {{ opt.label }}
+                </span>
+              </div>
+              <button
+                type="button"
+                class="focus-btn is-extend"
+                :disabled="busy"
+                @click="onExtend"
               >
-                {{ opt.label }}
+                追加 {{ extendOption.label }}
               </button>
             </div>
+
             <button type="button" class="focus-btn is-danger" :disabled="busy" @click="onFail">
               标记失败
             </button>
@@ -227,6 +266,78 @@ function onFail(): void {
   border-color: rgb(var(--ac-rose-400) / 0.4);
   background: rgb(var(--ac-rose-400) / 0.12);
   color: rgb(var(--ac-rose-300));
+}
+.focus-btn.is-extend {
+  margin-top: 7px;
+  border-color: rgb(var(--ac-brand-400) / 0.5);
+  background: rgb(var(--ac-brand-400) / 0.16);
+  color: rgb(var(--ac-brand-200));
+  font-weight: 500;
+}
+.focus-btn.is-extend:hover:not(:disabled) {
+  border-color: rgb(var(--ac-brand-400) / 0.7);
+  background: rgb(var(--ac-brand-400) / 0.28);
+  color: rgb(var(--ac-brand-100));
+}
+
+/* 追加时长滑块：8 档离散取值，当前档位在标题右侧与刻度上同时高亮 */
+.focus-extend {
+  border: 1px solid var(--c-border-soft);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  padding: 8px 10px 9px;
+}
+.focus-extend__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.focus-extend__label {
+  font-size: 11px;
+  color: var(--c-muted);
+}
+.focus-extend__value {
+  font-family: var(--wb-mono, monospace);
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(var(--ac-brand-300));
+}
+.focus-extend__slider {
+  --el-slider-main-bg-color: rgb(var(--ac-brand-400));
+  --el-slider-runway-bg-color: var(--c-fill);
+  --el-slider-stop-bg-color: var(--c-surface-2);
+  width: 100%;
+  margin-top: 1px;
+}
+:deep(.el-slider__button-wrapper:focus-visible) {
+  outline: 2px solid rgb(var(--ac-brand-400));
+  outline-offset: 2px;
+  border-radius: 999px;
+}
+.focus-extend__ticks {
+  position: relative;
+  height: 13px;
+  margin-top: -2px;
+}
+.focus-extend__tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 9px;
+  line-height: 13px;
+  color: var(--c-placeholder);
+  transition: color 140ms ease;
+}
+.focus-extend__tick:first-child {
+  transform: none;
+}
+.focus-extend__tick:last-child {
+  transform: translateX(-100%);
+}
+.focus-extend__tick.is-active {
+  color: rgb(var(--ac-brand-300));
+  font-weight: 600;
 }
 
 /* 入场：整体轻推 + 淡入，遮罩单独淡入，避免「整块闪现」 */

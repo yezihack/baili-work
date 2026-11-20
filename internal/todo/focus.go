@@ -96,7 +96,7 @@ func (s *Service) StopFocus(id int64) error {
 	return nil
 }
 
-// ExtendFocus 追加计划时长（秒）。追加量收敛到 1 秒..12 小时，只对进行中的任务生效。
+// ExtendFocus 追加计划时长（秒）。追加量收敛到 1 秒..48 小时，只对进行中的任务生效。
 func (s *Service) ExtendFocus(id int64, addSec int64) error {
 	if addSec <= 0 {
 		return errors.New("追加时长必须大于 0")

@@ -121,6 +121,35 @@ func TestStartFocusFallbackAndGuards(t *testing.T) {
 	}
 }
 
+func TestExtendFocusAcceptsSliderRange(t *testing.T) {
+	svc := newTestService(t)
+
+	task, err := svc.Add("长时段追加", 0)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	span, err := svc.StartFocus(task.ID)
+	if err != nil {
+		t.Fatalf("start focus: %v", err)
+	}
+
+	// 滑块最高档 48 小时必须整段生效，不能被旧上限截断
+	if err := svc.ExtendFocus(task.ID, 48*60*60); err != nil {
+		t.Fatalf("extend 48h: %v", err)
+	}
+	if got := mustTask(t, svc, task.ID); got.FocusSec != span+48*60*60 {
+		t.Fatalf("48 小时应完整生效，期望 %d，实际 %d", span+48*60*60, got.FocusSec)
+	}
+
+	// 超过最高档的调用仍收敛到上限，避免外部调用把倒计时推到任意远
+	if err := svc.ExtendFocus(task.ID, 72*60*60); err != nil {
+		t.Fatalf("extend 72h: %v", err)
+	}
+	if got := mustTask(t, svc, task.ID); got.FocusSec != span+96*60*60 {
+		t.Fatalf("超上限应截断为 48 小时，期望 %d，实际 %d", span+96*60*60, got.FocusSec)
+	}
+}
+
 func TestExtendStopAndFailFocus(t *testing.T) {
 	svc := newTestService(t)
 

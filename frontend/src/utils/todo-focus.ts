@@ -8,10 +8,19 @@
  */
 import type { TodoTask } from '@/types/todo'
 
-/** 单次追加的时长档位（秒）：10 分钟 / 30 分钟 */
+/**
+ * 单次追加的时长档位（秒）：30 分钟 → 48 小时，共 8 档。
+ * 弹窗里的滑块按索引取值（0..7），label 同时用于刻度与确认按钮文案。
+ */
 export const FOCUS_EXTEND_OPTIONS: Array<{ label: string; sec: number }> = [
-  { label: '追加 10 分钟', sec: 10 * 60 },
-  { label: '追加 30 分钟', sec: 30 * 60 },
+  { label: '30 分钟', sec: 30 * 60 },
+  { label: '1 小时', sec: 60 * 60 },
+  { label: '2 小时', sec: 2 * 60 * 60 },
+  { label: '4 小时', sec: 4 * 60 * 60 },
+  { label: '8 小时', sec: 8 * 60 * 60 },
+  { label: '16 小时', sec: 16 * 60 * 60 },
+  { label: '24 小时', sec: 24 * 60 * 60 },
+  { label: '48 小时', sec: 48 * 60 * 60 },
 ]
 
 export interface TodoFocusProgress {

@@ -38,8 +38,9 @@ const (
 	DefaultFocusSec = int64(25 * 60)
 	// MinFocusSec 计划时长下限：截止只剩几秒时也至少给 1 分钟，避免一按开始就「到点」。
 	MinFocusSec = int64(60)
-	// MaxFocusExtendSec 单次追加时长的上限，防止误输入把倒计时推到几天后。
-	MaxFocusExtendSec = int64(12 * 60 * 60)
+	// MaxFocusExtendSec 单次追加时长的上限：与到点弹窗滑块的最高档一致（48 小时）。
+	// 滑块是离散档位而非自由输入，不存在误输入推到很远的情形。
+	MaxFocusExtendSec = int64(48 * 60 * 60)
 )
 
 // IsValidStatus 判断状态取值是否合法。

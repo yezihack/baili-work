@@ -252,7 +252,7 @@ func (a *App) TodoStopFocus(id int64) error {
 	return nil
 }
 
-// TodoExtendFocus 追加倒计时（addSec 秒），到点确认弹窗里的「追加 10 / 30 分钟」走这里。
+// TodoExtendFocus 追加倒计时（addSec 秒），到点确认弹窗里的时长滑块走这里。
 func (a *App) TodoExtendFocus(id int64, addSec int64) error {
 	if a.todo == nil {
 		return errTodoUnavailable
