@@ -185,8 +185,12 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
   }
 
-  /** 点击曲目即播放：先解析播放地址，再把 <audio> 指向本地转发端点。 */
-  async function play(track: MusicTrack): Promise<void> {
+  /**
+   * 点击曲目即播放：先解析播放地址，再把 <audio> 指向本地转发端点。
+   * @returns 是否成功开始播放（或已就绪等待用户点播放键）；失败时已写入 reason/message。
+   *          自动推进流程据此跳过不可播放的曲目，避免弹一次错误就卡住。
+   */
+  async function play(track: MusicTrack): Promise<boolean> {
     loading.value = true
     reason.value = ''
     message.value = ''
@@ -195,7 +199,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       if (result.reason !== MUSIC_REASON.OK) {
         reason.value = result.reason
         message.value = result.message || '播放失败，请稍后重试'
-        return
+        return false
       }
       let base = proxyBase.value
       if (!base) {
@@ -205,7 +209,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       if (!base) {
         reason.value = MUSIC_REASON.UNAVAILABLE
         message.value = '音频转发服务未就绪，请重启工作台后重试'
-        return
+        return false
       }
       if (!sessionTracks.value.some((t) => t.id === track.id)) {
         sessionTracks.value.push(track)
@@ -219,7 +223,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
         const cast = await musicDLNACast(dlnaDeviceID.value, track.id)
         if (applyDLNA(cast)) {
           audioEl.value?.pause()
-          return
+          return true
         }
         // 推送失败则退出投屏状态，让本次操作回落到本地播放。
         dlnaCasting.value = false
@@ -231,7 +235,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       if (!el) {
         reason.value = MUSIC_REASON.UNAVAILABLE
         message.value = '播放器尚未就绪，请稍后重试'
-        return
+        return false
       }
       el.src = `${base}/stream/${encodeURIComponent(track.id)}`
       el.load()
@@ -243,9 +247,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
         isPlaying.value = false
         message.value = '播放已就绪，请点击播放按钮开始'
       }
+      return true
     } catch (err) {
       reason.value = MUSIC_REASON.UNAVAILABLE
       message.value = err instanceof Error ? err.message : '播放失败，请稍后重试'
+      return false
     } finally {
       loading.value = false
     }
@@ -292,23 +298,60 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     return current >= 0 && current < list.length - 1 ? current + 1 : -1
   }
 
-  /** 记一次「离开当前曲目」的历史，供随机模式的上一首回退。 */
-  function rememberForShuffle(): void {
-    if (playMode.value === 'shuffle' && currentTrack.value) {
-      shuffleHistory.value.push(currentTrack.value.id)
+  /** 记一次「离开的曲目」历史，供随机模式的上一首回退。 */
+  function rememberForShuffle(trackID: string | undefined): void {
+    if (playMode.value === 'shuffle' && trackID) {
+      shuffleHistory.value.push(trackID)
     }
   }
 
-  /** 前进到下一首（随机模式会记录历史）。 */
-  function advance(): void {
-    const index = pickNextIndex()
-    if (index < 0) return
-    rememberForShuffle()
-    void play(sessionTracks.value[index])
+  /** 随机模式下从尚未尝试过的曲目中挑一首；全部试过则返回 -1。 */
+  function pickUntriedRandomIndex(tried: Set<number>): number {
+    const total = sessionTracks.value.length
+    const candidates: number[] = []
+    for (let i = 0; i < total; i++) {
+      if (!tried.has(i)) candidates.push(i)
+    }
+    if (!candidates.length) return -1
+    return candidates[Math.floor(Math.random() * candidates.length)]
+  }
+
+  /**
+   * 前进到下一首。自动推进（播完切歌 / 点下一首）遇到「暂时无法播放」的曲目时
+   * 自动跳过并继续尝试后续曲目，避免弹一次错误就卡住。用户手动点选具体曲目
+   * 不走这里，仍会给出单曲错误提示。
+   */
+  async function advance(): Promise<void> {
+    const list = sessionTracks.value
+    const total = list.length
+    if (!total) return
+
+    // 「离开的曲目」必须在 play() 改变 currentTrack 之前确定。
+    const leavingID = currentTrack.value?.id
+    const tried = new Set<number>()
+    let index = pickNextIndex()
+
+    for (let attempt = 0; attempt < total; attempt++) {
+      if (index < 0 || index >= total || tried.has(index)) break
+      tried.add(index)
+      const track = list[index]
+      const ok = await play(track)
+      if (ok) {
+        // 随机模式记录真正听过的上一首，供「上一首」回退。
+        rememberForShuffle(leavingID)
+        return
+      }
+      // 该曲目不可播放：清掉单曲错误提示，按当前模式继续挑下一首。
+      reason.value = ''
+      message.value = ''
+      index =
+        playMode.value === 'shuffle' ? pickUntriedRandomIndex(tried) : (index + 1) % total
+    }
+    message.value = '队列中的曲目暂时都无法播放，请稍后重试'
   }
 
   function next(): void {
-    advance()
+    void advance()
   }
 
   function prev(): void {
@@ -333,20 +376,16 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     if (seconds > 0) duration.value = seconds
   }
 
-  function onEnded(): void {
+  async function onEnded(): Promise<void> {
     isPlaying.value = false
     currentTime.value = 0
-    // 单曲循环：从头重播当前曲目。
+    // 单曲循环：先尝试从头重播当前曲目；若此刻已不可播，降级为正常推进跳过。
     if (playMode.value === 'repeat-one' && currentTrack.value) {
-      void play(currentTrack.value)
-      return
+      const ok = await play(currentTrack.value)
+      if (ok) return
     }
-    // 顺序 / 随机：推进到下一首；队列已播完则停在本曲。
-    const index = pickNextIndex()
-    if (index >= 0) {
-      rememberForShuffle()
-      void play(sessionTracks.value[index])
-    }
+    // 顺序 / 随机（含单曲循环降级）：推进到下一首，自动跳过不可播放曲目。
+    await advance()
   }
 
   function setPlaying(value: boolean): void {
@@ -361,14 +400,6 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   function cyclePlayMode(): void {
     const index = PLAY_MODE_ORDER.indexOf(playMode.value)
     playMode.value = PLAY_MODE_ORDER[(index + 1) % PLAY_MODE_ORDER.length]
-    shuffleHistory.value = []
-    message.value = ''
-  }
-
-  /** 直接设置播放模式，供菜单等其它入口使用。 */
-  function setPlayMode(mode: PlayMode): void {
-    if (!PLAY_MODE_ORDER.includes(mode)) return
-    playMode.value = mode
     shuffleHistory.value = []
     message.value = ''
   }
@@ -612,7 +643,6 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     clearQueue,
     // 播放模式与偏好记忆
     cyclePlayMode,
-    setPlayMode,
     // 曲目红心
     loadLikedState,
     isLiked,

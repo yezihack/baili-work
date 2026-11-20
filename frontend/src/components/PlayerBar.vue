@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
           :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
           @click="player.cyclePlayMode()"
         >
-          <el-icon :size="17"><component :is="modeMeta.icon" /></el-icon>
+          <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
           <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
         </button>
         <button
