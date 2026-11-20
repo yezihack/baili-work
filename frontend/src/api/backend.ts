@@ -68,6 +68,9 @@ import {
   MusicQRCheck,
   MusicLoginState,
   MusicClearCredential,
+  MusicSearch,
+  MusicPlay,
+  MusicAudioProxyBase,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -78,6 +81,8 @@ import type {
   MusicQRSession,
   MusicQRProgress,
   MusicCredentialState,
+  MusicSearchResult,
+  MusicPlayback,
 } from '@/types/music'
 
 import type {
@@ -352,6 +357,21 @@ export async function musicLoginState(): Promise<MusicCredentialState> {
 /** 清除本机音乐凭证（重新登录入口），不影响 AI 密钥。 */
 export async function musicClearCredential(): Promise<void> {
   await MusicClearCredential()
+}
+
+/** 按关键词搜索曲目，失败原因由 reason/message 给出可理解文案。 */
+export async function musicSearch(keyword: string): Promise<MusicSearchResult> {
+  return (await MusicSearch(keyword)) as unknown as MusicSearchResult
+}
+
+/** 解析曲目播放地址，真实音频流由本地转发端点提供。 */
+export async function musicPlay(trackID: string): Promise<MusicPlayback> {
+  return (await MusicPlay(trackID)) as unknown as MusicPlayback
+}
+
+/** 本地音频转发基址（形如 http://127.0.0.1:PORT），未启动时为空串。 */
+export async function musicAudioProxyBase(): Promise<string> {
+  return (await MusicAudioProxyBase()) as string
 }
 
 /**

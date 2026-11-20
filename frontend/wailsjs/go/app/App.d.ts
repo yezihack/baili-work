@@ -96,13 +96,19 @@ export function LogMessage(arg1:string,arg2:string):Promise<void>;
 
 export function MinimizeToTray():Promise<void>;
 
+export function MusicAudioProxyBase():Promise<string>;
+
 export function MusicClearCredential():Promise<void>;
 
 export function MusicLoginState():Promise<app.MusicCredentialState>;
 
+export function MusicPlay(arg1:string):Promise<app.MusicPlayback>;
+
 export function MusicQRCheck(arg1:string):Promise<app.MusicQRProgress>;
 
 export function MusicQRStart():Promise<app.MusicQRSession>;
+
+export function MusicSearch(arg1:string):Promise<app.MusicSearchResult>;
 
 export function NotImplemented(arg1:string):Promise<string>;
 

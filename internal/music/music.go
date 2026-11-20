@@ -30,8 +30,8 @@ type QRCode struct {
 
 // QRProgress 是一次扫码轮询的结果。
 type QRProgress struct {
-	Key    string      // 会话标识
-	Status int         // 状态码：800 / 801 / 802 / 803
+	Key    string // 会话标识
+	Status int    // 状态码：800 / 801 / 802 / 803
 	// Credential 仅在 QRStatusSuccess 时非空，由 App 层负责落库，
 	// 绝不作为绑定返回值下发前端。
 	Credential *Credential
@@ -42,15 +42,35 @@ type QRProgress struct {
 // 它是领域结构，不是第三方库类型。Cookie 等敏感字段只在加密后落入
 // 工作台库 secrets，明文不出现在 settings 表或绑定返回值中。
 type Credential struct {
-	UserID   string `json:"user_id"` // 曲库服务侧账号标识
+	UserID   string `json:"user_id"`  // 曲库服务侧账号标识
 	Nickname string `json:"nickname"` // 账号昵称，供登录状态展示
 	Cookie   string `json:"cookie"`   // 访问曲库服务的凭据原文
 }
 
+// Track 曲目：一首可播放的音乐，携带标识、标题、歌手、专辑、封面与时长。
+// 时长单位为毫秒，与前端播放器的进度口径一致（见 GLOSSARY.md「曲目」）。
+type Track struct {
+	ID       string `json:"id"`          // 曲库服务侧曲目标识
+	Title    string `json:"title"`       // 曲名
+	Artist   string `json:"artist"`      // 歌手
+	Album    string `json:"album"`       // 专辑
+	CoverURL string `json:"cover_url"`   // 封面地址
+	Duration int    `json:"duration_ms"` // 时长，毫秒
+}
+
+// PlayURL 曲目的临时播放地址。上游地址带时效与防盗链约束，
+// 只存在于适配器与音频转发端点内部，绝不作为 App 绑定返回值下发前端。
+type PlayURL struct {
+	URL       string `json:"url"`
+	Duration  int    `json:"duration_ms"` // 时长，毫秒
+	ExpiresIn int    `json:"expires_in"`  // 有效期，秒
+}
+
 // Catalog 是曲库服务的可注入边界。
 //
-// App 层持有此接口而非具体实现，使扫码登录、凭证校验等能力可用替身测试，
-// 第三方库升级或替换（见 ADR-0003 的许可证风险）也不影响上层。
+// App 层持有此接口而非具体实现，使扫码登录、凭证校验、搜索与播放地址解析
+// 等能力可用替身测试，第三方库升级或替换（见 ADR-0003 的许可证风险）
+// 也不影响上层。ticket 01 的三个方法保持不变，此处只做扩展。
 type Catalog interface {
 	// CreateQRCode 发起扫码登录，返回二维码与会话标识。
 	CreateQRCode(ctx context.Context) (*QRCode, error)
@@ -59,6 +79,12 @@ type Catalog interface {
 	// VerifyCredential 校验音乐凭证是否仍然有效。
 	// 失效返回 ErrCredentialInvalid，其余失败返回 ErrCatalogUnavailable 或包装错误。
 	VerifyCredential(ctx context.Context, credential *Credential) error
+	// SearchTracks 按关键词检索曲目。无结果返回空切片而非错误。
+	// 凭证失效返回 ErrCredentialInvalid，接口失败返回 ErrCatalogUnavailable。
+	SearchTracks(ctx context.Context, credential *Credential, keyword string, limit int) ([]*Track, error)
+	// GetPlayURL 解析曲目的临时播放地址。
+	// 曲目下架或版权受限返回 ErrTrackUnavailable，接口失败返回 ErrCatalogUnavailable。
+	GetPlayURL(ctx context.Context, credential *Credential, trackID string) (*PlayURL, error)
 }
 
 // 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。
@@ -67,6 +93,8 @@ var (
 	ErrCredentialInvalid = errors.New("音乐凭证已失效，请重新扫码登录")
 	// ErrCatalogUnavailable 曲库服务暂不可用，仅影响音乐模块。
 	ErrCatalogUnavailable = errors.New("曲库服务暂不可用，请稍后重试")
+	// ErrTrackUnavailable 曲目下架或版权受限，暂时无法播放，可换一首。
+	ErrTrackUnavailable = errors.New("该曲目暂时无法播放，请换一首试试")
 )
 
 // StatusMessage 把扫码状态码转成面向用户的中文文案（图标由前端补充）。

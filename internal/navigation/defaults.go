@@ -62,6 +62,22 @@ func DefaultTree() []*Node {
 			},
 		},
 		{
+			ID:    "group.music",
+			Label: "音乐",
+			Icon:  "Headset",
+			Kind:  KindGroup,
+			Children: []*Node{
+				{
+					ID:          "page.music.search",
+					Label:       "搜索",
+					Icon:        "Search",
+					Kind:        KindPage,
+					ViewKey:     "music-search",
+					Description: "按关键词检索曲目，点击结果立即播放；播放器条常驻底部，切换页面不中断。",
+				},
+			},
+		},
+		{
 			ID:    "group.system",
 			Label: "系统管理",
 			Icon:  "Setting",

@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/chaunsin/netease-cloud-music/api"
+	"github.com/chaunsin/netease-cloud-music/api/types"
 	"github.com/chaunsin/netease-cloud-music/api/weapi"
 
 	"workbench/internal/music"
@@ -113,6 +115,22 @@ func (a *Adapter) QueryQRCode(ctx context.Context, key string) (*music.QRProgres
 // VerifyCredential 把已保存的音乐凭证注入客户端并读取账号信息，
 // 账号不存在时返回领域错误 ErrCredentialInvalid，避免把库原始错误上抛。
 func (a *Adapter) VerifyCredential(ctx context.Context, c *music.Credential) error {
+	if err := a.applyCredential(c); err != nil {
+		return err
+	}
+	resp, err := a.weapi.GetUserInfo(ctx, &weapi.GetUserInfoReq{})
+	if err != nil {
+		return fmt.Errorf("%w：校验账号信息失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Account == nil || resp.Account.Id == 0 {
+		return music.ErrCredentialInvalid
+	}
+	return nil
+}
+
+// applyCredential 把领域凭证的凭据注入客户端会话，供搜索、播放地址等后续请求复用。
+// 凭证无效（缺少 MUSIC_U）时直接返回领域错误，不向第三方库发出无凭据请求。
+func (a *Adapter) applyCredential(c *music.Credential) error {
 	if c == nil {
 		return music.ErrCredentialInvalid
 	}
@@ -124,15 +142,145 @@ func (a *Adapter) VerifyCredential(ctx context.Context, c *music.Credential) err
 	if err != nil {
 		return fmt.Errorf("%w：解析曲库服务地址失败", music.ErrCatalogUnavailable)
 	}
-	a.client.SetCookies(u, []*http.Cookie{{Name: "MUSIC_U", Value: token}})
-	resp, err := a.weapi.GetUserInfo(ctx, &weapi.GetUserInfoReq{})
-	if err != nil {
-		return fmt.Errorf("%w：校验账号信息失败：%v", music.ErrCatalogUnavailable, err)
-	}
-	if resp == nil || resp.Account == nil || resp.Account.Id == 0 {
-		return music.ErrCredentialInvalid
-	}
+	a.client.SetCookies(u, []*http.Cookie{
+		{Name: "MUSIC_U", Value: token},
+		{Name: "os", Value: "pc"}, // 保证播放地址返回正常码率（见 SongPlayerV1 注释）
+	})
 	return nil
+}
+
+// 以下搜索请求/响应结构是本适配器私有的第三方协议细节，绝不离开本文件。
+// 曲库库 v0.8.1 未提供通用搜索方法，但底层 client.Request 复用 weapi 加解密，
+// 因此直接以 weapi 协议请求搜索端点，避免引入第二套加密实现。
+type searchReq struct {
+	types.ReqCommon
+	Keyword string `json:"s"`
+	Type    int    `json:"type"` // 1 = 曲目
+	Offset  int    `json:"offset"`
+	Limit   int    `json:"limit"`
+}
+
+type searchResp struct {
+	Code    int            `json:"code"`
+	Message string         `json:"message"`
+	Result  searchRespData `json:"result"`
+}
+
+type searchRespData struct {
+	Songs []searchSong `json:"songs"`
+}
+
+type searchSong struct {
+	ID      int64          `json:"id"`
+	Name    string         `json:"name"`
+	Artists []searchArtist `json:"artists"`
+	Ar      []searchArtist `json:"ar"`
+	Album   searchAlbum    `json:"album"`
+	Al      searchAlbum    `json:"al"`
+	DT      int64          `json:"dt"` // 时长，毫秒
+}
+
+type searchArtist struct {
+	Name string `json:"name"`
+}
+
+type searchAlbum struct {
+	Name   string `json:"name"`
+	PicURL string `json:"picUrl"`
+}
+
+// SearchTracks 按关键词检索曲目，把 weapi 的歌曲结构映射为领域曲目。
+// 协议细节与第三方类型都留在本适配器内，上层只看到 music.Track。
+func (a *Adapter) SearchTracks(ctx context.Context, credential *music.Credential, keyword string, limit int) ([]*music.Track, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" {
+		return []*music.Track{}, nil
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	req := &searchReq{Keyword: keyword, Type: 1, Offset: 0, Limit: limit}
+	var reply searchResp
+	if _, err := a.client.Request(ctx, "https://music.163.com/weapi/search/get", req, &reply, api.NewOptions("weapi.SearchTracks")); err != nil {
+		return nil, fmt.Errorf("%w：搜索曲目失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if reply.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务搜索返回异常（%d）", music.ErrCatalogUnavailable, reply.Code)
+	}
+	tracks := make([]*music.Track, 0, len(reply.Result.Songs))
+	for _, s := range reply.Result.Songs {
+		if s.ID == 0 {
+			continue
+		}
+		artist := joinArtists(s.Artists)
+		if artist == "" {
+			artist = joinArtists(s.Ar)
+		}
+		album, cover := s.Album.Name, s.Album.PicURL
+		if album == "" {
+			album = s.Al.Name
+		}
+		if cover == "" {
+			cover = s.Al.PicURL
+		}
+		tracks = append(tracks, &music.Track{
+			ID:       strconv.FormatInt(s.ID, 10),
+			Title:    s.Name,
+			Artist:   artist,
+			Album:    album,
+			CoverURL: cover,
+			Duration: int(s.DT),
+		})
+	}
+	return tracks, nil
+}
+
+// joinArtists 把歌手列表拼接为单个展示名。
+func joinArtists(artists []searchArtist) string {
+	names := make([]string, 0, len(artists))
+	for _, a := range artists {
+		if name := strings.TrimSpace(a.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return strings.Join(names, " / ")
+}
+
+// GetPlayURL 解析曲目的临时播放地址与时长。下架 / 版权受限曲目映射为
+// ErrTrackUnavailable，接口或网络失败映射为 ErrCatalogUnavailable。
+func (a *Adapter) GetPlayURL(ctx context.Context, credential *music.Credential, trackID string) (*music.PlayURL, error) {
+	if err := a.applyCredential(credential); err != nil {
+		return nil, err
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(trackID), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, fmt.Errorf("%w：曲目标识无效", music.ErrTrackUnavailable)
+	}
+	resp, err := a.weapi.SongPlayerV1(ctx, &weapi.SongPlayerV1Req{
+		Ids:   types.IntsString{id},
+		Level: types.LevelStandard,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w：解析播放地址失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	if resp == nil || resp.Code != 200 {
+		return nil, fmt.Errorf("%w：曲库服务未返回播放地址", music.ErrCatalogUnavailable)
+	}
+	if len(resp.Data) == 0 {
+		return nil, music.ErrTrackUnavailable
+	}
+	data := resp.Data[0]
+	if data.Code != 200 || strings.TrimSpace(data.Url) == "" {
+		return nil, music.ErrTrackUnavailable
+	}
+	return &music.PlayURL{
+		URL:       data.Url,
+		Duration:  int(data.Time),
+		ExpiresIn: int(data.Expi),
+	}, nil
 }
 
 // tokenFromCookie 从领域凭证的 Cookie 串里提取 MUSIC_U 值。
