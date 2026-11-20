@@ -260,15 +260,6 @@ onBeforeUnmount(() => {
           <el-icon :size="12"><Minus /></el-icon>
         </button>
       </el-tooltip>
-
-      <span class="hidden text-c-divider xl:inline">|</span>
-      <span class="hidden xl:inline">导航：{{ navStore.groupCount }} 组 / {{ navStore.pageCount }} 页</span>
-      <span class="hidden text-c-divider xl:inline">|</span>
-      <span class="hidden xl:inline">Go {{ appStore.runtime.go }}</span>
-      <span class="hidden text-c-divider xl:inline">|</span>
-      <span class="hidden xl:inline">{{ appStore.runtime.platform }}</span>
-      <span class="hidden text-c-divider xl:inline">|</span>
-      <span class="font-mono text-c-secondary">v{{ appStore.runtime.version }}</span>
     </div>
   </footer>
 </template>

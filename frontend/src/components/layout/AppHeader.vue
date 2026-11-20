@@ -86,25 +86,6 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
           <el-icon :size="15"><component :is="opt.icon" /></el-icon>
         </button>
       </div>
-
-      <el-tag v-if="appStore.previewMode" size="small" type="warning" effect="dark" round>
-        浏览器预览
-      </el-tag>
-      <el-tag
-        v-else
-        size="small"
-        effect="dark"
-        round
-        class="!border-emerald-400/30 !bg-emerald-500/15 !text-emerald-300"
-      >
-        后端已连接
-      </el-tag>
-
-      <span
-        class="rounded-md border border-c-border bg-c-fill-faint px-2 py-1 font-mono text-[11px] text-c-secondary"
-      >
-        v{{ appStore.runtime.version }}
-      </span>
     </div>
   </header>
 </template>
