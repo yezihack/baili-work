@@ -141,6 +141,12 @@ export function MusicDLNAStatus():Promise<app.MusicDLNAStatus>;
 
 export function MusicDiscover():Promise<app.MusicDiscoveryResult>;
 
+export function MusicLikeSet(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:boolean):Promise<app.MusicLikeResult>;
+
+export function MusicLikeState():Promise<app.MusicLikeStateResult>;
+
+export function MusicLikedList():Promise<app.MusicLikedListResult>;
+
 export function MusicLoginState():Promise<app.MusicCredentialState>;
 
 export function MusicLyrics(arg1:string):Promise<app.MusicLyrics>;

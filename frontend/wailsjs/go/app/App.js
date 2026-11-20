@@ -258,6 +258,18 @@ export function MusicDiscover() {
   return window['go']['app']['App']['MusicDiscover']();
 }
 
+export function MusicLikeSet(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['app']['App']['MusicLikeSet'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
+}
+
+export function MusicLikeState() {
+  return window['go']['app']['App']['MusicLikeState']();
+}
+
+export function MusicLikedList() {
+  return window['go']['app']['App']['MusicLikedList']();
+}
+
 export function MusicLoginState() {
   return window['go']['app']['App']['MusicLoginState']();
 }

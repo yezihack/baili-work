@@ -11,6 +11,7 @@ import { ArrowLeft, Box, Headset, Refresh, VideoPlay, WarningFilled } from '@ele
 
 import { musicPlayAll, musicPlaylistDetail, musicPlaylists } from '@/api/backend'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
+import MusicLikeButton from '@/components/MusicLikeButton.vue'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
 import {
@@ -232,6 +233,7 @@ void loadPlaylists()
               <el-icon :size="14"><VideoPlay /></el-icon>
               <span>正在播放</span>
             </span>
+            <MusicLikeButton :track="track" compact />
             <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
           </div>
         </div>

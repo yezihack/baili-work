@@ -845,3 +845,50 @@ func descriptionFromTopList(desc *string) string {
 	}
 	return *desc
 }
+
+// 红心端点的协议结构只留在本适配器内。weapi 的 /weapi/song/like 是社区广泛
+// 使用的非官方端点（第三方库 v0.8.1 只封装了 eapi 版本），因此复用底层
+// client.Request 的 weapi 加解密，与搜索 / 发现页保持同一套会话与登录态。
+const trackLikeEndpoint = musicDomain + "/weapi/song/like"
+
+type trackLikeReq struct {
+	types.ReqCommon
+	TrackID string `json:"trackId"`
+	Like    string `json:"like"` // "true" / "false"
+}
+
+type trackLikeResp struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// SetTrackLike 把曲目红心或取消红心到曲库服务账号的「我喜欢的音乐」。
+// csrf_token 同时放进 body（weapi 写接口要求）与 query（底层会自动注入，双保险）。
+// 未登录 / 凭证失效返回 ErrCredentialInvalid，接口异常返回 ErrCatalogUnavailable。
+func (a *Adapter) SetTrackLike(ctx context.Context, credential *music.Credential, trackID string, like bool) error {
+	if err := a.applyCredential(credential); err != nil {
+		return err
+	}
+	id := strings.TrimSpace(trackID)
+	if id == "" {
+		return fmt.Errorf("%w：曲目标识无效，无法同步红心", music.ErrTrackUnavailable)
+	}
+	csrf, _ := a.client.GetCSRF(trackLikeEndpoint)
+	req := &trackLikeReq{
+		ReqCommon: types.ReqCommon{CSRFToken: csrf},
+		TrackID:   id,
+		Like:      strconv.FormatBool(like),
+	}
+	var resp trackLikeResp
+	if _, err := a.client.Request(ctx, trackLikeEndpoint, req, &resp, api.NewOptions("weapi.SongLike")); err != nil {
+		return fmt.Errorf("%w：同步红心失败：%v", music.ErrCatalogUnavailable, err)
+	}
+	// 301 / 400 表示登录态失效，须让上层提示重新登录。
+	if resp.Code == 301 || resp.Code == 400 {
+		return fmt.Errorf("%w：曲库服务要求重新登录", music.ErrCredentialInvalid)
+	}
+	if resp.Code != 200 {
+		return fmt.Errorf("%w：红心接口返回异常（%d）", music.ErrCatalogUnavailable, resp.Code)
+	}
+	return nil
+}

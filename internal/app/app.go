@@ -28,6 +28,7 @@ import (
 	"workbench/internal/investledger"
 	"workbench/internal/music"
 	"workbench/internal/music/dlna"
+	"workbench/internal/music/liked"
 	"workbench/internal/music/streamproxy"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -71,6 +72,8 @@ type App struct {
 	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
 	// 为 nil 时音乐模块返回明确提示，不影响其他模块。
 	musicCatalog music.Catalog
+	// musicLiked 曲目红心的本地存储（工作台库共享连接），为 nil 时红心功能不可用。
+	musicLiked *liked.Service
 	// musicStreamProxy 进程内音频转发端点：前端 <audio> 指向它，由 Go 带
 	// Referer 转发上游音频流；随应用退出关闭。为 nil 时播放不可用但其余模块照常。
 	musicStreamProxy *streamproxy.Proxy
@@ -135,6 +138,7 @@ func New(
 	favSvc *favorites.Service,
 	ledgerSvc *investledger.Service,
 	catalog music.Catalog,
+	likedSvc *liked.Service,
 ) *App {
 	a := &App{
 		cfg:          cfg,
@@ -150,6 +154,7 @@ func New(
 		fav:          favSvc,
 		ledger:       ledgerSvc,
 		musicCatalog: catalog,
+		musicLiked:   likedSvc,
 		musicDLNA:    dlna.NewRenderer(log),
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。

@@ -11,6 +11,7 @@ import { Delete, Headset, Rank, VideoPlay } from '@element-plus/icons-vue'
 
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { formatDuration } from '@/utils/musicFormat'
+import MusicLikeButton from './MusicLikeButton.vue'
 
 const player = useMusicPlayerStore()
 
@@ -97,6 +98,7 @@ function onDragEnd(): void {
           <el-icon :size="13"><VideoPlay /></el-icon>
           <span>正在播放</span>
         </span>
+        <MusicLikeButton :track="track" compact />
         <span class="duration">{{ formatDuration(track.duration_ms) }}</span>
       </div>
     </div>

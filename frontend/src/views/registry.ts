@@ -15,6 +15,7 @@ import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
 import InvestLedgerView from './InvestLedgerView.vue'
 import MusicDiscoverView from './MusicDiscoverView.vue'
+import MusicLikedView from './MusicLikedView.vue'
 import MusicPlaylistsView from './MusicPlaylistsView.vue'
 import MusicPlayerView from './MusicPlayerView.vue'
 import MusicSearchView from './MusicSearchView.vue'
@@ -69,6 +70,8 @@ const registry: Record<string, Component> = {
   'music-search': MusicSearchView,
   // 音乐模块：歌单页（我创建的 / 我收藏的，详情与「播放全部」填入播放队列）
   'music-playlists': MusicPlaylistsView,
+  // 音乐模块：我喜欢的音乐（本地红心曲目，离线可看，云端尽力同步）
+  'music-liked': MusicLikedView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

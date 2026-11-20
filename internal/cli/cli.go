@@ -30,6 +30,7 @@ import (
 	"workbench/internal/investledger"
 	"workbench/internal/logging"
 	"workbench/internal/music"
+	"workbench/internal/music/liked"
 	"workbench/internal/music/netease"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
@@ -256,8 +257,16 @@ func run(_ context.Context, f *flags) error {
 	var favSvc *favorites.Service
 	var gameSvc *game.Service
 	var ledgerSvc *investledger.Service
+	var likedSvc *liked.Service
 	if st != nil {
 		shared := st.DB()
+		// 曲目红心本地存储：与其他业务共用同一 SQLite 连接，只建自己的表。
+		var likedErr error
+		likedSvc, likedErr = liked.NewWithDB(shared)
+		if likedErr != nil {
+			logger.Warn().Err(likedErr).Msg("初始化曲目红心表失败，我喜欢的音乐将不可用")
+			likedSvc = nil
+		}
 		var todoErr error
 		todoSvc, todoErr = todo.NewWithDB(shared)
 		if todoErr != nil {
@@ -334,7 +343,7 @@ func run(_ context.Context, f *flags) error {
 		}()
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc, ledgerSvc, musicCatalog)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

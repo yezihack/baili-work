@@ -14,6 +14,8 @@ import {
   Monitor,
   Mute,
   Rank,
+  Star,
+  StarFilled,
   VideoPause,
   VideoPlay,
   WarningFilled,
@@ -40,6 +42,8 @@ const FALLBACK_ACCENT = 'rgb(var(--ac-brand-500))'
 
 const displayTime = computed(() => (seeking.value ? previewTime.value : player.currentTime))
 const sliderMax = computed(() => player.duration || 1)
+/** 红心提示（含云端同步降级说明），与播放错误提示互斥展示。 */
+const visibleLikeMessage = computed(() => (player.message ? '' : player.likeMessage))
 
 function onSeekInput(value: number): void {
   seeking.value = true
@@ -90,6 +94,8 @@ async function onCast(): Promise<void> {
 
 onMounted(() => {
   player.attachAudio(audioRef.value)
+  // 加载本地红心状态，供播放器条与各页面的红心按钮共用。
+  void player.loadLikedState()
   // 投屏期间定时同步音箱上报的进度；未投屏时 store 内部直接返回，无网络开销。
   dlnaTimer = setInterval(() => {
     void player.syncDLNAStatus()
@@ -119,6 +125,10 @@ onBeforeUnmount(() => {
     <div v-if="player.message" class="player-message music-glass" role="alert" aria-live="polite">
       <el-icon><WarningFilled /></el-icon>
       <span>{{ player.message }}</span>
+    </div>
+    <div v-else-if="visibleLikeMessage" class="player-message like-message music-glass" role="status" aria-live="polite" @click="player.clearLikeMessage()">
+      <el-icon><StarFilled /></el-icon>
+      <span>{{ visibleLikeMessage }}</span>
     </div>
 
     <div class="player-cover-info">
@@ -202,6 +212,19 @@ onBeforeUnmount(() => {
         @input="player.setVolume"
       />
     </div>
+
+    <!-- 红心：喜欢 / 取消喜欢当前曲目，本地为准、尽力同步云端 -->
+    <button
+      class="music-icon-btn utility-btn like-btn"
+      :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
+      type="button"
+      :disabled="!player.hasTrack"
+      :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
+      :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
+      @click="player.currentTrack && player.toggleLike(player.currentTrack)"
+    >
+      <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
+    </button>
 
     <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列 -->
     <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
@@ -421,6 +444,15 @@ onBeforeUnmount(() => {
 .utility-btn {
   width: 32px;
   height: 32px;
+}
+.like-btn.is-liked {
+  color: var(--music-accent);
+}
+.like-message {
+  cursor: pointer;
+}
+.like-message .el-icon {
+  color: var(--music-accent);
 }
 .cast-inline {
   margin-left: 4px;

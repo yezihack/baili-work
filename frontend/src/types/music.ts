@@ -184,6 +184,52 @@ export interface MusicLyrics {
 }
 
 // ---------------------------------------------------------------------------
+// 曲目红心 /「我喜欢的音乐」
+//
+// 术语见 GLOSSARY.md：本项目的「收藏」专指仓库收藏；音乐侧曲目红心称「喜欢」。
+// 本地红心为准、云端同步尽力而为：red 心状态先落工作台库，云端失败不影响本地。
+// 字段与 Go 绑定边界一致（snake_case）。
+// ---------------------------------------------------------------------------
+
+/** 本地红心曲目。曲目快照来自红心当时抓拍，不回查曲库，离线也能展示。 */
+export interface MusicLikedTrack {
+  track_id: string
+  title: string
+  artist: string
+  album: string
+  cover_url: string
+  /** 时长，毫秒 */
+  duration_ms: number
+  /** 红心时间，unix 秒 */
+  created_at: number
+}
+
+/** 红心列表结果。reason: ok / empty / unavailable。 */
+export interface MusicLikedListResult {
+  tracks: MusicLikedTrack[]
+  reason: string
+  message: string
+}
+
+/** 批量红心状态结果：ids 为已红心曲目标识集合。 */
+export interface MusicLikeStateResult {
+  ids: string[]
+  reason: string
+  message: string
+}
+
+/** 单次红心动作结果。liked 为本地最终状态；cloud_synced 表示是否同步到云端账号。 */
+export interface MusicLikeResult {
+  track_id: string
+  liked: boolean
+  cloud_synced: boolean
+  reason: string
+  message: string
+  /** 云端同步失败时的提示（未登录 / 接口失效），本地结果不受影响 */
+  cloud_message: string
+}
+
+// ---------------------------------------------------------------------------
 // DLNA 投屏（小爱音箱等 MediaRenderer）
 //
 // 工作台作为 UPnP 控制点：音箱主动拉取本地转发端点的音频流。这里只承载

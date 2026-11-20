@@ -10,6 +10,7 @@ import (
 
 	"workbench/internal/config"
 	"workbench/internal/music"
+	"workbench/internal/music/liked"
 	"workbench/internal/store"
 )
 
@@ -32,6 +33,7 @@ type fakeCatalog struct {
 	lyricsErr         error
 	discovery         *music.Discovery
 	discoveryErr      error
+	setTrackLikeErr   error
 }
 
 func (f *fakeCatalog) CreateQRCode(ctx context.Context) (*music.QRCode, error) {
@@ -80,6 +82,11 @@ func (f *fakeCatalog) GetDiscovery(ctx context.Context, credential *music.Creden
 	return f.discovery, f.discoveryErr
 }
 
+// 红心同步替身：记录最近一次调用，不依赖真实网络。
+func (f *fakeCatalog) SetTrackLike(ctx context.Context, credential *music.Credential, trackID string, like bool) error {
+	return f.setTrackLikeErr
+}
+
 func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
@@ -88,9 +95,13 @@ func newMusicTestApp(t *testing.T, catalog music.Catalog) (*App, *store.Store) {
 		t.Fatalf("打开测试库失败: %v", err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	likedSvc, err := liked.NewWithDB(st.DB())
+	if err != nil {
+		t.Fatalf("初始化红心表失败: %v", err)
+	}
 	cfg := config.Default()
 	cfg.ConfigFilePath = filepath.Join(dir, "config.yaml")
-	return &App{cfg: cfg, store: st, log: zerolog.Nop(), musicCatalog: catalog}, st
+	return &App{cfg: cfg, store: st, log: zerolog.Nop(), musicCatalog: catalog, musicLiked: likedSvc}, st
 }
 
 // 用户视角：发起扫码 → 等待扫码 → 待确认 → 成功；成功后音乐凭证加密落库，

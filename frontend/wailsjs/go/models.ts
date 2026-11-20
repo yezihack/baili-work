@@ -1045,6 +1045,103 @@ export namespace app {
 		    return a;
 		}
 	}
+	export class MusicLikeResult {
+	    track_id: string;
+	    liked: boolean;
+	    cloud_synced: boolean;
+	    reason: string;
+	    message: string;
+	    cloud_message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLikeResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.track_id = source["track_id"];
+	        this.liked = source["liked"];
+	        this.cloud_synced = source["cloud_synced"];
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	        this.cloud_message = source["cloud_message"];
+	    }
+	}
+	export class MusicLikeStateResult {
+	    ids: string[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLikeStateResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ids = source["ids"];
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	}
+	export class MusicLikedTrack {
+	    track_id: string;
+	    title: string;
+	    artist: string;
+	    album: string;
+	    cover_url: string;
+	    duration_ms: number;
+	    created_at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLikedTrack(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.track_id = source["track_id"];
+	        this.title = source["title"];
+	        this.artist = source["artist"];
+	        this.album = source["album"];
+	        this.cover_url = source["cover_url"];
+	        this.duration_ms = source["duration_ms"];
+	        this.created_at = source["created_at"];
+	    }
+	}
+	export class MusicLikedListResult {
+	    tracks: MusicLikedTrack[];
+	    reason: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new MusicLikedListResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tracks = this.convertValues(source["tracks"], MusicLikedTrack);
+	        this.reason = source["reason"];
+	        this.message = source["message"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
 	export class MusicLyricWord {
 	    text: string;
 	    start_ms: number;

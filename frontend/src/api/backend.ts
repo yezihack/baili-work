@@ -72,6 +72,9 @@ import {
   MusicClearCredential,
   MusicSearch,
   MusicPlay,
+  MusicLikedList,
+  MusicLikeState,
+  MusicLikeSet,
   MusicAudioProxyBase,
   MusicPlaylists,
   MusicPlaylistDetail,
@@ -101,6 +104,9 @@ import type {
   MusicPlaylistDetailResult,
   MusicPlayAllResult,
   MusicLyrics,
+  MusicLikedListResult,
+  MusicLikeStateResult,
+  MusicLikeResult,
   MusicDLNADevice,
   MusicDLNADevicesResult,
   MusicDLNAResult,
@@ -394,6 +400,39 @@ export async function musicSearch(keyword: string): Promise<MusicSearchResult> {
 /** 解析曲目播放地址，真实音频流由本地转发端点提供。 */
 export async function musicPlay(trackID: string): Promise<MusicPlayback> {
   return (await MusicPlay(trackID)) as unknown as MusicPlayback
+}
+
+/** 读取「我喜欢的音乐」本地红心曲目列表，按红心时间倒序，不依赖网络。 */
+export async function musicLikedList(): Promise<MusicLikedListResult> {
+  return (await MusicLikedList()) as unknown as MusicLikedListResult
+}
+
+/** 读取本地已红心的曲目标识集合，供页面一次性初始化红心按钮状态。 */
+export async function musicLikeState(): Promise<MusicLikeStateResult> {
+  return (await MusicLikeState()) as unknown as MusicLikeStateResult
+}
+
+/**
+ * 红心或取消红心一首曲目：先存本地，再尽力同步云端。
+ * 云端失败时本地仍成功，failed 原因见 cloud_message。
+ */
+export async function musicLikeSet(track: {
+  id: string
+  title?: string
+  artist?: string
+  album?: string
+  cover_url?: string
+  duration_ms?: number
+}, like: boolean): Promise<MusicLikeResult> {
+  return (await MusicLikeSet(
+    track.id,
+    track.title || '',
+    track.artist || '',
+    track.album || '',
+    track.cover_url || '',
+    track.duration_ms || 0,
+    like,
+  )) as unknown as MusicLikeResult
 }
 
 /** 本地音频转发基址（形如 http://127.0.0.1:PORT），未启动时为空串。 */

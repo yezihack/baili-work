@@ -126,6 +126,8 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '按关键词检索曲目、歌单与歌手。' },
       { id: 'page.music.playlists', label: '歌单', icon: 'List', kind: 'page', viewKey: 'music-playlists',
         description: '浏览账号下创建与收藏的歌单。' },
+      { id: 'page.music.liked', label: '我喜欢的音乐', icon: 'Star', kind: 'page', viewKey: 'music-liked',
+        description: '集中查看红心曲目，本地保存、尽力同步云端。' },
     ],
   },
   {

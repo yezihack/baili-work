@@ -11,6 +11,7 @@ import { Box, Headset, List, Refresh, Search, VideoPlay, WarningFilled } from '@
 
 import { musicSearch } from '@/api/backend'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
+import MusicLikeButton from '@/components/MusicLikeButton.vue'
 import { useTabsStore } from '@/stores/tabs'
 import {
   MUSIC_REASON,
@@ -188,6 +189,7 @@ function openSettings(): void {
                 <p class="truncate text-sm font-semibold text-c-strong">{{ track.title }}</p>
                 <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || '未知专辑' }}</p>
               </div>
+              <MusicLikeButton :track="track" compact />
               <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
               <el-icon class="row-play" :size="16"><VideoPlay /></el-icon>
             </div>

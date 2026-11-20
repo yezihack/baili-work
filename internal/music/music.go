@@ -182,6 +182,10 @@ type Catalog interface {
 	// 单个段落接口失败时降级为空切片，全部失败返回 ErrCatalogUnavailable；
 	// 凭证失效返回 ErrCredentialInvalid。
 	GetDiscovery(ctx context.Context, credential *Credential) (*Discovery, error)
+	// SetTrackLike 把曲目红心（like=true）或取消红心（like=false）到曲库服务账号的
+	// 「我喜欢的音乐」。凭证失效返回 ErrCredentialInvalid，接口失败返回 ErrCatalogUnavailable。
+	// 本方法是本地已落库后的「尽力同步」，失败不影响本地红心状态。
+	SetTrackLike(ctx context.Context, credential *Credential, trackID string, like bool) error
 }
 
 // 领域错误哨兵。App 层据此转换为前端可理解文案，不把第三方库的原始错误抛给用户。

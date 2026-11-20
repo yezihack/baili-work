@@ -4,6 +4,8 @@ import { computed, ref, shallowRef } from 'vue'
 import {
   musicAudioProxyBase,
   musicPlay,
+  musicLikeState,
+  musicLikeSet,
   musicDLNADevices,
   musicDLNACast,
   musicDLNAControl,
@@ -15,6 +17,7 @@ import {
 import {
   MUSIC_REASON,
   type MusicTrack,
+  type MusicLikeResult,
   type MusicDLNADevice,
   type MusicDLNAResult,
 } from '@/types/music'
@@ -58,6 +61,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   const dlnaMessage = ref('')
   /** 音量拖动做防抖，避免每个 input 事件都发一次 SOAP */
   let dlnaVolumeTimer: ReturnType<typeof setTimeout> | null = null
+
+  // 曲目红心：本地已红心的曲目标识集合，供所有红心按钮与「我喜欢的音乐」页共用。
+  const likedIDs = ref<Set<string>>(new Set())
+  /** 最近一次红心操作的提示文案（含云端同步失败时的降级说明） */
+  const likeMessage = ref('')
 
   const hasTrack = computed(() => currentTrack.value !== null)
   const coverURL = computed(() => currentTrack.value?.cover_url || '')
@@ -387,6 +395,56 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 曲目红心（本地为准，云端尽力同步）
+  // ---------------------------------------------------------------------------
+
+  /** 从本地库加载已红心曲目标识，供页面初始化所有红心按钮。 */
+  async function loadLikedState(): Promise<void> {
+    try {
+      const res = await musicLikeState()
+      if (res.reason === MUSIC_REASON.OK && Array.isArray(res.ids)) {
+        likedIDs.value = new Set(res.ids)
+      }
+    } catch {
+      // 红心状态读取失败不阻断播放；按钮退化为「未红心」，下次操作以服务端结果为准。
+    }
+  }
+
+  function isLiked(trackID: string): boolean {
+    return likedIDs.value.has(trackID)
+  }
+
+  /** 切换红心：先乐观更新本地集合，失败时回滚并由 message 给出提示。 */
+  async function toggleLike(track: MusicTrack): Promise<void> {
+    const id = track?.id
+    if (!id) return
+    const next = !likedIDs.value.has(id)
+    const previous = likedIDs.value
+    const optimistic = new Set(previous)
+    if (next) optimistic.add(id)
+    else optimistic.delete(id)
+    likedIDs.value = optimistic
+    likeMessage.value = ''
+    try {
+      const res: MusicLikeResult = await musicLikeSet(track, next)
+      // 以服务端返回的最终状态为准修正本地集合
+      const confirmed = new Set(likedIDs.value)
+      if (res.liked) confirmed.add(id)
+      else confirmed.delete(id)
+      likedIDs.value = confirmed
+      likeMessage.value = res.cloud_message || res.message || ''
+    } catch {
+      likedIDs.value = previous
+      likeMessage.value = '红心操作失败，请稍后重试'
+    }
+  }
+
+  /** 清空红心提示（供界面在展示后收起）。 */
+  function clearLikeMessage(): void {
+    likeMessage.value = ''
+  }
+
   return {
     currentTrack,
     isPlaying,
@@ -399,6 +457,9 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     message,
     sessionTracks,
     queue,
+    // 曲目红心
+    likedIDs,
+    likeMessage,
     hasTrack,
     hasPrev,
     hasNext,
@@ -420,6 +481,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     reorderQueue,
     playQueueIndex,
     clearQueue,
+    // 曲目红心
+    loadLikedState,
+    isLiked,
+    toggleLike,
+    clearLikeMessage,
     // DLNA 投屏
     dlnaCasting,
     dlnaDevices,

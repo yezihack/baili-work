@@ -12,6 +12,7 @@ import { ArrowLeft, Box, Headset, Refresh, VideoPlay, WarningFilled } from '@ele
 import { musicDiscover, musicPlayAll, musicPlaylistDetail } from '@/api/backend'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
+import MusicLikeButton from '@/components/MusicLikeButton.vue'
 import {
   MUSIC_REASON,
   isMusicErrorReason,
@@ -218,6 +219,7 @@ void load()
               <el-icon :size="14"><VideoPlay /></el-icon>
               <span>正在播放</span>
             </span>
+            <MusicLikeButton :track="track" compact />
             <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
           </div>
         </div>
@@ -343,6 +345,7 @@ void load()
                 <p class="truncate text-xs font-semibold text-c-strong">{{ track.title }}</p>
                 <p class="truncate text-xs text-c-muted">{{ track.artist }}</p>
               </div>
+              <MusicLikeButton :track="track" compact />
               <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
             </div>
           </div>

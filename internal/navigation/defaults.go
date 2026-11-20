@@ -115,6 +115,14 @@ func DefaultTree() []*Node {
 					ViewKey:     "music-playlists",
 					Description: "浏览「我创建的 / 我收藏的」歌单，进入详情按云端顺序播放全部曲目并调整本地播放队列。",
 				},
+				{
+					ID:          "page.music.liked",
+					Label:       "我喜欢的音乐",
+					Icon:        "Star",
+					Kind:        KindPage,
+					ViewKey:     "music-liked",
+					Description: "集中查看红心的曲目，保存在本机、离线可看，登录曲库服务账号后尽力同步到云端。",
+				},
 			},
 		},
 		{
