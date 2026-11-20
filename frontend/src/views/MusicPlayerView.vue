@@ -7,18 +7,24 @@
  * 底部全局播放器条由外壳常驻，本页只做「所见即当前」的完整展示。
  * 视觉采用 iOS「正在播放」式沉浸封面与取色氛围光，不改变任何播放逻辑。
  */
-import { computed } from 'vue'
-import { DArrowLeft, DArrowRight, Headset, Search, VideoPause, VideoPlay } from '@element-plus/icons-vue'
+import { computed, ref } from 'vue'
+import { DArrowLeft, DArrowRight, Headset, List, Search, VideoPause, VideoPlay } from '@element-plus/icons-vue'
 
+import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
 import WordLyrics from '@/components/WordLyrics.vue'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { formatTime } from '@/utils/musicFormat'
+import { playModeMeta } from '@/utils/musicPlayMode'
 
 const player = useMusicPlayerStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
+/** 队列抽屉开关，与状态栏共用同一份本地队列状态 */
+const queueOpen = ref(false)
+/** 播放模式按钮的图标与文案，随 store 的模式切换更新 */
+const modeMeta = computed(() => playModeMeta(player.playMode))
 
 const track = computed(() => player.currentTrack)
 const subtitle = computed(() => {
@@ -61,6 +67,18 @@ function openSearch(): void {
         </div>
 
         <div class="stage-controls" role="group" aria-label="播放控制">
+          <!-- 播放模式：点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+          <button
+            type="button"
+            class="stage-btn mode-btn"
+            :class="{ 'is-active': player.playMode !== 'sequence' }"
+            :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+            :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+            @click="player.cyclePlayMode()"
+          >
+            <el-icon :size="20"><component :is="modeMeta.icon" /></el-icon>
+            <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
+          </button>
           <button
             type="button"
             class="stage-btn"
@@ -89,6 +107,15 @@ function openSearch(): void {
             @click="player.next()"
           >
             <el-icon :size="22"><DArrowRight /></el-icon>
+          </button>
+          <button
+            type="button"
+            class="stage-btn"
+            aria-label="查看播放队列"
+            title="播放队列"
+            @click="queueOpen = true"
+          >
+            <el-icon :size="20"><List /></el-icon>
           </button>
         </div>
 
@@ -124,6 +151,11 @@ function openSearch(): void {
     <aside class="lyrics-pane" aria-label="逐字歌词面板">
       <WordLyrics />
     </aside>
+
+    <!-- 播放页的队列入口，与状态栏抽屉共用同一份本地队列状态 -->
+    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
+      <MusicQueuePanel />
+    </el-drawer>
   </div>
 </template>
 
@@ -214,7 +246,7 @@ function openSearch(): void {
 .stage-controls {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 12px;
   margin-top: 22px;
 }
 .stage-btn {
@@ -312,6 +344,22 @@ function openSearch(): void {
 .lyrics-pane {
   min-width: 0;
   min-height: 520px;
+}
+.mode-btn {
+  position: relative;
+}
+.mode-btn.is-active {
+  color: var(--music-accent);
+  border-color: var(--music-accent);
+}
+.mode-one {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  color: var(--music-accent);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 .stage-btn:focus-visible {
   outline: 2px solid var(--music-accent);

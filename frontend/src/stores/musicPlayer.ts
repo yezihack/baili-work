@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 
 import {
   musicAudioProxyBase,
@@ -16,10 +16,12 @@ import {
 } from '@/api/backend'
 import {
   MUSIC_REASON,
+  PLAY_MODE_ORDER,
   type MusicTrack,
   type MusicLikeResult,
   type MusicDLNADevice,
   type MusicDLNAResult,
+  type PlayMode,
 } from '@/types/music'
 
 /**
@@ -32,13 +34,45 @@ import {
  * 不调用任何曲库写接口，因此不会影响账号云端的歌单。
  */
 export const useMusicPlayerStore = defineStore('musicPlayer', () => {
+  // 本地记忆的偏好设置（播放模式与音量）：读写失败一律静默降级，不影响播放。
+  const STORAGE_PLAY_MODE = 'bailiwork.music.play-mode'
+  const STORAGE_VOLUME = 'bailiwork.music.volume'
+
+  function loadPlayMode(): PlayMode {
+    try {
+      const raw = localStorage.getItem(STORAGE_PLAY_MODE)
+      if (raw && (PLAY_MODE_ORDER as string[]).includes(raw)) return raw as PlayMode
+    } catch {
+      // 隐私模式 / 本地存储被禁用时退回默认值
+    }
+    return 'sequence'
+  }
+
+  function loadVolume(): number {
+    try {
+      const raw = localStorage.getItem(STORAGE_VOLUME)
+      if (raw !== null) {
+        const value = Number(raw)
+        if (Number.isFinite(value) && value >= 0 && value <= 1) return value
+      }
+    } catch {
+      // 同上
+    }
+    return 0.8
+  }
+
   const currentTrack = ref<MusicTrack | null>(null)
   const isPlaying = ref(false)
   /** 当前播放位置，单位秒 */
   const currentTime = ref(0)
   /** 曲目总时长，单位秒 */
   const duration = ref(0)
-  const volume = ref(0.8)
+  /** 音量：从本地存储恢复上次设置 */
+  const volume = ref(loadVolume())
+  /** 播放模式（顺序 / 随机 / 单曲循环），从本地存储恢复，决定播完后的推进方式 */
+  const playMode = ref<PlayMode>(loadPlayMode())
+  /** 随机模式下已听曲目的历史栈，用于「上一首」回到真正听过的位置 */
+  const shuffleHistory = ref<string[]>([])
   const proxyBase = ref('')
   const loading = ref(false)
   /** 最近一次失败的原因码与可理解文案（由 Go 绑定边界给出） */
@@ -78,10 +112,17 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     const id = currentTrack.value?.id
     return id ? queue.value.findIndex((t) => t.id === id) : -1
   })
-  const hasPrev = computed(() => currentIndex.value > 0)
-  const hasNext = computed(
-    () => currentIndex.value >= 0 && currentIndex.value < sessionTracks.value.length - 1,
-  )
+  const hasPrev = computed(() => {
+    // 随机模式的「上一首」回到历史栈里真正听过的曲目，而不是队列里的前一首。
+    if (playMode.value === 'shuffle') return shuffleHistory.value.length > 0
+    return currentIndex.value > 0
+  })
+  const hasNext = computed(() => {
+    const total = sessionTracks.value.length
+    if (!total) return false
+    if (playMode.value === 'shuffle') return total > 1
+    return currentIndex.value >= 0 && currentIndex.value < total - 1
+  })
 
   /** 把 Go 侧的投屏结果同步到界面状态；失败时返回 false 由调用方决定降级动作。 */
   function applyDLNA(result: MusicDLNAResult): boolean {
@@ -230,18 +271,58 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
   }
 
-  /** 跳到相邻曲目并播放（上一首 / 下一首的共用实现）。 */
-  function skip(delta: number): void {
-    const target = sessionTracks.value[currentIndex.value + delta]
-    if (target) void play(target)
+  /**
+   * 选出下一首要播的曲目索引。
+   * - 随机：在队列内随机挑一首，尽量避开当前曲目；
+   * - 顺序 / 单曲循环：按会话顺序前进（单曲循环只影响播完自动重播，手动切歌仍按序）。
+   */
+  function pickNextIndex(): number {
+    const list = sessionTracks.value
+    if (!list.length) return -1
+    if (playMode.value === 'shuffle' && list.length > 1) {
+      const currentID = currentTrack.value?.id
+      let index = Math.floor(Math.random() * list.length)
+      for (let attempt = 0; attempt < 8 && list[index].id === currentID; attempt++) {
+        index = Math.floor(Math.random() * list.length)
+      }
+      if (list[index].id === currentID) index = (index + 1) % list.length
+      return index
+    }
+    const current = currentIndex.value
+    return current >= 0 && current < list.length - 1 ? current + 1 : -1
+  }
+
+  /** 记一次「离开当前曲目」的历史，供随机模式的上一首回退。 */
+  function rememberForShuffle(): void {
+    if (playMode.value === 'shuffle' && currentTrack.value) {
+      shuffleHistory.value.push(currentTrack.value.id)
+    }
+  }
+
+  /** 前进到下一首（随机模式会记录历史）。 */
+  function advance(): void {
+    const index = pickNextIndex()
+    if (index < 0) return
+    rememberForShuffle()
+    void play(sessionTracks.value[index])
   }
 
   function next(): void {
-    skip(1)
+    advance()
   }
 
   function prev(): void {
-    skip(-1)
+    // 随机模式：优先回到历史栈里真正听过的上一首。
+    if (playMode.value === 'shuffle' && shuffleHistory.value.length) {
+      const previousID = shuffleHistory.value.pop() as string
+      const target = sessionTracks.value.find((t) => t.id === previousID)
+      if (target) {
+        void play(target)
+        return
+      }
+    }
+    const index = currentIndex.value - 1
+    if (index >= 0) void play(sessionTracks.value[index])
   }
 
   function onTimeUpdate(seconds: number): void {
@@ -255,11 +336,58 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   function onEnded(): void {
     isPlaying.value = false
     currentTime.value = 0
+    // 单曲循环：从头重播当前曲目。
+    if (playMode.value === 'repeat-one' && currentTrack.value) {
+      void play(currentTrack.value)
+      return
+    }
+    // 顺序 / 随机：推进到下一首；队列已播完则停在本曲。
+    const index = pickNextIndex()
+    if (index >= 0) {
+      rememberForShuffle()
+      void play(sessionTracks.value[index])
+    }
   }
 
   function setPlaying(value: boolean): void {
     isPlaying.value = value
   }
+
+  // ---------------------------------------------------------------------------
+  // 播放模式与偏好记忆
+  // ---------------------------------------------------------------------------
+
+  /** 循环切换播放模式（状态栏与播放页的按钮共用）。 */
+  function cyclePlayMode(): void {
+    const index = PLAY_MODE_ORDER.indexOf(playMode.value)
+    playMode.value = PLAY_MODE_ORDER[(index + 1) % PLAY_MODE_ORDER.length]
+    shuffleHistory.value = []
+    message.value = ''
+  }
+
+  /** 直接设置播放模式，供菜单等其它入口使用。 */
+  function setPlayMode(mode: PlayMode): void {
+    if (!PLAY_MODE_ORDER.includes(mode)) return
+    playMode.value = mode
+    shuffleHistory.value = []
+    message.value = ''
+  }
+
+  // 偏好写入本地存储：失败静默，避免隐私模式或配额耗尽时影响播放。
+  watch(playMode, (mode) => {
+    try {
+      localStorage.setItem(STORAGE_PLAY_MODE, mode)
+    } catch {
+      // 忽略本地存储不可用的情况
+    }
+  })
+  watch(volume, (value) => {
+    try {
+      localStorage.setItem(STORAGE_VOLUME, String(value))
+    } catch {
+      // 同上
+    }
+  })
 
   // ---------------------------------------------------------------------------
   // ticket 03：播放队列（本地会话状态）
@@ -451,6 +579,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     currentTime,
     duration,
     volume,
+    playMode,
     proxyBase,
     loading,
     reason,
@@ -481,6 +610,9 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     reorderQueue,
     playQueueIndex,
     clearQueue,
+    // 播放模式与偏好记忆
+    cyclePlayMode,
+    setPlayMode,
     // 曲目红心
     loadLikedState,
     isLiked,

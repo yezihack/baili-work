@@ -25,6 +25,7 @@ import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useThemeStore } from '@/stores/theme'
 import { extractCoverAccent } from '@/utils/musicAccent'
 import { formatTime } from '@/utils/musicFormat'
+import { playModeMeta } from '@/utils/musicPlayMode'
 import MusicQueuePanel from './MusicQueuePanel.vue'
 
 const player = useMusicPlayerStore()
@@ -42,6 +43,8 @@ const FALLBACK_ACCENT = 'rgb(var(--ac-brand-500))'
 
 const displayTime = computed(() => (seeking.value ? previewTime.value : player.currentTime))
 const sliderMax = computed(() => player.duration || 1)
+/** 播放模式按钮的图标与文案，随 store 的模式切换更新 */
+const modeMeta = computed(() => playModeMeta(player.playMode))
 /** 红心提示（含云端同步降级说明），与播放错误提示互斥展示。 */
 const visibleLikeMessage = computed(() => (player.message ? '' : player.likeMessage))
 
@@ -153,6 +156,18 @@ onBeforeUnmount(() => {
 
     <div class="player-center">
       <div class="transport" role="group" aria-label="播放控制">
+        <!-- 播放模式：点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+        <button
+          class="music-icon-btn mode-btn"
+          :class="{ 'is-active': player.playMode !== 'sequence' }"
+          type="button"
+          :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+          :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+          @click="player.cyclePlayMode()"
+        >
+          <el-icon :size="17"><component :is="modeMeta.icon" /></el-icon>
+          <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
+        </button>
         <button
           class="music-icon-btn"
           type="button"
@@ -440,6 +455,21 @@ onBeforeUnmount(() => {
 }
 .volume-row.is-casting {
   opacity: 0.62;
+}
+.mode-btn {
+  position: relative;
+}
+.mode-btn.is-active {
+  color: var(--music-accent);
+}
+.mode-one {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  color: var(--music-accent);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
 }
 .utility-btn {
   width: 32px;

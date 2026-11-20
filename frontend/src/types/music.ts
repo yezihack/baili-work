@@ -311,3 +311,16 @@ export interface MusicDiscoveryResult {
   reason: string
   message: string
 }
+
+// ---------------------------------------------------------------------------
+// 播放模式与记忆设置
+//
+// 播放模式决定「一首播完后如何继续」以及上一首/下一首的取曲方式，是本地偏好，
+// 随播放器一起持久化在浏览器本地存储，不随账号同步、也不改动播放队列内容。
+// ---------------------------------------------------------------------------
+
+/** 播放模式：顺序播放 / 随机播放 / 单曲循环。取值会写入本地存储，勿随意更改。 */
+export type PlayMode = 'sequence' | 'shuffle' | 'repeat-one'
+
+/** 模式切换按钮的循环顺序。 */
+export const PLAY_MODE_ORDER: PlayMode[] = ['sequence', 'shuffle', 'repeat-one']
