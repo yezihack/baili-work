@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v2"
@@ -27,6 +28,8 @@ import (
 	"workbench/internal/game"
 	"workbench/internal/gpu"
 	"workbench/internal/logging"
+	"workbench/internal/music"
+	"workbench/internal/music/netease"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/processes"
@@ -304,7 +307,24 @@ func run(_ context.Context, f *flags) error {
 		})
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc)
+	// 曲库服务适配器：第三方库的类型只留在 netease 包内，App 只拿到 music.Catalog
+	// 接口。初始化失败不阻断工作台启动——音乐模块将给出明确提示，其余模块照常可用。
+	var musicCatalog music.Catalog
+	musicAdapter, musicErr := netease.New(filepath.Dir(dbPath))
+	if musicErr != nil {
+		logger.Warn().Err(musicErr).Msg("曲库服务初始化失败，音乐模块暂不可用")
+	} else {
+		musicCatalog = musicAdapter
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := musicAdapter.Close(ctx); err != nil {
+				logger.Warn().Err(err).Msg("关闭曲库服务失败")
+			}
+		}()
+	}
+
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc, musicCatalog)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

@@ -96,6 +96,14 @@ export function LogMessage(arg1:string,arg2:string):Promise<void>;
 
 export function MinimizeToTray():Promise<void>;
 
+export function MusicClearCredential():Promise<void>;
+
+export function MusicLoginState():Promise<app.MusicCredentialState>;
+
+export function MusicQRCheck(arg1:string):Promise<app.MusicQRProgress>;
+
+export function MusicQRStart():Promise<app.MusicQRSession>;
+
 export function NotImplemented(arg1:string):Promise<string>;
 
 export function OpenAppPath(arg1:string):Promise<void>;

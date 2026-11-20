@@ -170,6 +170,22 @@ export function MinimizeToTray() {
   return window['go']['app']['App']['MinimizeToTray']();
 }
 
+export function MusicClearCredential() {
+  return window['go']['app']['App']['MusicClearCredential']();
+}
+
+export function MusicLoginState() {
+  return window['go']['app']['App']['MusicLoginState']();
+}
+
+export function MusicQRCheck(arg1) {
+  return window['go']['app']['App']['MusicQRCheck'](arg1);
+}
+
+export function MusicQRStart() {
+  return window['go']['app']['App']['MusicQRStart']();
+}
+
 export function NotImplemented(arg1) {
   return window['go']['app']['App']['NotImplemented'](arg1);
 }

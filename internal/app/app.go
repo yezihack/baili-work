@@ -25,6 +25,7 @@ import (
 	"workbench/internal/favorites"
 	"workbench/internal/game"
 	"workbench/internal/gpu"
+	"workbench/internal/music"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
 	"workbench/internal/processes"
@@ -60,6 +61,9 @@ type App struct {
 	game *game.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
+	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
+	// 为 nil 时音乐模块返回明确提示，不影响其他模块。
+	musicCatalog music.Catalog
 
 	// autoRefreshStop 用于关闭后台自动采集的 goroutine；nil 表示未启用
 	autoRefreshStop chan struct{}
@@ -113,19 +117,21 @@ func New(
 	todoSvc *todo.Service,
 	gameSvc *game.Service,
 	favSvc *favorites.Service,
+	catalog music.Catalog,
 ) *App {
 	a := &App{
-		cfg:   cfg,
-		log:   log,
-		nav:   nav,
-		ts:    ts,
-		ports: portSvc,
-		gpu:   gpuSvc,
-		procs: procSvc,
-		store: st,
-		todo:  todoSvc,
-		game:  gameSvc,
-		fav:   favSvc,
+		cfg:          cfg,
+		log:          log,
+		nav:          nav,
+		ts:           ts,
+		ports:        portSvc,
+		gpu:          gpuSvc,
+		procs:        procSvc,
+		store:        st,
+		todo:         todoSvc,
+		game:         gameSvc,
+		fav:          favSvc,
+		musicCatalog: catalog,
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
 	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)

@@ -64,11 +64,21 @@ import {
   SetFavoriteNote,
   GetTheme as GetThemeRaw,
   SetTheme as SetThemeRaw,
+  MusicQRStart,
+  MusicQRCheck,
+  MusicLoginState,
+  MusicClearCredential,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
 
 import { PREVIEW_APP_INFO } from '@/api/preview'
+
+import type {
+  MusicQRSession,
+  MusicQRProgress,
+  MusicCredentialState,
+} from '@/types/music'
 
 import type {
   AppInfo,
@@ -322,6 +332,26 @@ export async function getAIModelStatus(): Promise<AIModelStatus[]> {
 /** 手动解除全部模型的限速冷却，立刻重新参与轮询 */
 export async function clearAICooldowns(): Promise<void> {
   await ClearAICooldowns()
+}
+
+/** 发起音乐模块扫码登录，返回二维码与倒计时。 */
+export async function musicQRStart(): Promise<MusicQRSession> {
+  return (await MusicQRStart()) as unknown as MusicQRSession
+}
+
+/** 查询扫码状态（801 等待扫码 / 802 待确认 / 803 成功 / 800 过期）。 */
+export async function musicQRCheck(key: string): Promise<MusicQRProgress> {
+  return (await MusicQRCheck(key)) as unknown as MusicQRProgress
+}
+
+/** 查询音乐凭证登录状态，凭证失效时给出可理解原因。 */
+export async function musicLoginState(): Promise<MusicCredentialState> {
+  return (await MusicLoginState()) as unknown as MusicCredentialState
+}
+
+/** 清除本机音乐凭证（重新登录入口），不影响 AI 密钥。 */
+export async function musicClearCredential(): Promise<void> {
+  await MusicClearCredential()
 }
 
 /**
