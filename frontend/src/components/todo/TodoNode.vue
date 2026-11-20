@@ -3,10 +3,11 @@
  * 递归任务节点：自身引用自身渲染子任务，形成树。
  *
  * 展示：优先级色条 + 勾选框 + 标题 + 完成奖励预告 + 标签 chip + 截止倒计时 + 时间/子项元信息，
- * 悬停才浮出操作区（备注 / 加子任务 / 删除），保持列表静态时干净。
+ * 悬停才浮出操作区（备注 / 删除），保持列表静态时干净。
  *
  * 交互：
  *   - 开始计时：标题右侧浮出「开始」，点了进入「进行中」，行下出现进度条；
+ *   - 开始旁的快捷图标：复制（带父级路径的完整任务名）、加子任务；
  *   - 加子任务：点「＋」后内联输入框自动获得焦点，用户不必再点一次；
  *   - 截止日期：今天 / 明天 / 后天 一键落盘，「选择日期」再展开日历挑具体某天，
  *     「没有日期」清空；
@@ -16,14 +17,15 @@
  *
  * 事件一律上抛给 TodoView，节点自身不碰数据。
  */
-import { computed, nextTick, ref } from 'vue'
-import { ElIcon } from 'element-plus'
+import { computed, inject, nextTick, ref, watch } from 'vue'
+import { ElIcon, ElMessage } from 'element-plus'
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   Calendar,
   CircleClose,
+  CopyDocument,
   Delete,
   EditPen,
   Memo,
@@ -54,6 +56,8 @@ import {
 import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
 import { awardForPriority, awardRuleOf } from '@/utils/game-rules'
 import { splitTags } from '@/utils/todo-tags'
+import { copyText } from '@/utils/clipboard'
+import { TODO_ADD_SUB_KEY, type TodoAddSubRequest } from '@/utils/todo-shortcuts'
 
 const MAX_NOTE = 32 * 1024
 const NOTE_PREVIEW_LIMIT = 240
@@ -68,6 +72,8 @@ const props = defineProps<{
   dropHint: TodoDragHint | null
   /** 刚刚被勾选完成的任务 id，用于落进「已完成」时闪一下 */
   highlight?: number | null
+  /** 祖先任务的干净标题（根 → 父），复制时拼成完整路径；根任务传空数组 */
+  ancestorTitles?: string[]
   /** 紧凑模式（看板卡片）：常驻只留标题/优先级/截止/计时，其余点开再展开 */
   compact?: boolean
 }>()
@@ -227,7 +233,32 @@ function onToggle(): void {
   emit('toggle', props.node.id)
 }
 
+/** 传给子节点的祖先链：在已有链末尾追加自身干净标题 */
+const childAncestorTitles = computed(() => [
+  ...(props.ancestorTitles ?? []),
+  parsedTitle.value.clean || props.node.title,
+])
+
+/** 复制按钮提示：把将落到剪贴板的完整路径直接展示出来 */
+const copyPathHint = computed(() => {
+  const parts = [...childAncestorTitles.value]
+  return `复制任务名称：${parts.join(' - ')}`
+})
+
+/** 复制到剪贴板的完整路径：祖先标题（根 → 父）+ 自身，去掉 #标签，用「 - 」连接 */
+async function onCopyPath(): Promise<void> {
+  const parts = childAncestorTitles.value
+  try {
+    await copyText(parts.join(' - '))
+    ElMessage.success({ message: '已复制任务名称', duration: 1600 })
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : '复制失败')
+  }
+}
+
 function startAdd(): void {
+  // 外部回车触发时，紧凑卡片可能还没展开，先展开否则内联输入框不会出现
+  if (props.compact) expanded.value = true
   adding.value = true
   subTitle.value = ''
   // 展开后立刻把光标送进输入框：一次点击就能开始打字，省掉二次定位。
@@ -252,6 +283,14 @@ function cancelSub(): void {
   adding.value = false
   subTitle.value = ''
 }
+
+/** 主页回车快捷键：只有被点名的、可加子任务的节点才展开内联输入框 */
+const addSubRequest = inject(TODO_ADD_SUB_KEY, ref<TodoAddSubRequest | null>(null))
+watch(addSubRequest, (req) => {
+  if (req && req.id === props.node.id && !isClosed.value && !props.node.done && !focusing.value) {
+    startAdd()
+  }
+})
 
 function startEditTitle(): void {
   titleDraft.value = props.node.title
@@ -599,17 +638,34 @@ function onDragEnd(): void {
             </span>
           </button>
 
-          <!-- 未开始的任务：悬停浮出「开始」，不打扰阅读 -->
-          <button
-            v-else-if="!isClosed && !node.done"
-            type="button"
-            class="todo-start"
-            title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
-            @click.stop="onStartFocus"
-          >
-            <el-icon :size="10"><VideoPlay /></el-icon>
-            开始
-          </button>
+          <!-- 未开始的任务：标题右侧浮出「开始 / 复制 / 加子任务」，跟随同一显隐范围 -->
+          <template v-else-if="!isClosed && !node.done">
+            <button
+              type="button"
+              class="todo-start"
+              title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
+              @click.stop="onStartFocus"
+            >
+              <el-icon :size="10"><VideoPlay /></el-icon>
+              开始
+            </button>
+            <button
+              type="button"
+              class="todo-inline-action"
+              :title="copyPathHint"
+              @click.stop="onCopyPath"
+            >
+              <el-icon :size="11"><CopyDocument /></el-icon>
+            </button>
+            <button
+              type="button"
+              class="todo-inline-action"
+              title="添加子任务（鼠标悬停此任务时按回车也可）"
+              @click.stop="startAdd"
+            >
+              <el-icon :size="11"><Plus /></el-icon>
+            </button>
+          </template>
 
           <!-- 紧凑态：点开才展开备注 / 子任务 / 截止 / 操作区 -->
           <button
@@ -866,9 +922,6 @@ function onDragEnd(): void {
         >
           <el-icon :size="14"><EditPen /></el-icon>
         </button>
-        <button type="button" class="todo-icon" title="添加子任务" @click="startAdd">
-          <el-icon :size="14"><Plus /></el-icon>
-        </button>
         <button
           v-if="!isClosed && !node.done"
           type="button"
@@ -924,6 +977,7 @@ function onDragEnd(): void {
         :dragging-id="draggingId"
         :drop-hint="dropHint"
         :highlight="highlight"
+        :ancestor-titles="childAncestorTitles"
         :compact="compact"
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
@@ -1282,6 +1336,34 @@ function onDragEnd(): void {
   opacity: 1;
 }
 .todo-start:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.4);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  color: rgb(var(--ac-brand-300));
+}
+
+/* 开始旁的两个图标（复制 / 加子任务）：与「开始」同款悬停显隐，保持标题行静态时干净 */
+.todo-inline-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  width: 18px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--c-placeholder);
+  opacity: 0.45;
+  transition:
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.todo-row:hover .todo-inline-action,
+.todo-row:focus-within .todo-inline-action {
+  opacity: 1;
+}
+.todo-inline-action:hover {
   border-color: rgb(var(--ac-brand-400) / 0.4);
   background: rgb(var(--ac-brand-400) / 0.12);
   color: rgb(var(--ac-brand-300));

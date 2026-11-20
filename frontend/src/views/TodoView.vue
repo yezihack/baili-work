@@ -16,7 +16,7 @@
  * 两种视图共用同一份 tasks 与同一套刷新 / 事件订阅；写操作由 Go 侧广播
  * todo:updated，本页与统计页据此刷新，不再轮询。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowRight, List, Refresh, Search, Tickets } from '@element-plus/icons-vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
@@ -41,6 +41,7 @@ import {
   subscribeTodoEvents,
   toggleTask,
 } from '@/api/todo'
+import { TODO_ADD_SUB_KEY, type TodoAddSubRequest } from '@/utils/todo-shortcuts'
 import { useCountUp } from '@/utils/animate'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusSpanText } from '@/utils/todo-focus'
@@ -102,6 +103,13 @@ const draggingId = ref<number | null>(null)
 const dropHint = ref<TodoDragHint | null>(null)
 const justDoneId = ref<number | null>(null)
 const doneFlash = ref(false)
+
+/** 鼠标当前悬停的任务行 id；回车快捷键据此决定「加子任务」还是「聚焦录入框」 */
+const hoveredTodoId = ref<number | null>(null)
+/** 加子任务请求信号：seq 递增保证悬停同一任务连续回车也能逐次触发 */
+const addSubRequest = ref<TodoAddSubRequest | null>(null)
+provide(TODO_ADD_SUB_KEY, addSubRequest)
+let addSubSeq = 0
 
 /** 列表入场错峰开关：只在主动切换筛选后打开一小会儿 */
 const staggering = ref(false)
@@ -677,14 +685,34 @@ function onVisible(): void {
   if (document.visibilityState !== 'hidden') void refresh()
 }
 
+/** 焦点是否在交互控件上：文案输入、按钮、链接等。这些元素要保留自己的回车/键盘行为 */
 function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el) return false
   const tag = el.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    el.isContentEditable ||
+    el.getAttribute('role') === 'button'
+  )
 }
 
-/** 「/」聚焦搜索、「n」聚焦新增，键盘党不用摸鼠标 */
+/** 鼠标悬停追踪：找到最近的任务行，记下它的 id；不在任务行上则清空 */
+function onTaskHover(e: MouseEvent): void {
+  const el = (e.target as HTMLElement | null)?.closest?.('[data-todo-id]') as HTMLElement | null
+  const raw = el?.dataset.todoId
+  hoveredTodoId.value = raw ? Number(raw) : null
+}
+
+/**
+ * 键盘快捷键：
+ *   - 「/」聚焦搜索、「n」聚焦新增；
+ *   - Enter：悬停任务行 → 给该任务加子任务；悬停页面其它处 → 聚焦顶部录入框。
+ */
 function onHotkey(e: KeyboardEvent): void {
   if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
   if (e.key === '/') {
@@ -693,6 +721,14 @@ function onHotkey(e: KeyboardEvent): void {
   } else if (e.key === 'n') {
     e.preventDefault()
     composerEl.value?.focus()
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    if (hoveredTodoId.value !== null) {
+      addSubSeq += 1
+      addSubRequest.value = { id: hoveredTodoId.value, seq: addSubSeq }
+    } else {
+      composerEl.value?.focus()
+    }
   }
 }
 
@@ -717,7 +753,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div class="flex h-full min-h-0 flex-col" @mouseover="onTaskHover" @mouseleave="hoveredTodoId = null">
     <!-- 状态条 -->
     <header
       class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft px-6 py-2.5"
@@ -726,7 +762,7 @@ onBeforeUnmount(() => {
         <div class="flex items-baseline gap-2">
           <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">任务</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            自然语言录入 · 列表 / 看板两种看法 · 计时到点确认
+            自然语言录入 · 悬停任务回车加子任务 · 悬停空白处回车聚焦录入
           </span>
         </div>
       </div>
