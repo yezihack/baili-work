@@ -49,8 +49,45 @@ const sliderMax = computed(() => player.duration || 1)
 const modeMeta = computed(() => playModeMeta(player.playMode))
 /** 红心提示（含云端同步降级说明），与播放错误提示互斥展示。 */
 const visibleLikeMessage = computed(() => (player.message ? '' : player.likeMessage))
-/** 是否展开完整播放条：锁定常驻，或有曲目（含暂停）时展开；仅无曲目且未锁定时收缩。 */
-const barExpanded = computed(() => player.barLocked || player.hasTrack)
+
+// 自动收缩：未锁定时鼠标离开播放条 3 秒后收起为细条，移回细条即浮现；锁定则常驻展开。
+const AUTO_COLLAPSE_MS = 3000
+const idleCollapsed = ref(false)
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+/** 是否展开完整播放条：锁定常驻，或未处于自动收起状态。 */
+const barExpanded = computed(() => player.barLocked || !idleCollapsed.value)
+
+function clearIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+}
+
+/** 鼠标进入播放条（含收起态细条）：取消倒计时并展开。 */
+function onBarEnter(): void {
+  clearIdleTimer()
+  idleCollapsed.value = false
+}
+
+/** 鼠标离开播放条：未锁定时 3 秒后自动收起。 */
+function onBarLeave(): void {
+  clearIdleTimer()
+  if (player.barLocked) return
+  idleTimer = setTimeout(() => {
+    idleTimer = null
+    idleCollapsed.value = true
+  }, AUTO_COLLAPSE_MS)
+}
+
+// 锁定后始终展开；解锁后不自行倒计时，等下一次鼠标离开再重新计时。
+watch(
+  () => player.barLocked,
+  (locked) => {
+    clearIdleTimer()
+    if (locked) idleCollapsed.value = false
+  },
+)
 
 function onSeekInput(value: number): void {
   seeking.value = true
@@ -116,6 +153,8 @@ onMounted(() => {
   }, 4000)
   window.addEventListener('pagehide', flushOnExit)
   window.addEventListener('beforeunload', flushOnExit)
+  // 启动后若鼠标不在播放条上，3 秒后自动收起。
+  onBarLeave()
 })
 
 onBeforeUnmount(() => {
@@ -123,6 +162,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', flushOnExit)
   window.removeEventListener('beforeunload', flushOnExit)
   player.detachAudio()
+  clearIdleTimer()
   if (dlnaTimer) clearInterval(dlnaTimer)
   applyAccent(FALLBACK_ACCENT)
 })
@@ -134,6 +174,8 @@ onBeforeUnmount(() => {
     :class="{ 'is-collapsed': !barExpanded, 'is-locked': player.barLocked }"
     :aria-busy="player.loading"
     aria-label="全局音乐播放器"
+    @mouseenter="onBarEnter"
+    @mouseleave="onBarLeave"
   >
     <audio
       ref="audioRef"
