@@ -23,12 +23,15 @@ import {
   type MusicDLNAResult,
   type PlayMode,
 } from '@/types/music'
+import { insertAfterCurrent } from '@/utils/musicQueue'
 
 /**
  * 播放器状态由前端单一持有，挂载在全局外壳中，切换选项卡不销毁、不中断。
  *
  * ticket 02 提供「点击曲目即播放」与最小会话历史（支撑上一首 / 下一首）；
  * ticket 03 在此基础上扩展本地播放队列（填充 / 拖拽排序 / 当前曲目标识）。
+ * 从曲库点击单曲会插入「当前曲目之后」（当前曲目不在队列则追加末尾）并立即播放，
+ * 使新曲目与后续队列顺序衔接，唱完自然续播。
  *
  * 播放队列是本地状态（见 GLOSSARY.md）：填充与排序只改这里的内存数组，
  * 不调用任何曲库写接口，因此不会影响账号云端的歌单。队列与当前播放进度会
@@ -308,9 +311,13 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
         message.value = '音频转发服务未就绪，请重启工作台后重试'
         return false
       }
-      if (!sessionTracks.value.some((t) => t.id === track.id)) {
-        sessionTracks.value.push(track)
-      }
+      // 点击曲目入队：必须在切换 currentTrack 之前锁定当前曲目 id，
+      // 否则「当前曲目在队列中的位置」会算成新曲目自身、插不进正确位置。
+      // queue 与 sessionTracks 同步插入，避免队列显示顺序与上一首/下一首打架。
+      // 已在队列中的曲目（playAll / advance / 队列点选 / 续播）不会被重复插入。
+      const leavingID = currentTrack.value?.id
+      queue.value = insertAfterCurrent(queue.value, track, leavingID)
+      sessionTracks.value = insertAfterCurrent(sessionTracks.value, track, leavingID)
       currentTrack.value = track
       duration.value = (result.duration_ms || track.duration_ms || 0) / 1000
       const startAt = Math.max(0, options.startTime ?? 0)
