@@ -199,6 +199,7 @@ export namespace app {
 	export class AppSettings {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
+	    autoInterpretLimit: number;
 	    resourceBar: ResourceBarSettings;
 	
 	    static createFrom(source: any = {}) {
@@ -209,6 +210,7 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ai = this.convertValues(source["ai"], AISettings);
 	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
+	        this.autoInterpretLimit = source["autoInterpretLimit"];
 	        this.resourceBar = this.convertValues(source["resourceBar"], ResourceBarSettings);
 	    }
 	

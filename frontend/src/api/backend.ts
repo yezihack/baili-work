@@ -508,7 +508,8 @@ export async function musicDLNADisconnect(): Promise<MusicDLNAResult> {
 /**
  * 订阅「榜单已更新」后台事件（自动采集完成时触发）。
  *
- * 返回取消订阅函数。事件附带最新元信息 TrendMeta。
+ * 返回取消订阅函数。事件载荷平铺最新元信息字段，并在配置开启时附带
+ * autoInterpret（本次自动补全中文解读的条数摘要）。
  */
 export function onTrendUpdated(cb: (meta: TrendMeta) => void): () => void {
   return EventsOn('trend:updated', (meta: TrendMeta) => cb(meta))

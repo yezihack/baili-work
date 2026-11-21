@@ -682,6 +682,7 @@ type AISettings struct {
 type AppSettings struct {
 	AI                 AISettings          `json:"ai"`
 	AutoRefreshMinutes int                 `json:"autoRefreshMinutes"`
+	AutoInterpretLimit int                 `json:"autoInterpretLimit"`
 	ResourceBar        ResourceBarSettings `json:"resourceBar"`
 }
 
@@ -693,6 +694,7 @@ func (a *App) GetSettings() AppSettings {
 	return AppSettings{
 		AI:                 a.getAISettings(),
 		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
+		AutoInterpretLimit: a.cfg.TrendShift.AutoInterpretLimit,
 		ResourceBar:        a.getResourceBarSettings(),
 	}
 }
@@ -719,8 +721,9 @@ func (a *App) SaveSettings(s AppSettings) error {
 	}
 	a.applyResourceBarSettings(s.ResourceBar)
 
-	// 3) 榜单自动更新间隔 → config.yaml
+	// 3) 榜单自动更新间隔 + 自动补全上限 → config.yaml
 	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
+	a.cfg.TrendShift.AutoInterpretLimit = s.AutoInterpretLimit
 	a.cfg.Normalize()
 	if err := a.cfg.Save(); err != nil {
 		a.log.Warn().Err(err).Msg("保存配置失败")

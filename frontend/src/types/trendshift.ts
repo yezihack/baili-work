@@ -79,6 +79,15 @@ export interface TrendMeta {
   load_error: string
   refresh_at: string
   boards: TrendBoardBrief[]
+  /** 仅后台自动抓取事件携带：本次抓取后自动补全中文解读的结果 */
+  autoInterpret?: AutoInterpretSummary
+}
+
+/** 自动抓取后中文解读补全的结果摘要 */
+export interface AutoInterpretSummary {
+  succeeded: number
+  failed: number
+  skipped: number
 }
 
 /** 榜单查询参数 */

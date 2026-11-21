@@ -7,6 +7,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/store"
+	"workbench/internal/trendshift"
 )
 
 // ---------------------------------------------------------------------------
@@ -72,27 +73,84 @@ func (a *App) startAutoRefresh() {
 	a.log.Info().Int("minutes", mins).Msg("已安排启动后延迟自动采集")
 }
 
+// AutoInterpretSummary 自动抓取后中文解读补全的结果摘要。
+// 只对外暴露计数，不把逐仓库错误明细塞进事件（那是手动批量补全的事）。
+type AutoInterpretSummary struct {
+	Succeeded int `json:"succeeded"`
+	Failed    int `json:"failed"`
+	Skipped   int `json:"skipped"`
+}
+
+// TrendUpdatedEvent 是 trend:updated 事件的载荷。
+//
+// 匿名嵌入 Meta 使 JSON 序列化后原有元信息字段仍平铺在顶层——老版前端订阅者
+// 无需改动即可继续读取；仅在自动补全实际执行时多出一个 autoInterpret 字段。
+type TrendUpdatedEvent struct {
+	trendshift.Meta
+	AutoInterpret *AutoInterpretSummary `json:"autoInterpret,omitempty"`
+}
+
+// autoFillInterpretations 在自动抓取成功后按配置上限补写中文解读。
+//
+// 全程 best-effort：未配置上限、AI 未启用、无密钥、库不可用或模型报错都只写日志，
+// 不改变采集成功/失败判定，也不回退当天更新记忆。
+func (a *App) autoFillInterpretations(limit int) *AutoInterpretSummary {
+	if limit <= 0 {
+		return nil
+	}
+	res, err := a.FillPendingInterpretations(limit)
+	if err != nil {
+		a.log.Warn().Err(err).Int("limit", limit).Msg("自动补全中文解读已跳过")
+		return nil
+	}
+	a.log.Info().
+		Int("succeeded", res.Succeeded).
+		Int("failed", res.Failed).
+		Int("skipped", res.Skipped).
+		Msg("自动抓取后中文解读补全完成")
+	return &AutoInterpretSummary{
+		Succeeded: res.Succeeded,
+		Failed:    res.Failed,
+		Skipped:   res.Skipped,
+	}
+}
+
 // runAutoUpdate 执行一次后台更新并向前端广播事件。
 func (a *App) runAutoUpdate() {
 	// 与手动更新共用同一把锁：既避免并发写库，也保证「检查当天记忆」与「采集」
 	// 是一个原子段——两次触发不会同时通过检查后各采一遍。
-	a.trendUpdateMu.Lock()
-	defer a.trendUpdateMu.Unlock()
+	// 锁只覆盖采集段：后续 AI 补全可能耗时数分钟，不能一直占着锁挡住手动更新。
+	res, skipped := func() (trendshift.UpdateResult, bool) {
+		a.trendUpdateMu.Lock()
+		defer a.trendUpdateMu.Unlock()
 
-	if a.trendUpdatedToday() {
-		a.log.Info().Msg("今日榜单数据已更新，跳过自动采集")
+		if a.trendUpdatedToday() {
+			a.log.Info().Msg("今日榜单数据已更新，跳过自动采集")
+			return trendshift.UpdateResult{}, true
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		r := a.ts.Update(ctx)
+		if r.Success {
+			a.markTrendUpdatedToday()
+		}
+		return r, false
+	}()
+	if skipped {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	res := a.ts.Update(ctx)
+	var interpret *AutoInterpretSummary
 	if res.Success {
-		a.markTrendUpdatedToday()
+		interpret = a.autoFillInterpretations(a.cfg.TrendShift.AutoInterpretLimit)
 	}
 	if a.ctx != nil {
 		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）
-		wailsruntime.EventsEmit(a.ctx, "trend:updated", res.Meta)
+		wailsruntime.EventsEmit(a.ctx, "trend:updated", TrendUpdatedEvent{
+			Meta:          res.Meta,
+			AutoInterpret: interpret,
+		})
 	}
 	if !res.Success {
 		a.log.Warn().Str("error", res.Error).Msg("后台自动采集失败")

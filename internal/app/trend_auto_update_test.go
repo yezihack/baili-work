@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"workbench/internal/store"
+	"workbench/internal/trendshift"
 )
 
 // 当天记忆落在工作台库 KV，必须跨进程保留；只有「今天」的日期会抑制采集，
@@ -49,4 +51,52 @@ func TestTrendMemoryWithoutStore(t *testing.T) {
 		t.Fatal("无 store 时应视为今天未更新")
 	}
 	a.markTrendUpdatedToday() // 不应 panic
+}
+
+// 自动补全必须全程 best-effort：未开启时不调用 AI；依赖缺失时返回 nil 而不是错误，
+// 以免影响已成功的采集判定。
+func TestAutoFillInterpretationsSkipsQuietly(t *testing.T) {
+	a := &App{log: zerolog.Nop()}
+	if got := a.autoFillInterpretations(0); got != nil {
+		t.Fatalf("上限为 0 时不应执行补全，实际 %+v", got)
+	}
+	// 无 ts / 无 store 时 FillPendingInterpretations 会报错，这里应被吞掉只记日志
+	if got := a.autoFillInterpretations(30); got != nil {
+		t.Fatalf("依赖缺失时应静默跳过，实际 %+v", got)
+	}
+}
+
+// 事件载荷必须保持向后兼容：Meta 的字段仍平铺在顶层，autoInterpret 只是附加字段。
+func TestTrendUpdatedEventPayloadShape(t *testing.T) {
+	e := TrendUpdatedEvent{
+		Meta:          trendshift.Meta{TotalRepos: 7, RefreshAt: "now"},
+		AutoInterpret: &AutoInterpretSummary{Succeeded: 3},
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		t.Fatalf("序列化事件失败: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("解析事件失败: %v", err)
+	}
+	if got["total_repos"] != float64(7) {
+		t.Errorf("Meta 字段应平铺在顶层，实际载荷: %s", b)
+	}
+	if _, ok := got["autoInterpret"]; !ok {
+		t.Errorf("自动补全摘要应作为附加字段出现，实际载荷: %s", b)
+	}
+
+	// 未启用自动补全时不应出现该字段，老前端拿到的是与从前一致的结构
+	b, err = json.Marshal(TrendUpdatedEvent{Meta: trendshift.Meta{}})
+	if err != nil {
+		t.Fatalf("序列化空事件失败: %v", err)
+	}
+	got = map[string]any{} // 复用同一个 map 会保留上一条的键，必须重置
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("解析空事件失败: %v", err)
+	}
+	if _, ok := got["autoInterpret"]; ok {
+		t.Errorf("未执行自动补全时不应携带 autoInterpret，实际载荷: %s", b)
+	}
 }

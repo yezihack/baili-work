@@ -89,6 +89,7 @@ const form = reactive<AppSettings>({
     candidates: [],
   },
   autoRefreshMinutes: 0,
+  autoInterpretLimit: 0,
   resourceBar: defaultResourceBar(),
 })
 
@@ -103,6 +104,15 @@ const refreshPresets = [
   { label: '启动后 5 分钟', value: 5 },
   { label: '启动后 10 分钟', value: 10 },
   { label: '启动后 30 分钟', value: 30 },
+]
+
+// 自动补全预设：抓取成功后每次最多补多少条中文解读（0 关闭）
+const autoInterpretPresets = [
+  { label: '关闭（不自动补全）', value: 0 },
+  { label: '每次最多 10 条', value: 10 },
+  { label: '每次最多 30 条', value: 30 },
+  { label: '每次最多 50 条', value: 50 },
+  { label: '每次最多 100 条', value: 100 },
 ]
 
 function newCandidate(): AICandidate {
@@ -196,6 +206,7 @@ async function load(): Promise<void> {
     // 旧配置迁移后至少有一个候选；全新安装时给一行空白方便直接填写
     if (form.ai.candidates.length === 0) form.ai.candidates.push(newCandidate())
     form.autoRefreshMinutes = s.autoRefreshMinutes
+    form.autoInterpretLimit = s.autoInterpretLimit ?? 0
     // 旧版本没有该段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
     form.resourceBar = { ...defaultResourceBar(), ...(s.resourceBar ?? {}) }
     await refreshStatus()
@@ -630,6 +641,21 @@ onMounted(load)
                 />
               </el-select>
             </el-form-item>
+
+            <el-form-item label="抓取后自动补全中文解读">
+              <el-select v-model="form.autoInterpretLimit" class="!w-64">
+                <el-option
+                  v-for="r in autoInterpretPresets"
+                  :key="r.value"
+                  :label="r.label"
+                  :value="r.value"
+                />
+              </el-select>
+              <div class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
+                仅在自动抓取成功后执行，为尚无中文解读的仓库补写「介绍 / 解决了什么」，超出上限的部分留待下次。
+                需先在上方启用 AI 并配置模型；未启用、无密钥或补全失败时静默跳过，只写日志，不影响采集结果。
+              </div>
+            </el-form-item>
           </el-form>
 
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
@@ -642,6 +668,10 @@ onMounted(load)
             <div class="mt-1 text-c-placeholder">
               采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
               离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
+            </div>
+            <div class="mt-1 text-c-placeholder">
+              中文解读的补全结果会随「榜单已自动更新」提示一并展示；手动点「更新数据」不触发自动补全，
+              仍可在榜单页使用「AI 补全」按钮。
             </div>
           </div>
         </section>
