@@ -6,8 +6,9 @@
  * 悬停才浮出操作区（备注 / 删除），保持列表静态时干净。
  *
  * 交互：
- *   - 开始计时：标题右侧浮出「开始」，点了进入「进行中」，行下出现进度条；
- *   - 开始旁的快捷图标：复制（带父级路径的完整任务名）、加子任务；
+ *   - 开始计时：标题右侧浮出「开始」，排在复制 / 加子任务之后（进行中徽章变宽也不遮挡前两者），
+ *     点了进入「进行中」，行下出现进度条；
+ *   - 开始之前的快捷图标：复制（带父级路径的完整任务名）、加子任务（进行中同样可用）；
  *   - 加子任务：点「＋」后内联输入框自动获得焦点，用户不必再点一次；
  *   - 截止日期：今天 / 明天 / 后天 一键落盘，「选择日期」再展开日历挑具体某天，
  *     「没有日期」清空；
@@ -622,33 +623,8 @@ function onDragEnd(): void {
             {{ countdown.text }}
           </span>
 
-          <!-- 进行中：点一下即暂停，进度与剩余时间都在这里 -->
-          <button
-            v-if="focusing && focus"
-            type="button"
-            class="todo-focus-pill"
-            :class="focus.expired ? 'is-expired' : focus.urgent ? 'is-urgent' : ''"
-            :title="`进行中 · ${focus.expired ? '计划时间已到' : `剩余 ${focusRemain}`} · 点击暂停`"
-            @click.stop="onStopFocus"
-          >
-            <span class="todo-focus-pill__dot" aria-hidden="true" />
-            <span>进行中</span>
-            <span class="font-mono tabular-nums opacity-75">
-              {{ focus.expired ? '已到点' : focusRemain }}
-            </span>
-          </button>
-
-          <!-- 未开始的任务：标题右侧浮出「开始 / 复制 / 加子任务」，跟随同一显隐范围 -->
-          <template v-else-if="!isClosed && !node.done">
-            <button
-              type="button"
-              class="todo-start"
-              title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
-              @click.stop="onStartFocus"
-            >
-              <el-icon :size="10"><VideoPlay /></el-icon>
-              开始
-            </button>
+          <!-- 复制 / 加子任务：未关闭且未完成时始终可用（含进行中），置于「开始」之前 -->
+          <template v-if="!isClosed && !node.done">
             <button
               type="button"
               class="todo-inline-action"
@@ -666,6 +642,33 @@ function onDragEnd(): void {
               <el-icon :size="11"><Plus /></el-icon>
             </button>
           </template>
+
+          <!-- 开始 / 进行中置于最后：徽章变宽也不会遮挡前面的复制与加子任务 -->
+          <!-- 进行中：点一下即暂停，进度与剩余时间都在这里 -->
+          <button
+            v-if="focusing && focus"
+            type="button"
+            class="todo-focus-pill"
+            :class="focus.expired ? 'is-expired' : focus.urgent ? 'is-urgent' : ''"
+            :title="`进行中 · ${focus.expired ? '计划时间已到' : `剩余 ${focusRemain}`} · 点击暂停`"
+            @click.stop="onStopFocus"
+          >
+            <span class="todo-focus-pill__dot" aria-hidden="true" />
+            <span>进行中</span>
+            <span class="font-mono tabular-nums opacity-75">
+              {{ focus.expired ? '已到点' : focusRemain }}
+            </span>
+          </button>
+          <button
+            v-else-if="!isClosed && !node.done"
+            type="button"
+            class="todo-start"
+            title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
+            @click.stop="onStartFocus"
+          >
+            <el-icon :size="10"><VideoPlay /></el-icon>
+            开始
+          </button>
 
           <!-- 紧凑态：点开才展开备注 / 子任务 / 截止 / 操作区 -->
           <button
