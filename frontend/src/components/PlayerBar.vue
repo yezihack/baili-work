@@ -12,9 +12,11 @@ import {
   DArrowRight,
   Headset,
   List,
+  Lock,
   Mute,
   Star,
   StarFilled,
+  Unlock,
   VideoPause,
   VideoPlay,
   WarningFilled,
@@ -47,6 +49,8 @@ const sliderMax = computed(() => player.duration || 1)
 const modeMeta = computed(() => playModeMeta(player.playMode))
 /** 红心提示（含云端同步降级说明），与播放错误提示互斥展示。 */
 const visibleLikeMessage = computed(() => (player.message ? '' : player.likeMessage))
+/** 是否展开完整播放条：锁定常驻，或有曲目（含暂停）时展开；仅无曲目且未锁定时收缩。 */
+const barExpanded = computed(() => player.barLocked || player.hasTrack)
 
 function onSeekInput(value: number): void {
   seeking.value = true
@@ -125,7 +129,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="player-bar" :aria-busy="player.loading" aria-label="全局音乐播放器">
+  <div
+    class="player-bar"
+    :class="{ 'is-collapsed': !barExpanded, 'is-locked': player.barLocked }"
+    :aria-busy="player.loading"
+    aria-label="全局音乐播放器"
+  >
     <audio
       ref="audioRef"
       preload="metadata"
@@ -146,191 +155,224 @@ onBeforeUnmount(() => {
       <span>{{ visibleLikeMessage }}</span>
     </div>
 
-    <div class="player-cover-info">
-      <div class="cover music-cover">
-        <img
-          v-if="player.coverURL"
-          :src="player.coverURL"
-          :alt="`${player.currentTrack?.title || '当前曲目'} 专辑封面`"
-        />
-        <div v-else class="cover-placeholder" aria-hidden="true">
-          <el-icon :size="20"><Headset /></el-icon>
+    <!-- 展开态：完整播放控制。收缩态只保留锁把手，audio 元素始终挂载不中断 -->
+    <div v-if="barExpanded" class="bar-body">
+      <div class="player-cover-info">
+        <div class="cover music-cover">
+          <img
+            v-if="player.coverURL"
+            :src="player.coverURL"
+            :alt="`${player.currentTrack?.title || '当前曲目'} 专辑封面`"
+          />
+          <div v-else class="cover-placeholder" aria-hidden="true">
+            <el-icon :size="20"><Headset /></el-icon>
+          </div>
+        </div>
+        <div class="min-w-0">
+          <p class="track-title">{{ player.currentTrack?.title || '未在播放' }}</p>
+          <p class="track-artist">
+            {{ player.currentTrack?.artist || '搜索一首曲目开始播放' }}
+            <span v-if="player.dlnaCasting" class="cast-inline">· 投屏中</span>
+          </p>
         </div>
       </div>
-      <div class="min-w-0">
-        <p class="track-title">{{ player.currentTrack?.title || '未在播放' }}</p>
-        <p class="track-artist">
-          {{ player.currentTrack?.artist || '搜索一首曲目开始播放' }}
-          <span v-if="player.dlnaCasting" class="cast-inline">· 投屏中</span>
-        </p>
-      </div>
-    </div>
 
-    <div class="player-center">
-      <div class="transport" role="group" aria-label="播放控制">
-        <button
-          class="music-icon-btn"
-          type="button"
-          aria-label="上一首"
-          :disabled="!player.hasPrev"
-          @click="player.prev()"
-        >
-          <el-icon :size="18"><DArrowLeft /></el-icon>
-        </button>
-        <button
-          class="play-btn"
-          type="button"
-          :aria-label="player.isPlaying ? '暂停' : '播放'"
-          :disabled="!player.hasTrack"
-          @click="player.togglePlay()"
-        >
-          <el-icon :size="20"><VideoPause v-if="player.isPlaying" /><VideoPlay v-else /></el-icon>
-        </button>
-        <button
-          class="music-icon-btn"
-          type="button"
-          aria-label="下一首"
-          :disabled="!player.hasNext"
-          @click="player.next()"
-        >
-          <el-icon :size="18"><DArrowRight /></el-icon>
-        </button>
+      <div class="player-center">
+        <div class="transport" role="group" aria-label="播放控制">
+          <button
+            class="music-icon-btn"
+            type="button"
+            aria-label="上一首"
+            :disabled="!player.hasPrev"
+            @click="player.prev()"
+          >
+            <el-icon :size="18"><DArrowLeft /></el-icon>
+          </button>
+          <button
+            class="play-btn"
+            type="button"
+            :aria-label="player.isPlaying ? '暂停' : '播放'"
+            :disabled="!player.hasTrack"
+            @click="player.togglePlay()"
+          >
+            <el-icon :size="20"><VideoPause v-if="player.isPlaying" /><VideoPlay v-else /></el-icon>
+          </button>
+          <button
+            class="music-icon-btn"
+            type="button"
+            aria-label="下一首"
+            :disabled="!player.hasNext"
+            @click="player.next()"
+          >
+            <el-icon :size="18"><DArrowRight /></el-icon>
+          </button>
+        </div>
+        <div class="progress-row">
+          <span class="time-label">{{ formatTime(player.currentTime) }}</span>
+          <el-slider
+            class="music-slider progress-slider"
+            :model-value="displayTime"
+            :min="0"
+            :max="sliderMax"
+            :step="0.1"
+            :show-tooltip="false"
+            :disabled="!player.hasTrack"
+            aria-label="播放进度"
+            @input="onSeekInput"
+            @change="onSeekCommit"
+          />
+          <span class="time-label">{{ formatTime(player.duration) }}</span>
+        </div>
       </div>
-      <div class="progress-row">
-        <span class="time-label">{{ formatTime(player.currentTime) }}</span>
+
+      <div class="volume-row" :class="{ 'is-casting': player.dlnaCasting }">
+        <el-icon class="volume-icon" :size="16"><Mute /></el-icon>
         <el-slider
-          class="music-slider progress-slider"
-          :model-value="displayTime"
+          class="music-slider volume-slider"
+          :model-value="player.volume"
           :min="0"
-          :max="sliderMax"
-          :step="0.1"
+          :max="1"
+          :step="0.01"
           :show-tooltip="false"
-          :disabled="!player.hasTrack"
-          aria-label="播放进度"
-          @input="onSeekInput"
-          @change="onSeekCommit"
+          aria-label="音量"
+          @input="player.setVolume"
         />
-        <span class="time-label">{{ formatTime(player.duration) }}</span>
       </div>
-    </div>
 
-    <div class="volume-row" :class="{ 'is-casting': player.dlnaCasting }">
-      <el-icon class="volume-icon" :size="16"><Mute /></el-icon>
-      <el-slider
-        class="music-slider volume-slider"
-        :model-value="player.volume"
-        :min="0"
-        :max="1"
-        :step="0.01"
-        :show-tooltip="false"
-        aria-label="音量"
-        @input="player.setVolume"
-      />
-    </div>
-
-    <!-- 红心：喜欢 / 取消喜欢当前曲目，本地为准、尽力同步云端 -->
-    <el-tooltip
-      :content="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢当前曲目' : '喜欢当前曲目'"
-      placement="top"
-      :show-after="300"
-    >
-      <button
-        class="music-icon-btn utility-btn like-btn"
-        :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
-        type="button"
-        :disabled="!player.hasTrack"
-        :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
-        :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
-        @click="player.currentTrack && player.toggleLike(player.currentTrack)"
+      <!-- 红心：喜欢 / 取消喜欢当前曲目，本地为准、尽力同步云端 -->
+      <el-tooltip
+        :content="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢当前曲目' : '喜欢当前曲目'"
+        placement="top"
+        :show-after="300"
       >
-        <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
-      </button>
-    </el-tooltip>
-
-    <!-- 播放模式：紧邻红心，点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
-    <el-tooltip :content="`播放模式：${modeMeta.label}（点击切换）`" placement="top" :show-after="300">
-      <button
-        class="music-icon-btn utility-btn mode-btn"
-        :class="{ 'is-active': player.playMode !== 'sequence' }"
-        type="button"
-        :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
-        @click="player.cyclePlayMode()"
-      >
-        <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
-        <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
-      </button>
-    </el-tooltip>
-
-    <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列；图标与播放页队列按钮统一为 List -->
-    <el-tooltip content="查看播放队列" placement="top" :show-after="300">
-      <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
-        <el-icon :size="18"><List /></el-icon>
-      </button>
-    </el-tooltip>
-    <el-tooltip :content="player.dlnaCasting ? '投屏设置（正在投屏）' : '投屏到音箱'" placement="top" :show-after="300">
-      <button
-        class="music-icon-btn utility-btn"
-        :class="{ 'is-active': player.dlnaCasting }"
-        type="button"
-        :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
-        @click="openCastDialog"
-      >
-        <CastIcon :size="18" />
-      </button>
-    </el-tooltip>
-
-    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
-      <MusicQueuePanel />
-    </el-drawer>
-
-    <el-dialog v-model="castOpen" title="投屏到小爱音箱" width="460px" append-to-body>
-      <div class="cast-hint">
-        请确保音箱已开启「DLNA 音乐播放」，并与电脑连接同一个 Wi-Fi。投屏后本地播放会自动暂停。
-        若搜索不到设备，请检查 Windows 防火墙是否已放行工作台的局域网连接。
-      </div>
-
-      <div v-if="player.dlnaCasting" class="cast-active">
-        <span>正在投屏到 <strong>{{ player.dlnaDeviceName }}</strong></span>
-        <el-button size="small" @click="player.stopCast()">断开投屏</el-button>
-      </div>
-
-      <div class="cast-toolbar">
-        <el-button size="small" :loading="player.dlnaScanning" @click="player.scanDLNADevices()">
-          搜索设备
-        </el-button>
-        <span v-if="player.dlnaDevices.length" class="cast-count">{{ player.dlnaDevices.length }} 台设备</span>
-      </div>
-
-      <div v-if="player.dlnaDevices.length" class="cast-list">
         <button
-          v-for="dev in player.dlnaDevices"
-          :key="dev.id"
-          class="cast-device"
-          :class="{ active: dev.id === player.dlnaDeviceID }"
+          class="music-icon-btn utility-btn like-btn"
+          :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
           type="button"
-          @click="player.dlnaDeviceID = dev.id"
+          :disabled="!player.hasTrack"
+          :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
+          :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
+          @click="player.currentTrack && player.toggleLike(player.currentTrack)"
         >
-          <span class="cast-dot" aria-hidden="true" />
-          <span class="cast-device-name">{{ dev.name }}</span>
-          <span class="cast-device-host">{{ dev.host }}</span>
+          <el-icon :size="18"><StarFilled v-if="player.currentTrack && player.isLiked(player.currentTrack.id)" /><Star v-else /></el-icon>
         </button>
-      </div>
-      <p v-else-if="!player.dlnaScanning" class="cast-empty">还没有发现设备，点击「搜索设备」重试。</p>
+      </el-tooltip>
 
-      <p v-if="player.dlnaMessage" class="cast-message" role="alert">{{ player.dlnaMessage }}</p>
-
-      <template #footer>
-        <el-button @click="castOpen = false">关闭</el-button>
-        <el-button
-          type="primary"
-          :disabled="!player.dlnaDeviceID || !player.hasTrack || player.dlnaScanning"
-          :loading="player.dlnaScanning"
-          @click="onCast"
+      <!-- 播放模式：紧邻红心，点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+      <el-tooltip :content="`播放模式：${modeMeta.label}（点击切换）`" placement="top" :show-after="300">
+        <button
+          class="music-icon-btn utility-btn mode-btn"
+          :class="{ 'is-active': player.playMode !== 'sequence' }"
+          type="button"
+          :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
+          @click="player.cyclePlayMode()"
         >
-          投屏播放
-        </el-button>
-      </template>
-    </el-dialog>
+          <el-icon :size="18"><component :is="modeMeta.icon" /></el-icon>
+          <span v-if="player.playMode === 'repeat-one'" class="mode-one" aria-hidden="true">1</span>
+        </button>
+      </el-tooltip>
+
+      <!-- 队列入口：抽屉里可查看与拖拽排序本地播放队列；图标与播放页队列按钮统一为 List -->
+      <el-tooltip content="查看播放队列" placement="top" :show-after="300">
+        <button class="music-icon-btn utility-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
+          <el-icon :size="18"><List /></el-icon>
+        </button>
+      </el-tooltip>
+      <el-tooltip :content="player.dlnaCasting ? '投屏设置（正在投屏）' : '投屏到音箱'" placement="top" :show-after="300">
+        <button
+          class="music-icon-btn utility-btn"
+          :class="{ 'is-active': player.dlnaCasting }"
+          type="button"
+          :aria-label="player.dlnaCasting ? '投屏设置（当前正在投屏）' : '投屏到小爱音箱'"
+          @click="openCastDialog"
+        >
+          <CastIcon :size="18" />
+        </button>
+      </el-tooltip>
+
+      <!-- 锁定播放条：锁定后无曲目也常驻展开，未锁定时按有无曲目自动收缩 -->
+      <el-tooltip
+        :content="player.barLocked ? '解除锁定（无音乐时自动收起）' : '锁定播放条（始终显示）'"
+        placement="top"
+        :show-after="300"
+      >
+        <button
+          class="music-icon-btn utility-btn lock-btn"
+          :class="{ 'is-locked': player.barLocked }"
+          type="button"
+          :aria-label="player.barLocked ? '解除播放条锁定' : '锁定播放条常驻显示'"
+          :aria-pressed="player.barLocked"
+          @click="player.toggleBarLock()"
+        >
+          <el-icon :size="18"><Lock v-if="player.barLocked" /><Unlock v-else /></el-icon>
+        </button>
+      </el-tooltip>
+
+      <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
+        <MusicQueuePanel />
+      </el-drawer>
+
+      <el-dialog v-model="castOpen" title="投屏到小爱音箱" width="460px" append-to-body>
+        <div class="cast-hint">
+          请确保音箱已开启「DLNA 音乐播放」，并与电脑连接同一个 Wi-Fi。投屏后本地播放会自动暂停。
+          若搜索不到设备，请检查 Windows 防火墙是否已放行工作台的局域网连接。
+        </div>
+
+        <div v-if="player.dlnaCasting" class="cast-active">
+          <span>正在投屏到 <strong>{{ player.dlnaDeviceName }}</strong></span>
+          <el-button size="small" @click="player.stopCast()">断开投屏</el-button>
+        </div>
+
+        <div class="cast-toolbar">
+          <el-button size="small" :loading="player.dlnaScanning" @click="player.scanDLNADevices()">
+            搜索设备
+          </el-button>
+          <span v-if="player.dlnaDevices.length" class="cast-count">{{ player.dlnaDevices.length }} 台设备</span>
+        </div>
+
+        <div v-if="player.dlnaDevices.length" class="cast-list">
+          <button
+            v-for="dev in player.dlnaDevices"
+            :key="dev.id"
+            class="cast-device"
+            :class="{ active: dev.id === player.dlnaDeviceID }"
+            type="button"
+            @click="player.dlnaDeviceID = dev.id"
+          >
+            <span class="cast-dot" aria-hidden="true" />
+            <span class="cast-device-name">{{ dev.name }}</span>
+            <span class="cast-device-host">{{ dev.host }}</span>
+          </button>
+        </div>
+        <p v-else-if="!player.dlnaScanning" class="cast-empty">还没有发现设备，点击「搜索设备」重试。</p>
+
+        <p v-if="player.dlnaMessage" class="cast-message" role="alert">{{ player.dlnaMessage }}</p>
+
+        <template #footer>
+          <el-button @click="castOpen = false">关闭</el-button>
+          <el-button
+            type="primary"
+            :disabled="!player.dlnaDeviceID || !player.hasTrack || player.dlnaScanning"
+            :loading="player.dlnaScanning"
+            @click="onCast"
+          >
+            投屏播放
+          </el-button>
+        </template>
+      </el-dialog>
+    </div>
+
+    <div v-else class="bar-handle">
+      <button
+        class="bar-handle-btn"
+        type="button"
+        aria-label="锁定播放条，使其始终显示"
+        @click="player.toggleBarLock()"
+      >
+        <el-icon :size="13"><Unlock /></el-icon>
+        <span>锁定播放条</span>
+      </button>
+    </div>
   </div>
 </template>
 
@@ -341,14 +383,29 @@ onBeforeUnmount(() => {
   height: 76px;
   flex-shrink: 0;
   align-items: center;
-  gap: 20px;
-  padding: 0 22px;
   border-top: 1px solid var(--music-glass-border);
   background: var(--music-glass-strong);
   box-shadow: 0 -18px 50px -36px rgb(15 23 42 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06);
   backdrop-filter: blur(26px) saturate(160%);
   -webkit-backdrop-filter: blur(26px) saturate(160%);
-  transition: background 200ms var(--music-ease), border-color 200ms var(--music-ease);
+  transition: height var(--music-motion) var(--music-ease-soft), background 200ms var(--music-ease),
+    border-color 200ms var(--music-ease);
+}
+/* 无曲目且未锁定时收缩为细条，只留居中的锁把手 */
+.player-bar.is-collapsed {
+  height: 26px;
+  justify-content: center;
+}
+/* 展开内容：把原播放器条的 flex 布局下沉一层；overflow 收住过渡期的内容溢出 */
+.bar-body {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 20px;
+  overflow: hidden;
+  padding: 0 22px;
 }
 .player-bar audio {
   display: none;
@@ -366,6 +423,38 @@ onBeforeUnmount(() => {
   color: var(--c-text);
   font-size: 12px;
   transform: translateX(-50%);
+}
+/* 收缩态：居中的胶囊锁把手，点一下即锁定常驻展开 */
+.bar-handle {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+.bar-handle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border: 1px solid var(--music-glass-border);
+  border-radius: var(--music-radius-control);
+  background: var(--music-accent-wash);
+  color: var(--c-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 160ms var(--music-ease), border-color 160ms var(--music-ease),
+    background 160ms var(--music-ease);
+}
+.bar-handle-btn:hover {
+  border-color: var(--music-accent);
+  background: var(--music-accent-tint);
+  color: var(--music-accent);
+}
+.bar-handle-btn:focus-visible {
+  outline: 2px solid var(--music-accent);
+  outline-offset: 2px;
 }
 .player-cover-info {
   display: flex;
@@ -502,6 +591,9 @@ onBeforeUnmount(() => {
 .like-btn.is-liked {
   color: var(--music-accent);
 }
+.lock-btn.is-locked {
+  color: var(--music-accent);
+}
 .like-message {
   cursor: pointer;
 }
@@ -622,7 +714,8 @@ onBeforeUnmount(() => {
 }
 @media (prefers-reduced-motion: reduce) {
   .player-bar,
-  .play-btn {
+  .play-btn,
+  .bar-handle-btn {
     transition: none;
   }
 }
