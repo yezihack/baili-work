@@ -25,7 +25,7 @@ func NewGameAwardSink(gameSvc *game.Service, log zerolog.Logger) todo.AwardSink 
 }
 
 // OnTaskDone 按任务优先级与截止时间发放完成奖励。
-// 一次批量调用对应 game 层的一个事务，按 (任务, 完成自然日) 幂等。
+// 一次批量调用对应 game 层的一个事务，同一任务终身只发一次，取消完成后再完成不重复发。
 func (s *gameAwardSink) OnTaskDone(tasks []todo.Task, at int64) error {
 	if len(tasks) == 0 || s.game == nil {
 		return nil

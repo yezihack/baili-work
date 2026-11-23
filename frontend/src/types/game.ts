@@ -10,7 +10,7 @@ export type GameCurrency = 'stone' | 'cultivation'
 export type GameLedgerKind = 'earn' | 'spend'
 
 /** 流水来源原因，与后端 Reason* 常量一一对应 */
-export type GameReason = 'task_done' | 'focus' | 'starter' | 'redeem'
+export type GameReason = 'task_done' | 'task_done_reversal' | 'focus' | 'starter' | 'redeem'
 
 /** 流水关联对象类型，与后端 RefType* 常量一一对应 */
 export type GameRefType = 'todo' | 'reward' | 'redemption' | 'system'

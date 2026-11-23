@@ -136,8 +136,80 @@ func (s *Service) Migrate() error {
 	if err := s.ensureStarter(); err != nil {
 		return err
 	}
+	if err := s.reverseDuplicateDoneAwards(); err != nil {
+		return err
+	}
 	if err := s.seedPresets(); err != nil {
 		return err
+	}
+	return nil
+}
+
+// reverseDuplicateDoneAwards 冲正历史上「同一任务跨天重复完成」多发的灵石与修为。
+// 只追加负向流水，不修改或删除原记录；幂等键绑定被冲正流水的行 ID，
+// 因此应用反复启动不会重复扣回。修为正常只增，此处是历史重复发放的显式纠错例外。
+func (s *Service) reverseDuplicateDoneAwards() error {
+	rows, err := s.db.Query(`
+		SELECT id, ref_id, currency, amount
+		FROM game_ledger l
+		WHERE kind = ? AND reason = ? AND ref_type = ?
+		  AND EXISTS (
+			SELECT 1 FROM game_ledger o
+			WHERE o.kind = l.kind AND o.reason = l.reason AND o.ref_type = l.ref_type
+			  AND o.ref_id = l.ref_id AND o.currency = l.currency
+			  AND (o.at < l.at OR (o.at = l.at AND o.id < l.id))
+		  )
+		ORDER BY ref_id, id`, KindEarn, ReasonTaskDone, RefTypeTodo)
+	if err != nil {
+		return fmt.Errorf("查询重复完成奖励失败: %w", err)
+	}
+
+	type duplicate struct {
+		ledgerID int64
+		taskID   int64
+		currency string
+		amount   int64
+	}
+	var dups []duplicate
+	for rows.Next() {
+		var d duplicate
+		if err := rows.Scan(&d.ledgerID, &d.taskID, &d.currency, &d.amount); err != nil {
+			rows.Close()
+			return fmt.Errorf("读取重复完成奖励失败: %w", err)
+		}
+		dups = append(dups, d)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("遍历重复完成奖励失败: %w", err)
+	}
+	rows.Close()
+	if len(dups) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("开启重复奖励冲正失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.Prepare(`
+		INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
+	if err != nil {
+		return fmt.Errorf("准备重复奖励冲正失败: %w", err)
+	}
+	defer stmt.Close()
+	at := nowUnix()
+	for _, d := range dups {
+		if _, err := stmt.Exec(at, KindEarn, d.currency, -d.amount, ReasonTaskDoneReversal, RefTypeTodo, d.taskID,
+			"done_reversal:"+fmt.Sprint(d.ledgerID)+":"+d.currency,
+			fmt.Sprintf("reversal_of=%d", d.ledgerID)); err != nil {
+			return fmt.Errorf("写入重复奖励冲正失败(task=%d): %w", d.taskID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("提交重复奖励冲正失败: %w", err)
 	}
 	return nil
 }
@@ -434,19 +506,46 @@ const spendSQL = `
 	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
 	VALUES(?, '` + KindSpend + `', ?, ?, ?, '` + RefTypeRedemption + `', ?, ?, 0, '')`
 
-// CreditForDone 为本次新完成的任务发放灵石与修为。一次事务内完成，按任务+完成自然日幂等。
+// CreditForDone 为本次新完成的任务发放灵石与修为。一次事务内完成，按任务终身幂等：
+// 同一任务即使取消完成后跨天再次完成，也不重复发奖。
 // priorityOf/dueAtOf 由调用方提供，避免 game 包依赖 todo 包造成循环引用。
 func (s *Service) CreditForDone(taskIDs []int64, priorityOf func(int64) int, doneAt int64, dueAtOf func(int64) int64) error {
 	if len(taskIDs) == 0 || priorityOf == nil || dueAtOf == nil {
 		return nil
 	}
-	day := time.Unix(doneAt, 0).Format("2006-01-02")
 
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("开启完成奖励事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// 已发奖集合按「任务 + 币种」取，不依赖 idem_key 的具体格式：
+	// 历史库里存在带自然日的旧键，也一并视为已发，避免规则升级后补发一次。
+	paid := make(map[int64]map[string]bool)
+	rows, err := tx.Query(`
+		SELECT ref_id, currency FROM game_ledger
+		WHERE kind = ? AND reason = ? AND ref_type = ?`, KindEarn, ReasonTaskDone, RefTypeTodo)
+	if err != nil {
+		return fmt.Errorf("查询已完成奖励失败: %w", err)
+	}
+	for rows.Next() {
+		var id int64
+		var currency string
+		if err := rows.Scan(&id, &currency); err != nil {
+			rows.Close()
+			return fmt.Errorf("读取已完成奖励失败: %w", err)
+		}
+		if paid[id] == nil {
+			paid[id] = make(map[string]bool)
+		}
+		paid[id][currency] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("遍历已完成奖励失败: %w", err)
+	}
+	rows.Close()
 
 	stmt, err := tx.Prepare(insertAwardSQL)
 	if err != nil {
@@ -465,10 +564,17 @@ func (s *Service) CreditForDone(taskIDs []int64, priorityOf func(int64) int, don
 			stone = stone * OnTimeBonusPermill / 1000
 		}
 		for _, e := range awardPair(stone, award.Cultivation) {
+			if paid[id][e.currency] {
+				continue
+			}
 			if _, err := stmt.Exec(doneAt, e.currency, e.amount, ReasonTaskDone, id,
-				"done:"+fmt.Sprint(id)+":"+day+":"+e.suffix, priority); err != nil {
+				"done:"+fmt.Sprint(id)+":"+e.suffix, priority); err != nil {
 				return fmt.Errorf("写入完成奖励失败(task=%d): %w", id, err)
 			}
+			if paid[id] == nil {
+				paid[id] = make(map[string]bool)
+			}
+			paid[id][e.currency] = true
 		}
 	}
 	if err := tx.Commit(); err != nil {

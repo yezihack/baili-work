@@ -4,7 +4,7 @@
  * 与 Go 侧 internal/game 同口径：
  *   - 起步 50 灵石、修为 0；
  *   - 完成奖励按优先级 10/25/60 灵石、5/15/40 修为，准时灵石 ×1.2；
- *   - 按 (任务ID, 完成自然日) 幂等，重复完成不重发；
+ *   - 按任务 ID 终身幂等，取消完成后再完成也不重发；
  *   - 兑换在同一时刻扣款并生成待兑现记录，灵石不允许为负；
  *   - 负向状态只中断连续完成，不产生流水；
  *   - 重置只清修行进度，奖励商店与 TODO 任务保留，已完成任务不因懒结算立刻回血。
@@ -14,7 +14,7 @@
  * 修行页的灵石与流水也会跟着变，无需改动 TODO 的事件机制。
  */
 import { previewTodoService } from '@/api/preview-todo'
-import { dayKeyOf, dayStartOf } from '@/utils/game-time'
+import { dayStartOf } from '@/utils/game-time'
 import { REALMS, STARTER_STONE, awardForPriority } from '@/utils/game-rules'
 import type {
   GameCurrency,
@@ -80,7 +80,7 @@ function award(
   if (cultivation !== 0) appendLedger({ ...base, currency: 'cultivation', amount: cultivation })
 }
 
-/** 把 TODO 里已完成但还没记账的任务补上；按 (任务ID, 完成自然日) 幂等 */
+/** 把 TODO 里已完成但还没记账的任务补上；按任务 ID 终身幂等 */
 function syncFromTodos(): void {
   if (!starterSettled) {
     starterSettled = true
@@ -89,7 +89,7 @@ function syncFromTodos(): void {
 
   for (const task of previewTodoService.list()) {
     if (task.status !== 'done' || task.doneAt <= 0) continue
-    const key = `done:${task.id}:${dayKeyOf(task.doneAt)}`
+    const key = `done:${task.id}`
     if (credited.has(key)) continue
     credited.add(key)
 
@@ -254,7 +254,7 @@ export const previewGameService = {
     // 重置前已完成的任务不因懒结算立刻重新发奖，只有新的完成才产生新流水。
     for (const task of previewTodoService.list()) {
       if (task.status !== 'done' || task.doneAt <= 0) continue
-      credited.add(`done:${task.id}:${dayKeyOf(task.doneAt)}`)
+      credited.add(`done:${task.id}`)
     }
   },
 }

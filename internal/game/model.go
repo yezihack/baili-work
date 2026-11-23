@@ -11,10 +11,11 @@ const (
 	KindEarn  = "earn"
 	KindSpend = "spend"
 
-	ReasonTaskDone = "task_done"
-	ReasonFocus    = "focus"
-	ReasonStarter  = "starter"
-	ReasonRedeem   = "redeem"
+	ReasonTaskDone         = "task_done"
+	ReasonTaskDoneReversal = "task_done_reversal"
+	ReasonFocus            = "focus"
+	ReasonStarter          = "starter"
+	ReasonRedeem           = "redeem"
 )
 
 // 引用对象类型，配合 RefID 定位来源。
@@ -36,8 +37,8 @@ const (
 	StarterStone       int64 = 50
 	FocusBlockSec      int64 = 24 * 60 * 60 // 跨会话累计满 24 小时发一块
 	FocusStone         int64 = 1
-	FocusCultivation   int64 = 1 // 参考基准 0.5 修为，按整数进位为 1
-	OnTimeBonusPermill int64 = 1200          // 千分比：1200 = 1.2 倍
+	FocusCultivation   int64 = 1    // 参考基准 0.5 修为，按整数进位为 1
+	OnTimeBonusPermill int64 = 1200 // 千分比：1200 = 1.2 倍
 )
 
 // Realm 境界阶梯，按修为阈值升序。阈值 0 为练气，登顶后不再有下一境。

@@ -2,6 +2,7 @@ package game
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -222,7 +223,7 @@ func TestCreditForDoneAwardsByPriorityAndCascadesInOneCall(t *testing.T) {
 	}
 }
 
-func TestCreditForDoneIsIdempotentPerTaskPerDayButPaysOnLaterDays(t *testing.T) {
+func TestCreditForDoneIsIdempotentPerTaskAcrossDays(t *testing.T) {
 	svc, err := NewWithDB(newTestDB(t))
 	if err != nil {
 		t.Fatalf("new game service: %v", err)
@@ -238,16 +239,78 @@ func TestCreditForDoneIsIdempotentPerTaskPerDayButPaysOnLaterDays(t *testing.T) 
 		}
 	}
 	credit(day1)
-	credit(day1 + 3600) // 同日重复：不重发
+	credit(day1 + 3600)    // 同日重复：不重发
+	credit(day1 + 24*3600) // 取消完成后跨天再完成：同样不重发
 	p, _ := svc.Profile()
 	if p.Stone != StarterStone+60 || p.Cultivation != 40 {
-		t.Fatalf("same-day repeat: stone=%d cultivation=%d, want %d/40", p.Stone, p.Cultivation, StarterStone+60)
+		t.Fatalf("repeat across days: stone=%d cultivation=%d, want %d/40", p.Stone, p.Cultivation, StarterStone+60)
+	}
+	entries, _ := svc.Ledger(100)
+	if len(entries) != 3 { // 1 starter + 2 per task
+		t.Fatalf("want 3 entries, got %d", len(entries))
+	}
+}
+
+func TestCreditForDoneRecognizesLegacyDayKey(t *testing.T) {
+	svc, err := NewWithDB(newTestDB(t))
+	if err != nil {
+		t.Fatalf("new game service: %v", err)
+	}
+	// 老版本按「任务 + 自然日」发过一笔，升级后不能因为键格式不同再补发。
+	if _, err := svc.db.Exec(`
+		INSERT INTO game_ledger(at,kind,currency,amount,reason,ref_type,ref_id,idem_key,priority,meta)
+		VALUES(?, 'earn', 'stone', 10, 'task_done', 'todo', 9, 'done:9:2023-11-14:stone', 1, '')`,
+		int64(1_700_000_000)); err != nil {
+		t.Fatalf("seed legacy row: %v", err)
+	}
+	if err := svc.CreditForDone([]int64{9}, func(int64) int { return 1 }, 1_700_000_000+48*3600, func(int64) int64 { return 0 }); err != nil {
+		t.Fatalf("credit after upgrade: %v", err)
+	}
+	p, _ := svc.Profile()
+	if p.Stone != StarterStone+10 || p.Cultivation != 5 {
+		t.Fatalf("legacy key should still count as paid: stone=%d cultivation=%d", p.Stone, p.Cultivation)
+	}
+}
+
+func TestReverseDuplicateDoneAwardsAppendsOnce(t *testing.T) {
+	svc, err := NewWithDB(newTestDB(t))
+	if err != nil {
+		t.Fatalf("new game service: %v", err)
+	}
+	base := int64(1_700_000_000)
+	for i, pair := range []struct {
+		currency string
+		amount   int64
+	}{{"stone", 10}, {"cultivation", 5}} {
+		day := base + int64(i)*24*3600
+		for j := 0; j < 2; j++ {
+			at := day + int64(j)*3600
+			key := fmt.Sprintf("done:7:%d:%s", at, pair.currency)
+			if _, err := svc.db.Exec(`
+				INSERT INTO game_ledger(at,kind,currency,amount,reason,ref_type,ref_id,idem_key,priority,meta)
+				VALUES(?, 'earn', ?, ?, 'task_done', 'todo', 7, ?, 1, '')`,
+				at, pair.currency, pair.amount, key); err != nil {
+				t.Fatalf("seed duplicate: %v", err)
+			}
+		}
 	}
 
-	credit(day1 + 24*3600) // 次日再完成：再发一笔
-	p, _ = svc.Profile()
-	if p.Stone != StarterStone+120 || p.Cultivation != 80 {
-		t.Fatalf("next-day repeat: stone=%d cultivation=%d, want %d/80", p.Stone, p.Cultivation, StarterStone+120)
+	// 冲正两次，第二次靠 idem_key 去重，不应再产生负数流水。
+	for i := 0; i < 2; i++ {
+		if err := svc.reverseDuplicateDoneAwards(); err != nil {
+			t.Fatalf("reverse #%d: %v", i, err)
+		}
+	}
+	p, _ := svc.Profile()
+	if p.Stone != StarterStone+10 || p.Cultivation != 5 {
+		t.Fatalf("duplicates should be reversed once: stone=%d cultivation=%d", p.Stone, p.Cultivation)
+	}
+	var reversals int
+	if err := svc.db.QueryRow(`SELECT COUNT(*) FROM game_ledger WHERE reason = ?`, ReasonTaskDoneReversal).Scan(&reversals); err != nil {
+		t.Fatalf("count reversals: %v", err)
+	}
+	if reversals != 2 {
+		t.Fatalf("want 2 reversal entries, got %d", reversals)
 	}
 }
 

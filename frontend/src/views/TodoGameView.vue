@@ -143,6 +143,7 @@ function iconName(key: GameRewardIcon): string {
 
 const REASON_LABEL: Record<string, string> = {
   task_done: '完成任务',
+  task_done_reversal: '重复奖励冲正',
   focus: '专注奖励',
   starter: '起步灵石',
   redeem: '兑换奖励',
