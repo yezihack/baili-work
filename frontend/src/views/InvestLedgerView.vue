@@ -409,6 +409,9 @@ const detailId = ref(0)
 const detail = ref<HistoryResult | null>(null)
 const reports = ref<Report[]>([])
 const detailLoading = ref(false)
+// 报告生成（尤其是 AI 调用）会等待后端模型返回，最长可能到配置的超时时间。
+// 没有进行中标记时按钮看起来完全没有反应，且重复点击会叠加请求。
+const generating = ref<'data' | 'ai' | ''>('')
 const focus = ref('')
 
 async function loadDetail(): Promise<void> {
@@ -436,14 +439,26 @@ function onRowClick(row: Summary): void {
 }
 
 async function doGenerate(withAI: boolean): Promise<void> {
-  if (!detailId.value) return
+  if (!detailId.value || generating.value) return
+  const kind: 'data' | 'ai' = withAI ? 'ai' : 'data'
+  generating.value = kind
+  if (withAI) {
+    ElMessage.info('AI 深度分析已开始，模型返回通常需要几十秒，请留意按钮状态。')
+  }
   try {
     const report = await generateReport(detailId.value, withAI, focus.value)
     await loadDetail()
     openReport(report)
     ElMessage.success(withAI ? 'AI 深度分析已生成' : '数据报告已生成')
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : String(err))
+    const message = err instanceof Error ? err.message : String(err)
+    // AI 失败往往来自模型服务（未启用 / 未配置密钥 / 超时 / 被限速），
+    // 延长停留时间并允许手动关闭，避免用户误以为「点击无反应」。
+    ElMessage.error(withAI
+      ? { message: `AI 深度分析失败：${message}`, duration: 8000, showClose: true }
+      : { message, duration: 3000, showClose: true })
+  } finally {
+    generating.value = ''
   }
 }
 
@@ -878,8 +893,15 @@ const size = 'small' as ComponentSize
             <template #header>报告中心</template>
             <div class="report-actions">
               <el-input v-model="focus" placeholder="可选：本次分析关注点，如「回撤原因」「是否适合长期持有」" size="small" />
-              <el-button size="small" :icon="Document" @click="doGenerate(false)">生成数据报告</el-button>
-              <el-button size="small" type="primary" :icon="MagicStick" @click="doGenerate(true)">AI 深度分析</el-button>
+              <el-button size="small" :icon="Document" :loading="generating === 'data'" :disabled="!!generating" @click="doGenerate(false)">
+                {{ generating === 'data' ? '生成中…' : '生成数据报告' }}
+              </el-button>
+              <el-button size="small" type="primary" :icon="MagicStick" :loading="generating === 'ai'" :disabled="!!generating" @click="doGenerate(true)">
+                {{ generating === 'ai' ? '分析中…' : 'AI 深度分析' }}
+              </el-button>
+            </div>
+            <div v-if="generating" class="report-progress" role="status">
+              {{ generating === 'ai' ? 'AI 正在分析账本数据，最长约 60 秒；期间请勿重复点击。' : '正在生成数据报告…' }}
             </div>
             <div v-if="reports.length" class="report-list">
               <div v-for="r in reports" :key="r.id" class="report-row">
@@ -1063,6 +1085,7 @@ const size = 'small' as ComponentSize
 .analysis-grid > div { display: flex; flex-direction: column; gap: 4px; }
 .observations { margin: 14px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.8; color: var(--el-text-color-regular); }
 .report-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+.report-progress { margin: -2px 0 10px; color: var(--el-color-primary); font-size: 12px; }
 .report-list { display: flex; flex-direction: column; gap: 6px; }
 .report-row {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px;
