@@ -23,6 +23,7 @@ import {
   type MusicDLNAResult,
   type PlayMode,
 } from '@/types/music'
+import { pickNextIndexForMode } from '@/utils/musicAdvance'
 import { insertAfterCurrent } from '@/utils/musicQueue'
 
 /**
@@ -147,7 +148,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   const duration = ref(restored?.duration ?? 0)
   /** 音量：从本地存储恢复上次设置 */
   const volume = ref(loadVolume())
-  /** 播放模式（顺序 / 随机 / 单曲循环），从本地存储恢复，决定播完后的推进方式 */
+  /** 播放模式（顺序 / 循环 / 随机 / 单曲循环），从本地存储恢复，决定播完后的推进方式 */
   const playMode = ref<PlayMode>(loadPlayMode())
   /** 播放条常驻锁定：未锁定时按有无曲目自动收缩，锁定后始终展开 */
   const barLocked = ref(loadBarLocked())
@@ -201,6 +202,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     const total = sessionTracks.value.length
     if (!total) return false
     if (playMode.value === 'shuffle') return total > 1
+    // 循环播放到队尾仍有下一首（回到第一首）；顺序 / 单曲循环手动切歌按序前进。
+    if (playMode.value === 'repeat-all') return true
     return currentIndex.value >= 0 && currentIndex.value < total - 1
   })
 
@@ -403,24 +406,13 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   }
 
   /**
-   * 选出下一首要播的曲目索引。
-   * - 随机：在队列内随机挑一首，尽量避开当前曲目；
-   * - 顺序 / 单曲循环：按会话顺序前进（单曲循环只影响播完自动重播，手动切歌仍按序）。
+   * 选出下一首要播的曲目索引。推进规则抽成纯函数便于单测：
+   * - 随机：队列内随机挑一首，尽量避开当前曲目；
+   * - 循环：按会话顺序前进，到队尾回到第一首；
+   * - 顺序 / 单曲循环：按会话顺序前进，到队尾返回 -1 表示停止（单曲循环的重播另在 onEnded 处理）。
    */
   function pickNextIndex(): number {
-    const list = sessionTracks.value
-    if (!list.length) return -1
-    if (playMode.value === 'shuffle' && list.length > 1) {
-      const currentID = currentTrack.value?.id
-      let index = Math.floor(Math.random() * list.length)
-      for (let attempt = 0; attempt < 8 && list[index].id === currentID; attempt++) {
-        index = Math.floor(Math.random() * list.length)
-      }
-      if (list[index].id === currentID) index = (index + 1) % list.length
-      return index
-    }
-    const current = currentIndex.value
-    return current >= 0 && current < list.length - 1 ? current + 1 : -1
+    return pickNextIndexForMode(playMode.value, currentIndex.value, sessionTracks.value.length)
   }
 
   /** 记一次「离开的曲目」历史，供随机模式的上一首回退。 */
@@ -442,9 +434,27 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   }
 
   /**
+   * 选出跳过不可播放曲目后的下一个候选位置。
+   * 循环模式可回绕到队首；顺序 / 单曲循环到队尾即停止，不回绕。
+   */
+  function pickUntriedSequentialIndex(from: number, tried: Set<number>, wrap: boolean): number {
+    const total = sessionTracks.value.length
+    if (tried.size >= total) return -1
+    const rule: PlayMode = wrap ? 'repeat-all' : 'sequence'
+    let index = pickNextIndexForMode(rule, from, total)
+    while (index >= 0 && tried.has(index)) {
+      index = pickNextIndexForMode(rule, index, total)
+    }
+    return index
+  }
+
+  /**
    * 前进到下一首。自动推进（播完切歌 / 点下一首）遇到「暂时无法播放」的曲目时
    * 自动跳过并继续尝试后续曲目，避免弹一次错误就卡住。用户手动点选具体曲目
    * 不走这里，仍会给出单曲错误提示。
+   *
+   * 顺序模式播到队尾时 pickNextIndex 返回 -1：这是正常结束，保留队列与当前曲目、
+   * 不弹「都无法播放」的误导提示（用户可在播放器条点播放重听）。
    */
   async function advance(): Promise<void> {
     const list = sessionTracks.value
@@ -455,6 +465,12 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     const leavingID = currentTrack.value?.id
     const tried = new Set<number>()
     let index = pickNextIndex()
+
+    if (index < 0) {
+      reason.value = ''
+      message.value = ''
+      return
+    }
 
     for (let attempt = 0; attempt < total; attempt++) {
       if (index < 0 || index >= total || tried.has(index)) break
@@ -470,9 +486,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       reason.value = ''
       message.value = ''
       index =
-        playMode.value === 'shuffle' ? pickUntriedRandomIndex(tried) : (index + 1) % total
+        playMode.value === 'shuffle'
+          ? pickUntriedRandomIndex(tried)
+          : pickUntriedSequentialIndex(index, tried, playMode.value === 'repeat-all')
     }
-    message.value = '队列中的曲目暂时都无法播放，请稍后重试'
+    if (tried.size) message.value = '队列中的曲目暂时都无法播放，请稍后重试'
   }
 
   function next(): void {
@@ -510,7 +528,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       const ok = await play(currentTrack.value)
       if (ok) return
     }
-    // 顺序 / 随机（含单曲循环降级）：推进到下一首，自动跳过不可播放曲目。
+    // 顺序：下一首，队尾停止；循环：队尾回到第一首；随机：随机挑一首。
+    // 均自动跳过不可播放曲目（单曲循环降级也走这里）。
     await advance()
   }
 

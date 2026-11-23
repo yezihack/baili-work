@@ -55,7 +55,7 @@ function onDragEnd(): void {
     <div class="queue-toolbar">
       <span class="text-xs text-c-muted">{{ player.queue.length }} 首曲目 · 本机会话</span>
       <div class="queue-toolbar-actions">
-        <!-- 播放模式：放在「清空」左侧，点击循环切换顺序 / 随机 / 单曲循环 -->
+        <!-- 播放模式：放在「清空」左侧，点击循环切换顺序 / 循环 / 随机 / 单曲循环 -->
         <button
           class="queue-mode-btn"
           :class="{ 'is-active': player.playMode !== 'sequence' }"

@@ -67,7 +67,7 @@ function openSearch(): void {
         </div>
 
         <div class="stage-controls" role="group" aria-label="播放控制">
-          <!-- 播放模式：点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+          <!-- 播放模式：点击在顺序 / 循环 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
           <button
             type="button"
             class="stage-btn mode-btn"

@@ -5,7 +5,7 @@
  * 模式取值本身定义在 types/music.ts（PlayMode），这里只负责「怎么呈现」。
  */
 import type { Component } from 'vue'
-import { MagicStick, Refresh, Sort } from '@element-plus/icons-vue'
+import { MagicStick, Refresh, RefreshRight, Sort } from '@element-plus/icons-vue'
 
 import type { PlayMode } from '@/types/music'
 
@@ -24,6 +24,12 @@ export const PLAY_MODES: PlayModeMeta[] = [
     label: '顺序播放',
     hint: '按队列顺序依次播放，播完最后一首停止',
     icon: Sort,
+  },
+  {
+    value: 'repeat-all',
+    label: '循环播放',
+    hint: '按队列顺序循环，播完最后一首后从第一首重新开始',
+    icon: RefreshRight,
   },
   {
     value: 'shuffle',

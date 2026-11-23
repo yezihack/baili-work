@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
         </button>
       </el-tooltip>
 
-      <!-- 播放模式：紧邻红心，点击在顺序 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
+      <!-- 播放模式：紧邻红心，点击在顺序 / 循环 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
       <el-tooltip :content="`播放模式：${modeMeta.label}（点击切换）`" placement="top" :show-after="300">
         <button
           class="music-icon-btn utility-btn mode-btn"
