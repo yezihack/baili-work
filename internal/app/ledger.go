@@ -178,15 +178,29 @@ func (a *App) LedgerGenerateReport(id int64, withAI bool, focus string) (investl
 	content := investledger.MarkdownReport(history.Holding, history.Snapshots, history.Analysis)
 
 	if withAI {
+		// 深度分析需要跨持仓视角：集中度、重复暴露、单笔在账本中的角色。
+		overview, err := ledger.Overview()
+		if err != nil {
+			return investledger.Report{}, err
+		}
 		client, err := a.aiClient()
 		if err != nil {
 			return investledger.Report{}, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), a.aiTimeout())
 		defer cancel()
-		prompt := investledger.AnalysisPrompt(history.Holding, history.Analysis, history.Snapshots, focus)
+		material := investledger.AnalysisMaterial{
+			Holding:    history.Holding,
+			Analysis:   history.Analysis,
+			Snapshots:  history.Snapshots,
+			Focus:      focus,
+			Portfolio:  overview.Holdings,
+			Totals:     overview.Totals,
+			Allocation: overview.Allocation,
+		}
+		prompt := investledger.AnalysisPrompt(material)
 		text, err := client.Chat(ctx, []ai.Message{
-			{Role: "system", Content: "你是严谨的中文投资分析师，只依据用户提供的数据分析，不编造事实，并始终提示风险。"},
+			{Role: "system", Content: investledger.AnalysisSystemPrompt},
 			{Role: "user", Content: prompt},
 		})
 		if err != nil {
