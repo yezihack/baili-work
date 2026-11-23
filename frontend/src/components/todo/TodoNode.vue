@@ -104,6 +104,8 @@ const emit = defineEmits<{
 const adding = ref(false)
 const subTitle = ref('')
 const subInputEl = ref<HTMLInputElement | null>(null)
+/** 已完成子任务折叠区：默认收起，展开后可取消勾选恢复为在办 */
+const showDoneChildren = ref(false)
 const editingNote = ref(false)
 const noteDraft = ref('')
 const noteExpanded = ref(false)
@@ -121,6 +123,11 @@ const isClosed = computed(
     props.node.status === 'frozen' ||
     props.node.status === 'failed',
 )
+
+/** 子节点按状态拆分：在办的直接渲染，已完成的进折叠区，封存的仍不显示 */
+const activeChildren = computed(() => props.node.children.filter((c) => c.status === 'todo'))
+const doneChildren = computed(() => props.node.children.filter((c) => c.status === 'done'))
+
 const closedLabel = computed(() => {
   switch (props.node.status) {
     case 'frozen':
@@ -706,8 +713,8 @@ function onDragEnd(): void {
             :title="`设为${p.label} · ${p.hint}`"
             @click.stop="onChangePriority(p.value)"
           />
-          <span v-if="node.children.length" class="ml-1 text-[10px] text-c-placeholder">
-            {{ node.children.length }} 子项
+          <span v-if="activeChildren.length" class="ml-1 text-[10px] text-c-placeholder">
+            {{ activeChildren.length }} 子项
           </span>
         </div>
 
@@ -758,8 +765,8 @@ function onDragEnd(): void {
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
             完成于 {{ relativeTime(node.doneAt) }}
           </span>
-          <span v-if="node.children.length" class="font-mono">
-            {{ node.children.length }} 子项
+          <span v-if="activeChildren.length" class="font-mono">
+            {{ activeChildren.length }} 子项
           </span>
         </div>
 
@@ -965,13 +972,13 @@ function onDragEnd(): void {
 
     <!-- 子孙（递归）：紧凑态随卡片展开才显示，子节点保持一致形态 -->
     <TransitionGroup
-      v-if="node.children.length && (!compact || expanded)"
+      v-if="activeChildren.length && (!compact || expanded)"
       name="todo"
       tag="div"
       class="todo-children"
     >
       <TodoNode
-        v-for="(child, ci) in node.children"
+        v-for="(child, ci) in activeChildren"
         :key="child.id"
         :node="child"
         :index="ci"
@@ -1000,6 +1007,54 @@ function onDragEnd(): void {
         @priority="(p) => emit('priority', p)"
       />
     </TransitionGroup>
+
+    <!-- 已完成子任务：默认折叠，展开后可取消勾选恢复为在办 -->
+    <div v-if="doneChildren.length && (!compact || expanded)" class="todo-subdone">
+      <button
+        type="button"
+        class="todo-subdone-toggle"
+        :title="showDoneChildren ? '收起已完成子任务' : '展开查看已完成子任务，点勾选可恢复为待办'"
+        @click="showDoneChildren = !showDoneChildren"
+      >
+        <el-icon
+          :size="11"
+          class="transition-transform duration-200"
+          :class="showDoneChildren ? 'rotate-90' : ''"
+        >
+          <ArrowRight />
+        </el-icon>
+        已完成子任务
+        <span class="todo-subdone-count font-mono tabular-nums">{{ doneChildren.length }}</span>
+      </button>
+
+      <TransitionGroup v-if="showDoneChildren" name="todo" tag="div" class="todo-subdone-list">
+        <TodoNode
+          v-for="(child, ci) in doneChildren"
+          :key="child.id"
+          :node="child"
+          :index="ci"
+          :depth="depth + 1"
+          :draggable-enabled="false"
+          :dragging-id="null"
+          :drop-hint="null"
+          :highlight="highlight"
+          :ancestor-titles="childAncestorTitles"
+          :compact="compact"
+          @toggle="(id) => emit('toggle', id)"
+          @add="(p) => emit('add', p)"
+          @remove="(id) => emit('remove', id)"
+          @note="(p) => emit('note', p)"
+          @title="(p) => emit('title', p)"
+          @due="(p) => emit('due', p)"
+          @status="(p) => emit('status', p)"
+          @restore="(id) => emit('restore', id)"
+          @start-focus="(id) => emit('start-focus', id)"
+          @stop-focus="(id) => emit('stop-focus', id)"
+          @tag="(t) => emit('tag', t)"
+          @priority="(p) => emit('priority', p)"
+        />
+      </TransitionGroup>
+    </div>
   </div>
 </template>
 
@@ -1643,6 +1698,39 @@ function onDragEnd(): void {
   margin-left: 19px;
   padding-left: 6px;
   border-left: 1px solid var(--c-border-soft);
+}
+
+/* ----- 已完成子任务：跟在在办子节点后面，默认只露一行折叠入口 ----- */
+.todo-subdone {
+  margin-left: 19px;
+  padding-left: 6px;
+  border-left: 1px solid var(--c-border-soft);
+}
+.todo-subdone-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 10.5px;
+  color: var(--c-placeholder);
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
+}
+.todo-subdone-toggle:hover {
+  background: var(--c-fill-faint);
+  color: var(--c-secondary);
+}
+.todo-subdone-count {
+  border-radius: 3px;
+  padding: 0 3px;
+  color: rgb(var(--ac-emerald-300));
+}
+.todo-subdone-list {
+  margin-top: 2px;
+  opacity: 0.75;
 }
 
 /* ----- 完成落位高亮 ----- */

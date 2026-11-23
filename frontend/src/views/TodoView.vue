@@ -157,8 +157,11 @@ const boardColumns = computed<BoardColumn[]>(() =>
     const nodes = boardSearchIds.value
       ? roots.filter((root) => {
           if (boardSearchIds.value!.has(root.id)) return true
+          // 看板只承载在办任务：已完成的子任务在父任务下另有折叠区，不参与看板搜索命中
           const walk = (n: TodoTaskNode): boolean =>
-            n.children.some((c) => boardSearchIds.value!.has(c.id) || walk(c))
+            n.children
+              .filter((c) => c.status === 'todo')
+              .some((c) => boardSearchIds.value!.has(c.id) || walk(c))
           return walk(root)
         })
       : roots
@@ -182,11 +185,14 @@ const boardDoneByPriority = computed(() => {
   return map
 })
 
-/** 主列表只保留在办（status=todo）的任务，封存与完成另走折叠区 */
+/**
+ * 主列表只保留在办（status=todo）的根任务；子节点全量下传，
+ * 由 TodoNode 按状态拆成「在办 / 已完成子任务」两区，避免已完成任务从界面上凭空消失。
+ */
 function pruneTodo(node: TodoTaskNode): TodoTaskNode {
   return {
     ...node,
-    children: node.children.filter((c) => c.status === 'todo').map(pruneTodo),
+    children: node.children.map(pruneTodo),
   }
 }
 
@@ -282,7 +288,8 @@ const allTags = computed(() => {
         if (hit) hit.count++
         else map.set(key, { tag, count: 1 })
       })
-      walk(n.children)
+      // 标签筛选仍只统计未完成任务，口径与改动前一致
+      walk(n.children.filter((c) => c.status === 'todo'))
     }
   }
   walk(pruned.value)
