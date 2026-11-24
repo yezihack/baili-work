@@ -108,6 +108,10 @@ function backfillMax(goal: CheckinGoalDetail): string {
   return goal.goal.endDay < yesterday.value ? goal.goal.endDay : yesterday.value
 }
 
+function canBackfill(goal: CheckinGoalDetail): boolean {
+  return !goal.goal.archivedAt && backfillMax(goal) >= goal.goal.startDay
+}
+
 async function onAdd(): Promise<void> {
   const name = title.value.trim()
   if (!name) {
@@ -187,15 +191,18 @@ async function onArchive(goal: CheckinGoalDetail): Promise<void> {
 function recentDays(goal: CheckinGoalDetail) {
   const byDay = new Map(goal.records.map((r) => [r.day, r]))
   const out: Array<{ day: string; label: string; record?: CheckinRecord; enabled: boolean }> = []
-  for (let offset = -6; offset <= 0; offset += 1) {
-    const day = shiftDay(today.value, offset)
+  // 窗口锚定在目标内的最近一天：活跃目标取今天，已到期目标取结束日。
+  // 不再渲染目标创建前的日期，同时保留已到期目标最后 7 天的补签/撤销入口。
+  const anchor = goal.goal.endDay < today.value ? goal.goal.endDay : today.value
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = shiftDay(anchor, -offset)
+    if (day < goal.goal.startDay) break
     const record = byDay.get(day)
-    const inRange = day >= goal.goal.startDay && day <= goal.goal.endDay
-    out.push({
+    out.unshift({
       day,
-      label: offset === 0 ? '今' : String(Number(day.slice(8))),
+      label: day === today.value ? '今' : String(Number(day.slice(8))),
       record,
-      enabled: !goal.goal.archivedAt && inRange && (!!record || day <= today.value),
+      enabled: !goal.goal.archivedAt && day <= today.value,
     })
   }
   return out
@@ -375,7 +382,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
               <button
                 type="button"
                 class="checkin-ghost"
-                :disabled="!!goal.goal.archivedAt || busyId === goal.goal.id"
+                :disabled="!canBackfill(goal) || busyId === goal.goal.id"
                 @click="backfillOpen[goal.goal.id] = !backfillOpen[goal.goal.id]"
               >
                 补签
