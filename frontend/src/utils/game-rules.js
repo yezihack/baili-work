@@ -56,23 +56,29 @@ export function doneRewardText(priority) {
   return `${rule.stone} 灵石 + ${rule.cultivation} 修为`
 }
 
-/** 独立打卡：基础 10 灵石 + 5 修为，每多连续一天 +20%，第 6 天起 2 倍 */
-export const CHECKIN_BASE_STONE = 10
-export const CHECKIN_BASE_CULTIVATION = 5
-export const CHECKIN_STEP_PERMILL = 200
-export const CHECKIN_MAX_STEPS = 5
+/** 独立打卡：每次有效打卡固定基础发放，阶段达成时额外叠加一次性发放 */
+export const CHECKIN_BASE_STONE = 2
+export const CHECKIN_BASE_CULTIVATION = 1
 
-export function checkinAwardFor(streak) {
-  let steps = Math.max(0, Math.floor(streak || 0) - 1)
-  if (steps > CHECKIN_MAX_STEPS) steps = CHECKIN_MAX_STEPS
-  const permill = 1000 + steps * CHECKIN_STEP_PERMILL
-  return {
-    stone: Math.floor((CHECKIN_BASE_STONE * permill) / 1000),
-    cultivation: Math.floor((CHECKIN_BASE_CULTIVATION * permill) / 1000),
+/** 阶段发放规则，键与后端 checkin/game 常量一致 */
+export const CHECKIN_STAGES = [
+  { key: 'streak3', label: '连续 3 天', stone: 4, cultivation: 2 },
+  { key: 'milestone', label: '连续 7 天 / 半程', stone: 8, cultivation: 4 },
+  { key: 'completion', label: '完成', stone: 10, cultivation: 5 },
+]
+
+export function checkinAwardForStages(stages = []) {
+  const award = { stone: CHECKIN_BASE_STONE, cultivation: CHECKIN_BASE_CULTIVATION }
+  for (const stage of stages) {
+    const rule = CHECKIN_STAGES.find((item) => item.key === stage)
+    if (!rule) continue
+    award.stone += rule.stone
+    award.cultivation += rule.cultivation
   }
+  return award
 }
 
-export function checkinRewardText(streak) {
-  const award = checkinAwardFor(streak)
+export function checkinRewardText(stages = []) {
+  const award = checkinAwardForStages(stages)
   return `${award.stone} 灵石 + ${award.cultivation} 修为`
 }

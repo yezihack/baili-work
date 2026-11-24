@@ -16,15 +16,29 @@ type fakeSink struct {
 }
 
 func (f *fakeSink) Preview(streak int) (int64, int64) {
-	return int64(streak * 10), int64(streak * 5)
+	return 2, 1
 }
 
-func (f *fakeSink) Credit(recordID, _ int64, streak int, _ string, _ int64) (Credit, error) {
+func (f *fakeSink) Credit(ctx AwardContext) (Credit, error) {
+	var stone, cultivation int64 = 2, 1
+	for _, stage := range ctx.Stages {
+		switch stage {
+		case StageStreak3:
+			stone += 4
+			cultivation += 2
+		case StageMilestone:
+			stone += 8
+			cultivation += 4
+		case StageCompletion:
+			stone += 10
+			cultivation += 5
+		}
+	}
 	c := Credit{
-		Stone:               int64(streak * 10),
-		Cultivation:         int64(streak * 5),
-		StoneLedgerID:       recordID*10 + 1,
-		CultivationLedgerID: recordID*10 + 2,
+		Stone:               stone,
+		Cultivation:         cultivation,
+		StoneLedgerID:       ctx.RecordID*10 + 1,
+		CultivationLedgerID: ctx.RecordID*10 + 2,
 	}
 	f.credits = append(f.credits, c)
 	return c, nil
@@ -73,11 +87,11 @@ func TestGoalCheckinBackfillUndoAndProgress(t *testing.T) {
 	today := dayOffset(0)
 
 	first, err := svc.Checkin(goal.ID, yesterday)
-	if err != nil || !first.Backfill || first.Streak != 1 || first.Stone != 10 {
+	if err != nil || !first.Backfill || first.Streak != 1 || first.Stone != 2 {
 		t.Fatalf("unexpected backfill: %+v err=%v", first, err)
 	}
 	second, err := svc.Checkin(goal.ID, today)
-	if err != nil || second.Streak != 2 || second.Stone != 20 {
+	if err != nil || second.Streak != 2 || second.Stone != 2 {
 		t.Fatalf("unexpected checkin: %+v err=%v", second, err)
 	}
 	if _, err := svc.Checkin(goal.ID, today); !errors.Is(err, ErrDuplicate) {
@@ -168,5 +182,96 @@ func TestGoalRangeHeatmapRenewArchiveAndReset(t *testing.T) {
 	}
 	if detail.Goal.StartDay != dayOffset(0) {
 		t.Fatalf("reset should move start to today: %s", detail.Goal.StartDay)
+	}
+}
+
+func TestStageCreditsAreOncePerCycleAndUndoRearms(t *testing.T) {
+	svc := newTestService(t)
+	svc.SetAwardSink(&fakeSink{})
+
+	goal, err := svc.Add("阶段奖励", 7)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, err := svc.db.Exec("UPDATE checkin_goals SET start_day = ?, end_day = ? WHERE id = ?",
+		dayOffset(-6), dayOffset(0), goal.ID); err != nil {
+		t.Fatalf("shift range: %v", err)
+	}
+	check := func(off int, wantStone, wantCultivation int64) Record {
+		t.Helper()
+		rec, err := svc.Checkin(goal.ID, dayOffset(off))
+		if err != nil || rec.Stone != wantStone || rec.Cultivation != wantCultivation {
+			t.Fatalf("checkin %d: got %d/%d err=%v want %d/%d", off, rec.Stone, rec.Cultivation, err, wantStone, wantCultivation)
+		}
+		return rec
+	}
+	check(-6, 2, 1)
+	check(-5, 2, 1)
+	check(-4, 6, 3)               // 连续 3 天
+	milestone := check(-3, 10, 5) // 半程 4/7
+	check(-2, 2, 1)
+	check(-1, 2, 1)
+	last := check(0, 12, 6) // 全部 7 天完成
+
+	if err := svc.Undo(last.ID); err != nil {
+		t.Fatalf("undo completion: %v", err)
+	}
+	reissued := check(0, 12, 6)
+	if err := svc.Undo(milestone.ID); err != nil {
+		t.Fatalf("undo milestone: %v", err)
+	}
+	check(-3, 10, 5) // 半程重新解锁；连续 3 天仍由 -4 那次发放
+	_ = reissued
+}
+
+func TestLegacyProgressSeedAndRenewReset(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "legacy-progress.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	svc, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("new service: %v", err)
+	}
+	svc.SetAwardSink(&fakeSink{})
+	goal, err := svc.Add("存量目标", 7)
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if _, err := db.Exec("UPDATE checkin_goals SET start_day = ?, end_day = ? WHERE id = ?",
+		dayOffset(-3), dayOffset(3), goal.ID); err != nil {
+		t.Fatalf("shift range: %v", err)
+	}
+	for _, off := range []int{-2, -1, 0} {
+		if _, err := svc.Checkin(goal.ID, dayOffset(off)); err != nil {
+			t.Fatalf("seed checkin: %v", err)
+		}
+	}
+
+	// 清掉本次运行产生的阶段状态，模拟旧版本升级首次启动。
+	if _, err := db.Exec("DELETE FROM checkin_goal_progress WHERE goal_id = ?", goal.ID); err != nil {
+		t.Fatalf("clear progress: %v", err)
+	}
+	if _, err := NewWithDB(db); err != nil {
+		t.Fatalf("migrate service: %v", err)
+	}
+	var p goalProgress
+	if err := db.QueryRow(`SELECT streak3_record_id, milestone_record_id, completion_record_id
+		FROM checkin_goal_progress WHERE goal_id = ?`, goal.ID).Scan(&p.Streak3, &p.Milestone, &p.Completion); err != nil {
+		t.Fatalf("read seeded progress: %v", err)
+	}
+	if p.Streak3 != legacyAwardedRecordID || p.Milestone != legacyAwardedRecordID || p.Completion != 0 {
+		t.Fatalf("legacy seed should mark achieved without payout: %+v", p)
+	}
+	if err := svc.Renew(goal.ID); err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM checkin_goal_progress WHERE goal_id = ?", goal.ID).Scan(&count); err != nil {
+		t.Fatalf("count progress: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("renew should clear progress for new cycle: %d", count)
 	}
 }

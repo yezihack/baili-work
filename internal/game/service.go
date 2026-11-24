@@ -655,11 +655,22 @@ const insertCheckinAwardSQL = `
 	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
 	VALUES(?, '` + KindEarn + `', ?, ?, '` + ReasonCheckin + `', '` + RefTypeTodo + `', ?, ?, 0, ?)`
 
+// CheckinCreditInput 一次打卡发放所需的业务上下文。Stages 由打卡模块按周期状态判定。
+type CheckinCreditInput struct {
+	RecordID int64
+	GoalID   int64
+	Streak   int
+	Day      string
+	At       int64
+	Stages   []string
+}
+
 // CreditCheckin 发放一次打卡奖励，按 (打卡记录 ID, 币种) 幂等。
-func (s *Service) CreditCheckin(recordID, goalID int64, streak int, day string, at int64) (CheckinCredit, error) {
-	stone, cultivation := CheckinAward(streak)
+func (s *Service) CreditCheckin(in CheckinCreditInput) (CheckinCredit, error) {
+	stone, cultivation := CheckinAwardForStages(in.Stages)
 	out := CheckinCredit{Stone: stone, Cultivation: cultivation}
-	meta := fmt.Sprintf("record=%d;day=%s;streak=%d", recordID, day, streak)
+	meta := fmt.Sprintf("record=%d;day=%s;streak=%d;stages=%s",
+		in.RecordID, in.Day, in.Streak, strings.Join(in.Stages, ","))
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -667,8 +678,8 @@ func (s *Service) CreditCheckin(recordID, goalID int64, streak int, day string, 
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, e := range awardPair(stone, cultivation) {
-		key := fmt.Sprintf("checkin:%d:%s", recordID, e.suffix)
-		if _, err := tx.Exec(insertCheckinAwardSQL, at, e.currency, e.amount, goalID, key, meta); err != nil {
+		key := fmt.Sprintf("checkin:%d:%s", in.RecordID, e.suffix)
+		if _, err := tx.Exec(insertCheckinAwardSQL, in.At, e.currency, e.amount, in.GoalID, key, meta); err != nil {
 			return CheckinCredit{}, fmt.Errorf("写入打卡奖励失败: %w", err)
 		}
 		// INSERT OR IGNORE 命中旧键时 LastInsertId 不可靠，一律按幂等键反查。

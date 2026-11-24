@@ -2,7 +2,7 @@
  * 浏览器预览下的独立打卡数据。与 Wails 后端 API 一一对应，
  * 写操作由 api/checkin.ts 统一广播 checkin:updated。
  */
-import { checkinAwardFor } from '@/utils/game-rules'
+import { checkinAwardForStages } from '@/utils/game-rules'
 import type {
   CheckinGoal,
   CheckinGoalDetail,
@@ -42,6 +42,9 @@ let goals: CheckinGoal[] = [
 ]
 
 let records: CheckinRecord[] = []
+// 阶段发放状态：stage -> 触发记录 ID，-1 表示升级前已达成但不补发。
+const awardedStages = new Map<number, Map<string, number>>()
+const stagesByRecord = new Map<number, string[]>()
 function seed(): void {
   const today0 = addDays(nowSec(), 0)
   // 近一年贡献样例：按目标交错出现，形成深浅不一的格子
@@ -96,6 +99,7 @@ function dayTs(day: string): number {
   return Math.floor(dayValue(day))
 }
 seed()
+seedAwardedStages()
 
 function streakEnding(days: Set<string>, from: string): number {
   let cursor = from
@@ -122,6 +126,43 @@ function streaks(days: Set<string>, today: string): { current: number; best: num
   return { current: streakEnding(days, cursor), best }
 }
 
+function goalDayIndex(goal: CheckinGoal, day: string): number {
+  return Math.floor((dayValue(day) - dayValue(goal.startDay)) / DAY) + 1
+}
+
+function allDaysCovered(goal: CheckinGoal, days: Set<string>): boolean {
+  for (let d = goal.startDay; d <= goal.endDay; d = shiftYmd(d, 1)) {
+    if (!days.has(d)) return false
+  }
+  return true
+}
+
+function seedAwardedStages(): void {
+  for (const goal of goals) {
+    const days = new Set(records.filter((r) => r.goalId === goal.id).map((r) => r.day))
+    const best = streaks(days, goal.endDay).best
+    const half = Math.ceil(goal.durationDays / 2)
+    const flags = new Map<string, number>()
+    if (best >= 3) flags.set('streak3', -1)
+    if (best >= 7 || [...days].some((day) => goalDayIndex(goal, day) >= half)) flags.set('milestone', -1)
+    if (allDaysCovered(goal, days)) flags.set('completion', -1)
+    awardedStages.set(goal.id, flags)
+  }
+}
+
+function stagesFor(goal: CheckinGoal, day: string, streak: number): string[] {
+  const flags = awardedStages.get(goal.id) ?? new Map<string, number>()
+  const days = new Set(records.filter((r) => r.goalId === goal.id).map((r) => r.day))
+  days.add(day)
+  const stages = ['base']
+  if (!flags.has('streak3') && streak >= 3) stages.push('streak3')
+  if (!flags.has('milestone') && (streak >= 7 || goalDayIndex(goal, day) >= Math.ceil(goal.durationDays / 2))) {
+    stages.push('milestone')
+  }
+  if (!flags.has('completion') && allDaysCovered(goal, days)) stages.push('completion')
+  return stages
+}
+
 function detailOf(goal: CheckinGoal): CheckinGoalDetail {
   const all = records.filter((r) => r.goalId === goal.id)
   const byDay = new Map(all.map((r) => [r.day, r]))
@@ -139,7 +180,7 @@ function detailOf(goal: CheckinGoal): CheckinGoalDetail {
     currentStreak: s.current,
     bestStreak: s.best,
     checkedToday: days.has(today),
-    nextAward: { streak: s.current + 1, ...checkinAwardFor(s.current + 1) },
+    nextAward: { streak: s.current + 1, ...checkinAwardForStages([]) },
     remainingDays: remaining,
     elapsedDays: elapsed,
     progress,
@@ -178,6 +219,7 @@ export const previewCheckinService = {
     goal.startDay = start
     goal.endDay = shiftYmd(start, goal.durationDays - 1)
     goal.archivedAt = 0
+    awardedStages.delete(goal.id)
   },
   archive(id: number): void {
     const goal = goals.find((g) => g.id === id)
@@ -201,7 +243,8 @@ export const previewCheckinService = {
     }
     const days = new Set(records.filter((r) => r.goalId === goalId).map((r) => r.day))
     const streak = streakEnding(days, shiftYmd(day, -1)) + 1
-    const award = checkinAwardFor(streak)
+    const stages = stagesFor(goal, day, streak)
+    const award = checkinAwardForStages(stages)
     const record: CheckinRecord = {
       id: ++recordSeq,
       goalId,
@@ -215,9 +258,23 @@ export const previewCheckinService = {
       cultivationLedgerId: 0,
     }
     records.push(record)
+    const flags = awardedStages.get(goalId) ?? new Map<string, number>()
+    for (const stage of stages) {
+      if (stage !== 'base') flags.set(stage, record.id)
+    }
+    awardedStages.set(goalId, flags)
+    stagesByRecord.set(record.id, stages.filter((stage) => stage !== 'base'))
     return { ...record }
   },
   undo(recordId: number): void {
+    const record = records.find((r) => r.id === recordId)
+    if (record) {
+      const flags = awardedStages.get(record.goalId)
+      for (const stage of stagesByRecord.get(recordId) ?? []) {
+        if (flags?.get(stage) === recordId) flags.delete(stage)
+      }
+    }
+    stagesByRecord.delete(recordId)
     records = records.filter((r) => r.id !== recordId)
   },
   heatmap(): CheckinHeatmap {

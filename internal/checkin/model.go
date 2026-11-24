@@ -11,6 +11,14 @@ const (
 	// DefaultDurationDays 快速录入默认时限。
 	DefaultDurationDays = 7
 	dateLayout          = "2006-01-02"
+
+	// 一次打卡命中的发放阶段。base 每次都有，其余阶段每周期最多一次。
+	StageBase       = "base"
+	StageStreak3    = "streak3"
+	StageMilestone  = "milestone"
+	StageCompletion = "completion"
+	// legacyAwardedRecordID 表示升级前已达成的阶段：标为已达成但不补发。
+	legacyAwardedRecordID int64 = -1
 )
 
 // Goal 一个独立的打卡目标。时限从 StartDay 起算，EndDay 为含当天的最后一天。
@@ -86,12 +94,22 @@ type Credit struct {
 	CultivationLedgerID int64
 }
 
+// AwardContext 一次打卡发奖的业务上下文；Stages 由打卡模块按目标周期判定。
+type AwardContext struct {
+	RecordID int64
+	GoalID   int64
+	Streak   int
+	Day      string
+	At       int64
+	Stages   []string
+}
+
 // AwardSink 把打卡事件翻译成灵石/修为流水。由 app 层装配，checkin 不依赖 game。
 type AwardSink interface {
-	// Preview 只算数不写库。
+	// Preview 只算数不写库，返回基础发放。
 	Preview(streak int) (stone, cultivation int64)
-	// Credit 发放一次打卡奖励。recordID 是本条记录的唯一 ID，作幂等键。
-	Credit(recordID, goalID int64, streak int, day string, at int64) (Credit, error)
+	// Credit 发放一次打卡及其命中的阶段；recordID 是本条记录的唯一 ID，作幂等键。
+	Credit(ctx AwardContext) (Credit, error)
 	// Reverse 按原流水行 ID 追加负向冲正流水。
 	Reverse(record Record, at int64) error
 }

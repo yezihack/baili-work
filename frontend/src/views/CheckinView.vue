@@ -23,7 +23,7 @@ import {
   undoCheckinRecord,
 } from '@/api/checkin'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
-import { checkinRewardText } from '@/utils/game-rules'
+import { CHECKIN_STAGES, checkinRewardText } from '@/utils/game-rules'
 import type { CheckinGoalDetail, CheckinHeatmap, CheckinRecord } from '@/types/checkin'
 
 const goals = ref<CheckinGoalDetail[]>([])
@@ -40,6 +40,9 @@ const backfillOpen = ref<Record<number, boolean>>({})
 const backfillDay = ref<Record<number, string>>({})
 
 const colors = useChartColors()
+const checkinStageSummary = computed(() =>
+  CHECKIN_STAGES.map((stage) => `${stage.label} +${stage.stone}/${stage.cultivation}`).join(' · '),
+)
 let unsubscribe: (() => void) | null = null
 
 function ymd(d: Date): string {
@@ -272,7 +275,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
         <div class="flex items-baseline gap-2">
           <h1 class="font-display text-[15px] font-semibold text-c-strong">打卡</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            独立习惯打卡 · 每日一次，连续可得递增灵石与修为
+            独立习惯打卡 · 每日固定 2 灵石 + 1 修为，达成阶段另有发放
           </span>
         </div>
       </div>
@@ -365,7 +368,10 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
 
             <div class="checkin-card-meta">
               <span>连续 <b class="font-mono text-c-strong">{{ goal.currentStreak }}</b> · 最长 {{ goal.bestStreak }}</span>
-              <span>下次 +{{ checkinRewardText(goal.nextAward.streak) }}</span>
+              <span>基础 +{{ checkinRewardText([]) }}</span>
+            </div>
+            <div class="checkin-card-meta">
+              <span>阶段：{{ checkinStageSummary }}</span>
             </div>
 
             <div class="checkin-card-actions">

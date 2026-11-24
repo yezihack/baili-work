@@ -25,13 +25,20 @@ func (s *gameCheckinSink) Preview(streak int) (int64, int64) {
 	return game.CheckinAward(streak)
 }
 
-func (s *gameCheckinSink) Credit(recordID, goalID int64, streak int, day string, at int64) (checkin.Credit, error) {
+func (s *gameCheckinSink) Credit(ctx checkin.AwardContext) (checkin.Credit, error) {
 	if s.game == nil {
 		return checkin.Credit{}, nil
 	}
-	credit, err := s.game.CreditCheckin(recordID, goalID, streak, day, at)
+	credit, err := s.game.CreditCheckin(game.CheckinCreditInput{
+		RecordID: ctx.RecordID,
+		GoalID:   ctx.GoalID,
+		Streak:   ctx.Streak,
+		Day:      ctx.Day,
+		At:       ctx.At,
+		Stages:   ctx.Stages,
+	})
 	if err != nil {
-		s.log.Warn().Err(err).Int64("goalID", goalID).Str("day", day).Msg("打卡记账失败")
+		s.log.Warn().Err(err).Int64("goalID", ctx.GoalID).Str("day", ctx.Day).Msg("打卡记账失败")
 		return checkin.Credit{}, err
 	}
 	return checkin.Credit{

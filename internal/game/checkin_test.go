@@ -5,22 +5,26 @@ import (
 	"testing"
 )
 
-func TestCheckinAwardIncreasesAndCaps(t *testing.T) {
+func TestCheckinAwardIsFixedBaseWithStages(t *testing.T) {
+	stone, cul := CheckinAward(99)
+	if stone != CheckinBaseStone || cul != CheckinBaseCultivation {
+		t.Fatalf("base award should not grow with streak: %d/%d", stone, cul)
+	}
 	cases := []struct {
-		streak int
+		stages []string
 		stone  int64
 		cul    int64
 	}{
-		{1, 10, 5},
-		{2, 12, 6},
-		{3, 14, 7},
-		{6, 20, 10},
-		{99, 20, 10},
+		{[]string{CheckinStageBase}, 2, 1},
+		{[]string{CheckinStageBase, CheckinStageStreak3}, 6, 3},
+		{[]string{CheckinStageBase, CheckinStageMilestone}, 10, 5},
+		{[]string{CheckinStageBase, CheckinStageCompletion}, 12, 6},
+		{[]string{CheckinStageBase, CheckinStageStreak3, CheckinStageMilestone, CheckinStageCompletion}, 24, 12},
 	}
 	for _, c := range cases {
-		stone, cul := CheckinAward(c.streak)
+		stone, cul := CheckinAwardForStages(c.stages)
 		if stone != c.stone || cul != c.cul {
-			t.Fatalf("streak %d: got %d/%d want %d/%d", c.streak, stone, cul, c.stone, c.cul)
+			t.Fatalf("stages %v: got %d/%d want %d/%d", c.stages, stone, cul, c.stone, c.cul)
 		}
 	}
 }
@@ -32,15 +36,22 @@ func TestCreditCheckinIsPerRecordAndReverseIsIdempotent(t *testing.T) {
 		t.Fatalf("new service: %v", err)
 	}
 
-	first, err := svc.CreditCheckin(101, 7, 2, "2026-11-24", 1000)
-	if err != nil || first.Stone != 12 || first.Cultivation != 6 {
+	input := CheckinCreditInput{
+		RecordID: 101, GoalID: 7, Streak: 2, Day: "2026-11-24", At: 1000,
+		Stages: []string{CheckinStageBase, CheckinStageStreak3},
+	}
+	first, err := svc.CreditCheckin(input)
+	if err != nil || first.Stone != 6 || first.Cultivation != 3 {
 		t.Fatalf("credit: %+v err=%v", first, err)
 	}
-	again, err := svc.CreditCheckin(101, 7, 2, "2026-11-24", 2000)
+	input.At = 2000
+	again, err := svc.CreditCheckin(input)
 	if err != nil || again.StoneLedgerID != first.StoneLedgerID {
 		t.Fatalf("same record should reuse ledger: %+v err=%v", again, err)
 	}
-	reissued, err := svc.CreditCheckin(102, 7, 2, "2026-11-24", 2500)
+	input.RecordID = 102
+	input.At = 2500
+	reissued, err := svc.CreditCheckin(input)
 	if err != nil || reissued.StoneLedgerID == first.StoneLedgerID {
 		t.Fatalf("fresh record must get fresh ledger: %+v err=%v", reissued, err)
 	}
@@ -62,7 +73,7 @@ func TestCreditCheckinIsPerRecordAndReverseIsIdempotent(t *testing.T) {
 			amounts[e.Currency] += e.Amount
 		}
 	}
-	if reversals != 4 || amounts[CurrencyStone] != -24 || amounts[CurrencyCultivation] != -12 {
+	if reversals != 4 || amounts[CurrencyStone] != -12 || amounts[CurrencyCultivation] != -6 {
 		t.Fatalf("unexpected reversals: %d %v", reversals, amounts)
 	}
 	profile, _ := svc.Profile()

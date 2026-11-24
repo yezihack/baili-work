@@ -74,25 +74,46 @@ var DoneAwards = []DoneAward{
 	{Stone: 60, Cultivation: 40},
 }
 
-// 独立打卡奖励：每天基础量固定，连续每多一天 +20%，最多 5 档（第 6 天起 2 倍）。
+// 独立打卡发放：每次有效打卡固定基础量，阶段达成时额外叠加一次性发放。
 const (
-	CheckinBaseStone         int64 = 10
-	CheckinBaseCultivation   int64 = 5
-	CheckinStreakStepPermill int64 = 200
-	CheckinMaxStreakSteps    int   = 5
+	CheckinBaseStone       int64 = 2
+	CheckinBaseCultivation int64 = 1
+
+	CheckinStageBase       = "base"
+	CheckinStageStreak3    = "streak3"
+	CheckinStageMilestone  = "milestone"
+	CheckinStageCompletion = "completion"
+
+	CheckinStreak3Stone          int64 = 4
+	CheckinStreak3Cultivation    int64 = 2
+	CheckinMilestoneStone        int64 = 8
+	CheckinMilestoneCultivation  int64 = 4
+	CheckinCompletionStone       int64 = 10
+	CheckinCompletionCultivation int64 = 5
 )
 
-// CheckinAward 按连续天数计算一次打卡的灵石与修为。
-func CheckinAward(streak int) (stone, cultivation int64) {
-	steps := streak - 1
-	if steps < 0 {
-		steps = 0
+// CheckinAward 返回每次有效打卡的基础发放；保留 streak 入参只为兼容既有调用点。
+func CheckinAward(_ int) (stone, cultivation int64) {
+	return CheckinBaseStone, CheckinBaseCultivation
+}
+
+// CheckinAwardForStages 汇总一次打卡命中的全部发放阶段。
+func CheckinAwardForStages(stages []string) (stone, cultivation int64) {
+	stone, cultivation = CheckinAward(0)
+	for _, stage := range stages {
+		switch stage {
+		case CheckinStageStreak3:
+			stone += CheckinStreak3Stone
+			cultivation += CheckinStreak3Cultivation
+		case CheckinStageMilestone:
+			stone += CheckinMilestoneStone
+			cultivation += CheckinMilestoneCultivation
+		case CheckinStageCompletion:
+			stone += CheckinCompletionStone
+			cultivation += CheckinCompletionCultivation
+		}
 	}
-	if steps > CheckinMaxStreakSteps {
-		steps = CheckinMaxStreakSteps
-	}
-	permill := int64(1000 + steps*int(CheckinStreakStepPermill))
-	return CheckinBaseStone * permill / 1000, CheckinBaseCultivation * permill / 1000
+	return stone, cultivation
 }
 
 // pairEntry 一次发放中的单币种分量。

@@ -27,7 +27,11 @@ export function awardForPriority(priority: number, onTime?: boolean): RewardAmou
 export function doneRewardText(priority: number): string
 export const CHECKIN_BASE_STONE: number
 export const CHECKIN_BASE_CULTIVATION: number
-export const CHECKIN_STEP_PERMILL: number
-export const CHECKIN_MAX_STEPS: number
-export function checkinAwardFor(streak: number): RewardAmount
-export function checkinRewardText(streak: number): string
+export const CHECKIN_STAGES: Array<{
+  key: string
+  label: string
+  stone: number
+  cultivation: number
+}>
+export function checkinAwardForStages(stages?: string[]): RewardAmount
+export function checkinRewardText(stages?: string[]): string

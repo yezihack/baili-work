@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS checkin_records (
   cultivation_ledger_id INTEGER NOT NULL DEFAULT 0,
   UNIQUE(goal_id, day)
 );
+CREATE TABLE IF NOT EXISTS checkin_goal_progress (
+  goal_id              INTEGER PRIMARY KEY,
+  streak3_record_id    INTEGER NOT NULL DEFAULT 0,
+  milestone_record_id  INTEGER NOT NULL DEFAULT 0,
+  completion_record_id INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_checkin_records_day ON checkin_records(day);
 CREATE INDEX IF NOT EXISTS idx_checkin_records_goal ON checkin_records(goal_id);
 `
@@ -55,6 +61,14 @@ type Service struct {
 	db   *sql.DB
 	mu   sync.Mutex
 	sink AwardSink
+}
+
+// goalProgress 一个打卡目标当前周期的阶段达成状态。
+// 记录 ID 表示由哪次打卡触发；legacyAwardedRecordID 表示升级前已达成但不补发。
+type goalProgress struct {
+	Streak3    int64
+	Milestone  int64
+	Completion int64
 }
 
 // NewWithDB 幂等建表并返回打卡服务。
@@ -68,11 +82,139 @@ func NewWithDB(db *sql.DB) (*Service, error) {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return nil, fmt.Errorf("初始化打卡表失败: %w", err)
 	}
-	return &Service{db: db}, nil
+	s := &Service{db: db}
+	if err := s.seedGoalProgress(); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // SetAwardSink 注入记账器；nil 时只记历史不发奖（测试可用）。
 func (s *Service) SetAwardSink(sink AwardSink) { s.sink = sink }
+
+// seedGoalProgress 按升级前已有记录初始化阶段状态：已达成标 -1（不补发），未达成为 0。
+func (s *Service) seedGoalProgress() error {
+	rows, err := s.db.Query("SELECT id FROM checkin_goals")
+	if err != nil {
+		return fmt.Errorf("读取打卡目标失败: %w", err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return fmt.Errorf("扫描打卡目标失败: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("遍历打卡目标失败: %w", err)
+	}
+	rows.Close()
+
+	legacyFlag := func(ok bool) int64 {
+		if ok {
+			return legacyAwardedRecordID
+		}
+		return 0
+	}
+	for _, id := range ids {
+		g, err := s.goal(id)
+		if err != nil {
+			return err
+		}
+		days, err := s.daysOf(id)
+		if err != nil {
+			return err
+		}
+		_, best := streaks(days, g.EndDay)
+		milestone := best >= 7
+		half := (g.DurationDays + 1) / 2
+		if !milestone {
+			for day := range days {
+				if goalDayIndex(g, day) >= half {
+					milestone = true
+					break
+				}
+			}
+		}
+		if _, err := s.db.Exec(`
+			INSERT OR IGNORE INTO checkin_goal_progress
+				(goal_id, streak3_record_id, milestone_record_id, completion_record_id)
+			VALUES(?, ?, ?, ?)`,
+			id, legacyFlag(best >= 3), legacyFlag(milestone), legacyFlag(allDaysCovered(g, days))); err != nil {
+			return fmt.Errorf("初始化打卡阶段状态失败: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) progress(goalID int64) (goalProgress, error) {
+	var p goalProgress
+	err := s.db.QueryRow(`
+		SELECT streak3_record_id, milestone_record_id, completion_record_id
+		FROM checkin_goal_progress WHERE goal_id = ?`, goalID).Scan(&p.Streak3, &p.Milestone, &p.Completion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return goalProgress{}, nil
+	}
+	if err != nil {
+		return goalProgress{}, fmt.Errorf("读取打卡阶段状态失败: %w", err)
+	}
+	return p, nil
+}
+
+func (s *Service) saveProgress(goalID int64, p goalProgress) error {
+	_, err := s.db.Exec(`
+		INSERT INTO checkin_goal_progress
+			(goal_id, streak3_record_id, milestone_record_id, completion_record_id)
+		VALUES(?, ?, ?, ?)
+		ON CONFLICT(goal_id) DO UPDATE SET
+			streak3_record_id = excluded.streak3_record_id,
+			milestone_record_id = excluded.milestone_record_id,
+			completion_record_id = excluded.completion_record_id`,
+		goalID, p.Streak3, p.Milestone, p.Completion)
+	if err != nil {
+		return fmt.Errorf("保存打卡阶段状态失败: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) resetProgressForRecord(goalID, recordID int64) error {
+	_, err := s.db.Exec(`
+		UPDATE checkin_goal_progress SET
+			streak3_record_id = CASE WHEN streak3_record_id = ? THEN 0 ELSE streak3_record_id END,
+			milestone_record_id = CASE WHEN milestone_record_id = ? THEN 0 ELSE milestone_record_id END,
+			completion_record_id = CASE WHEN completion_record_id = ? THEN 0 ELSE completion_record_id END
+		WHERE goal_id = ?`, recordID, recordID, recordID, goalID)
+	if err != nil {
+		return fmt.Errorf("重置打卡阶段状态失败: %w", err)
+	}
+	return nil
+}
+
+func goalDayIndex(g Goal, day string) int {
+	start, errStart := parseDay(g.StartDay)
+	target, errTarget := parseDay(day)
+	if errStart != nil || errTarget != nil {
+		return 0
+	}
+	return int(target.Sub(start).Hours()/24) + 1
+}
+
+func allDaysCovered(g Goal, days map[string]bool) bool {
+	start, errStart := parseDay(g.StartDay)
+	end, errEnd := parseDay(g.EndDay)
+	if errStart != nil || errEnd != nil || len(days) == 0 {
+		return false
+	}
+	for d := start; !d.After(end); d = d.AddDate(0, 0, 1) {
+		if !days[d.Format(dateLayout)] {
+			return false
+		}
+	}
+	return true
+}
 
 // Add 新建一个打卡目标。时限按自然日计，支持自定义（1..3650 天）。
 func (s *Service) Add(title string, durationDays int) (Goal, error) {
@@ -176,6 +318,9 @@ func (s *Service) Renew(goalID int64) error {
 	if err != nil {
 		return fmt.Errorf("续期打卡目标失败: %w", err)
 	}
+	if _, err := s.db.Exec("DELETE FROM checkin_goal_progress WHERE goal_id = ?", goalID); err != nil {
+		return fmt.Errorf("重置打卡阶段状态失败: %w", err)
+	}
 	return nil
 }
 
@@ -237,6 +382,25 @@ func (s *Service) Checkin(goalID int64, day string) (Record, error) {
 	}
 	// 目标自然日尚未落库，先数它前一天的连续段再加 1。
 	streak := streakEndingAt(days, shiftDay(day, -1)) + 1
+	days[day] = true
+	before, err := s.progress(goalID)
+	if err != nil {
+		return Record{}, err
+	}
+	after := before
+	stages := []string{StageBase}
+	if before.Streak3 == 0 && streak >= 3 {
+		stages = append(stages, StageStreak3)
+		after.Streak3 = 0 // 落库前填记录 ID
+	}
+	if before.Milestone == 0 && (streak >= 7 || goalDayIndex(g, day) >= (g.DurationDays+1)/2) {
+		stages = append(stages, StageMilestone)
+		after.Milestone = 0
+	}
+	if before.Completion == 0 && allDaysCovered(g, days) {
+		stages = append(stages, StageCompletion)
+		after.Completion = 0
+	}
 	at := time.Now().Unix()
 
 	record := Record{GoalID: goalID, Day: day, At: at, Backfill: day < today, Streak: streak}
@@ -251,9 +415,22 @@ func (s *Service) Checkin(goalID int64, day string) (Record, error) {
 	if err != nil {
 		return Record{}, fmt.Errorf("读取打卡记录 ID 失败: %w", err)
 	}
+	if len(stages) > 1 {
+		if streak >= 3 && before.Streak3 == 0 {
+			after.Streak3 = record.ID
+		}
+		if (streak >= 7 || goalDayIndex(g, day) >= (g.DurationDays+1)/2) && before.Milestone == 0 {
+			after.Milestone = record.ID
+		}
+		if allDaysCovered(g, days) && before.Completion == 0 {
+			after.Completion = record.ID
+		}
+	}
 
 	if s.sink != nil {
-		credit, err := s.sink.Credit(record.ID, goalID, streak, day, at)
+		credit, err := s.sink.Credit(AwardContext{
+			RecordID: record.ID, GoalID: goalID, Streak: streak, Day: day, At: at, Stages: stages,
+		})
 		if err != nil {
 			_, _ = s.db.Exec("DELETE FROM checkin_records WHERE id = ?", record.ID)
 			return Record{}, err
@@ -264,6 +441,13 @@ func (s *Service) Checkin(goalID int64, day string) (Record, error) {
 			UPDATE checkin_records SET stone = ?, cultivation = ?, stone_ledger_id = ?, cultivation_ledger_id = ?
 			WHERE id = ?`, record.Stone, record.Cultivation, record.StoneLedgerID, record.CultivationLedgerID, record.ID); err != nil {
 			return Record{}, fmt.Errorf("回写打卡奖励失败: %w", err)
+		}
+		if len(stages) > 1 {
+			if err := s.saveProgress(goalID, after); err != nil {
+				_ = s.sink.Reverse(record, time.Now().Unix())
+				_, _ = s.db.Exec("DELETE FROM checkin_records WHERE id = ?", record.ID)
+				return Record{}, err
+			}
 		}
 	}
 	return record, nil
@@ -282,6 +466,9 @@ func (s *Service) Undo(recordID int64) error {
 		if err := s.sink.Reverse(r, time.Now().Unix()); err != nil {
 			return err
 		}
+	}
+	if err := s.resetProgressForRecord(r.GoalID, recordID); err != nil {
+		return err
 	}
 	if _, err := s.db.Exec("DELETE FROM checkin_records WHERE id = ?", recordID); err != nil {
 		return fmt.Errorf("删除打卡记录失败: %w", err)
@@ -330,6 +517,9 @@ func (s *Service) Heatmap() (Heatmap, error) {
 func (s *Service) ClearHistoryTx(tx *sql.Tx) error {
 	if _, err := tx.Exec("DELETE FROM checkin_records"); err != nil {
 		return fmt.Errorf("清空打卡历史失败: %w", err)
+	}
+	if _, err := tx.Exec("DELETE FROM checkin_goal_progress"); err != nil {
+		return fmt.Errorf("清空打卡阶段状态失败: %w", err)
 	}
 	today := startOfDay(time.Now(), time.Local)
 	rows, err := tx.Query("SELECT id, duration_days FROM checkin_goals")
