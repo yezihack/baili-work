@@ -3091,166 +3091,6 @@ export namespace todo {
 	        this.count = source["count"];
 	    }
 	}
-	export class CheckinAwardPreview {
-	    streak: number;
-	    stone: number;
-	    cultivation: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CheckinAwardPreview(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.streak = source["streak"];
-	        this.stone = source["stone"];
-	        this.cultivation = source["cultivation"];
-	    }
-	}
-	export class CheckinRecord {
-	    id: number;
-	    taskId: number;
-	    day: string;
-	    at: number;
-	    backfill: boolean;
-	    streak: number;
-	    stone: number;
-	    cultivation: number;
-	    stoneLedgerId: number;
-	    cultivationLedgerId: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CheckinRecord(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.taskId = source["taskId"];
-	        this.day = source["day"];
-	        this.at = source["at"];
-	        this.backfill = source["backfill"];
-	        this.streak = source["streak"];
-	        this.stone = source["stone"];
-	        this.cultivation = source["cultivation"];
-	        this.stoneLedgerId = source["stoneLedgerId"];
-	        this.cultivationLedgerId = source["cultivationLedgerId"];
-	    }
-	}
-	export class CheckinPlan {
-	    taskId: number;
-	    periodDays: number;
-	    startDay: string;
-	    endDay: string;
-	    createdAt: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CheckinPlan(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.taskId = source["taskId"];
-	        this.periodDays = source["periodDays"];
-	        this.startDay = source["startDay"];
-	        this.endDay = source["endDay"];
-	        this.createdAt = source["createdAt"];
-	    }
-	}
-	export class CheckinDetail {
-	    plan?: CheckinPlan;
-	    records: CheckinRecord[];
-	    currentStreak: number;
-	    bestStreak: number;
-	    checkedToday: boolean;
-	    nextAward: CheckinAwardPreview;
-	    remainingDays: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CheckinDetail(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.plan = this.convertValues(source["plan"], CheckinPlan);
-	        this.records = this.convertValues(source["records"], CheckinRecord);
-	        this.currentStreak = source["currentStreak"];
-	        this.bestStreak = source["bestStreak"];
-	        this.checkedToday = source["checkedToday"];
-	        this.nextAward = this.convertValues(source["nextAward"], CheckinAwardPreview);
-	        this.remainingDays = source["remainingDays"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class HeatCell {
-	    date: string;
-	    count: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new HeatCell(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.date = source["date"];
-	        this.count = source["count"];
-	    }
-	}
-	export class CheckinHeatmap {
-	    heatmap: HeatCell[];
-	    heatStart: string;
-	    heatEnd: string;
-	    total: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new CheckinHeatmap(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.heatmap = this.convertValues(source["heatmap"], HeatCell);
-	        this.heatStart = source["heatStart"];
-	        this.heatEnd = source["heatEnd"];
-	        this.total = source["total"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
 	export class DailyCount {
 	    date: string;
 	    count: number;
@@ -3281,7 +3121,20 @@ export namespace todo {
 	        this.count = source["count"];
 	    }
 	}
+	export class HeatCell {
+	    date: string;
+	    count: number;
 	
+	    static createFrom(source: any = {}) {
+	        return new HeatCell(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	    }
+	}
 	export class PriorityBucket {
 	    priority: number;
 	    total: number;

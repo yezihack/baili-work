@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -49,10 +48,6 @@ type Service struct {
 
 	// awardSink 可选的游戏化记账器；nil 时所有挂接点无副作用。
 	awardSink AwardSink
-	// checkinSink 打卡记账器；nil 时打卡只记历史不发奖。
-	checkinSink CheckinAwardSink
-	// checkinMu 串行化「算连续 → 记账 → 落记录」与撤销，避免并发重复发奖。
-	checkinMu sync.Mutex
 }
 
 // New 打开（必要时创建）位于 path 的 SQLite 库并初始化表结构。
@@ -85,9 +80,6 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 	}
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return nil, fmt.Errorf("初始化 TODO 表失败: %w", err)
-	}
-	if err := initCheckinSchema(db); err != nil {
-		return nil, err
 	}
 	// 兼容旧库：逐列尝试追加，列已存在时忽略 SQLite 的 duplicate column 错误。
 	// 存量数据 due_at 保持 0（无截止日期）、priority 保持 1（次要）、
@@ -732,28 +724,16 @@ func (s *Service) tasksBecomingDone(tx *sql.Tx, id int64) ([]Task, error) {
 
 // Delete 删除某任务及其全部子孙（级联）。
 func (s *Service) Delete(id int64) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("开启删除任务事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	// 打卡计划与历史随任务子树一起清理，避免留下永远看不到的孤儿记录。
-	if err := deleteCheckinsForTasksTx(tx, id); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`
+	_, err := s.db.Exec(`
 		WITH RECURSIVE sub(id) AS (
 			VALUES(?)
 			UNION ALL
 			SELECT t.id FROM todos t JOIN sub ON t.parent_id = sub.id
 		)
 		DELETE FROM todos WHERE id IN (SELECT id FROM sub)
-	`, id); err != nil {
+	`, id)
+	if err != nil {
 		return fmt.Errorf("删除任务失败: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交删除任务失败: %w", err)
 	}
 	return nil
 }
@@ -783,7 +763,10 @@ func (s *Service) Stats() (Stats, error) {
 
 	// 热力图范围：本周一往前 52 周 → 本周日（一年 53 列，与 GitHub 贡献图同构）。
 	// ECharts calendar 按整周渲染，补齐首尾整周可以避免最后一行只画几个格子。
-	heatStart, heatEnd := heatWindow(now)
+	weekdayOffset := (int(today0.Weekday()) + 6) % 7 // 周一 = 0
+	monday := today0.AddDate(0, 0, -weekdayOffset)
+	heatStart := monday.AddDate(0, 0, -7*52)
+	heatEnd := monday.AddDate(0, 0, 6)
 
 	rows, err := s.db.Query(
 		"SELECT created_at, done_at, status, priority, due_at, started_at FROM todos",

@@ -18,8 +18,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, List, Refresh, Search, Tickets, TrendCharts } from '@element-plus/icons-vue'
-import TodoCheckinHeatmap from '@/components/todo/TodoCheckinHeatmap.vue'
+import { ArrowRight, List, Refresh, Search, Tickets } from '@element-plus/icons-vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
 import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
@@ -75,8 +74,6 @@ const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
-/** 打卡贡献热力图默认展开；点任务页右上角图标可收起，给长列表腾地方 */
-const showCheckinHeatmap = ref(true)
 const showFrozen = ref(false)
 const showDropped = ref(false)
 const showFailed = ref(false)
@@ -822,15 +819,6 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="todo-header-btn"
-          :class="showCheckinHeatmap ? 'is-on' : ''"
-          :title="showCheckinHeatmap ? '收起打卡贡献热力图' : '展开打卡贡献热力图'"
-          @click="showCheckinHeatmap = !showCheckinHeatmap"
-        >
-          <el-icon :size="13"><TrendCharts /></el-icon>
-        </button>
-        <button
-          type="button"
-          class="todo-header-btn"
           :class="loading ? 'is-busy' : ''"
           title="刷新"
           @click="refresh"
@@ -873,9 +861,6 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-
-        <!-- 打卡贡献热力图：与任务完成热力图同形，可收起给长列表腾地方 -->
-        <TodoCheckinHeatmap v-if="showCheckinHeatmap" />
 
         <!-- 任务面板 -->
         <div class="wb-panel flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -1397,11 +1382,6 @@ onBeforeUnmount(() => {
 .todo-header-btn:hover {
   border-color: var(--c-border-strong);
   background: var(--c-fill-faint);
-  color: var(--c-strong);
-}
-.todo-header-btn.is-on {
-  border-color: rgb(var(--ac-brand-400) / 0.45);
-  background: rgb(var(--ac-brand-400) / 0.14);
   color: var(--c-strong);
 }
 .todo-header-btn.is-busy :deep(.el-icon) {

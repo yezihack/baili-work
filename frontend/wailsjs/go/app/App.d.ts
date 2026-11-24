@@ -213,14 +213,6 @@ export function TodoAdd(arg1:string,arg2:number,arg3:number):Promise<todo.Task>;
 
 export function TodoAddWithPriority(arg1:string,arg2:number,arg3:number,arg4:number):Promise<todo.Task>;
 
-export function TodoCheckin(arg1:number,arg2:string):Promise<todo.CheckinRecord>;
-
-export function TodoCheckinDetail(arg1:number):Promise<todo.CheckinDetail>;
-
-export function TodoCheckinHeatmap():Promise<todo.CheckinHeatmap>;
-
-export function TodoClearCheckinPlan(arg1:number):Promise<void>;
-
 export function TodoDelete(arg1:number):Promise<void>;
 
 export function TodoExtendFocus(arg1:number,arg2:number):Promise<void>;
@@ -234,8 +226,6 @@ export function TodoReorder(arg1:Array<todo.ReorderItem>):Promise<void>;
 export function TodoRestore(arg1:number):Promise<void>;
 
 export function TodoSearch(arg1:string,arg2:boolean):Promise<Array<todo.Task>>;
-
-export function TodoSetCheckinPlan(arg1:number,arg2:number):Promise<void>;
 
 export function TodoSetDueAt(arg1:number,arg2:number):Promise<void>;
 
@@ -254,7 +244,5 @@ export function TodoStats():Promise<todo.Stats>;
 export function TodoStopFocus(arg1:number):Promise<void>;
 
 export function TodoToggleDone(arg1:number):Promise<void>;
-
-export function TodoUndoCheckin(arg1:number):Promise<void>;
 
 export function UpdateTrendData():Promise<trendshift.UpdateResult>;

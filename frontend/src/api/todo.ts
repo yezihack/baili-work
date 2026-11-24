@@ -7,10 +7,6 @@
 import {
   TodoAdd,
   TodoAddWithPriority as GoTodoAddWithPriority,
-  TodoCheckin as GoTodoCheckin,
-  TodoCheckinDetail as GoTodoCheckinDetail,
-  TodoCheckinHeatmap as GoTodoCheckinHeatmap,
-  TodoClearCheckinPlan as GoTodoClearCheckinPlan,
   TodoDelete,
   TodoExtendFocus as GoTodoExtendFocus,
   TodoFailFocus as GoTodoFailFocus,
@@ -18,7 +14,6 @@ import {
   TodoReorder,
   TodoRestore as GoTodoRestore,
   TodoSearch,
-  TodoSetCheckinPlan as GoTodoSetCheckinPlan,
   TodoSetDueAt,
   TodoSetNote as GoTodoSetNote,
   TodoSetPriority as GoTodoSetPriority,
@@ -28,16 +23,12 @@ import {
   TodoStats as GoTodoStats,
   TodoStopFocus as GoTodoStopFocus,
   TodoToggleDone,
-  TodoUndoCheckin as GoTodoUndoCheckin,
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import { previewTodoService } from '@/api/preview-todo'
 import { normalizeTodoStats } from '@/utils/todo-stats'
 import type {
-  TodoCheckinDetail,
-  TodoCheckinHeatmap,
-  TodoCheckinRecord,
   TodoPriority,
   TodoReorderItem,
   TodoReminder,
@@ -208,61 +199,6 @@ export async function reorderTasks(items: TodoReorderItem[]): Promise<void> {
   }
   previewTodoService.reorder(items)
   emitLocalIfPreview()
-}
-
-// ---------------------------------------------------------------------------
-// 任务打卡：周期设置 / 打卡 / 补签 / 撤销 / 热力图
-// ---------------------------------------------------------------------------
-
-export async function setCheckinPlan(taskId: number, periodDays: number): Promise<void> {
-  if (isWailsRuntime()) {
-    await GoTodoSetCheckinPlan(taskId, periodDays)
-    return
-  }
-  previewTodoService.setCheckinPlan(taskId, periodDays)
-  emitLocalIfPreview()
-}
-
-export async function clearCheckinPlan(taskId: number): Promise<void> {
-  if (isWailsRuntime()) {
-    await GoTodoClearCheckinPlan(taskId)
-    return
-  }
-  previewTodoService.clearCheckinPlan(taskId)
-  emitLocalIfPreview()
-}
-
-/** day 为空表示今天；填过去的 YYYY-MM-DD 即补签 */
-export async function checkinTask(taskId: number, day = ''): Promise<TodoCheckinRecord> {
-  if (isWailsRuntime()) {
-    return (await GoTodoCheckin(taskId, day)) as unknown as TodoCheckinRecord
-  }
-  const record = previewTodoService.checkin(taskId, day)
-  emitLocalIfPreview()
-  return record
-}
-
-export async function undoCheckin(recordId: number): Promise<void> {
-  if (isWailsRuntime()) {
-    await GoTodoUndoCheckin(recordId)
-    return
-  }
-  previewTodoService.undoCheckin(recordId)
-  emitLocalIfPreview()
-}
-
-export async function loadCheckinDetail(taskId: number): Promise<TodoCheckinDetail> {
-  if (isWailsRuntime()) {
-    return (await GoTodoCheckinDetail(taskId)) as unknown as TodoCheckinDetail
-  }
-  return previewTodoService.checkinDetail(taskId)
-}
-
-export async function loadCheckinHeatmap(): Promise<TodoCheckinHeatmap> {
-  if (isWailsRuntime()) {
-    return (await GoTodoCheckinHeatmap()) as unknown as TodoCheckinHeatmap
-  }
-  return previewTodoService.checkinHeatmap()
 }
 
 // ---------------------------------------------------------------------------

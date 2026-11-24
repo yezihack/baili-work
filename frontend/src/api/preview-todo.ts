@@ -16,12 +16,7 @@ import type {
   TodoHeatCell,
   TodoPriorityBucket,
   TodoReorderItem,
-  TodoCheckinPlan,
-  TodoCheckinRecord,
-  TodoCheckinDetail,
-  TodoCheckinHeatmap,
 } from '@/types/todo'
-import { checkinAwardFor } from '@/utils/game-rules'
 
 const DAY = 86400
 const nowSec = (): number => Math.floor(Date.now() / 1000)
@@ -124,85 +119,6 @@ function mdLabel(ts: number): string {
 function ymdLabel(ts: number): string {
   const d = new Date(ts * 1000)
   return `${d.getFullYear()}-${mdLabel(ts)}`
-}
-
-// ---------------------------------------------------------------------------
-// 打卡预览状态：与 Go 侧 todo_checkin_plans / todo_checkins 同口径，
-// 只是不接修行账本（预览里没有真实流水）；金额用同一份 game-rules 计算。
-// ---------------------------------------------------------------------------
-const DAY_SEC = 86400
-const checkinPlans = new Map<number, TodoCheckinPlan>()
-let checkinRecords: TodoCheckinRecord[] = []
-let checkinSeq = 1
-
-/** 造一批年度贡献样例，让浏览器预览里能看到与截图同形的热力图 */
-function seedCheckinRecords(): void {
-  const today0 = dayStartOf(nowSec())
-  for (let i = 0; i < 365; i += 1) {
-    const dayTs = addDays(today0, -i)
-    const day = ymdLabel(dayTs)
-    const candidates: Array<{ id: number; hit: boolean }> = [
-      { id: 4, hit: (i * 17) % 13 < 7 },
-      { id: 3, hit: (i * 29) % 17 < 5 },
-      { id: 2, hit: i < 12 && i % 3 !== 2 },
-    ]
-    for (const c of candidates) {
-      if (!c.hit) continue
-      checkinRecords.push({
-        id: checkinSeq++,
-        taskId: c.id,
-        day,
-        at: dayTs + 9 * 3600,
-        backfill: false,
-        streak: 1,
-        stone: 0,
-        cultivation: 0,
-        stoneLedgerId: 0,
-        cultivationLedgerId: 0,
-      })
-    }
-  }
-}
-seedCheckinRecords()
-
-function checkinDayValue(day: string): number {
-  return new Date(`${day}T00:00:00`).getTime() / 1000
-}
-
-function shiftYmd(day: string, offset: number): string {
-  const d = new Date(`${day}T00:00:00`)
-  d.setDate(d.getDate() + offset)
-  return ymdLabel(d.getTime() / 1000)
-}
-
-function checkinStreakOf(days: Set<string>, fromDay: string): number {
-  let cursor = checkinDayValue(fromDay)
-  let streak = 0
-  while (days.has(ymdLabel(cursor))) {
-    streak += 1
-    cursor = addDays(cursor, -1)
-  }
-  return streak
-}
-
-function checkinStreaks(days: Set<string>, today: string): { current: number; best: number } {
-  if (!days.size) return { current: 0, best: 0 }
-  const sorted = [...days].sort()
-  let run = 0
-  let best = 0
-  let prev = ''
-  for (const day of sorted) {
-    run = prev && shiftYmd(prev, 1) === day ? run + 1 : 1
-    best = Math.max(best, run)
-    prev = day
-  }
-  const cursor = days.has(today) ? today : ymdLabel(addDays(checkinDayValue(today), -1))
-  return { current: checkinStreakOf(days, cursor), best }
-}
-
-function planEndDay(plan: TodoCheckinPlan): string {
-  if (!plan.periodDays) return ''
-  return ymdLabel(addDays(checkinDayValue(plan.startDay), plan.periodDays - 1))
 }
 
 /**
@@ -549,8 +465,6 @@ export const previewTodoService = {
     const remove = new Set<number>([id])
     collectDescendants(tasks, id, remove)
     tasks = tasks.filter((t) => !remove.has(t.id))
-    checkinRecords = checkinRecords.filter((r) => !remove.has(r.taskId))
-    for (const taskId of remove) checkinPlans.delete(taskId)
   },
   setNote(id: number, note: string): void {
     const t = tasks.find((x) => x.id === id)
@@ -587,103 +501,5 @@ export const previewTodoService = {
   },
   stats(): TodoStats {
     return computeStats(tasks)
-  },
-  setCheckinPlan(taskId: number, periodDays: number): void {
-    if (!tasks.some((t) => t.id === taskId)) throw new Error(`任务 ${taskId} 不存在`)
-    const startDay = ymdLabel(nowSec())
-    checkinPlans.set(taskId, {
-      taskId,
-      periodDays: Math.max(0, Math.floor(periodDays)),
-      startDay,
-      endDay: periodDays > 0 ? planEndDay({ taskId, periodDays, startDay, endDay: '', createdAt: 0 }) : '',
-      createdAt: nowSec(),
-    })
-  },
-  clearCheckinPlan(taskId: number): void {
-    checkinPlans.delete(taskId)
-  },
-  checkin(taskId: number, dayInput: string): TodoCheckinRecord {
-    const plan = checkinPlans.get(taskId)
-    if (!plan) throw new Error('请先为该任务开启打卡周期')
-    const today = ymdLabel(nowSec())
-    const day = dayInput ? ymdLabel(checkinDayValue(dayInput)) : today
-    if (day > today) throw new Error('不能提前打卡未来的日期')
-    if (day < plan.startDay || (plan.endDay && day > plan.endDay)) {
-      throw new Error('打卡日期不在当前周期范围内')
-    }
-    if (checkinRecords.some((r) => r.taskId === taskId && r.day === day)) {
-      throw new Error('该自然日已经打卡')
-    }
-    const task = tasks.find((t) => t.id === taskId)
-    if (!task) throw new Error(`任务 ${taskId} 不存在`)
-    const days = new Set(checkinRecords.filter((r) => r.taskId === taskId).map((r) => r.day))
-    const streak = checkinStreakOf(days, shiftYmd(day, -1)) + 1
-    const award = checkinAwardFor(task.priority, streak)
-    const record: TodoCheckinRecord = {
-      id: checkinSeq++,
-      taskId,
-      day,
-      at: nowSec(),
-      backfill: day < today,
-      streak,
-      stone: award.stone,
-      cultivation: award.cultivation,
-      stoneLedgerId: 0,
-      cultivationLedgerId: 0,
-    }
-    checkinRecords.push(record)
-    return { ...record }
-  },
-  undoCheckin(recordId: number): void {
-    checkinRecords = checkinRecords.filter((r) => r.id !== recordId)
-  },
-  checkinDetail(taskId: number): TodoCheckinDetail {
-    const plan = checkinPlans.get(taskId) ? { ...checkinPlans.get(taskId)! } : null
-    const records = checkinRecords
-      .filter((r) => r.taskId === taskId)
-      .slice()
-      .sort((a, b) => (a.day === b.day ? b.id - a.id : a.day < b.day ? 1 : -1))
-      .slice(0, 60)
-      .map((r) => ({ ...r }))
-    const today = ymdLabel(nowSec())
-    const days = new Set(checkinRecords.filter((r) => r.taskId === taskId).map((r) => r.day))
-    const streaks = checkinStreaks(days, today)
-    const priority = tasks.find((t) => t.id === taskId)?.priority ?? 1
-    let remainingDays = -1
-    if (plan?.periodDays) {
-      remainingDays = Math.max(
-        0,
-        Math.round((checkinDayValue(plan.endDay) - checkinDayValue(today)) / DAY_SEC) + 1,
-      )
-    }
-    return {
-      plan,
-      records,
-      currentStreak: streaks.current,
-      bestStreak: streaks.best,
-      checkedToday: days.has(today),
-      nextAward: { streak: streaks.current + 1, ...checkinAwardFor(priority, streaks.current + 1) },
-      remainingDays,
-    }
-  },
-  checkinHeatmap(): TodoCheckinHeatmap {
-    const today0 = dayStartOf(nowSec())
-    const weekdayOffset = (new Date(today0 * 1000).getDay() + 6) % 7
-    const monday = addDays(today0, -weekdayOffset)
-    const start = addDays(monday, -7 * 52)
-    const end = addDays(monday, 6)
-    const counts = new Map<string, number>()
-    let total = 0
-    for (const r of checkinRecords) {
-      if (r.day < ymdLabel(start) || r.day > ymdLabel(end)) continue
-      counts.set(r.day, (counts.get(r.day) ?? 0) + 1)
-      total += 1
-    }
-    const heatmap: TodoHeatCell[] = []
-    for (let ts = start; ts <= end; ts = addDays(ts, 1)) {
-      const day = ymdLabel(ts)
-      heatmap.push({ date: day, count: counts.get(day) ?? 0 })
-    }
-    return { heatmap, heatStart: ymdLabel(start), heatEnd: ymdLabel(end), total }
   },
 }

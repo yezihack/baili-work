@@ -13,8 +13,6 @@ const (
 
 	ReasonTaskDone         = "task_done"
 	ReasonTaskDoneReversal = "task_done_reversal"
-	ReasonCheckin          = "checkin"
-	ReasonCheckinReversal  = "checkin_reversal"
 	ReasonFocus            = "focus"
 	ReasonStarter          = "starter"
 	ReasonRedeem           = "redeem"
@@ -72,30 +70,6 @@ var DoneAwards = []DoneAward{
 	{Stone: 10, Cultivation: 5},
 	{Stone: 25, Cultivation: 15},
 	{Stone: 60, Cultivation: 40},
-}
-
-// 打卡连续递增：以完成奖励为基数，每多连续一天 +20%，最多叠加 5 档（第 6 天起 2 倍）。
-const (
-	CheckinStreakStepPermill int64 = 200
-	CheckinMaxStreakSteps    int   = 5
-)
-
-// CheckinAward 按优先级与连续天数计算一次打卡的灵石/修为。
-// 补签填平缺口后按补签当天算出的连续数发奖，不回溯调整已经发过的旧流水。
-func CheckinAward(priority, streak int) (stone, cultivation int64) {
-	award := DoneAwards[1]
-	if priority >= 1 && priority < len(DoneAwards) {
-		award = DoneAwards[priority]
-	}
-	steps := streak - 1
-	if steps < 0 {
-		steps = 0
-	}
-	if steps > CheckinMaxStreakSteps {
-		steps = CheckinMaxStreakSteps
-	}
-	permill := int64(1000 + steps*int(CheckinStreakStepPermill))
-	return award.Stone * permill / 1000, award.Cultivation * permill / 1000
 }
 
 // pairEntry 一次发放中的单币种分量。

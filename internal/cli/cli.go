@@ -316,9 +316,6 @@ func run(_ context.Context, f *flags) error {
 	// 任一服务不可用时两边都保持各自独立，不让修行功能拖垮 TODO。
 	if todoSvc != nil && gameSvc != nil {
 		todoSvc.SetAwardSink(app.NewGameAwardSink(gameSvc, logger))
-		todoSvc.SetCheckinAwardSink(app.NewGameCheckinSink(gameSvc, logger))
-		// Reset 在同一事务里清流水与打卡历史；打卡周期配置保留，起点挪到当天。
-		gameSvc.SetCheckinReset(todoSvc.ClearCheckinsTx)
 		gameSvc.SetStreakSource(func() (current int, best int) {
 			stats, err := todoSvc.Stats()
 			if err != nil {

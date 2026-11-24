@@ -35,7 +35,6 @@ import {
   VideoPause,
   VideoPlay,
 } from '@element-plus/icons-vue'
-import TodoCheckinCard from '@/components/todo/TodoCheckinCard.vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import type {
@@ -970,14 +969,6 @@ function onDragEnd(): void {
         </button>
       </div>
     </div>
-
-    <!-- 打卡：独立于任务完成状态，看板紧凑态随卡片展开才显示 -->
-    <TodoCheckinCard
-      v-if="!compact || expanded"
-      :task-id="node.id"
-      :priority="node.priority"
-      :depth="depth"
-    />
 
     <!-- 子孙（递归）：紧凑态随卡片展开才显示，子节点保持一致形态 -->
     <TransitionGroup

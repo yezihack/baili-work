@@ -70,14 +70,6 @@ type Service struct {
 
 	// streakSource 由 App 注入 todo.Stats 的连续完成值，避免 game 依赖 todo 包。
 	streakSource func() (current int, best int)
-	// checkinReset 由 App 注入 todo.Service.ClearCheckinsTx，让 Reset 在同一事务里
-	// 清空打卡历史。nil 时跳过（独立使用 game 包的场景）。
-	checkinReset func(*sql.Tx) error
-}
-
-// SetCheckinReset 注入 Reset 时清空打卡历史的回调。
-func (s *Service) SetCheckinReset(fn func(*sql.Tx) error) {
-	s.checkinReset = fn
 }
 
 // NewWithDB 复用共享连接并幂等建表。db 为空时拒绝。
@@ -426,11 +418,6 @@ func (s *Service) Reset() error {
 			return fmt.Errorf("清空修行进度失败: %w", err)
 		}
 	}
-	if s.checkinReset != nil {
-		if err := s.checkinReset(tx); err != nil {
-			return fmt.Errorf("清空打卡历史失败: %w", err)
-		}
-	}
 	now := nowUnix()
 	if _, err := tx.Exec("INSERT INTO game_reset_history(at) VALUES(?)", now); err != nil {
 		return fmt.Errorf("记录重置时刻失败: %w", err)
@@ -639,101 +626,6 @@ func (s *Service) CreditForFocus(taskID int64, startedAt int64, accruedSec int64
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("提交专注奖励失败: %w", err)
-	}
-	return nil
-}
-
-// CheckinCredit 一次打卡发奖的结果；流水行 ID 供撤销时冲正定位。
-type CheckinCredit struct {
-	Stone               int64
-	Cultivation         int64
-	StoneLedgerID       int64
-	CultivationLedgerID int64
-}
-
-// insertCheckinAwardSQL 打卡奖励写流水：reason=checkin，meta 记自然日与连续天数。
-const insertCheckinAwardSQL = `
-	INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
-	VALUES(?, '` + KindEarn + `', ?, ?, '` + ReasonCheckin + `', '` + RefTypeTodo + `', ?, ?, 0, ?)`
-
-// CreditCheckin 为一次打卡发放灵石与修为。按 (打卡记录 ID, 币种) 幂等，
-// 同一条记录重复调用只会返回原流水的行 ID；撤销后重新打卡是新记录、新流水。
-func (s *Service) CreditCheckin(recordID, taskID int64, priority, streak int, day string, at int64) (CheckinCredit, error) {
-	stone, cultivation := CheckinAward(priority, streak)
-	out := CheckinCredit{Stone: stone, Cultivation: cultivation}
-	meta := fmt.Sprintf("record=%d;day=%s;streak=%d", recordID, day, streak)
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return CheckinCredit{}, fmt.Errorf("开启打卡奖励事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, e := range awardPair(stone, cultivation) {
-		key := fmt.Sprintf("checkin:%d:%s", recordID, e.suffix)
-		res, err := tx.Exec(insertCheckinAwardSQL, at, e.currency, e.amount, taskID, key, meta)
-		if err != nil {
-			return CheckinCredit{}, fmt.Errorf("写入打卡奖励失败: %w", err)
-		}
-		_ = res
-		// INSERT OR IGNORE 命中旧键时 LastInsertId 会沿用同一连接上一次插入的 ID，
-		// 不可靠；无论是否新插入都按幂等键反查真实行 ID。
-		var id int64
-		if err := tx.QueryRow("SELECT id FROM game_ledger WHERE idem_key = ?", key).Scan(&id); err != nil {
-			return CheckinCredit{}, fmt.Errorf("读取打卡奖励流水失败: %w", err)
-		}
-		if e.currency == CurrencyStone {
-			out.StoneLedgerID = id
-		} else {
-			out.CultivationLedgerID = id
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return CheckinCredit{}, fmt.Errorf("提交打卡奖励失败: %w", err)
-	}
-	return out, nil
-}
-
-// ReverseCheckin 撤销打卡时按原流水行 ID 追加负向冲正流水。原记录不修改不删除；
-// 幂等键绑定被冲正的行 ID，重复调用只会有一条负向流水。
-func (s *Service) ReverseCheckin(taskID int64, day string, stone, cultivation, stoneLedgerID, cultivationLedgerID int64, at int64) error {
-	type reversal struct {
-		ledgerID int64
-		amount   int64
-		currency string
-	}
-	items := make([]reversal, 0, 2)
-	if stoneLedgerID > 0 {
-		items = append(items, reversal{stoneLedgerID, -stone, CurrencyStone})
-	}
-	if cultivationLedgerID > 0 {
-		items = append(items, reversal{cultivationLedgerID, -cultivation, CurrencyCultivation})
-	}
-	if len(items) == 0 {
-		return nil
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return fmt.Errorf("开启打卡冲正事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	stmt, err := tx.Prepare(`
-		INSERT OR IGNORE INTO game_ledger(at, kind, currency, amount, reason, ref_type, ref_id, idem_key, priority, meta)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
-	if err != nil {
-		return fmt.Errorf("准备打卡冲正失败: %w", err)
-	}
-	defer stmt.Close()
-	for _, item := range items {
-		key := fmt.Sprintf("checkin_reversal:%d:%s", item.ledgerID, item.currency)
-		meta := fmt.Sprintf("reversal_of=%d;day=%s", item.ledgerID, day)
-		if _, err := stmt.Exec(at, KindEarn, item.currency, item.amount, ReasonCheckinReversal,
-			RefTypeTodo, taskID, key, meta); err != nil {
-			return fmt.Errorf("写入打卡冲正失败: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("提交打卡冲正失败: %w", err)
 	}
 	return nil
 }
