@@ -126,8 +126,10 @@ function onDragEnd(): void {
 <style scoped>
 .queue-panel {
   display: flex;
-  min-height: 240px;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
+  padding: 0 20px 20px;
 }
 .queue-toolbar {
   display: flex;
@@ -193,7 +195,13 @@ function onDragEnd(): void {
   text-align: center;
 }
 .queue-list {
+  flex: 1;
+  min-height: 0;
   margin-top: 14px;
+  /* 覆盖全局 .music-track-list 的 overflow:hidden，让长列表在抽屉内滚动 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .queue-row {
   gap: 8px;
@@ -265,5 +273,18 @@ function onDragEnd(): void {
   .queue-row {
     transition: none;
   }
+}
+</style>
+
+<style>
+/* el-drawer 通过 append-to-body 挂载后不带 scoped 属性，这里用专属类名做全局覆盖。
+   Element Plus 的 .el-drawer__body 是 flex:1 但没有 min-height:0，在 flex-column
+   容器里会被 700+ 行队列撑开而不是内部滚动；把溢出交给 .queue-list 处理。 */
+.music-queue-drawer .el-drawer__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 </style>

@@ -350,7 +350,7 @@ onBeforeUnmount(() => {
         </button>
       </el-tooltip>
 
-      <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
+      <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body class="music-queue-drawer">
         <MusicQueuePanel />
       </el-drawer>
 

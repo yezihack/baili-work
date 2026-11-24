@@ -153,7 +153,7 @@ function openSearch(): void {
     </aside>
 
     <!-- 播放页的队列入口，与状态栏抽屉共用同一份本地队列状态 -->
-    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body>
+    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body class="music-queue-drawer">
       <MusicQueuePanel />
     </el-drawer>
   </div>
