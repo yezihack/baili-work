@@ -23,6 +23,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/app"
+	"workbench/internal/checkin"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
 	"workbench/internal/game"
@@ -256,6 +257,7 @@ func run(_ context.Context, f *flags) error {
 	var todoSvc *todo.Service
 	var favSvc *favorites.Service
 	var gameSvc *game.Service
+	var checkinSvc *checkin.Service
 	var ledgerSvc *investledger.Service
 	var likedSvc *liked.Service
 	if st != nil {
@@ -286,6 +288,14 @@ func run(_ context.Context, f *flags) error {
 		if gameErr != nil {
 			logger.Warn().Err(gameErr).Msg("初始化修行表失败，修行功能将不可用")
 			gameSvc = nil
+		}
+
+		// 独立打卡服务：只用自己的两张表，不依赖 TODO 任务。
+		var checkinErr error
+		checkinSvc, checkinErr = checkin.NewWithDB(shared)
+		if checkinErr != nil {
+			logger.Warn().Err(checkinErr).Msg("初始化打卡表失败，打卡功能将不可用")
+			checkinSvc = nil
 		}
 
 		// 跨平台投资账本：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
@@ -326,6 +336,12 @@ func run(_ context.Context, f *flags) error {
 		})
 	}
 
+	// 打卡奖励挂到修行账上；Reset 在同一个事务里清空打卡历史。
+	if checkinSvc != nil && gameSvc != nil {
+		checkinSvc.SetAwardSink(app.NewGameCheckinSink(gameSvc, logger))
+		gameSvc.SetCheckinReset(checkinSvc.ClearHistoryTx)
+	}
+
 	// 曲库服务适配器：第三方库的类型只留在 netease 包内，App 只拿到 music.Catalog
 	// 接口。初始化失败不阻断工作台启动——音乐模块将给出明确提示，其余模块照常可用。
 	var musicCatalog music.Catalog
@@ -343,7 +359,7 @@ func run(_ context.Context, f *flags) error {
 		}()
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

@@ -18,6 +18,38 @@ export function AddFavoriteByRef(arg1) {
   return window['go']['app']['App']['AddFavoriteByRef'](arg1);
 }
 
+export function CheckinDo(arg1, arg2) {
+  return window['go']['app']['App']['CheckinDo'](arg1, arg2);
+}
+
+export function CheckinGoalAdd(arg1, arg2) {
+  return window['go']['app']['App']['CheckinGoalAdd'](arg1, arg2);
+}
+
+export function CheckinGoalArchive(arg1) {
+  return window['go']['app']['App']['CheckinGoalArchive'](arg1);
+}
+
+export function CheckinGoalList(arg1) {
+  return window['go']['app']['App']['CheckinGoalList'](arg1);
+}
+
+export function CheckinGoalRenew(arg1) {
+  return window['go']['app']['App']['CheckinGoalRenew'](arg1);
+}
+
+export function CheckinGoalUnarchive(arg1) {
+  return window['go']['app']['App']['CheckinGoalUnarchive'](arg1);
+}
+
+export function CheckinHeatmap() {
+  return window['go']['app']['App']['CheckinHeatmap']();
+}
+
+export function CheckinUndo(arg1) {
+  return window['go']['app']['App']['CheckinUndo'](arg1);
+}
+
 export function ClearAICooldowns() {
   return window['go']['app']['App']['ClearAICooldowns']();
 }

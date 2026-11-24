@@ -1561,6 +1561,177 @@ export namespace app {
 
 }
 
+export namespace checkin {
+	
+	export class AwardPreview {
+	    streak: number;
+	    stone: number;
+	    cultivation: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new AwardPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.streak = source["streak"];
+	        this.stone = source["stone"];
+	        this.cultivation = source["cultivation"];
+	    }
+	}
+	export class Goal {
+	    id: number;
+	    title: string;
+	    durationDays: number;
+	    startDay: string;
+	    endDay: string;
+	    createdAt: number;
+	    archivedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Goal(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.durationDays = source["durationDays"];
+	        this.startDay = source["startDay"];
+	        this.endDay = source["endDay"];
+	        this.createdAt = source["createdAt"];
+	        this.archivedAt = source["archivedAt"];
+	    }
+	}
+	export class Record {
+	    id: number;
+	    goalId: number;
+	    day: string;
+	    at: number;
+	    backfill: boolean;
+	    streak: number;
+	    stone: number;
+	    cultivation: number;
+	    stoneLedgerId: number;
+	    cultivationLedgerId: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Record(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.goalId = source["goalId"];
+	        this.day = source["day"];
+	        this.at = source["at"];
+	        this.backfill = source["backfill"];
+	        this.streak = source["streak"];
+	        this.stone = source["stone"];
+	        this.cultivation = source["cultivation"];
+	        this.stoneLedgerId = source["stoneLedgerId"];
+	        this.cultivationLedgerId = source["cultivationLedgerId"];
+	    }
+	}
+	export class GoalDetail {
+	    goal: Goal;
+	    records: Record[];
+	    currentStreak: number;
+	    bestStreak: number;
+	    checkedToday: boolean;
+	    nextAward: AwardPreview;
+	    remainingDays: number;
+	    elapsedDays: number;
+	    progress: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new GoalDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.goal = this.convertValues(source["goal"], Goal);
+	        this.records = this.convertValues(source["records"], Record);
+	        this.currentStreak = source["currentStreak"];
+	        this.bestStreak = source["bestStreak"];
+	        this.checkedToday = source["checkedToday"];
+	        this.nextAward = this.convertValues(source["nextAward"], AwardPreview);
+	        this.remainingDays = source["remainingDays"];
+	        this.elapsedDays = source["elapsedDays"];
+	        this.progress = source["progress"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class HeatCell {
+	    date: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HeatCell(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.count = source["count"];
+	    }
+	}
+	export class Heatmap {
+	    heatmap: HeatCell[];
+	    heatStart: string;
+	    heatEnd: string;
+	    total: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Heatmap(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.heatmap = this.convertValues(source["heatmap"], HeatCell);
+	        this.heatStart = source["heatStart"];
+	        this.heatEnd = source["heatEnd"];
+	        this.total = source["total"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace favorites {
 	
 	export class Favorite {

@@ -55,3 +55,24 @@ export function doneRewardText(priority) {
   const rule = awardRuleOf(priority)
   return `${rule.stone} 灵石 + ${rule.cultivation} 修为`
 }
+
+/** 独立打卡：基础 10 灵石 + 5 修为，每多连续一天 +20%，第 6 天起 2 倍 */
+export const CHECKIN_BASE_STONE = 10
+export const CHECKIN_BASE_CULTIVATION = 5
+export const CHECKIN_STEP_PERMILL = 200
+export const CHECKIN_MAX_STEPS = 5
+
+export function checkinAwardFor(streak) {
+  let steps = Math.max(0, Math.floor(streak || 0) - 1)
+  if (steps > CHECKIN_MAX_STEPS) steps = CHECKIN_MAX_STEPS
+  const permill = 1000 + steps * CHECKIN_STEP_PERMILL
+  return {
+    stone: Math.floor((CHECKIN_BASE_STONE * permill) / 1000),
+    cultivation: Math.floor((CHECKIN_BASE_CULTIVATION * permill) / 1000),
+  }
+}
+
+export function checkinRewardText(streak) {
+  const award = checkinAwardFor(streak)
+  return `${award.stone} 灵石 + ${award.cultivation} 修为`
+}

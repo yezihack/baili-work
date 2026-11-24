@@ -31,6 +31,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '自然语言录入与树形管理，列表 / 看板两种看法自由切换，支持拖拽、计时与级联完成。',
       },
       {
+        id: 'page.todo.checkin',
+        label: '打卡',
+        icon: 'Timer',
+        kind: 'page',
+        viewKey: 'todo-checkin',
+        description: '独立打卡：为习惯设定时限，按日打卡并查看年度贡献热力图。',
+      },
+      {
         id: 'page.todo.calendar',
         label: '日历',
         icon: 'Calendar',

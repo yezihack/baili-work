@@ -36,6 +36,14 @@ func DefaultTree() []*Node {
 					Description: "自然语言录入与树形管理，列表 / 看板两种看法自由切换，支持拖拽、计时与级联完成。",
 				},
 				{
+					ID:          "page.todo.checkin",
+					Label:       "打卡",
+					Icon:        "Timer",
+					Kind:        KindPage,
+					ViewKey:     "todo-checkin",
+					Description: "独立打卡：为习惯设定时限，按日打卡并查看年度贡献热力图。",
+				},
+				{
 					ID:          "page.todo.calendar",
 					Label:       "日历",
 					Icon:        "Calendar",

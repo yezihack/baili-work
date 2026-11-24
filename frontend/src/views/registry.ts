@@ -11,6 +11,7 @@
 import type { Component } from 'vue'
 
 import AboutView from './AboutView.vue'
+import CheckinView from './CheckinView.vue'
 import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
 import InvestLedgerView from './InvestLedgerView.vue'
@@ -55,6 +56,8 @@ const registry: Record<string, Component> = {
   todo: TodoView,
   // 兼容旧会话里已打开的「任务列表」tab：映射到同一合并视图，避免白屏
   'todo-board': TodoView,
+  // 独立打卡：与任务完全解耦，有自己的目标、时限与热力图
+  'todo-checkin': CheckinView,
   'todo-calendar': TodoCalendarView,
   'todo-stats': TodoStatsView,
   'todo-game': TodoGameView,

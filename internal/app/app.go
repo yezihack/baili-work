@@ -21,6 +21,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/ai"
+	"workbench/internal/checkin"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
 	"workbench/internal/game"
@@ -65,6 +66,8 @@ type App struct {
 	// game 修行服务（灵石/修为流水、奖励兑换），复用 store 的共享连接。
 	// 为 nil 时修行功能不可用；AwardSink 适配器负责把 TODO 事件记到账上。
 	game *game.Service
+	// checkin 独立打卡服务（不关联 TODO 任务），复用工作台库共享连接。
+	checkin *checkin.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
 	// ledger 跨平台投资账本服务（持仓 / 快照 / 报告），复用 store 的共享连接。
@@ -143,6 +146,7 @@ func New(
 	st *store.Store,
 	todoSvc *todo.Service,
 	gameSvc *game.Service,
+	checkinSvc *checkin.Service,
 	favSvc *favorites.Service,
 	ledgerSvc *investledger.Service,
 	catalog music.Catalog,
@@ -159,6 +163,7 @@ func New(
 		store:        st,
 		todo:         todoSvc,
 		game:         gameSvc,
+		checkin:      checkinSvc,
 		fav:          favSvc,
 		ledger:       ledgerSvc,
 		musicCatalog: catalog,
