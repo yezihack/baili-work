@@ -2,13 +2,13 @@
 /**
  * TODO · 修行页。
  *
- * 六块内容，围绕「规则 → 赚 → 花 → 兑现 → 可审计」一条链路：
+ * 六块内容，围绕「荣誉 → 规则 → 赚 → 花 → 兑现 → 可审计」一条链路：
  *   1) 境界卡：境界名 + 修为进度环 + 灵石余额 + 连续完成；
- *   2) 规则卡：不同优先级的灵石/修为发放量、准时加成、专注与境界阶梯；
- *   3) 奖励商店：预置与自定义奖励，余额不足禁用兑换；
- *   4) 兑换记录：待兑现 / 已兑现两态，一键兑现；
- *   5) 灵石流水：按日期倒序，显示原因、金额与关联任务/兑换；
- *   6) 徽章墙：任务与打卡成就的荣誉记录，已获不回收。
+ *   2) 徽章墙：任务与打卡成就的荣誉记录，已获不回收，卡片/列表两种看法；
+ *   3) 规则卡：不同优先级的灵石/修为发放量、准时加成、专注与境界阶梯；
+ *   4) 奖励商店：预置与自定义奖励，余额不足禁用兑换；
+ *   5) 兑换记录：待兑现 / 已兑现两态，一键兑现；
+ *   6) 灵石流水：按日期倒序，显示原因、金额与关联任务/兑换。
  *
  * 顶栏的「重置进度」只清修行数据，不动奖励商店与 TODO 任务，也不回收徽章。
  * 数值与幂等全部由后端 internal/game 负责，本页只做展示与动作编排；
@@ -16,7 +16,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Check, Plus, Refresh } from '@element-plus/icons-vue'
+import { Check, List, Plus, Refresh, Tickets } from '@element-plus/icons-vue'
 
 import StatsPanel from '@/components/todo/StatsPanel.vue'
 import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
@@ -163,6 +163,27 @@ function badgesOf(category: BadgeCategory): BadgeStatus[] {
 function badgePercent(badgeItem: BadgeStatus): number {
   if (badgeItem.earned || badgeItem.target <= 0) return 100
   return Math.max(0, Math.min(100, Math.round((badgeItem.progress / badgeItem.target) * 100)))
+}
+
+/** 徽章看法与任务页一致：看板=卡片，默认卡片；选择记在本地 */
+type BadgeViewMode = 'list' | 'card'
+const BADGE_VIEW_KEY = 'bailiwork.badge.view-mode'
+const badgeView = ref<BadgeViewMode>('card')
+
+function setBadgeView(mode: BadgeViewMode): void {
+  badgeView.value = mode
+  try {
+    localStorage.setItem(BADGE_VIEW_KEY, mode)
+  } catch {
+    // 隐私模式下 localStorage 不可写，仅影响下次打开时的偏好
+  }
+}
+
+try {
+  const saved = localStorage.getItem(BADGE_VIEW_KEY)
+  if (saved === 'list' || saved === 'card') badgeView.value = saved
+} catch {
+  // 同样忽略读取失败，保持默认卡片视图
 }
 
 // ---------------------------------------------------------------------------
@@ -444,11 +465,165 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </div>
         </section>
 
-        <!-- 二、奖励规则：写清一个任务到底发多少 -->
+        <!-- 二、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
+        <StatsPanel
+          title="徽章墙"
+          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务与打卡成就，获得后不回收`"
+          :index="2"
+          :skeleton="showSkeleton"
+          :empty="!badges?.badges.length"
+          min-height="auto"
+        >
+          <div class="px-4 pb-4">
+            <div class="flex justify-end pt-2">
+              <div class="badge-view-switch" role="tablist" aria-label="徽章视图">
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="badgeView === 'list'"
+                  :class="badgeView === 'list' ? 'is-on' : ''"
+                  title="列表视图：紧凑排列，一屏看全"
+                  @click="setBadgeView('list')"
+                >
+                  <el-icon :size="12"><List /></el-icon>
+                  <span>列表</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="badgeView === 'card'"
+                  :class="badgeView === 'card' ? 'is-on' : ''"
+                  title="卡片视图：一枚徽章一张卡，展示达成进度"
+                  @click="setBadgeView('card')"
+                >
+                  <el-icon :size="12"><Tickets /></el-icon>
+                  <span>看板</span>
+                </button>
+              </div>
+            </div>
+
+            <div v-for="group in BADGE_GROUPS" :key="group.key" class="mt-3 first:mt-1">
+              <p class="mb-2 text-[11px] font-medium text-c-muted">
+                {{ group.label }}
+                <span class="ml-1 text-[10px] font-normal text-c-placeholder">
+                  {{ badgesOf(group.key).filter((b) => b.earned).length }} / {{ badgesOf(group.key).length }}
+                </span>
+              </p>
+
+              <!-- 看板：一枚徽章一张卡，已获得突出，未获得保留条件与进度 -->
+              <div
+                v-if="badgeView === 'card'"
+                class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+              >
+                <article
+                  v-for="item in badgesOf(group.key)"
+                  :key="item.id"
+                  class="badge-card flex min-h-[146px] flex-col rounded-xl border px-3.5 py-3"
+                  :class="item.earned ? 'is-earned' : 'is-locked'"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <span
+                      class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-[18px]"
+                      :class="
+                        item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'
+                      "
+                      aria-hidden="true"
+                    >
+                      {{ item.icon }}
+                    </span>
+                    <span
+                      v-if="item.earned"
+                      class="shrink-0 rounded bg-brand-400/15 px-1.5 py-0.5 text-[9px] text-brand-400"
+                    >
+                      已获得
+                    </span>
+                  </div>
+                  <p class="mt-2.5 truncate text-[13px] font-semibold text-c-strong">{{ item.name }}</p>
+                  <p
+                    class="mt-1 line-clamp-2 min-h-[28px] text-[10.5px] leading-[14px] text-c-placeholder"
+                    :title="item.description"
+                  >
+                    {{ item.description }}
+                  </p>
+                  <div class="mt-auto pt-2.5">
+                    <div class="h-1 overflow-hidden rounded-full bg-c-fill-faint">
+                      <div
+                        class="h-full rounded-full transition-[width] duration-300"
+                        :class="item.earned ? 'bg-brand-400' : 'bg-c-muted'"
+                        :style="{ width: `${badgePercent(item)}%` }"
+                      />
+                    </div>
+                    <p class="mt-1.5 font-mono text-[10px] tabular-nums text-c-placeholder">
+                      {{
+                        item.earned
+                          ? `达成于 ${dayLabel(item.earnedAt)}`
+                          : `${item.progress} / ${item.target} ${item.unit}`
+                      }}
+                    </p>
+                  </div>
+                </article>
+              </div>
+
+              <!-- 列表：紧凑横排，适合快速扫一遍全部徽章 -->
+              <div v-else class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                <article
+                  v-for="item in badgesOf(group.key)"
+                  :key="item.id"
+                  class="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors"
+                  :class="
+                    item.earned
+                      ? 'border-brand-400/40 bg-brand-400/5'
+                      : 'border-c-border-soft bg-c-surface-2'
+                  "
+                >
+                  <span
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg font-display text-[16px]"
+                    :class="
+                      item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'
+                    "
+                    aria-hidden="true"
+                  >
+                    {{ item.icon }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <p class="truncate text-[12px] font-medium text-c-strong">{{ item.name }}</p>
+                      <span
+                        v-if="item.earned"
+                        class="shrink-0 rounded bg-brand-400/15 px-1 py-0.5 text-[9px] text-brand-400"
+                      >
+                        已获得
+                      </span>
+                    </div>
+                    <p class="mt-0.5 truncate text-[10.5px] text-c-placeholder" :title="item.description">
+                      {{ item.description }}
+                    </p>
+                    <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-c-fill-faint">
+                      <div
+                        class="h-full rounded-full transition-[width] duration-300"
+                        :class="item.earned ? 'bg-brand-400' : 'bg-c-muted'"
+                        :style="{ width: `${badgePercent(item)}%` }"
+                      />
+                    </div>
+                    <p class="mt-1 font-mono text-[10px] tabular-nums text-c-placeholder">
+                      {{
+                        item.earned
+                          ? `达成于 ${dayLabel(item.earnedAt)}`
+                          : `${item.progress} / ${item.target} ${item.unit}`
+                      }}
+                    </p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </StatsPanel>
+
+        <!-- 三、奖励规则：写清一个任务到底发多少 -->
         <StatsPanel
           title="奖励规则"
           hint="一个任务发多少取决于优先级；灵石可花，修为只增"
-          :index="2"
+          :index="3"
           :skeleton="showSkeleton"
           min-height="auto"
         >
@@ -478,12 +653,12 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </div>
         </StatsPanel>
 
-        <!-- 三、奖励商店 + 兑换记录 -->
+        <!-- 四、奖励商店 + 兑换记录 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
             title="奖励商店"
             hint="用灵石兑换想要的奖励；先待兑现，享受后标记兑现"
-            :index="3"
+            :index="4"
             :skeleton="showSkeleton"
             min-height="320px"
           >
@@ -551,7 +726,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
           <StatsPanel
             title="兑换记录"
             :hint="pendingCount > 0 ? `${pendingCount} 项待兑现` : '兑换后在这里标记兑现'"
-            :index="4"
+            :index="5"
             :skeleton="showSkeleton"
             :empty="!redemptions.length"
             min-height="320px"
@@ -591,11 +766,11 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </StatsPanel>
         </div>
 
-        <!-- 四、灵石流水 -->
+        <!-- 五、灵石流水 -->
         <StatsPanel
           title="灵石流水"
           hint="灵石与修为的每一笔变动，按时间倒序；除主动重置外流水只增不改"
-          :index="5"
+          :index="6"
           :skeleton="showSkeleton"
           :empty="!ledger.length"
           min-height="260px"
@@ -630,69 +805,6 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </div>
         </StatsPanel>
 
-        <!-- 五、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
-        <StatsPanel
-          title="徽章墙"
-          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务与打卡成就，获得后不回收`"
-          :index="6"
-          :skeleton="showSkeleton"
-          :empty="!badges?.badges.length"
-          min-height="auto"
-        >
-          <div class="px-4 pb-4">
-            <div v-for="group in BADGE_GROUPS" :key="group.key" class="mt-3 first:mt-0">
-              <p class="mb-2 text-[11px] font-medium text-c-muted">{{ group.label }}</p>
-              <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                <article
-                  v-for="item in badgesOf(group.key)"
-                  :key="item.id"
-                  class="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors"
-                  :class="
-                    item.earned
-                      ? 'border-brand-400/40 bg-brand-400/5'
-                      : 'border-c-border-soft bg-c-surface-2 opacity-70'
-                  "
-                >
-                  <span
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg font-display text-[16px]"
-                    :class="item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'"
-                    aria-hidden="true"
-                  >
-                    {{ item.icon }}
-                  </span>
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-1.5">
-                      <p class="truncate text-[12px] font-medium text-c-strong">{{ item.name }}</p>
-                      <span
-                        v-if="item.earned"
-                        class="shrink-0 rounded bg-brand-400/15 px-1 py-0.5 text-[9px] text-brand-400"
-                      >
-                        已获得
-                      </span>
-                    </div>
-                    <p class="mt-0.5 truncate text-[10.5px] text-c-placeholder" :title="item.description">
-                      {{ item.description }}
-                    </p>
-                    <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-c-fill-faint">
-                      <div
-                        class="h-full rounded-full transition-[width] duration-300"
-                        :class="item.earned ? 'bg-brand-400' : 'bg-c-muted'"
-                        :style="{ width: `${badgePercent(item)}%` }"
-                      />
-                    </div>
-                    <p class="mt-1 font-mono text-[10px] tabular-nums text-c-placeholder">
-                      {{
-                        item.earned
-                          ? `达成于 ${dayLabel(item.earnedAt)}`
-                          : `${item.progress} / ${item.target} ${item.unit}`
-                      }}
-                    </p>
-                  </div>
-                </article>
-              </div>
-            </div>
-          </div>
-        </StatsPanel>
       </div>
     </div>
 
@@ -745,6 +857,67 @@ async function archiveReward(reward: GameReward): Promise<void> {
 @media (prefers-reduced-motion: reduce) {
   .hero {
     animation: none;
+  }
+}
+
+/* ----- 徽章墙：与任务页同款视图切换 + 卡片 ----- */
+.badge-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 2px;
+}
+.badge-view-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-placeholder);
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.badge-view-switch button:hover {
+  color: var(--c-secondary);
+}
+.badge-view-switch button.is-on {
+  background: var(--c-surface-2);
+  color: var(--c-strong);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.badge-card {
+  border-color: var(--c-border-soft);
+  background: var(--c-surface-2);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+.badge-card.is-earned {
+  border-color: rgb(var(--ac-brand-400) / 0.4);
+  background: rgb(var(--ac-brand-400) / 0.05);
+}
+.badge-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.07);
+}
+.badge-card.is-locked {
+  opacity: 0.86;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge-card {
+    transition: none;
+  }
+  .badge-card:hover {
+    transform: none;
   }
 }
 </style>
