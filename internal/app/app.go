@@ -34,9 +34,10 @@ import (
 	"workbench/internal/ports"
 	"workbench/internal/processes"
 	"workbench/internal/store"
+	"workbench/internal/themeauto"
 	"workbench/internal/todo"
 	"workbench/internal/trendshift"
-	"workbench/internal/themeauto"
+	"workbench/internal/trendstore"
 	"workbench/internal/version"
 	"workbench/internal/winui"
 )
@@ -201,6 +202,21 @@ func (a *App) Startup(ctx context.Context) {
 
 	// 若配置了自动采集间隔，启动后台定时更新榜单
 	a.startAutoRefresh()
+
+	// 当天已经采集过时定时器会跳过；开启「抓取后一次补全」时启动后补跑一次，
+	// 避免本次抓取遗留的解读缺口一直留到明天。
+	if a.cfg.TrendShift.AutoInterpretOnFetch && a.trendUpdatedToday() {
+		go func() {
+			interpret := a.autoFillInterpretations()
+			if interpret == nil || interpret.Succeeded == 0 || a.ctx == nil {
+				return
+			}
+			wailsruntime.EventsEmit(a.ctx, "trend:updated", TrendUpdatedEvent{
+				Meta:          a.ts.Meta(),
+				AutoInterpret: interpret,
+			})
+		}()
+	}
 
 	// 投资账本：启动后补一次昨日收益，此后每 6 小时检查一次。
 	a.startLedgerAutoRefresh()
@@ -680,10 +696,10 @@ type AISettings struct {
 // trendshift.pythonBin 字段仍保留（不再被读取），以便旧配置文件继续可用；
 // P5 统一清理 config.yaml 时再一并移除。
 type AppSettings struct {
-	AI                 AISettings          `json:"ai"`
-	AutoRefreshMinutes int                 `json:"autoRefreshMinutes"`
-	AutoInterpretLimit int                 `json:"autoInterpretLimit"`
-	ResourceBar        ResourceBarSettings `json:"resourceBar"`
+	AI                   AISettings          `json:"ai"`
+	AutoRefreshMinutes   int                 `json:"autoRefreshMinutes"`
+	AutoInterpretOnFetch bool                `json:"autoInterpretOnFetch"`
+	ResourceBar          ResourceBarSettings `json:"resourceBar"`
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
@@ -692,10 +708,10 @@ type AppSettings struct {
 // config.yaml。榜单相关字段始终来自 config.yaml。
 func (a *App) GetSettings() AppSettings {
 	return AppSettings{
-		AI:                 a.getAISettings(),
-		AutoRefreshMinutes: a.cfg.TrendShift.AutoRefreshMinutes,
-		AutoInterpretLimit: a.cfg.TrendShift.AutoInterpretLimit,
-		ResourceBar:        a.getResourceBarSettings(),
+		AI:                   a.getAISettings(),
+		AutoRefreshMinutes:   a.cfg.TrendShift.AutoRefreshMinutes,
+		AutoInterpretOnFetch: a.cfg.TrendShift.AutoInterpretOnFetch,
+		ResourceBar:          a.getResourceBarSettings(),
 	}
 }
 
@@ -721,9 +737,9 @@ func (a *App) SaveSettings(s AppSettings) error {
 	}
 	a.applyResourceBarSettings(s.ResourceBar)
 
-	// 3) 榜单自动更新间隔 + 自动补全上限 → config.yaml
+	// 3) 榜单自动更新间隔 + 抓取后一次补全开关 → config.yaml
 	a.cfg.TrendShift.AutoRefreshMinutes = s.AutoRefreshMinutes
-	a.cfg.TrendShift.AutoInterpretLimit = s.AutoInterpretLimit
+	a.cfg.TrendShift.AutoInterpretOnFetch = s.AutoInterpretOnFetch
 	a.cfg.Normalize()
 	if err := a.cfg.Save(); err != nil {
 		a.log.Warn().Err(err).Msg("保存配置失败")
@@ -1139,17 +1155,42 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 	if a.ts == nil || !a.ts.ProfileZHReady() {
 		return res, fmt.Errorf("榜单数据不可用，中文解读无法保存（请检查工作台库路径是否可写）")
 	}
+	pending, err := a.ts.PendingProfiles(limit)
+	if err != nil {
+		return res, err
+	}
+	return a.fillProfiles(pending)
+}
 
+// FillLatestSnapshotInterpretations 一次补完本次抓取快照中所有缺中文解读的仓库。
+//
+// 与手动批量补全的区别：没有条数上限，且范围严格限定在最新快照日期的仓库，
+// 不扫全库历史队列，避免用户刚设置的「一次补全」被更早的无关仓库占满额度。
+func (a *App) FillLatestSnapshotInterpretations() (FillInterpretResult, error) {
+	res := FillInterpretResult{Errors: map[string]string{}}
+	if a.ts == nil || !a.ts.ProfileZHReady() {
+		return res, fmt.Errorf("榜单数据不可用，中文解读无法保存（请检查工作台库路径是否可写）")
+	}
+	date := strings.TrimSpace(a.ts.Meta().LatestDate)
+	if date == "" {
+		return res, fmt.Errorf("尚无榜单快照，无法执行自动补全")
+	}
+	pending, err := a.ts.PendingProfilesForDate(date)
+	if err != nil {
+		return res, err
+	}
+	return a.fillProfiles(pending)
+}
+
+// fillProfiles 按给定待补列表逐条生成解读并写库，供手动批量与抓取后一次补全共用。
+func (a *App) fillProfiles(pending []trendstore.PendingProfile) (FillInterpretResult, error) {
+	res := FillInterpretResult{Errors: map[string]string{}}
 	client, err := a.aiClient()
 	if err != nil {
 		return res, err
 	}
 	aiTimeout := a.aiTimeout()
 
-	pending, err := a.ts.PendingProfiles(limit)
-	if err != nil {
-		return res, err
-	}
 	res.Total = len(pending)
 	if len(pending) == 0 {
 		return res, nil
@@ -1186,7 +1227,7 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 		Int("succeeded", res.Succeeded).
 		Int("failed", res.Failed).
 		Int("skipped", res.Skipped).
-		Msg("批量补全中文解读完成")
+		Msg("补全中文解读完成")
 	return res, nil
 }
 

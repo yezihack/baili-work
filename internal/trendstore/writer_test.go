@@ -215,3 +215,37 @@ func TestPendingAndBackfill(t *testing.T) {
 		t.Fatalf("期望还剩 1 条待写，实际 %d", len(pending2))
 	}
 }
+
+// 抓取后一次补全只认本次快照：跨榜去重、排除已补仓库与历史日期，
+// 且画像缺英文原文时应回退快照描述，避免刚上榜的仓库被跳过。
+func TestPendingProfilesForDate(t *testing.T) {
+	db := openTestDB(t)
+	defer db.Close()
+
+	rows := []string{
+		`INSERT INTO snapshots(source,snapshot_date,rank,repo,repo_url,description) VALUES('daily','2026-11-24',1,'o/a','u/a','desc a')`,
+		`INSERT INTO snapshots(source,snapshot_date,rank,repo,repo_url,description) VALUES('weekly','2026-11-24',1,'o/a','u/a','desc a')`,
+		`INSERT INTO snapshots(source,snapshot_date,rank,repo,repo_url,description) VALUES('daily','2026-11-24',2,'o/b','u/b','desc b')`,
+		`INSERT INTO snapshots(source,snapshot_date,rank,repo,repo_url,description) VALUES('daily','2026-11-23',1,'o/old','u/old','desc old')`,
+		`INSERT INTO repo_profiles(repo,repo_url,description_zh) VALUES('o/b','u/b','已补')`,
+	}
+	for _, q := range rows {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatalf("造数失败 %s: %v", q, err)
+		}
+	}
+
+	got, err := PendingProfilesForDate(db, "2026-11-24")
+	if err != nil {
+		t.Fatalf("PendingProfilesForDate 失败: %v", err)
+	}
+	if len(got) != 1 || got[0].Repo != "o/a" {
+		t.Fatalf("期望只剩 o/a 一条，实际 %+v", got)
+	}
+	if got[0].RawDescription != "desc a" {
+		t.Fatalf("英文原文应回退到快照描述，实际 %q", got[0].RawDescription)
+	}
+	if _, err := PendingProfilesForDate(db, "  "); err == nil {
+		t.Fatal("空日期应报错")
+	}
+}

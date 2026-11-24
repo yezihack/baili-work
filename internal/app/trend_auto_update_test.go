@@ -8,6 +8,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"workbench/internal/config"
 	"workbench/internal/store"
 	"workbench/internal/trendshift"
 )
@@ -53,15 +54,16 @@ func TestTrendMemoryWithoutStore(t *testing.T) {
 	a.markTrendUpdatedToday() // 不应 panic
 }
 
-// 自动补全必须全程 best-effort：未开启时不调用 AI；依赖缺失时返回 nil 而不是错误，
+// 自动补全必须全程 best-effort：开关关闭时不调用 AI；依赖缺失时返回 nil 而不是错误，
 // 以免影响已成功的采集判定。
 func TestAutoFillInterpretationsSkipsQuietly(t *testing.T) {
-	a := &App{log: zerolog.Nop()}
-	if got := a.autoFillInterpretations(0); got != nil {
-		t.Fatalf("上限为 0 时不应执行补全，实际 %+v", got)
+	a := &App{log: zerolog.Nop(), cfg: config.Default()}
+	if got := a.autoFillInterpretations(); got != nil {
+		t.Fatalf("开关关闭时不应执行补全，实际 %+v", got)
 	}
-	// 无 ts / 无 store 时 FillPendingInterpretations 会报错，这里应被吞掉只记日志
-	if got := a.autoFillInterpretations(30); got != nil {
+	// 开启但无 ts / 无 store 时 FillLatestSnapshotInterpretations 会报错，这里应被吞掉只记日志
+	a.cfg.TrendShift.AutoInterpretOnFetch = true
+	if got := a.autoFillInterpretations(); got != nil {
 		t.Fatalf("依赖缺失时应静默跳过，实际 %+v", got)
 	}
 }

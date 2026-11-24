@@ -560,7 +560,7 @@ function handleTrendUpdated(m: TrendMeta): void {
   const ai = m.autoInterpret
   if (ai && ai.succeeded > 0) {
     const failed = ai.failed > 0 ? `，${ai.failed} 条失败` : ''
-    ElMessage.info(`榜单已自动更新，并自动补全 ${ai.succeeded} 条中文解读${failed}`)
+    ElMessage.info(`已自动补全 ${ai.succeeded} 条中文解读${failed}`)
   } else {
     ElMessage.info('榜单已自动更新')
   }

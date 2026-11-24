@@ -27,6 +27,8 @@ export function Ctx():Promise<context.Context>;
 
 export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
 
+export function FillLatestSnapshotInterpretations():Promise<app.FillInterpretResult>;
+
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
 export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;

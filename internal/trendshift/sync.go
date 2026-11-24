@@ -173,6 +173,17 @@ func (s *Service) PendingProfiles(limit int) ([]trendstore.PendingProfile, error
 	return trendstore.PendingProfiles(conn, limit)
 }
 
+// PendingProfilesForDate 返回指定快照日期中缺中文解读的仓库（跨榜去重，无条数上限）。
+//
+// 供抓取成功后的「一次补全」使用：只补本次抓到的仓库，不扫全库历史队列。
+func (s *Service) PendingProfilesForDate(snapshotDate string) ([]trendstore.PendingProfile, error) {
+	conn := s.trendDBConn()
+	if conn == nil {
+		return nil, fmt.Errorf("未连接工作台库，无法查询待写解读的仓库")
+	}
+	return trendstore.PendingProfilesForDate(conn, snapshotDate)
+}
+
 // ProfileZHReady 报告中文解读能否持久化（是否已连上工作台库的 repo_profiles）。
 //
 // app 层在调用 AI 之前先检查它：工作台库不可用（未打开）时与其白跑一次模型

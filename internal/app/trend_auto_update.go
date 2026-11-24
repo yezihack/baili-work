@@ -90,24 +90,29 @@ type TrendUpdatedEvent struct {
 	AutoInterpret *AutoInterpretSummary `json:"autoInterpret,omitempty"`
 }
 
-// autoFillInterpretations 在自动抓取成功后按配置上限补写中文解读。
+// autoFillInterpretations 在自动抓取成功后一次补完本次榜单的所有缺解读仓库。
 //
-// 全程 best-effort：未配置上限、AI 未启用、无密钥、库不可用或模型报错都只写日志，
+// 全程 best-effort：开关关闭、AI 未启用、无密钥、库不可用或模型报错都只写日志，
 // 不改变采集成功/失败判定，也不回退当天更新记忆。
-func (a *App) autoFillInterpretations(limit int) *AutoInterpretSummary {
-	if limit <= 0 {
+func (a *App) autoFillInterpretations() *AutoInterpretSummary {
+	if a.cfg == nil || !a.cfg.TrendShift.AutoInterpretOnFetch {
 		return nil
 	}
-	res, err := a.FillPendingInterpretations(limit)
+	res, err := a.FillLatestSnapshotInterpretations()
 	if err != nil {
-		a.log.Warn().Err(err).Int("limit", limit).Msg("自动补全中文解读已跳过")
+		a.log.Warn().Err(err).Msg("自动补全中文解读已跳过")
 		return nil
+	}
+	// 补全写的是 repo_profiles，而最新一天榜单读的是内存快照。
+	// 写后必须重读一次，否则界面上的「缺补 N 个」仍是补全前的旧值。
+	if err := a.ts.Refresh(); err != nil {
+		a.log.Warn().Err(err).Msg("自动补全后重新加载榜单快照失败")
 	}
 	a.log.Info().
 		Int("succeeded", res.Succeeded).
 		Int("failed", res.Failed).
 		Int("skipped", res.Skipped).
-		Msg("自动抓取后中文解读补全完成")
+		Msg("自动抓取后中文解读一次补全完成")
 	return &AutoInterpretSummary{
 		Succeeded: res.Succeeded,
 		Failed:    res.Failed,
@@ -143,7 +148,7 @@ func (a *App) runAutoUpdate() {
 
 	var interpret *AutoInterpretSummary
 	if res.Success {
-		interpret = a.autoFillInterpretations(a.cfg.TrendShift.AutoInterpretLimit)
+		interpret = a.autoFillInterpretations()
 	}
 	if a.ctx != nil {
 		// 通知前端数据已刷新（无论成功与否都广播，便于前端重新拉取并提示）

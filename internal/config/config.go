@@ -71,9 +71,9 @@ type UI struct {
 type TrendShift struct {
 	// AutoRefreshMinutes 启动后延迟采集的分钟数；<=0 关闭；当天成功更新过则跳过（含手动更新）
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
-	// AutoInterpretLimit 自动采集成功后自动补全中文解读的最大仓库数；<=0 关闭。
+	// AutoInterpretOnFetch 抓取成功后自动一次补全本次榜单中所有缺中文解读的仓库。
 	// 与手动「批量补全」共用同一条 AI 链路，失败不回写当天采集记忆。
-	AutoInterpretLimit int `mapstructure:"autoInterpretLimit"`
+	AutoInterpretOnFetch bool `mapstructure:"autoInterpretOnFetch"`
 }
 
 // DB 本地数据库配置（工作台库层）。
@@ -146,8 +146,8 @@ func Default() *Config {
 			Theme:            "auto",
 		},
 		TrendShift: TrendShift{
-			AutoRefreshMinutes: 0,
-			AutoInterpretLimit: 0,
+			AutoRefreshMinutes:   0,
+			AutoInterpretOnFetch: false,
 		},
 		DB: DB{
 			SQLitePath: "",
@@ -235,7 +235,7 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ui.sidebarCollapsed", def.UI.SidebarCollapsed)
 	v.SetDefault("ui.homeViewKey", def.UI.HomeViewKey)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
-	v.SetDefault("trendshift.autoInterpretLimit", def.TrendShift.AutoInterpretLimit)
+	v.SetDefault("trendshift.autoInterpretOnFetch", def.TrendShift.AutoInterpretOnFetch)
 	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)
 	v.SetDefault("ai.enabled", def.AI.Enabled)
 	v.SetDefault("ai.protocol", def.AI.Protocol)
@@ -275,6 +275,11 @@ func Load(path string) (*Config, error) {
 	var cfg Config
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("反序列化配置失败: %w", err)
+	}
+	// 旧配置迁移：autoInterpretLimit > 0 表示用户此前开启了自动补全，
+	// 新版本不再设置条数上限，直接视为开启「抓取后一次补全」。
+	if !cfg.TrendShift.AutoInterpretOnFetch && !v.InConfig("trendshift.autoInterpretOnFetch") && v.GetInt("trendshift.autoInterpretLimit") > 0 {
+		cfg.TrendShift.AutoInterpretOnFetch = true
 	}
 
 	// 记录本次实际使用的配置文件路径，供 Save() 写回。
@@ -338,12 +343,6 @@ func (c *Config) normalize() {
 	if c.TrendShift.AutoRefreshMinutes < 0 {
 		c.TrendShift.AutoRefreshMinutes = 0
 	}
-	// 自动补全上限与手动批量补全保持一致的最大处理量，防止手工改配置时无限调用模型。
-	if c.TrendShift.AutoInterpretLimit < 0 {
-		c.TrendShift.AutoInterpretLimit = 0
-	} else if c.TrendShift.AutoInterpretLimit > 200 {
-		c.TrendShift.AutoInterpretLimit = 200
-	}
 	switch c.AI.Protocol {
 	case ProtocolOpenAI, ProtocolAnthropic, ProtocolGemini:
 		// 合法协议，保持
@@ -379,8 +378,8 @@ func (c *Config) Save() error {
 	}
 	doc := map[string]any{
 		"trendshift": map[string]any{
-			"autoRefreshMinutes": c.TrendShift.AutoRefreshMinutes,
-			"autoInterpretLimit": c.TrendShift.AutoInterpretLimit,
+			"autoRefreshMinutes":   c.TrendShift.AutoRefreshMinutes,
+			"autoInterpretOnFetch": c.TrendShift.AutoInterpretOnFetch,
 		},
 		"db": map[string]any{
 			"sqlitePath": c.DB.SQLitePath,

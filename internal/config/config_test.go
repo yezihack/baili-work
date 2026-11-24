@@ -113,20 +113,20 @@ func TestRelativeDBPathIsIgnored(t *testing.T) {
 	}
 }
 
-// TestAutoInterpretLimitLoadNormalizeSave 锁定自动补全上限的三个约定：
-// 能从配置读入、Save 不被抹掉、非法值收敛到 [0,200]（与手动批量补全同帽）。
-func TestAutoInterpretLimitLoadNormalizeSave(t *testing.T) {
+// TestAutoInterpretOnFetchLoadSave 锁定自动补全开关的两个约定：
+// 能从配置读入、Save 不被抹掉。
+func TestAutoInterpretOnFetchLoadSave(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(p, []byte("trendshift:\n  autoRefreshMinutes: 5\n  autoInterpretLimit: 30\n"), 0o644); err != nil {
+	if err := os.WriteFile(p, []byte("trendshift:\n  autoRefreshMinutes: 5\n  autoInterpretOnFetch: true\n"), 0o644); err != nil {
 		t.Fatalf("写配置文件失败: %v", err)
 	}
 	c, err := Load(p)
 	if err != nil {
 		t.Fatalf("加载配置失败: %v", err)
 	}
-	if c.TrendShift.AutoInterpretLimit != 30 {
-		t.Fatalf("autoInterpretLimit 期望 30，实际 %d", c.TrendShift.AutoInterpretLimit)
+	if !c.TrendShift.AutoInterpretOnFetch {
+		t.Fatal("autoInterpretOnFetch 期望 true")
 	}
 	if err := c.Save(); err != nil {
 		t.Fatalf("保存配置失败: %v", err)
@@ -135,14 +135,23 @@ func TestAutoInterpretLimitLoadNormalizeSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读回配置失败: %v", err)
 	}
-	if !strings.Contains(string(b), "autoInterpretLimit: 30") {
-		t.Errorf("Save 后应保留 autoInterpretLimit，实际内容:\n%s", b)
+	if !strings.Contains(string(b), "autoInterpretOnFetch: true") {
+		t.Errorf("Save 后应保留 autoInterpretOnFetch，实际内容:\n%s", b)
 	}
-	for _, tc := range []struct{ in, want int }{{-5, 0}, {0, 0}, {500, 200}, {100, 100}} {
-		c.TrendShift.AutoInterpretLimit = tc.in
-		c.normalize()
-		if got := c.TrendShift.AutoInterpretLimit; got != tc.want {
-			t.Errorf("输入 %d 期望收敛到 %d，实际 %d", tc.in, tc.want, got)
-		}
+}
+
+// TestAutoInterpretLegacyLimitMigration 旧配置的 autoInterpretLimit > 0 应平滑迁移为「开启一次补全」。
+func TestAutoInterpretLegacyLimitMigration(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(p, []byte("trendshift:\n  autoInterpretLimit: 10\n"), 0o644); err != nil {
+		t.Fatalf("写配置文件失败: %v", err)
+	}
+	c, err := Load(p)
+	if err != nil {
+		t.Fatalf("加载配置失败: %v", err)
+	}
+	if !c.TrendShift.AutoInterpretOnFetch {
+		t.Fatal("旧 autoInterpretLimit > 0 应迁移为开启抓取后一次补全")
 	}
 }

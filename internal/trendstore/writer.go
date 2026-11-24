@@ -242,6 +242,48 @@ func PendingProfiles(conn *sql.DB, limit int) ([]PendingProfile, error) {
 	return out, nil
 }
 
+// PendingProfilesForDate 列出指定快照日期中缺中文解读的仓库（跨榜去重）。
+//
+// 用于抓取成功后的「一次补全」：范围严格限定为本次抓取到的仓库，
+// 不去扫全库历史待补队列。英文原文优先取 repo_profiles.raw_description，
+// 缺失时回退到 snapshots.description，避免刚上榜的仓库因维度表尚未回填原文被跳过。
+func PendingProfilesForDate(conn *sql.DB, snapshotDate string) ([]PendingProfile, error) {
+	if conn == nil {
+		return nil, errors.New("PendingProfilesForDate: 连接为空")
+	}
+	snapshotDate = strings.TrimSpace(snapshotDate)
+	if snapshotDate == "" {
+		return nil, errors.New("PendingProfilesForDate: 快照日期为空")
+	}
+	rows, err := conn.Query(`
+		SELECT DISTINCT s.repo,
+		       COALESCE(NULLIF(p.repo_url, ''), s.repo_url, '') AS repo_url,
+		       CASE WHEN COALESCE(p.raw_description, '') <> '' THEN p.raw_description
+		            ELSE COALESCE(s.description, '') END AS raw_description
+		FROM snapshots s
+		LEFT JOIN repo_profiles p ON p.repo = s.repo
+		WHERE s.snapshot_date = ?
+		  AND (p.description_zh IS NULL OR TRIM(p.description_zh) = '')
+		ORDER BY s.repo`, snapshotDate)
+	if err != nil {
+		return nil, fmt.Errorf("查询待写解读的本次榜单仓库失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]PendingProfile, 0)
+	for rows.Next() {
+		var p PendingProfile
+		if err := rows.Scan(&p.Repo, &p.RepoURL, &p.RawDescription); err != nil {
+			return nil, fmt.Errorf("扫描待写解读的本次榜单仓库失败: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("遍历待写解读的本次榜单仓库失败: %w", err)
+	}
+	return out, nil
+}
+
 // SetProfileZH 写入单个仓库的中文解读（已存在则覆盖，不存在则新建画像）。
 //
 // 只更新解读两列与 profile_updated_at，不动其余字段（避免覆盖并发写入的原文）。
