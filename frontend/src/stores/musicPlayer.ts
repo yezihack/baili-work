@@ -44,6 +44,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   const STORAGE_VOLUME = 'bailiwork.music.volume'
   /** 播放条常驻锁定：锁定后无论有无曲目都展开，未锁定时按有无曲目自动收缩。 */
   const STORAGE_BAR_LOCKED = 'bailiwork.music.bar-locked'
+  /** 播放器条显示开关：隐藏时只收起界面，音频元素保持挂载不中断播放。 */
+  const STORAGE_BAR_VISIBLE = 'bailiwork.music.bar-visible'
   /** 播放快照：重启后恢复队列、当前曲目、进度与播放状态（纯本地，不随凭证同步）。 */
   const STORAGE_PLAYBACK = 'bailiwork.music.playback'
 
@@ -138,6 +140,16 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     return false
   }
 
+  /** 读取播放器条显示偏好；本地存储不可用时默认显示。 */
+  function loadBarVisible(): boolean {
+    try {
+      return localStorage.getItem(STORAGE_BAR_VISIBLE) !== '0'
+    } catch {
+      // 隐私模式 / 本地存储被禁用时退回默认值
+    }
+    return true
+  }
+
   const currentTrack = ref<MusicTrack | null>(restored?.currentTrack ?? null)
   /** 启动时是否自动续播；真正的 isPlaying 由 <audio> 的 play/pause 事件驱动。 */
   const shouldResumeOnStart = restored?.isPlaying === true
@@ -152,6 +164,8 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   const playMode = ref<PlayMode>(loadPlayMode())
   /** 播放条常驻锁定：未锁定时按有无曲目自动收缩，锁定后始终展开 */
   const barLocked = ref(loadBarLocked())
+  /** 播放器条是否显示：隐藏仅作用于界面，audio 元素仍挂载不中断播放 */
+  const barVisible = ref(loadBarVisible())
   /** 随机模式下已听曲目的历史栈，用于「上一首」回到真正听过的位置 */
   const shuffleHistory = ref<string[]>(restored?.shuffleHistory ?? [])
   const proxyBase = ref('')
@@ -554,6 +568,11 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     barLocked.value = !barLocked.value
   }
 
+  /** 切换播放器条显示 / 隐藏；状态栏开关与未来其它入口共用。 */
+  function toggleBarVisibility(): void {
+    barVisible.value = !barVisible.value
+  }
+
   // 偏好写入本地存储：失败静默，避免隐私模式或配额耗尽时影响播放。
   watch(playMode, (mode) => {
     try {
@@ -572,6 +591,13 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   watch(barLocked, (locked) => {
     try {
       localStorage.setItem(STORAGE_BAR_LOCKED, locked ? '1' : '0')
+    } catch {
+      // 同上
+    }
+  })
+  watch(barVisible, (visible) => {
+    try {
+      localStorage.setItem(STORAGE_BAR_VISIBLE, visible ? '1' : '0')
     } catch {
       // 同上
     }
@@ -836,6 +862,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     volume,
     playMode,
     barLocked,
+    barVisible,
     proxyBase,
     loading,
     reason,
@@ -869,6 +896,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     // 播放模式与偏好记忆
     cyclePlayMode,
     toggleBarLock,
+    toggleBarVisibility,
     // 播放快照：启动恢复与退出落盘
     restorePlayback,
     flushPlayback,

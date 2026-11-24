@@ -7,6 +7,7 @@ import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/workbench/ViewContainer.vue'
+import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
 
 /**
@@ -21,10 +22,11 @@ import { useTabsStore } from '@/stores/tabs'
  *   ├──────────┴───────────────────────────────┤
  *   │ PlayerBar（全局播放器条，跨 tab 常驻）     │
  *   ├──────────────────────────────────────────┤
- *   │ AppStatusBar（状态栏）                     │
+ *   │ AppStatusBar（状态栏，含播放器条显示开关）  │
  *   └──────────────────────────────────────────┘
  */
 const tabsStore = useTabsStore()
+const player = useMusicPlayerStore()
 
 /** 浏览器风格快捷键：Ctrl/Cmd + W 关闭当前选项卡 */
 function onKeydown(event: KeyboardEvent): void {
@@ -51,8 +53,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       </section>
     </div>
 
-    <!-- 全局播放器条只挂载一次：切换选项卡只换 ViewContainer 内容，不销毁播放器 -->
-    <PlayerBar />
+    <!-- 全局播放器条只挂载一次：状态栏开关用 v-show 隐藏界面，audio 元素保持挂载不中断播放 -->
+    <PlayerBar v-show="player.barVisible" />
 
     <AppStatusBar />
   </div>

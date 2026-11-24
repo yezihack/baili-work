@@ -14,7 +14,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { List, Minus, SwitchButton } from '@element-plus/icons-vue'
+import { Headset, List, Minus, SwitchButton } from '@element-plus/icons-vue'
 
 import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '@/api/backend'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
@@ -305,6 +305,25 @@ onBeforeUnmount(() => {
         <MusicQueuePanel />
       </el-popover>
 
+      <!-- 播放器条显示开关：隐藏只收起界面、播放不中断；状态栏常驻保证随时可恢复 -->
+      <el-tooltip
+        :content="player.barVisible ? '隐藏播放器条（播放不中断）' : '显示播放器条'"
+        placement="top"
+        :show-after="300"
+      >
+        <button
+          type="button"
+          class="sb-bar-toggle relative grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+          :class="{ 'is-bar-hidden': !player.barVisible }"
+          :aria-label="player.barVisible ? '隐藏播放器条' : '显示播放器条'"
+          :aria-pressed="player.barVisible"
+          @click="player.toggleBarVisibility()"
+        >
+          <el-icon :size="12"><Headset /></el-icon>
+          <span v-if="!player.barVisible" class="sb-bar-off" aria-hidden="true" />
+        </button>
+      </el-tooltip>
+
       <el-tooltip
         v-if="settings.showMinimize"
         content="最小化到系统托盘"
@@ -349,5 +368,18 @@ onBeforeUnmount(() => {
   font-size: 7px;
   font-weight: 700;
   line-height: 1;
+}
+/* 播放器条显示开关：隐藏态压暗并加斜线，避免与「无音乐」混淆 */
+.sb-bar-toggle.is-bar-hidden {
+  color: var(--c-placeholder);
+}
+.sb-bar-off {
+  position: absolute;
+  top: 50%;
+  right: 1px;
+  left: 1px;
+  height: 1px;
+  background: currentColor;
+  transform: rotate(-45deg);
 }
 </style>
