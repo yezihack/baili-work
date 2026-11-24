@@ -37,6 +37,8 @@ func (a *App) emitTodoUpdated() {
 	if a.ctx != nil {
 		emitEvent(a.ctx, "todo:updated")
 	}
+	// 任务完成、专注结算与连续完成都会影响徽章；判定失败不影响任务本体。
+	a.evaluateBadges()
 }
 
 // emitGameUpdated 修行数据变更后广播一次，让修行页重拉档案与流水。

@@ -74,6 +74,10 @@ export function FillProcessNamesZh() {
   return window['go']['app']['App']['FillProcessNamesZh']();
 }
 
+export function GameBadges() {
+  return window['go']['app']['App']['GameBadges']();
+}
+
 export function GameLedger(arg1) {
   return window['go']['app']['App']['GameLedger'](arg1);
 }

@@ -2,14 +2,15 @@
 /**
  * TODO · 修行页。
  *
- * 五块内容，围绕「规则 → 赚 → 花 → 兑现 → 可审计」一条链路：
+ * 六块内容，围绕「规则 → 赚 → 花 → 兑现 → 可审计」一条链路：
  *   1) 境界卡：境界名 + 修为进度环 + 灵石余额 + 连续完成；
  *   2) 规则卡：不同优先级的灵石/修为发放量、准时加成、专注与境界阶梯；
  *   3) 奖励商店：预置与自定义奖励，余额不足禁用兑换；
  *   4) 兑换记录：待兑现 / 已兑现两态，一键兑现；
- *   5) 灵石流水：按日期倒序，显示原因、金额与关联任务/兑换。
+ *   5) 灵石流水：按日期倒序，显示原因、金额与关联任务/兑换；
+ *   6) 徽章墙：任务与打卡成就的荣誉记录，已获不回收。
  *
- * 顶栏的「重置进度」只清修行数据，不动奖励商店与 TODO 任务。
+ * 顶栏的「重置进度」只清修行数据，不动奖励商店与 TODO 任务，也不回收徽章。
  * 数值与幂等全部由后端 internal/game 负责，本页只做展示与动作编排；
  * 浏览器预览时 api/preview-game 以同口径实现同样的行为。
  */
@@ -22,6 +23,7 @@ import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
 import {
   addReward,
   fulfillRedemption,
+  loadBadges,
   loadGameLedger,
   loadGameProfile,
   loadRedemptions,
@@ -32,8 +34,18 @@ import {
   updateReward,
 } from '@/api/game'
 import { dayKeyOf, dayLabel, timeLabel } from '@/utils/game-time'
+import { BADGE_GROUPS } from '@/utils/badge-rules'
 import { DONE_AWARDS, REALMS, STARTER_STONE } from '@/utils/game-rules'
-import type { GameLedgerEntry, GameProfile, GameRedemption, GameReward, GameRewardIcon } from '@/types/game'
+import type {
+  BadgeCategory,
+  BadgeStatus,
+  BadgeSummary,
+  GameLedgerEntry,
+  GameProfile,
+  GameRedemption,
+  GameReward,
+  GameRewardIcon,
+} from '@/types/game'
 
 // ---------------------------------------------------------------------------
 // 状态与加载
@@ -43,6 +55,7 @@ const profile = ref<GameProfile | null>(null)
 const rewards = ref<GameReward[]>([])
 const redemptions = ref<GameRedemption[]>([])
 const ledger = ref<GameLedgerEntry[]>([])
+const badges = ref<BadgeSummary | null>(null)
 const loading = ref(false)
 const resetting = ref(false)
 const error = ref('')
@@ -50,20 +63,39 @@ const error = ref('')
 /** 首屏还没拿到数据时先用骨架占位，避免「暂无数据」闪一下再跳成内容 */
 const showSkeleton = computed(() => !profile.value && loading.value)
 
+/** 只在后续刷新中提示新徽章，首屏不弹；已获集合只增不减与后端口径一致 */
+let badgesReady = false
+let knownBadgeIDs = new Set<string>()
+
 async function refresh(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [p, rw, rd, lg] = await Promise.all([
+    const [p, rw, rd, lg, bd] = await Promise.all([
       loadGameProfile(),
       loadRewards(),
       loadRedemptions(),
       loadGameLedger(200),
+      loadBadges(),
     ])
     profile.value = p
     rewards.value = rw
     redemptions.value = rd
     ledger.value = lg
+    badges.value = bd
+
+    const earnedIDs = bd.badges.filter((b) => b.earned).map((b) => b.id)
+    if (badgesReady) {
+      const fresh = earnedIDs.filter((id) => !knownBadgeIDs.has(id))
+      if (fresh.length > 0) {
+        const names = fresh
+          .map((id) => bd.badges.find((b) => b.id === id)?.name)
+          .filter((name): name is string => !!name)
+        ElMessage.success(`获得新徽章：${names.join('、')}`)
+      }
+    }
+    knownBadgeIDs = new Set(earnedIDs)
+    badgesReady = true
   } catch (err) {
     error.value = errText(err)
   } finally {
@@ -119,6 +151,19 @@ const sortedRedemptions = computed(() =>
 )
 
 const pendingCount = computed(() => redemptions.value.filter((r) => r.status === 'pending').length)
+
+// ---------------------------------------------------------------------------
+// 徽章墙：按任务 / 打卡分组，未获得也展示条件与进度
+// ---------------------------------------------------------------------------
+
+function badgesOf(category: BadgeCategory): BadgeStatus[] {
+  return badges.value?.badges.filter((b) => b.category === category) ?? []
+}
+
+function badgePercent(badgeItem: BadgeStatus): number {
+  if (badgeItem.earned || badgeItem.target <= 0) return 100
+  return Math.max(0, Math.min(100, Math.round((badgeItem.progress / badgeItem.target) * 100)))
+}
 
 // ---------------------------------------------------------------------------
 // 奖励图标：后端只存语义键，前端映射到 Element Plus 图标
@@ -581,6 +626,70 @@ async function archiveReward(reward: GameReward): Promise<void> {
                   </span>
                 </li>
               </ul>
+            </div>
+          </div>
+        </StatsPanel>
+
+        <!-- 五、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
+        <StatsPanel
+          title="徽章墙"
+          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务与打卡成就，获得后不回收`"
+          :index="6"
+          :skeleton="showSkeleton"
+          :empty="!badges?.badges.length"
+          min-height="auto"
+        >
+          <div class="px-4 pb-4">
+            <div v-for="group in BADGE_GROUPS" :key="group.key" class="mt-3 first:mt-0">
+              <p class="mb-2 text-[11px] font-medium text-c-muted">{{ group.label }}</p>
+              <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                <article
+                  v-for="item in badgesOf(group.key)"
+                  :key="item.id"
+                  class="flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors"
+                  :class="
+                    item.earned
+                      ? 'border-brand-400/40 bg-brand-400/5'
+                      : 'border-c-border-soft bg-c-surface-2 opacity-70'
+                  "
+                >
+                  <span
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg font-display text-[16px]"
+                    :class="item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'"
+                    aria-hidden="true"
+                  >
+                    {{ item.icon }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <p class="truncate text-[12px] font-medium text-c-strong">{{ item.name }}</p>
+                      <span
+                        v-if="item.earned"
+                        class="shrink-0 rounded bg-brand-400/15 px-1 py-0.5 text-[9px] text-brand-400"
+                      >
+                        已获得
+                      </span>
+                    </div>
+                    <p class="mt-0.5 truncate text-[10.5px] text-c-placeholder" :title="item.description">
+                      {{ item.description }}
+                    </p>
+                    <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-c-fill-faint">
+                      <div
+                        class="h-full rounded-full transition-[width] duration-300"
+                        :class="item.earned ? 'bg-brand-400' : 'bg-c-muted'"
+                        :style="{ width: `${badgePercent(item)}%` }"
+                      />
+                    </div>
+                    <p class="mt-1 font-mono text-[10px] tabular-nums text-c-placeholder">
+                      {{
+                        item.earned
+                          ? `达成于 ${dayLabel(item.earnedAt)}`
+                          : `${item.progress} / ${item.target} ${item.unit}`
+                      }}
+                    </p>
+                  </div>
+                </article>
+              </div>
             </div>
           </div>
         </StatsPanel>

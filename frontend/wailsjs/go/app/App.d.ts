@@ -5,6 +5,7 @@ import {favorites} from '../models';
 import {checkin} from '../models';
 import {context} from '../models';
 import {navigation} from '../models';
+import {badge} from '../models';
 import {game} from '../models';
 import {gpu} from '../models';
 import {hardware} from '../models';
@@ -49,6 +50,8 @@ export function FillLatestSnapshotInterpretations():Promise<app.FillInterpretRes
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
 export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;
+
+export function GameBadges():Promise<badge.Summary>;
 
 export function GameLedger(arg1:number):Promise<Array<game.LedgerEntry>>;
 

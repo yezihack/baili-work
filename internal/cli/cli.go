@@ -23,6 +23,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/app"
+	"workbench/internal/badge"
 	"workbench/internal/checkin"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
@@ -258,6 +259,7 @@ func run(_ context.Context, f *flags) error {
 	var favSvc *favorites.Service
 	var gameSvc *game.Service
 	var checkinSvc *checkin.Service
+	var badgeSvc *badge.Service
 	var ledgerSvc *investledger.Service
 	var likedSvc *liked.Service
 	if st != nil {
@@ -296,6 +298,23 @@ func run(_ context.Context, f *flags) error {
 		if checkinErr != nil {
 			logger.Warn().Err(checkinErr).Msg("初始化打卡表失败，打卡功能将不可用")
 			checkinSvc = nil
+		}
+
+		// 徽章荣誉服务：只读任务/打卡/专注的现有数据，不写流水账。
+		var badgeErr error
+		badgeSvc, badgeErr = badge.NewWithDB(shared)
+		if badgeErr != nil {
+			logger.Warn().Err(badgeErr).Msg("初始化徽章表失败，徽章墙将不可用")
+			badgeSvc = nil
+		} else if todoSvc != nil {
+			badgeSvc.SetStreakSource(func() (current int, best int) {
+				stats, err := todoSvc.Stats()
+				if err != nil {
+					logger.Warn().Err(err).Msg("读取 TODO 连续完成数据失败")
+					return 0, 0
+				}
+				return stats.CurrentStreak, stats.BestStreak
+			})
 		}
 
 		// 跨平台投资账本：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
@@ -359,7 +378,7 @@ func run(_ context.Context, f *flags) error {
 		}()
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

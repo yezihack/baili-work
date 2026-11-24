@@ -6,6 +6,7 @@
  * 预览模式没有 Wails 事件，用内存监听器模拟同样的行为。
  */
 import {
+  GameBadges,
   GameLedger,
   GameProfile as GoGameProfile,
   GameRedeem,
@@ -18,12 +19,15 @@ import {
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
+import { subscribeCheckinEvents } from '@/api/checkin'
 import { previewGameService } from '@/api/preview-game'
 import { subscribeTodoEvents } from '@/api/todo'
-import type { GameLedgerEntry, GameProfile, GameRedemption, GameReward } from '@/types/game'
+import type { BadgeSummary, GameLedgerEntry, GameProfile, GameRedemption, GameReward } from '@/types/game'
 
 export interface GameEventHandlers {
   onUpdated?: () => void
+  /** 新徽章获得时额外触发，便于弹提示；默认刷新由 onUpdated 覆盖 */
+  onBadgeUpdated?: () => void
 }
 
 const previewHandlers = new Set<GameEventHandlers>()
@@ -31,7 +35,10 @@ const previewHandlers = new Set<GameEventHandlers>()
 /** 预览模式没有 Wails 事件，写操作后手动广播一次 */
 function emitLocalIfPreview(): void {
   if (isWailsRuntime()) return
-  previewHandlers.forEach((h) => h.onUpdated?.())
+  previewHandlers.forEach((h) => {
+    h.onUpdated?.()
+    h.onBadgeUpdated?.()
+  })
 }
 
 /**
@@ -42,16 +49,29 @@ export function subscribeGameEvents(handlers: GameEventHandlers): () => void {
   if (isWailsRuntime()) {
     const offGame = EventsOn('game:updated', () => handlers.onUpdated?.())
     const offTodo = EventsOn('todo:updated', () => handlers.onUpdated?.())
+    const offCheckin = EventsOn('checkin:updated', () => handlers.onUpdated?.())
+    const offBadge = EventsOn('badge:updated', () => {
+      handlers.onUpdated?.()
+      handlers.onBadgeUpdated?.()
+    })
     return () => {
       offGame()
       offTodo()
+      offCheckin()
+      offBadge()
     }
   }
   previewHandlers.add(handlers)
-  const offTodo = subscribeTodoEvents({ onUpdated: () => handlers.onUpdated?.() })
+  const notify = () => {
+    handlers.onUpdated?.()
+    handlers.onBadgeUpdated?.()
+  }
+  const offTodo = subscribeTodoEvents({ onUpdated: notify })
+  const offCheckin = subscribeCheckinEvents(notify)
   return () => {
     previewHandlers.delete(handlers)
     offTodo()
+    offCheckin()
   }
 }
 
@@ -61,6 +81,14 @@ export async function loadGameProfile(): Promise<GameProfile> {
     return (await GoGameProfile()) as unknown as GameProfile
   }
   return previewGameService.profile()
+}
+
+/** 读取徽章墙：目录、当前进度、获得状态与获得时刻 */
+export async function loadBadges(): Promise<BadgeSummary> {
+  if (isWailsRuntime()) {
+    return (await GameBadges()) as unknown as BadgeSummary
+  }
+  return previewGameService.badges()
 }
 
 /** 读取最近流水；limit<=0 时由后端取默认条数 */

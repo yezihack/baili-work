@@ -13,10 +13,13 @@
  * preview-todo 的已完成任务，把尚未记账的补上。这样在浏览器里勾选任务后，
  * 修行页的灵石与流水也会跟着变，无需改动 TODO 的事件机制。
  */
+import { previewCheckinService } from '@/api/preview-checkin'
 import { previewTodoService } from '@/api/preview-todo'
 import { dayStartOf } from '@/utils/game-time'
+import { BADGE_CATALOG } from '@/utils/badge-rules'
 import { REALMS, STARTER_STONE, awardForPriority } from '@/utils/game-rules'
 import type {
+  BadgeSummary,
   GameCurrency,
   GameLedgerEntry,
   GameProfile,
@@ -126,6 +129,73 @@ function streakOf(): { current: number; best: number } {
   return { current, best }
 }
 
+/** 预览模式的徽章获得记录：与后端同样只增不减，重置修行进度不会清除。 */
+const earnedBadges = new Map<string, number>()
+
+/** 预览判定用的原始指标，字段名与 badge-rules 的 metric 一致。 */
+function badgeMetrics(): Record<string, number> {
+  const tasks = previewTodoService.list()
+  const done = tasks.filter((t) => t.status === 'done' && t.doneAt > 0)
+  const checkinDetails = previewCheckinService.list(true)
+  const records = checkinDetails.flatMap((g) => g.records)
+
+  const byDay = new Map<string, number>()
+  let backfills = 0
+  let bestCheckinStreak = 0
+  for (const r of records) {
+    byDay.set(r.day, (byDay.get(r.day) ?? 0) + 1)
+    if (r.backfill) backfills += 1
+    bestCheckinStreak = Math.max(bestCheckinStreak, r.streak)
+  }
+  const completedGoals = checkinDetails.filter((g) => {
+    if (g.goal.durationDays <= 0) return false
+    const days = new Set(
+      g.records
+        .filter((r) => r.day >= g.goal.startDay && r.day <= g.goal.endDay)
+        .map((r) => r.day),
+    )
+    return days.size >= g.goal.durationDays
+  }).length
+
+  const focusStones = ledger
+    .filter((e) => e.reason === 'focus' && e.currency === 'stone')
+    .reduce((sum, e) => sum + e.amount, 0)
+
+  return {
+    todos_done: done.length,
+    important_done: done.filter((t) => t.priority === 3).length,
+    on_time_done: done.filter((t) => t.dueAt > 0 && t.doneAt <= t.dueAt).length,
+    focus_seconds: focusStones * 86400,
+    completion_streak: streakOf().best,
+    checkins_total: records.length,
+    checkin_streak: bestCheckinStreak,
+    checkin_backfills: backfills,
+    checkin_same_day: Math.max(0, ...byDay.values()),
+    checkin_completed_goal: completedGoals,
+  }
+}
+
+/** 预览模式按当前数据增量补发徽章，已获记录不因撤销或重置回退。 */
+function badgesSummary(): BadgeSummary {
+  const metrics = badgeMetrics()
+  const badges = BADGE_CATALOG.map((def) => {
+    const step = def.step > 0 ? def.step : 1
+    const raw = metrics[def.metric] ?? 0
+    const progress = Math.max(0, Math.min(def.target, Math.floor(raw / step)))
+    let earnedAt = earnedBadges.get(def.id) ?? 0
+    if (!earnedAt && progress >= def.target) {
+      earnedAt = nowSec()
+      earnedBadges.set(def.id, earnedAt)
+    }
+    return { ...def, earned: earnedAt > 0, earnedAt, progress }
+  })
+  return {
+    earned: badges.filter((b) => b.earned).length,
+    total: badges.length,
+    badges,
+  }
+}
+
 export const previewGameService = {
   profile(): GameProfile {
     syncFromTodos()
@@ -229,6 +299,11 @@ export const previewGameService = {
       meta: '',
     })
     return { ...redemption }
+  },
+
+  /** 与后端 GameBadges 同口径：目录、进度、获得状态与获得时刻。 */
+  badges(): BadgeSummary {
+    return badgesSummary()
   },
 
   redemptions(): GameRedemption[] {

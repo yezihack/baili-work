@@ -72,6 +72,36 @@ export interface GameReward {
   archived: boolean
 }
 
+/** 徽章分类：任务 / 打卡 */
+export type BadgeCategory = 'todo' | 'checkin'
+
+/** 一枚徽章的静态目录项，与 Go 侧 internal/badge 的 Definition 对应 */
+export interface BadgeDefinition {
+  id: string
+  name: string
+  category: BadgeCategory
+  description: string
+  /** 单字图标，避免引入 emoji 与字体依赖 */
+  icon: string
+  unit: string
+  target: number
+}
+
+/** 徽章对当前用户的状态：进度按当前数据重算，获得记录不回收 */
+export interface BadgeStatus extends BadgeDefinition {
+  earned: boolean
+  /** unix 秒；未获得为 0 */
+  earnedAt: number
+  progress: number
+}
+
+/** 徽章墙汇总 */
+export interface BadgeSummary {
+  earned: number
+  total: number
+  badges: BadgeStatus[]
+}
+
 /** 兑换状态：两步——先待兑现，实际享受后标记已兑现 */
 export type GameRedemptionStatus = 'pending' | 'fulfilled'
 

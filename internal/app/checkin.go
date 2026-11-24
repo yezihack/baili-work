@@ -13,6 +13,8 @@ func (a *App) emitCheckinUpdated() {
 	if a.ctx != nil {
 		emitEvent(a.ctx, "checkin:updated")
 	}
+	// 打卡、补签与撤销都会改变徽章进度；判定只读当前数据，失败不影响打卡本体。
+	a.evaluateBadges()
 }
 
 // CheckinGoalAdd 新建一个独立打卡目标。durationDays 按自然日计。

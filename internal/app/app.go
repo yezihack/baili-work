@@ -21,6 +21,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"workbench/internal/ai"
+	"workbench/internal/badge"
 	"workbench/internal/checkin"
 	"workbench/internal/config"
 	"workbench/internal/favorites"
@@ -68,6 +69,8 @@ type App struct {
 	game *game.Service
 	// checkin 独立打卡服务（不关联 TODO 任务），复用工作台库共享连接。
 	checkin *checkin.Service
+	// badge 任务与打卡的荣誉服务，复用工作台库共享连接；与修行账本平行，不写流水。
+	badge *badge.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
 	// ledger 跨平台投资账本服务（持仓 / 快照 / 报告），复用 store 的共享连接。
@@ -147,6 +150,7 @@ func New(
 	todoSvc *todo.Service,
 	gameSvc *game.Service,
 	checkinSvc *checkin.Service,
+	badgeSvc *badge.Service,
 	favSvc *favorites.Service,
 	ledgerSvc *investledger.Service,
 	catalog music.Catalog,
@@ -164,6 +168,7 @@ func New(
 		todo:         todoSvc,
 		game:         gameSvc,
 		checkin:      checkinSvc,
+		badge:        badgeSvc,
 		fav:          favSvc,
 		ledger:       ledgerSvc,
 		musicCatalog: catalog,
@@ -204,6 +209,10 @@ func (a *App) Startup(ctx context.Context) {
 	// 首次运行且 config.yaml 已有 AI 配置时，先做一次迁移将其加密写入 SQLite。
 	a.migrateAIFromConfig()
 	a.loadAIFromStoreIntoConfig()
+
+	// 徽章补扫：覆盖迁移前已有的任务/打卡历史，以及上次退出前漏掉的事件。
+	// 判定幂等，已获得的徽章不会被覆盖。
+	a.evaluateBadges()
 
 	// 若配置了自动采集间隔，启动后台定时更新榜单
 	a.startAutoRefresh()
