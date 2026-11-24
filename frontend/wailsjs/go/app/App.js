@@ -398,6 +398,22 @@ export function TodoAddWithPriority(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['TodoAddWithPriority'](arg1, arg2, arg3, arg4);
 }
 
+export function TodoCheckin(arg1, arg2) {
+  return window['go']['app']['App']['TodoCheckin'](arg1, arg2);
+}
+
+export function TodoCheckinDetail(arg1) {
+  return window['go']['app']['App']['TodoCheckinDetail'](arg1);
+}
+
+export function TodoCheckinHeatmap() {
+  return window['go']['app']['App']['TodoCheckinHeatmap']();
+}
+
+export function TodoClearCheckinPlan(arg1) {
+  return window['go']['app']['App']['TodoClearCheckinPlan'](arg1);
+}
+
 export function TodoDelete(arg1) {
   return window['go']['app']['App']['TodoDelete'](arg1);
 }
@@ -424,6 +440,10 @@ export function TodoRestore(arg1) {
 
 export function TodoSearch(arg1, arg2) {
   return window['go']['app']['App']['TodoSearch'](arg1, arg2);
+}
+
+export function TodoSetCheckinPlan(arg1, arg2) {
+  return window['go']['app']['App']['TodoSetCheckinPlan'](arg1, arg2);
 }
 
 export function TodoSetDueAt(arg1, arg2) {
@@ -460,6 +480,10 @@ export function TodoStopFocus(arg1) {
 
 export function TodoToggleDone(arg1) {
   return window['go']['app']['App']['TodoToggleDone'](arg1);
+}
+
+export function TodoUndoCheckin(arg1) {
+  return window['go']['app']['App']['TodoUndoCheckin'](arg1);
 }
 
 export function UpdateTrendData() {

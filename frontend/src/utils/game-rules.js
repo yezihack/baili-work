@@ -55,3 +55,25 @@ export function doneRewardText(priority) {
   const rule = awardRuleOf(priority)
   return `${rule.stone} 灵石 + ${rule.cultivation} 修为`
 }
+
+/** 打卡连续递增：每多连续一天 +20%，最多 5 档（第 6 天起 2 倍），与后端一致 */
+export const CHECKIN_STEP_PERMILL = 200
+export const CHECKIN_MAX_STEPS = 5
+
+/** 计算一次打卡的发放量；streak 为打卡当天的连续天数 */
+export function checkinAwardFor(priority, streak) {
+  const rule = awardRuleOf(priority)
+  let steps = Math.max(0, Math.floor(streak || 0) - 1)
+  if (steps > CHECKIN_MAX_STEPS) steps = CHECKIN_MAX_STEPS
+  const permill = 1000 + steps * CHECKIN_STEP_PERMILL
+  return {
+    stone: Math.floor((rule.stone * permill) / 1000),
+    cultivation: Math.floor((rule.cultivation * permill) / 1000),
+  }
+}
+
+/** 打卡卡片的奖励文案 */
+export function checkinRewardText(priority, streak) {
+  const award = checkinAwardFor(priority, streak)
+  return `${award.stone} 灵石 + ${award.cultivation} 修为`
+}

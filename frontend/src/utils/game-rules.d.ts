@@ -25,3 +25,7 @@ export const DONE_AWARDS: DoneAwardRule[]
 export function awardRuleOf(priority: number): DoneAwardRule
 export function awardForPriority(priority: number, onTime?: boolean): RewardAmount
 export function doneRewardText(priority: number): string
+export const CHECKIN_STEP_PERMILL: number
+export const CHECKIN_MAX_STEPS: number
+export function checkinAwardFor(priority: number, streak: number): RewardAmount
+export function checkinRewardText(priority: number, streak: number): string
