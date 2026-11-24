@@ -282,18 +282,49 @@ void load()
             <span class="music-section-sub">根据账号收听口味生成</span>
           </div>
           <div class="personal-layout">
-            <div class="daily-card music-glass">
-              <div class="daily-date" aria-hidden="true">
-                <span class="daily-week">{{ dailyDate.week }}</span>
-                <strong>{{ dailyDate.day }}</strong>
+            <div class="daily-column">
+              <div class="daily-card music-glass">
+                <div class="daily-date" aria-hidden="true">
+                  <span class="daily-week">{{ dailyDate.week }}</span>
+                  <strong>{{ dailyDate.day }}</strong>
+                </div>
+                <div class="min-w-0">
+                  <p class="daily-title">每日歌曲推荐</p>
+                  <p class="daily-desc">根据你的口味生成，每天更新</p>
+                  <button class="music-primary-btn daily-play" type="button" :disabled="!result.daily_tracks.length" @click="playDaily">
+                    <el-icon :size="14"><VideoPlay /></el-icon>
+                    <span>播放全部</span>
+                  </button>
+                </div>
               </div>
-              <div class="min-w-0">
-                <p class="daily-title">每日歌曲推荐</p>
-                <p class="daily-desc">根据你的口味生成，每天更新</p>
-                <button class="music-primary-btn daily-play" type="button" :disabled="!result.daily_tracks.length" @click="playDaily">
-                  <el-icon :size="14"><VideoPlay /></el-icon>
-                  <span>播放全部</span>
-                </button>
+
+              <!-- 曲目紧跟卡片展示，避免被右侧雷达歌单的高度拉到页面底部而看起来空白 -->
+              <div v-if="result.daily_tracks.length" class="daily-tracks" aria-live="polite">
+                <div
+                  v-for="(track, index) in result.daily_tracks.slice(0, 8)"
+                  :key="`${track.id}-${index}`"
+                  class="daily-track"
+                  :class="{ 'is-current': isCurrent(track.id) }"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="`播放 ${track.title}`"
+                  @click="player.play(track)"
+                  @keydown.enter="player.play(track)"
+                  @keydown.space.prevent="player.play(track)"
+                >
+                  <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
+                  <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-xs font-semibold text-c-strong">{{ track.title }}</p>
+                    <p class="truncate text-xs text-c-muted">{{ track.artist }}</p>
+                  </div>
+                  <MusicLikeButton :track="track" compact />
+                  <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
+                </div>
+              </div>
+              <div v-else class="state-card small">
+                <span>每日推荐暂不可用</span>
+                <el-button size="small" :icon="Refresh" :loading="loading" @click="load">重试</el-button>
               </div>
             </div>
 
@@ -324,30 +355,6 @@ void load()
               </div>
             </div>
             <div v-else class="state-card small">个性化歌单暂不可用</div>
-          </div>
-
-          <div v-if="result.daily_tracks.length" class="daily-tracks">
-            <div
-              v-for="(track, index) in result.daily_tracks.slice(0, 8)"
-              :key="`${track.id}-${index}`"
-              class="daily-track"
-              :class="{ 'is-current': isCurrent(track.id) }"
-              role="button"
-              tabindex="0"
-              :aria-label="`播放 ${track.title}`"
-              @click="player.play(track)"
-              @keydown.enter="player.play(track)"
-              @keydown.space.prevent="player.play(track)"
-            >
-              <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
-              <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
-              <div class="min-w-0 flex-1">
-                <p class="truncate text-xs font-semibold text-c-strong">{{ track.title }}</p>
-                <p class="truncate text-xs text-c-muted">{{ track.artist }}</p>
-              </div>
-              <MusicLikeButton :track="track" compact />
-              <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
-            </div>
           </div>
         </section>
 
@@ -480,9 +487,15 @@ void load()
 }
 .personal-layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: minmax(300px, 340px) 1fr;
   gap: 18px;
-  align-items: stretch;
+  align-items: start;
+}
+.daily-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
 }
 .daily-card {
   display: flex;
@@ -541,10 +554,9 @@ void load()
   gap: 18px 14px;
 }
 .daily-tracks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 3px 12px;
-  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 .daily-track {
   position: relative;
