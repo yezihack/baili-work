@@ -63,6 +63,26 @@ func TestAggregateMergesSameExecutable(t *testing.T) {
 	}
 }
 
+// 回归：即使逐进程显存相加超过物理容量，软件级占比也必须封顶 100，
+// 避免出现「100% + 342 GB」这种自相矛盾的展示。
+func TestAggregateClampsVramPercent(t *testing.T) {
+	gb := uint64(1024 * 1024 * 1024)
+	samples := []Sample{{PID: 9, Name: "oversized.exe", CPUPercent: 1}}
+	gpu := GPUContext{
+		Available:           true,
+		DedicatedTotalBytes: gb,
+		Processes:           map[int]GPUUsage{9: {DedicatedUsedBytes: 4 * gb}},
+	}
+
+	apps, _ := Aggregate(samples, gpu, Host{TotalMemoryBytes: 16 * gb, LogicalCPUs: 8})
+	if len(apps) != 1 {
+		t.Fatalf("应有 1 行，实际 %d", len(apps))
+	}
+	if apps[0].VramPercent != 100 {
+		t.Errorf("显存占比应封顶 100%%，实际 %.1f", apps[0].VramPercent)
+	}
+}
+
 // 回归：GPU 计数器不可用 / 拿不到显存上限时，占比必须是 0 而不是编造的数。
 func TestAggregateDegradesWithoutGPU(t *testing.T) {
 	samples := []Sample{{PID: 1, Name: "a.exe", CPUPercent: 1, MemoryBytes: 1024}}

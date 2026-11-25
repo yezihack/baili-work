@@ -46,6 +46,8 @@ type Host struct {
 }
 
 // GPUUsage 单个 PID 的 GPU 占用，由 gpu.Snapshot().Processes 转换而来。
+// DedicatedUsedBytes 取 GPU Process Memory\Local Usage（物理驻留），
+// 不是 Dedicated Usage 的提交/预留量。
 type GPUUsage struct {
 	GPUPercent         float64
 	DedicatedUsedBytes uint64
@@ -66,7 +68,7 @@ type GPUContext struct {
 	// Memory 计数器），比把各进程相加更准，用于概览卡与「空闲」扇区。
 	DedicatedUsedBytes uint64
 	SharedUsedBytes    uint64
-	// Processes 按 PID 索引的进程级占用。
+	// Processes 按 PID 索引的进程级占用（显存为 Local Usage 物理驻留口径）。
 	Processes map[int]GPUUsage
 }
 
@@ -219,7 +221,7 @@ func Aggregate(samples []Sample, gpu GPUContext, host Host) ([]AppRow, Totals) {
 			row.MemoryPercent = round1(float64(row.MemoryBytes) / float64(host.TotalMemoryBytes) * 100)
 		}
 		if gpu.DedicatedTotalBytes > 0 {
-			row.VramPercent = round1(float64(row.DedicatedUsedBytes) / float64(gpu.DedicatedTotalBytes) * 100)
+			row.VramPercent = round1(clamp100(float64(row.DedicatedUsedBytes) / float64(gpu.DedicatedTotalBytes) * 100))
 		}
 		sort.SliceStable(row.Processes, func(i, j int) bool {
 			a, b := row.Processes[i], row.Processes[j]
@@ -257,7 +259,7 @@ func Aggregate(samples []Sample, gpu GPUContext, host Host) ([]AppRow, Totals) {
 	}
 	totals.DedicatedUsedBytes = gpu.DedicatedUsedBytes
 	if gpu.DedicatedTotalBytes > 0 {
-		totals.VramPercent = round1(float64(gpu.DedicatedUsedBytes) / float64(gpu.DedicatedTotalBytes) * 100)
+		totals.VramPercent = round1(clamp100(float64(gpu.DedicatedUsedBytes) / float64(gpu.DedicatedTotalBytes) * 100))
 	}
 	return apps, totals
 }

@@ -7,7 +7,8 @@
  * 口径说明：
  *   - cpuPercent 以全部逻辑核为分母（8 核机器单线程跑满 = 12.5%），同任务管理器；
  *   - memoryBytes 是工作集，privateBytes 是私有提交；
- *   - dedicatedUsedBytes 是专用显存，vramPercent = 专用显存 / 显卡专用显存总量；
+ *   - dedicatedUsedBytes 是专用显存的物理驻留量（Local Usage，非提交/预留量），
+ *     vramPercent = 该值 / 显卡专用显存总量并封顶 100%；
  *   - gpuPercent 是 GPU 引擎利用率，与显存容量占用是两回事。
  */
 

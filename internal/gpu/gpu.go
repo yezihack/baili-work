@@ -78,7 +78,7 @@ type Point struct {
 // ProcessUsage 单个进程的 GPU 占用。
 //
 // 跨多个适配器（luid）的同 PID 记录会合并：使用率相加后封顶 100，
-// 显存相加 —— 一个进程可能同时在核显与独显上分配资源。
+// 显存（Local Usage 物理驻留）相加 —— 一个进程可能同时在核显与独显上分配资源。
 type ProcessUsage struct {
 	// PID 进程 ID。
 	PID int `json:"pid"`
@@ -86,7 +86,8 @@ type ProcessUsage struct {
 	Name string `json:"name"`
 	// GPUPercent 该进程的 GPU 使用率合计（0-100）。
 	GPUPercent float64 `json:"gpuPercent"`
-	// DedicatedUsedBytes 该进程占用专用显存。
+	// DedicatedUsedBytes 该进程占用专用显存的物理驻留量（Local Usage），
+	// 不是 Dedicated Usage 的提交/预留量（后者可超过物理显存）。
 	DedicatedUsedBytes uint64 `json:"dedicatedUsedBytes"`
 	// SharedUsedBytes 该进程占用共享显存。
 	SharedUsedBytes uint64 `json:"sharedUsedBytes"`

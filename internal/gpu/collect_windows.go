@@ -36,8 +36,11 @@ const (
 	ctrGPUEngine        = `\GPU Engine(*)\Utilization Percentage`
 	ctrAdapterDedicated = `\GPU Adapter Memory(*)\Dedicated Usage`
 	ctrAdapterShared    = `\GPU Adapter Memory(*)\Shared Usage`
-	ctrProcessDedicated = `\GPU Process Memory(*)\Dedicated Usage`
-	ctrProcessShared    = `\GPU Process Memory(*)\Shared Usage`
+	// 逐进程专用显存用 Local Usage（物理驻留）而不是 Dedicated Usage（提交/预留）。
+	// 后者是 VidMm 的 commit 口径，可合法超过物理显存；Windows 自身也已知会虚高
+	// （KB4490156），把它当「占用」会显示数百 GB。
+	ctrProcessLocal  = `\GPU Process Memory(*)\Local Usage`
+	ctrProcessShared = `\GPU Process Memory(*)\Shared Usage`
 )
 
 // PDH 常量。
@@ -123,7 +126,7 @@ type windowsCollector struct {
 func newCollector() (collector, error) {
 	c := &windowsCollector{
 		nv:       &nvidiaSampler{},
-		counters: make(map[string]uintptr, 5),
+		counters: make(map[string]uintptr, 6),
 	}
 
 	var handle uintptr
@@ -136,7 +139,7 @@ func newCollector() (collector, error) {
 		ctrGPUEngine,
 		ctrAdapterDedicated,
 		ctrAdapterShared,
-		ctrProcessDedicated,
+		ctrProcessLocal,
 		ctrProcessShared,
 	}
 	var missing []string
@@ -242,7 +245,7 @@ func (c *windowsCollector) Sample() (Point, []ProcessUsage, error) {
 	engines, engineErr := c.read(ctrGPUEngine)
 	adapterDedicated, _ := c.read(ctrAdapterDedicated)
 	adapterShared, _ := c.read(ctrAdapterShared)
-	processDedicated, _ := c.read(ctrProcessDedicated)
+	processLocal, _ := c.read(ctrProcessLocal)
 	processShared, _ := c.read(ctrProcessShared)
 
 	if engineErr != nil && len(adapterDedicated) == 0 {
@@ -253,7 +256,7 @@ func (c *windowsCollector) Sample() (Point, []ProcessUsage, error) {
 	p.DedicatedUsedBytes = sumValues(adapterDedicated)
 	p.SharedUsedBytes = sumValues(adapterShared)
 
-	procs := aggregateProcesses(engines, processDedicated, processShared)
+	procs := aggregateProcesses(engines, processLocal, processShared)
 
 	// 温度 / 功耗 / 风扇只有厂商工具能给，PDH 里没有。
 	if st := c.nv.refresh(); st.name != "" {
@@ -394,8 +397,8 @@ func overallUtilization(engines map[string]float64) float64 {
 	return round1(best)
 }
 
-// aggregateProcesses 按 PID 合并引擎占用与显存占用，输出排序后的进程列表。
-func aggregateProcesses(engines, procDedicated, procShared map[string]float64) []ProcessUsage {
+// aggregateProcesses 按 PID 合并引擎占用与物理驻留显存（Local Usage），输出排序后的进程列表。
+func aggregateProcesses(engines, procLocal, procShared map[string]float64) []ProcessUsage {
 	type acc struct {
 		gpu    float64
 		ded    uint64
@@ -418,7 +421,7 @@ func aggregateProcesses(engines, procDedicated, procShared map[string]float64) [
 		}
 		ensure(pid).gpu += v
 	}
-	for inst, v := range procDedicated {
+	for inst, v := range procLocal {
 		pid, _, ok := parseProcMemInstance(inst)
 		if !ok {
 			continue
