@@ -53,15 +53,6 @@ export interface DashboardSystem {
   files: DashboardFile[]
 }
 
-/** 单个榜单条目规模 */
-export interface DashboardBoard {
-  source: string
-  label: string
-  count: number
-  latestDate: string
-  snapshotDays: number
-}
-
 /** 星标 TopN 仓库 */
 export interface DashboardRepo {
   repo: string
@@ -83,9 +74,7 @@ export interface DashboardTrend {
   isStale: boolean
   profiledZh: number
   newCount: number
-  boards: DashboardBoard[]
   languages: DashboardCount[]
-  starBuckets: DashboardCount[]
   licenses: DashboardCount[]
   tags: DashboardCount[]
   daily: DashboardCount[]
@@ -109,18 +98,7 @@ export interface DashboardPorts {
   protocol: DashboardCount[]
   ranges: DashboardCount[]
   families: DashboardCount[]
-  scopes: DashboardCount[]
   topProcesses: DashboardCount[]
-}
-
-/** GPU 历史曲线采样点 */
-export interface DashboardGPUPoint {
-  time: number
-  gpuPercent: number
-  dedicatedMB: number
-  powerW: number
-  tempC: number
-  fanPercent: number
 }
 
 /** GPU 实时指标。hasTemp/hasPower/hasFan 为 false 时数值 0 表示不可用 */
@@ -142,11 +120,7 @@ export interface DashboardGPU {
   hasTemp: boolean
   hasPower: boolean
   hasFan: boolean
-  windowSec: number
   sampledAt: string
-  history: DashboardGPUPoint[]
-  /** 进程按专用显存占用排序，value 单位为 MB */
-  processes: DashboardCount[]
 }
 
 /**
@@ -176,12 +150,10 @@ export interface DashboardResources {
 }
 
 /**
- * 工作台自身（bailiwork）及其 WebView2 子进程树的实时占用。
+ * 工作台自身进程信息：页脚只需要 PID，进程数用于异常诊断。
  *
- * 进程级指标是整棵进程树之和——Wails 的界面渲染跑在 msedgewebview2.exe
- * 子进程里，只算主进程会得到「显存 0」这类假读数；goroutines / heapAllocMB /
- * gomaxprocs 来自 Go 运行时，与进程树无关。
- * available=false 时其余读数一律不可信，卡片必须显示「—」。
+ * CPU / 内存 / 显存等实时占用由底部状态栏通过独立的资源概览接口展示，
+ * 仪表盘不再重复采集，因此这里只保留进程身份与树规模。
  */
 export interface DashboardSelf {
   available: boolean
@@ -192,22 +164,6 @@ export interface DashboardSelf {
   /** 树内进程数（含根进程与 WebView2 子进程） */
   processCount: number
   threadCount: number
-  cpuPercent: number
-  memoryBytes: number
-  privateBytes: number
-  memoryPercent: number
-  totalMemoryBytes: number
-  gpuAvailable: boolean
-  gpuPercent: number
-  dedicatedUsedBytes: number
-  dedicatedTotalBytes: number
-  vramPercent: number
-  goroutines: number
-  gomaxprocs: number
-  heapAllocMB: number
-  uptimeSec: number
-  /** 进程侧正在建立 CPU 基线，本轮 cpuPercent 不可用 */
-  warming: boolean
 }
 
 /** 一次拉取的全部仪表盘数据 */
@@ -217,7 +173,6 @@ export interface Dashboard {
   trend: DashboardTrend
   ports: DashboardPorts
   gpu: DashboardGPU
-  resources: DashboardResources
   self: DashboardSelf
   warnings: string[]
 }

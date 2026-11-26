@@ -4,7 +4,7 @@
  * 仅在「未运行在 Wails 运行时 + DEV 构建」下被 HomeView 动态 import，
  * 生产构建时这段会被 Vite 摇树移除，不进入桌面应用产物。
  */
-import type { Dashboard, DashboardCount, DashboardGPUPoint } from '@/types/dashboard'
+import type { Dashboard, DashboardCount } from '@/types/dashboard'
 
 function isoDate(d: Date): string {
   const y = d.getFullYear()
@@ -32,33 +32,9 @@ function makeDaily(): DashboardCount[] {
   return out
 }
 
-/** 生成最近 60 秒的 GPU 采样，折线图才有内容 */
-function makeHistory(): DashboardGPUPoint[] {
-  const now = Date.now()
-  const out: DashboardGPUPoint[] = []
-  for (let i = 59; i >= 0; i--) {
-    const t = now - i * 1000
-    const phase = (59 - i) / 7
-    const gpu = Math.max(3, Math.min(96, 38 + Math.sin(phase) * 24 + Math.sin(phase * 2.7) * 11))
-    out.push({
-      time: t,
-      gpuPercent: Number(gpu.toFixed(1)),
-      dedicatedMB: 2450 + Math.sin(phase * 0.8) * 620 + gpu * 9,
-      powerW: 42 + gpu * 1.35,
-      tempC: 48 + gpu * 0.22,
-      fanPercent: 34 + gpu * 0.32,
-    })
-  }
-  return out
-}
-
 export function previewDashboard(): Dashboard {
   const now = new Date()
   const daily = makeDaily()
-  const history = makeHistory()
-  const last = history[history.length - 1]
-  const GB = 1024 ** 3
-  const MB = 1024 ** 2
 
   return {
     generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
@@ -98,16 +74,7 @@ export function previewDashboard(): Dashboard {
       isStale: false,
       profiledZh: 913,
       newCount: 37,
-      boards: [
-        { source: 'daily', label: '今日榜单', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-        { source: 'weekly', label: '本周榜单', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-        { source: 'monthly', label: '本月榜单', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-        { source: 'yearly', label: '年度榜单', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-        { source: 'live-mentions', label: '实时热议', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-        { source: 'github-trending', label: 'GitHub 趋势', count: 25, latestDate: daily[daily.length - 1].name, snapshotDays: 146 },
-      ],
       languages: [n('TypeScript', 62), n('Python', 48), n('Rust', 29), n('Go', 24), n('JavaScript', 19), n('C++', 12), n('Java', 9), n('Swift', 7), n('未知', 24)],
-      starBuckets: [n('< 1k', 12), n('1k–5k', 38), n('5k–10k', 41), n('10k–50k', 47), n('≥ 50k', 12)],
       licenses: [n('MIT', 78), n('Apache-2.0', 34), n('GPL-3.0', 12), n('BSD-3-Clause', 9), n('未知', 17)],
       tags: [n('AI', 41), n('LLM', 32), n('Agent', 26), n('Developer Tools', 19), n('CLI', 15), n('Web', 13), n('Database', 9), n('Other', 7)],
       daily,
@@ -140,7 +107,6 @@ export function previewDashboard(): Dashboard {
       protocol: [n('TCP', 29), n('UDP', 17)],
       ranges: [n('熟知端口 <1024', 6), n('注册端口 1024–49151', 14), n('动态端口 ≥49152', 26)],
       families: [n('IPv4', 31), n('IPv6', 15)],
-      scopes: [n('仅本机', 24), n('局域网', 11), n('公网暴露', 8), n('受限', 3)],
       topProcesses: [n('llama.exe', 6), n('node.exe', 5), n('bailiwork.exe', 4), n('chrome.exe', 4), n('postgres.exe', 3), n('redis-server.exe', 2), n('python.exe', 2), n('其它', 6)],
     },
     gpu: {
@@ -149,42 +115,20 @@ export function previewDashboard(): Dashboard {
       deviceName: 'NVIDIA GeForce RTX 4070 Laptop GPU',
       vendor: 'NVIDIA',
       source: 'PDH + nvidia-smi',
-      gpuPercent: last.gpuPercent,
-      dedicatedUsedMB: last.dedicatedMB,
+      gpuPercent: 38.6,
+      dedicatedUsedMB: 2450,
       dedicatedTotalMB: 8192,
       sharedUsedMB: 1840,
       sharedTotalMB: 16384,
-      tempC: last.tempC,
-      powerW: last.powerW,
+      tempC: 56.2,
+      powerW: 94,
       powerLimitW: 115,
-      fanPercent: last.fanPercent,
+      fanPercent: 46,
       hasTemp: true,
       hasPower: true,
       hasFan: true,
-      windowSec: 60,
-      sampledAt: new Date(last.time).toLocaleString('zh-CN', { hour12: false }),
-      history,
-      processes: [n('llama.exe', 4120), n('bailiwork.exe', 386), n('chrome.exe', 214), n('msedge.exe', 132), n('desktop', 64)],
+      sampledAt: now.toLocaleString('zh-CN', { hour12: false }),
     },
-    // 与「进程资源」页顶部汇总卡同口径的样例值（CPU 10.1% / 14.74 GB / 1.85 GB）
-    resources: {
-      available: true,
-      message: '',
-      warming: false,
-      generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
-      cpuPercent: 10.1,
-      logicalCpus: 16,
-      appCount: 42,
-      processCount: 128,
-      memoryBytes: 14.74 * GB,
-      totalMemoryBytes: 63.85 * GB,
-      memoryPercent: 23.1,
-      gpuAvailable: true,
-      dedicatedUsedBytes: 1.85 * GB,
-      dedicatedTotalBytes: 16 * GB,
-      vramPercent: 11.6,
-    },
-    // 工作台自身：主进程 + 若干 WebView2 子进程的合计，量级参考真实读数
     self: {
       available: true,
       message: '',
@@ -192,21 +136,6 @@ export function previewDashboard(): Dashboard {
       pid: 12840,
       processCount: 6,
       threadCount: 88,
-      cpuPercent: 1.8,
-      memoryBytes: 412 * MB,
-      privateBytes: 356 * MB,
-      memoryPercent: 0.6,
-      totalMemoryBytes: 63.85 * GB,
-      gpuAvailable: true,
-      gpuPercent: 1.2,
-      dedicatedUsedBytes: 386 * MB,
-      dedicatedTotalBytes: 8 * GB,
-      vramPercent: 4.7,
-      goroutines: 96,
-      gomaxprocs: 16,
-      heapAllocMB: 18.4,
-      uptimeSec: 7420,
-      warming: false,
     },
   }
 }

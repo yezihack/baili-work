@@ -3,12 +3,12 @@ package app
 // 仪表盘聚合层。
 //
 // 设计取舍：
-//   - GetDashboard 不返回 error。四个模块各自降级（Available / Message / Warnings），
-//     任何一个采集失败都不该让整个仪表盘白屏。
+//   - GetDashboard 不返回 error。系统、榜单、端口、GPU 与自身进程信息各自降级
+//     （Available / Message / Warnings），任一采集失败不该让整页白屏。
 //   - 只编排现有领域包的只读方法，不新增 SQL、不改领域包：工作台库不可用时，
 //     榜单类统计会自动退化为「仅最新一天」或显示明确错误。
-//   - 榜单明细用 List() 遍历六榜后在内存聚合，口径是「当前最新一天的榜单条目」，
-//     与 Meta.TotalRepos（跨榜去重仓库数）不同，前端图表会标注。
+//   - CPU / 内存 / 显存实时占用由状态栏的独立资源概览接口提供，
+//     仪表盘只保留进程身份与树规模，不再重复采样整机与自身资源。
 
 import (
 	"fmt"
@@ -32,14 +32,13 @@ const SelfProcessName = "bailiwork"
 
 // Dashboard 仪表盘一次拉取的全部数据。
 type Dashboard struct {
-	GeneratedAt string             `json:"generatedAt"`
-	System      DashboardSystem    `json:"system"`
-	Trend       DashboardTrend     `json:"trend"`
-	Ports       DashboardPorts     `json:"ports"`
-	GPU         DashboardGPU       `json:"gpu"`
-	Resources   DashboardResources `json:"resources"`
-	Self        DashboardSelf      `json:"self"`
-	Warnings    []string           `json:"warnings"`
+	GeneratedAt string          `json:"generatedAt"`
+	System      DashboardSystem `json:"system"`
+	Trend       DashboardTrend  `json:"trend"`
+	Ports       DashboardPorts  `json:"ports"`
+	GPU         DashboardGPU    `json:"gpu"`
+	Self        DashboardSelf   `json:"self"`
+	Warnings    []string        `json:"warnings"`
 }
 
 // DashboardCount 通用的「名称 -> 数值」条目，供柱状/饼图直接使用。
@@ -76,15 +75,6 @@ type DashboardSystem struct {
 	Files          []DashboardFile `json:"files"`
 }
 
-// DashboardBoard 单个榜单的条目规模。
-type DashboardBoard struct {
-	Source       string `json:"source"`
-	Label        string `json:"label"`
-	Count        int    `json:"count"`
-	LatestDate   string `json:"latestDate"`
-	SnapshotDays int    `json:"snapshotDays"`
-}
-
 // DashboardRepo 星标 TopN 仓库。
 type DashboardRepo struct {
 	Repo     string `json:"repo"`
@@ -106,9 +96,7 @@ type DashboardTrend struct {
 	IsStale      bool             `json:"isStale"`
 	ProfiledZh   int              `json:"profiledZh"`
 	NewCount     int              `json:"newCount"`
-	Boards       []DashboardBoard `json:"boards"`
 	Languages    []DashboardCount `json:"languages"`
-	StarBuckets  []DashboardCount `json:"starBuckets"`
 	Licenses     []DashboardCount `json:"licenses"`
 	Tags         []DashboardCount `json:"tags"`
 	Daily        []DashboardCount `json:"daily"`
@@ -135,46 +123,32 @@ type DashboardPorts struct {
 	Protocol     []DashboardCount `json:"protocol"`
 	Ranges       []DashboardCount `json:"ranges"`
 	Families     []DashboardCount `json:"families"`
-	Scopes       []DashboardCount `json:"scopes"`
 	TopProcesses []DashboardCount `json:"topProcesses"`
 }
 
-// DashboardGPUPoint GPU 历史曲线的一个采样点。
-type DashboardGPUPoint struct {
-	Time        int64   `json:"time"`
-	GPUPercent  float64 `json:"gpuPercent"`
-	DedicatedMB float64 `json:"dedicatedMB"`
-	PowerW      float64 `json:"powerW"`
-	TempC       float64 `json:"tempC"`
-	FanPercent  float64 `json:"fanPercent"`
-}
-
-// DashboardGPU GPU 实时指标与历史。
+// DashboardGPU GPU 实时指标。
 //
 // HasTemp / HasPower / HasFan 来自 Capabilities：为 false 时对应数值是 0，
 // 前端必须显示 N/A，不能把 0 当成真实读数。
 type DashboardGPU struct {
-	Available        bool                `json:"available"`
-	Message          string              `json:"message"`
-	DeviceName       string              `json:"deviceName"`
-	Vendor           string              `json:"vendor"`
-	Source           string              `json:"source"`
-	GPUPercent       float64             `json:"gpuPercent"`
-	DedicatedUsedMB  float64             `json:"dedicatedUsedMB"`
-	DedicatedTotalMB float64             `json:"dedicatedTotalMB"`
-	SharedUsedMB     float64             `json:"sharedUsedMB"`
-	SharedTotalMB    float64             `json:"sharedTotalMB"`
-	TempC            float64             `json:"tempC"`
-	PowerW           float64             `json:"powerW"`
-	PowerLimitW      float64             `json:"powerLimitW"`
-	FanPercent       float64             `json:"fanPercent"`
-	HasTemp          bool                `json:"hasTemp"`
-	HasPower         bool                `json:"hasPower"`
-	HasFan           bool                `json:"hasFan"`
-	WindowSec        int                 `json:"windowSec"`
-	SampledAt        string              `json:"sampledAt"`
-	History          []DashboardGPUPoint `json:"history"`
-	Processes        []DashboardCount    `json:"processes"`
+	Available        bool    `json:"available"`
+	Message          string  `json:"message"`
+	DeviceName       string  `json:"deviceName"`
+	Vendor           string  `json:"vendor"`
+	Source           string  `json:"source"`
+	GPUPercent       float64 `json:"gpuPercent"`
+	DedicatedUsedMB  float64 `json:"dedicatedUsedMB"`
+	DedicatedTotalMB float64 `json:"dedicatedTotalMB"`
+	SharedUsedMB     float64 `json:"sharedUsedMB"`
+	SharedTotalMB    float64 `json:"sharedTotalMB"`
+	TempC            float64 `json:"tempC"`
+	PowerW           float64 `json:"powerW"`
+	PowerLimitW      float64 `json:"powerLimitW"`
+	FanPercent       float64 `json:"fanPercent"`
+	HasTemp          bool    `json:"hasTemp"`
+	HasPower         bool    `json:"hasPower"`
+	HasFan           bool    `json:"hasFan"`
+	SampledAt        string  `json:"sampledAt"`
 }
 
 // DashboardResources 整机资源概览，与「进程资源」页顶部三张汇总卡同口径。
@@ -200,44 +174,23 @@ type DashboardResources struct {
 	VramPercent         float64 `json:"vramPercent"`
 }
 
-// DashboardSelf 工作台自身（bailiwork）及其 WebView2 子进程树的实时占用。
+// DashboardSelf 工作台自身进程信息。
 //
-// 口径说明：
-//   - 进程级指标（CPU / 工作集 / 私有字节 / 显存 / 线程）是整棵进程树之和，
-//     因为 Wails 的界面渲染跑在 msedgewebview2.exe 子进程里，只算主进程会失真；
-//   - Goroutines / HeapAllocMB / GOMAXPROCS 来自 Go 运行时，与进程树无关；
-//   - MemoryPercent / VramPercent 的分母取不到时为 0，前端按 Available 与
-//     DedicatedTotalBytes 判断是否显示「—」，不拿 0 冒充读数。
+// 页脚只需要 PID，进程数用于异常诊断；CPU / 内存 / 显存等实时占用
+// 由底部状态栏的独立资源概览接口提供，仪表盘不再重复采样。
 type DashboardSelf struct {
-	Available           bool    `json:"available"`
-	Message             string  `json:"message"`
-	Name                string  `json:"name"`
-	PID                 int     `json:"pid"`
-	ProcessCount        int     `json:"processCount"`
-	ThreadCount         int     `json:"threadCount"`
-	CPUPercent          float64 `json:"cpuPercent"`
-	MemoryBytes         uint64  `json:"memoryBytes"`
-	PrivateBytes        uint64  `json:"privateBytes"`
-	MemoryPercent       float64 `json:"memoryPercent"`
-	TotalMemoryBytes    uint64  `json:"totalMemoryBytes"`
-	GpuAvailable        bool    `json:"gpuAvailable"`
-	GPUPercent          float64 `json:"gpuPercent"`
-	DedicatedUsedBytes  uint64  `json:"dedicatedUsedBytes"`
-	DedicatedTotalBytes uint64  `json:"dedicatedTotalBytes"`
-	VramPercent         float64 `json:"vramPercent"`
-	Goroutines          int     `json:"goroutines"`
-	GOMAXPROCS          int     `json:"gomaxprocs"`
-	HeapAllocMB         float64 `json:"heapAllocMB"`
-	UptimeSec           int64   `json:"uptimeSec"`
-	// Warming 进程侧正在建立 CPU 基线，本轮 CPU 读数不可用。
-	Warming bool `json:"warming"`
+	Available    bool   `json:"available"`
+	Message      string `json:"message"`
+	Name         string `json:"name"`
+	PID          int    `json:"pid"`
+	ProcessCount int    `json:"processCount"`
+	ThreadCount  int    `json:"threadCount"`
 }
 
-// GetDashboard 一次返回系统运行、榜单、端口、GPU、整机资源与工作台自身占用的聚合统计。
+// GetDashboard 一次返回系统运行、榜单、端口、GPU 与自身进程信息的聚合统计。
 //
 // 前端按固定间隔轮询即可；本方法内部不缓存，各领域包自己有节流/内存快照。
-// 进程快照只在这里取一次，同时喂给「整机资源」与「工作台自身占用」，
-// 避免同一轮里两次枚举全量进程（第二次必然命中 900ms 节流，纯属白跑）。
+// 进程快照只在这里取一次，供自身进程信息使用；整机资源由状态栏的独立接口采集。
 func (a *App) GetDashboard() Dashboard {
 	snap := a.processSnapshot()
 	d := Dashboard{
@@ -246,7 +199,6 @@ func (a *App) GetDashboard() Dashboard {
 		Trend:       a.dashboardTrend(),
 		Ports:       a.dashboardPorts(),
 		GPU:         a.dashboardGPU(),
-		Resources:   a.dashboardResources(snap),
 		Self:        a.dashboardSelf(snap),
 	}
 	d.Warnings = []string{}
@@ -259,17 +211,13 @@ func (a *App) GetDashboard() Dashboard {
 	if !d.GPU.Available {
 		d.Warnings = append(d.Warnings, "GPU 统计不可用："+firstNonEmpty(d.GPU.Message, "未检测到可用计数器"))
 	}
-	if !d.Resources.Available {
-		d.Warnings = append(d.Warnings, "整机资源不可用："+firstNonEmpty(d.Resources.Message, "进程采集服务未初始化"))
-	} else if !d.Self.Available {
-		// 整机快照正常、却定位不到自身进程：属于真异常（PID 缺失 / 权限不足），
-		// 值得单独提示；进程采集整体不可用时上面那条已经说明原因，不重复刷屏。
-		d.Warnings = append(d.Warnings, "工作台自身占用不可用："+firstNonEmpty(d.Self.Message, "未能定位工作台进程"))
+	if !d.Self.Available {
+		d.Warnings = append(d.Warnings, "工作台进程信息不可用："+firstNonEmpty(d.Self.Message, "未能定位工作台进程"))
 	}
 	return d
 }
 
-// processSnapshot 取一次进程快照，供「整机资源」与「工作台自身占用」共用。
+// processSnapshot 取一次进程快照，供工作台自身进程信息使用。
 //
 // 与 GetProcessSnapshot 的区别：不补中文标注、不触发 AI 补全队列——
 // 仪表盘每 10 秒轮询一次，走那条路径会无谓地唤醒后台 AI 请求。
@@ -356,7 +304,6 @@ func (a *App) dashboardFiles() []DashboardFile {
 
 func (a *App) dashboardTrend() DashboardTrend {
 	out := DashboardTrend{
-		Boards:    []DashboardBoard{},
 		Languages: []DashboardCount{},
 		Licenses:  []DashboardCount{},
 		Tags:      []DashboardCount{},
@@ -381,16 +328,6 @@ func (a *App) dashboardTrend() DashboardTrend {
 	out.ProfiledZh = m.ProfiledZh
 	out.Available = m.TotalRepos > 0 && strings.TrimSpace(m.LoadError) == ""
 
-	for _, b := range m.Boards {
-		out.Boards = append(out.Boards, DashboardBoard{
-			Source:       b.Source,
-			Label:        b.Label,
-			Count:        b.Count,
-			LatestDate:   b.LatestDate,
-			SnapshotDays: b.SnapshotDays,
-		})
-	}
-
 	// 六榜最新一天的明细合并后在内存聚合。List 每次单独持读锁，期间若正好
 	// 发生 Refresh，各卡片可能来自相邻两个快照版本；仪表盘是概览级视图，可接受。
 	all := make([]trendshift.Item, 0, 256)
@@ -406,7 +343,6 @@ func (a *App) dashboardTrend() DashboardTrend {
 	languages := map[string]int64{}
 	licenses := map[string]int64{}
 	tags := map[string]int64{}
-	var stars [5]int64
 	repoMax := map[string]DashboardRepo{}
 	for _, it := range all {
 		lang := strings.TrimSpace(it.Language)
@@ -424,18 +360,6 @@ func (a *App) dashboardTrend() DashboardTrend {
 				tags[t]++
 			}
 		}
-		switch {
-		case it.Stars < 1000:
-			stars[0]++
-		case it.Stars < 5000:
-			stars[1]++
-		case it.Stars < 10000:
-			stars[2]++
-		case it.Stars < 50000:
-			stars[3]++
-		default:
-			stars[4]++
-		}
 		if it.Repo != "" {
 			prev, ok := repoMax[it.Repo]
 			if !ok || it.Stars > prev.Stars {
@@ -447,13 +371,6 @@ func (a *App) dashboardTrend() DashboardTrend {
 	out.Languages = topCounts(languages, 10, "其它")
 	out.Licenses = topCounts(licenses, 8, "其它")
 	out.Tags = topCounts(tags, 10, "其它")
-	out.StarBuckets = []DashboardCount{
-		{Name: "< 1k", Value: stars[0]},
-		{Name: "1k–5k", Value: stars[1]},
-		{Name: "5k–10k", Value: stars[2]},
-		{Name: "10k–50k", Value: stars[3]},
-		{Name: "≥ 50k", Value: stars[4]},
-	}
 
 	repos := make([]DashboardRepo, 0, len(repoMax))
 	for _, r := range repoMax {
@@ -522,7 +439,6 @@ func (a *App) dashboardPorts() DashboardPorts {
 		Protocol:     []DashboardCount{},
 		Ranges:       []DashboardCount{},
 		Families:     []DashboardCount{},
-		Scopes:       []DashboardCount{},
 		TopProcesses: []DashboardCount{},
 	}
 	if a.ports == nil {
@@ -552,7 +468,6 @@ func (a *App) dashboardPorts() DashboardPorts {
 	seen := map[string]bool{}
 	pids := map[int]bool{}
 	families := map[string]int64{}
-	scopes := map[string]int64{}
 	processes := map[string]int64{}
 	var ranges [3]int64
 	for _, e := range snap.Entries {
@@ -574,8 +489,6 @@ func (a *App) dashboardPorts() DashboardPorts {
 		}
 		family := firstNonEmpty(e.Family, "未知")
 		families[family]++
-		scope := firstNonEmpty(e.ScopeLabel, e.Scope, "未知")
-		scopes[scope]++
 		name := firstNonEmpty(e.Process, "未知进程")
 		processes[name]++
 	}
@@ -586,7 +499,6 @@ func (a *App) dashboardPorts() DashboardPorts {
 		{Name: "动态端口 ≥49152", Value: ranges[2]},
 	}
 	out.Families = topCounts(families, 0, "")
-	out.Scopes = topCounts(scopes, 0, "")
 	out.TopProcesses = topCounts(processes, 8, "其它")
 	return out
 }
@@ -596,7 +508,7 @@ func (a *App) dashboardPorts() DashboardPorts {
 // ---------------------------------------------------------------------------
 
 func (a *App) dashboardGPU() DashboardGPU {
-	out := DashboardGPU{History: []DashboardGPUPoint{}, Processes: []DashboardCount{}}
+	out := DashboardGPU{}
 	if a.gpu == nil {
 		out.Message = "GPU 服务未初始化"
 		return out
@@ -606,6 +518,7 @@ func (a *App) dashboardGPU() DashboardGPU {
 		out.Message = err.Error()
 		return out
 	}
+	// 设备名取不到时，历史采样仍可证明 GPU 计数器在工作；历史本身不再返回前端。
 	if snap.Device.Name == "" && len(snap.History) == 0 {
 		out.Message = firstNonEmpty(snap.Message, "未检测到可用的 GPU 计数器")
 		return out
@@ -628,43 +541,18 @@ func (a *App) dashboardGPU() DashboardGPU {
 	out.HasTemp = snap.Capabilities.Temperature
 	out.HasPower = snap.Capabilities.Power
 	out.HasFan = snap.Capabilities.Fan
-	out.WindowSec = snap.WindowSec
 	out.SampledAt = snap.SampledAt
-
-	for _, p := range snap.History {
-		out.History = append(out.History, DashboardGPUPoint{
-			Time:        p.Time,
-			GPUPercent:  p.GPUPercent,
-			DedicatedMB: float64(p.DedicatedUsedBytes) / bytesPerMB,
-			PowerW:      p.PowerW,
-			TempC:       p.TempC,
-			FanPercent:  p.FanPercent,
-		})
-	}
-
-	procs := make([]DashboardCount, 0, len(snap.Processes))
-	for _, p := range snap.Processes {
-		procs = append(procs, DashboardCount{
-			Name:  firstNonEmpty(p.Name, fmt.Sprintf("进程 %d", p.PID)),
-			Value: int64(p.DedicatedUsedBytes / bytesPerMB),
-		})
-	}
-	sort.Slice(procs, func(i, j int) bool { return procs[i].Value > procs[j].Value })
-	if len(procs) > 8 {
-		procs = procs[:8]
-	}
-	out.Processes = procs
 	return out
 }
 
 // ---------------------------------------------------------------------------
-// 整机资源
+// 整机资源（仅供状态栏资源概览接口使用，不再进入 GetDashboard）
 // ---------------------------------------------------------------------------
 
 // dashboardResources 复用「进程资源」页的同一份快照，只取 Totals / Host。
 //
 // 刻意不调用 GetProcessSnapshot()：那个方法会给每行补中文标注并把仍缺标注的
-// 映像名推进 AI 补全队列，仪表盘每 10 秒轮询一次会无谓地触发后台 AI 请求。
+// 映像名推进 AI 补全队列，状态栏每 2 秒读一次缓存时不应触发后台 AI 请求。
 // Service.Snapshot 自带 900ms 节流与 CPU 差值基线，两个页面共用一份状态；
 // 前端只在页面可见时轮询，同一时刻只有一个页面在采集，不会互相抢基线。
 func (a *App) dashboardResources(snap processes.Snapshot) DashboardResources {
@@ -695,30 +583,14 @@ func (a *App) dashboardResources(snap processes.Snapshot) DashboardResources {
 }
 
 // ---------------------------------------------------------------------------
-// 工作台自身占用
+// 工作台自身进程信息
 // ---------------------------------------------------------------------------
 
-// dashboardSelf 汇总工作台自身（含 WebView2 子进程树）的实时占用。
-//
-// 进程侧数字来自本次快照的进程树，Go 运行时数字（协程 / 堆 / P 数）直接现读；
-// 两类指标刻意放在同一个结构里，前端一张卡片就能说清「工作台这个应用吃了多少」。
+// dashboardSelf 只取进程身份与树规模；CPU / 内存 / 显存由状态栏的资源概览接口负责。
 func (a *App) dashboardSelf(snap processes.Snapshot) DashboardSelf {
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
-
 	out := DashboardSelf{
-		Name:                SelfProcessName,
-		PID:                 os.Getpid(),
-		Goroutines:          runtime.NumGoroutine(),
-		GOMAXPROCS:          runtime.GOMAXPROCS(0),
-		HeapAllocMB:         float64(ms.HeapAlloc) / bytesPerMB,
-		TotalMemoryBytes:    snap.Host.TotalMemoryBytes,
-		DedicatedTotalBytes: snap.Host.DedicatedTotalBytes,
-		GpuAvailable:        snap.Host.GpuAvailable,
-		Warming:             snap.Warming,
-	}
-	if !a.startedAt.IsZero() {
-		out.UptimeSec = int64(time.Since(a.startedAt).Seconds())
+		Name: SelfProcessName,
+		PID:  os.Getpid(),
 	}
 	if a.procs == nil || !snap.Available {
 		out.Message = firstNonEmpty(snap.Message, "进程采集不可用")
@@ -734,25 +606,5 @@ func (a *App) dashboardSelf(snap processes.Snapshot) DashboardSelf {
 	out.Available = true
 	out.ProcessCount = usage.ProcessCount
 	out.ThreadCount = usage.ThreadCount
-	out.CPUPercent = usage.CPUPercent
-	out.MemoryBytes = usage.MemoryBytes
-	out.PrivateBytes = usage.PrivateBytes
-	out.GPUPercent = usage.GPUPercent
-	out.DedicatedUsedBytes = usage.DedicatedUsedBytes
-	if out.TotalMemoryBytes > 0 {
-		out.MemoryPercent = round1pct(float64(out.MemoryBytes) / float64(out.TotalMemoryBytes) * 100)
-	}
-	// 显存分母必须同时有 GPU 计数器和上限：缺一个就保持 0，前端显示「—」。
-	if out.GpuAvailable && out.DedicatedTotalBytes > 0 {
-		out.VramPercent = round1pct(float64(out.DedicatedUsedBytes) / float64(out.DedicatedTotalBytes) * 100)
-	}
 	return out
-}
-
-// round1pct 百分比统一保留一位小数，与进程聚合层的读数口径一致。
-func round1pct(v float64) float64 {
-	if v <= 0 {
-		return 0
-	}
-	return float64(int64(v*10+0.5)) / 10
 }

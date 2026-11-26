@@ -337,21 +337,6 @@ export namespace app {
 	    pid: number;
 	    processCount: number;
 	    threadCount: number;
-	    cpuPercent: number;
-	    memoryBytes: number;
-	    privateBytes: number;
-	    memoryPercent: number;
-	    totalMemoryBytes: number;
-	    gpuAvailable: boolean;
-	    gpuPercent: number;
-	    dedicatedUsedBytes: number;
-	    dedicatedTotalBytes: number;
-	    vramPercent: number;
-	    goroutines: number;
-	    gomaxprocs: number;
-	    heapAllocMB: number;
-	    uptimeSec: number;
-	    warming: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new DashboardSelf(source);
@@ -365,83 +350,6 @@ export namespace app {
 	        this.pid = source["pid"];
 	        this.processCount = source["processCount"];
 	        this.threadCount = source["threadCount"];
-	        this.cpuPercent = source["cpuPercent"];
-	        this.memoryBytes = source["memoryBytes"];
-	        this.privateBytes = source["privateBytes"];
-	        this.memoryPercent = source["memoryPercent"];
-	        this.totalMemoryBytes = source["totalMemoryBytes"];
-	        this.gpuAvailable = source["gpuAvailable"];
-	        this.gpuPercent = source["gpuPercent"];
-	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
-	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
-	        this.vramPercent = source["vramPercent"];
-	        this.goroutines = source["goroutines"];
-	        this.gomaxprocs = source["gomaxprocs"];
-	        this.heapAllocMB = source["heapAllocMB"];
-	        this.uptimeSec = source["uptimeSec"];
-	        this.warming = source["warming"];
-	    }
-	}
-	export class DashboardResources {
-	    available: boolean;
-	    message: string;
-	    warming: boolean;
-	    generatedAt: string;
-	    cpuPercent: number;
-	    logicalCpus: number;
-	    appCount: number;
-	    processCount: number;
-	    memoryBytes: number;
-	    totalMemoryBytes: number;
-	    memoryPercent: number;
-	    gpuAvailable: boolean;
-	    dedicatedUsedBytes: number;
-	    dedicatedTotalBytes: number;
-	    vramPercent: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new DashboardResources(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.available = source["available"];
-	        this.message = source["message"];
-	        this.warming = source["warming"];
-	        this.generatedAt = source["generatedAt"];
-	        this.cpuPercent = source["cpuPercent"];
-	        this.logicalCpus = source["logicalCpus"];
-	        this.appCount = source["appCount"];
-	        this.processCount = source["processCount"];
-	        this.memoryBytes = source["memoryBytes"];
-	        this.totalMemoryBytes = source["totalMemoryBytes"];
-	        this.memoryPercent = source["memoryPercent"];
-	        this.gpuAvailable = source["gpuAvailable"];
-	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
-	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
-	        this.vramPercent = source["vramPercent"];
-	    }
-	}
-	export class DashboardGPUPoint {
-	    time: number;
-	    gpuPercent: number;
-	    dedicatedMB: number;
-	    powerW: number;
-	    tempC: number;
-	    fanPercent: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new DashboardGPUPoint(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.time = source["time"];
-	        this.gpuPercent = source["gpuPercent"];
-	        this.dedicatedMB = source["dedicatedMB"];
-	        this.powerW = source["powerW"];
-	        this.tempC = source["tempC"];
-	        this.fanPercent = source["fanPercent"];
 	    }
 	}
 	export class DashboardGPU {
@@ -462,10 +370,7 @@ export namespace app {
 	    hasTemp: boolean;
 	    hasPower: boolean;
 	    hasFan: boolean;
-	    windowSec: number;
 	    sampledAt: string;
-	    history: DashboardGPUPoint[];
-	    processes: DashboardCount[];
 	
 	    static createFrom(source: any = {}) {
 	        return new DashboardGPU(source);
@@ -490,29 +395,8 @@ export namespace app {
 	        this.hasTemp = source["hasTemp"];
 	        this.hasPower = source["hasPower"];
 	        this.hasFan = source["hasFan"];
-	        this.windowSec = source["windowSec"];
 	        this.sampledAt = source["sampledAt"];
-	        this.history = this.convertValues(source["history"], DashboardGPUPoint);
-	        this.processes = this.convertValues(source["processes"], DashboardCount);
 	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
 	}
 	export class DashboardPorts {
 	    available: boolean;
@@ -530,7 +414,6 @@ export namespace app {
 	    protocol: DashboardCount[];
 	    ranges: DashboardCount[];
 	    families: DashboardCount[];
-	    scopes: DashboardCount[];
 	    topProcesses: DashboardCount[];
 	
 	    static createFrom(source: any = {}) {
@@ -554,7 +437,6 @@ export namespace app {
 	        this.protocol = this.convertValues(source["protocol"], DashboardCount);
 	        this.ranges = this.convertValues(source["ranges"], DashboardCount);
 	        this.families = this.convertValues(source["families"], DashboardCount);
-	        this.scopes = this.convertValues(source["scopes"], DashboardCount);
 	        this.topProcesses = this.convertValues(source["topProcesses"], DashboardCount);
 	    }
 	
@@ -606,26 +488,6 @@ export namespace app {
 	        this.value = source["value"];
 	    }
 	}
-	export class DashboardBoard {
-	    source: string;
-	    label: string;
-	    count: number;
-	    latestDate: string;
-	    snapshotDays: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new DashboardBoard(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.source = source["source"];
-	        this.label = source["label"];
-	        this.count = source["count"];
-	        this.latestDate = source["latestDate"];
-	        this.snapshotDays = source["snapshotDays"];
-	    }
-	}
 	export class DashboardTrend {
 	    available: boolean;
 	    loadError: string;
@@ -639,9 +501,7 @@ export namespace app {
 	    isStale: boolean;
 	    profiledZh: number;
 	    newCount: number;
-	    boards: DashboardBoard[];
 	    languages: DashboardCount[];
-	    starBuckets: DashboardCount[];
 	    licenses: DashboardCount[];
 	    tags: DashboardCount[];
 	    daily: DashboardCount[];
@@ -665,9 +525,7 @@ export namespace app {
 	        this.isStale = source["isStale"];
 	        this.profiledZh = source["profiledZh"];
 	        this.newCount = source["newCount"];
-	        this.boards = this.convertValues(source["boards"], DashboardBoard);
 	        this.languages = this.convertValues(source["languages"], DashboardCount);
-	        this.starBuckets = this.convertValues(source["starBuckets"], DashboardCount);
 	        this.licenses = this.convertValues(source["licenses"], DashboardCount);
 	        this.tags = this.convertValues(source["tags"], DashboardCount);
 	        this.daily = this.convertValues(source["daily"], DashboardCount);
@@ -776,7 +634,6 @@ export namespace app {
 	    trend: DashboardTrend;
 	    ports: DashboardPorts;
 	    gpu: DashboardGPU;
-	    resources: DashboardResources;
 	    self: DashboardSelf;
 	    warnings: string[];
 	
@@ -791,7 +648,6 @@ export namespace app {
 	        this.trend = this.convertValues(source["trend"], DashboardTrend);
 	        this.ports = this.convertValues(source["ports"], DashboardPorts);
 	        this.gpu = this.convertValues(source["gpu"], DashboardGPU);
-	        this.resources = this.convertValues(source["resources"], DashboardResources);
 	        this.self = this.convertValues(source["self"], DashboardSelf);
 	        this.warnings = source["warnings"];
 	    }
@@ -819,9 +675,46 @@ export namespace app {
 	
 	
 	
+	export class DashboardResources {
+	    available: boolean;
+	    message: string;
+	    warming: boolean;
+	    generatedAt: string;
+	    cpuPercent: number;
+	    logicalCpus: number;
+	    appCount: number;
+	    processCount: number;
+	    memoryBytes: number;
+	    totalMemoryBytes: number;
+	    memoryPercent: number;
+	    gpuAvailable: boolean;
+	    dedicatedUsedBytes: number;
+	    dedicatedTotalBytes: number;
+	    vramPercent: number;
 	
+	    static createFrom(source: any = {}) {
+	        return new DashboardResources(source);
+	    }
 	
-	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.warming = source["warming"];
+	        this.generatedAt = source["generatedAt"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.logicalCpus = source["logicalCpus"];
+	        this.appCount = source["appCount"];
+	        this.processCount = source["processCount"];
+	        this.memoryBytes = source["memoryBytes"];
+	        this.totalMemoryBytes = source["totalMemoryBytes"];
+	        this.memoryPercent = source["memoryPercent"];
+	        this.gpuAvailable = source["gpuAvailable"];
+	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
+	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
+	        this.vramPercent = source["vramPercent"];
+	    }
+	}
 	
 	
 	
