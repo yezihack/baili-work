@@ -3,22 +3,16 @@
  * 系统仪表盘（原「概览 / 工作台首页」）。
  *
  * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU 实时指标。
- * 四个模块各自降级（available / message / warnings），任一模块采集失败
- * 只让对应卡片显示占位，不会让整页白屏。
+ * 页面按「状态 → 音乐 → 数据概览 → 时间分布 → 结构趋势 → 运行环境 → 事实摘要」
+ * 组织；任一模块采集失败只让对应区域降级，不让整页白屏。
  *
- * 页面结构（单页平铺，无选项卡）：
- *   1. 顶部 6 张 KPI —— 按数据特性配小图形（走势 / 环图 / 速度表 / 刻度）
- *   2. 正在播放卡 —— 音乐模块播放状态的只读快照与快捷入口
- *   3. 榜单图表 —— 2 列网格，每日趋势与日历全宽
- *   4. 页脚摘要 —— 版本 / 平台 / PID / 数据文件数量
- *
+ * 保留约束：正在播放卡与榜单日历热力图沿用原组件 / 原口径，不做语义改造。
  * 轮询纪律：setTimeout 链 + inFlight 防叠加 + offsetParent 可见性判断，
  * 离开页面即停，避免上一次请求没回来时叠加。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import EChart from '@/components/workbench/EChart.vue'
-import KpiCard from '@/components/workbench/KpiCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -60,11 +54,6 @@ function fmtNum(v: number): string {
   return Number(v ?? 0).toLocaleString('zh-CN')
 }
 
-/** 补间出来的值带两位小数，整数读数在这里统一收口 */
-function fmtInt(n: number): string {
-  return fmtNum(Math.round(n))
-}
-
 /** 运行时长：中文口语化（2天3时 / 5时12分） */
 function fmtUptime(sec: number): string {
   if (!sec || sec < 0) return '—'
@@ -95,7 +84,7 @@ function shiftDate(dateStr: string, days: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// 图表 option 工厂（统一暗色外观）
+// 图表 option 工厂
 // ---------------------------------------------------------------------------
 
 function base(): EChartsCoreOption {
@@ -240,7 +229,7 @@ function trendLineOption(items: DashboardCount[]): EChartsCoreOption {
 /**
  * 日历热力图：近一年，每天上榜条目数。
  * 补齐整年日期（无明细的日记 0）才能让 calendar 画出完整的周×日网格。
- * 注意：与「每日上榜条目趋势」同源（DashboardTrend.daily），是同一份数据的两种视图。
+ * 与「每日上榜条目趋势」同源（DashboardTrend.daily），是同一份数据的两种视图。
  */
 function calendarOption(items: DashboardCount[]): EChartsCoreOption {
   const end = items[items.length - 1].name
@@ -350,85 +339,105 @@ onBeforeUnmount(() => {
 // 页脚只需要自身 PID；CPU / 内存 / 显存读数由底部状态栏独立采集展示。
 const selfPid = computed(() => data.value?.self.pid ?? 0)
 
+const warnings = computed<string[]>(() => {
+  const list = [...(data.value?.warnings ?? [])]
+  if (previewMode && import.meta.env.DEV) {
+    list.unshift('当前展示的是浏览器预览样例数据，非真实采集结果')
+  }
+  return list
+})
+
+const liveState = computed(() => {
+  if (error.value) return 'error'
+  return autoRefresh.value ? 'live' : 'idle'
+})
+
+const liveLabel = computed(() => {
+  if (error.value) return '采集中断'
+  return autoRefresh.value ? '实时' : '已暂停'
+})
+
+const healthLabel = computed(() => {
+  if (error.value) return '采集中断'
+  if (warnings.value.length) return `${warnings.value.length} 项降级`
+  return '运行正常'
+})
+
 // ---------------------------------------------------------------------------
-// 顶部 KPI：读数走补间，按数据特性配小图形
+// 状态带：异常优先，运行时长与数据新鲜度同屏
 // ---------------------------------------------------------------------------
 
-const kpis = computed(() => {
+const pulse = computed(() => {
+  const d = data.value
+  if (!d) return null
+  return {
+    uptime: fmtUptime(d.system.uptimeSec),
+    generatedAt: d.generatedAt,
+    latestDate: d.trend.latestDate ? d.trend.latestDate.slice(5) : '—',
+    freshness: d.trend.isStale ? `已 ${d.trend.staleDays} 天未更新` : '今日已更新',
+    stale: d.trend.isStale,
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 指标行：四项口径明确的核心读数，取代原六张装饰性 KPI 卡
+// ---------------------------------------------------------------------------
+
+const metrics = computed(() => {
   const d = data.value
   if (!d) return []
-  const daily = d.trend.daily
-  const palette = colors.value.palette
-  const portDonut = d.ports.protocol.map((p, i) => ({
-    name: p.name,
-    value: p.value,
-    color: palette[i % palette.length],
-  }))
+  const t = d.trend
+  const coverage =
+    t.totalRepos > 0 ? `${((t.profiledZh / t.totalRepos) * 100).toFixed(1)}% 覆盖` : '覆盖率待确认'
+  return [
+    { key: 'repos', label: '榜单仓库', value: fmtNum(t.totalRepos), note: '跨榜去重' },
+    { key: 'new', label: '今日新增', value: fmtNum(t.newCount), note: '最新一天' },
+    { key: 'zh', label: '中文解读', value: fmtNum(t.profiledZh), note: coverage },
+    { key: 'days', label: '快照跨度', value: fmtNum(t.snapshotDays), note: `至 ${t.latestDate ? t.latestDate.slice(5) : '—'}` },
+  ]
+})
+
+// ---------------------------------------------------------------------------
+// 运行环境：端口与 GPU 的紧凑状态瓦片，不新增后端字段
+// ---------------------------------------------------------------------------
+
+const runtimeTiles = computed(() => {
+  const d = data.value
+  if (!d) return []
+  const p = d.ports
+  const g = d.gpu
+  const tcp = p.protocol.find((i) => i.name === 'TCP')?.value ?? 0
+  const udp = p.protocol.find((i) => i.name === 'UDP')?.value ?? 0
+  const protocolTotal = tcp + udp
+  const tcpRatio = protocolTotal > 0 ? Math.round((tcp / protocolTotal) * 100) : 0
   return [
     {
-      label: '运行时长',
-      value: fmtUptime(d.system.uptimeSec),
-      roll: { to: d.system.uptimeSec, format: fmtUptime },
-      sub: d.system.startedAt ? `始于 ${d.system.startedAt.slice(5)}` : '—',
-      color: colors.value.brand,
-      glyph: 'tick' as const,
-      // 一天之内的进度：给单值指标一个有意义的刻度，而非纯装饰
-      tick: (d.system.uptimeSec % 86400) / 86400,
-    },
-    {
-      label: '榜单仓库',
-      value: fmtNum(d.trend.totalRepos),
-      roll: { to: d.trend.totalRepos, format: fmtInt },
-      sub: `${d.trend.snapshotDays} 天快照 · 工作台库`,
-      color: colors.value.sky,
-      glyph: 'spark' as const,
-      spark: daily.length >= 4 ? daily.map((p) => p.value) : undefined,
-    },
-    {
+      key: 'ports',
       label: '监听端口',
-      value: fmtNum(d.ports.uniquePorts),
-      roll: { to: d.ports.uniquePorts, format: fmtInt },
-      sub: `${d.ports.total} 条记录 · ${d.ports.processes} 个进程`,
-      color: colors.value.cyan,
-      glyph: 'donut' as const,
-      donut: portDonut,
+      value: fmtNum(p.uniquePorts),
+      note: p.available
+        ? `${p.total} 条记录 · ${p.processes} 个进程`
+        : p.message || '端口采集不可用',
+      detail: protocolTotal > 0 ? `TCP ${tcpRatio}% · UDP ${100 - tcpRatio}%` : '无协议数据',
+      ratio: tcpRatio,
+      tone: 'strong' as const,
+      ok: p.available,
     },
     {
-      label: 'GPU 使用率',
-      value: d.gpu.available ? `${d.gpu.gpuPercent.toFixed(1)}%` : 'N/A',
-      roll: d.gpu.available
-        ? { to: d.gpu.gpuPercent, format: (n: number) => `${n.toFixed(1)}%` }
-        : undefined,
-      sub: d.gpu.available ? shortText(d.gpu.deviceName, 18) : shortText(d.gpu.message || '不可用', 18),
-      color: colors.value.violet,
-      glyph: 'gauge' as const,
-      gauge: d.gpu.available ? d.gpu.gpuPercent : 0,
-    },
-    {
-      label: '今日新增',
-      value: fmtNum(d.trend.newCount),
-      roll: { to: d.trend.newCount, format: fmtInt },
-      sub: `中文解读 ${fmtNum(d.trend.profiledZh)} / ${fmtNum(d.trend.totalRepos)}`,
-      color: colors.value.emerald,
-      glyph: 'spark' as const,
-      spark: daily.length >= 4 ? daily.slice(-14).map((p) => p.value) : undefined,
-    },
-    {
-      label: '最新快照',
-      value: d.trend.latestDate ? d.trend.latestDate.slice(5) : '—',
-      sub: d.trend.isStale
-        ? `已 ${d.trend.staleDays} 天未更新`
-        : `${d.trend.snapshotDays} 天快照 · 今日已更新`,
-      color: colors.value.rose,
-      glyph: 'tick' as const,
-      // 数据新鲜度：30 天内新鲜度从 1 递减到 0
-      tick: Math.max(0, 1 - d.trend.staleDays / 30),
+      key: 'gpu',
+      label: 'GPU',
+      value: g.available ? `${g.gpuPercent.toFixed(1)}%` : 'N/A',
+      note: g.available ? shortText(g.deviceName, 22) : shortText(g.message || '不可用', 22),
+      detail: g.available ? '计数器正常' : '未检测到可用计数器',
+      ratio: g.available ? Math.min(100, Math.max(0, g.gpuPercent)) : 0,
+      tone: 'secondary' as const,
+      ok: g.available,
     },
   ]
 })
 
 // ---------------------------------------------------------------------------
-// 榜单图表：2 列网格，趋势与日历全宽
+// 榜单图表：日历全宽，趋势与语言并列
 // ---------------------------------------------------------------------------
 
 interface ChartCard {
@@ -469,39 +478,17 @@ const chartGroups = computed<ChartGroup[]>(() => {
     {
       key: 'trend',
       title: '榜单数据',
-      caption: '快照趋势与仓库画像',
+      caption: '时间分布与仓库画像',
       cards: [
-        card('daily', '每日上榜条目趋势', has(t.daily) ? trendLineOption(t.daily) : null,
-          220, '近 30 天 · 六榜合计', true, trendEmpty),
         card('calendar', '榜单日历热力图', has(t.daily) ? calendarOption(t.daily) : null,
           210, '近一年 · 仅最近 30 天有明细', true, trendEmpty),
+        card('daily', '每日上榜条目趋势', has(t.daily) ? trendLineOption(t.daily) : null,
+          220, '近 30 天 · 六榜合计', false, trendEmpty),
         card('lang', '编程语言 Top10', has(t.languages) ? hBarOption(t.languages) : null,
           230, '', false, trendEmpty),
       ],
     },
   ]
-})
-
-// ---------------------------------------------------------------------------
-// 轮询状态与降级提示
-// ---------------------------------------------------------------------------
-
-const liveState = computed(() => {
-  if (error.value) return 'error'
-  return autoRefresh.value ? 'live' : 'idle'
-})
-
-const liveLabel = computed(() => {
-  if (error.value) return '采集中断'
-  return autoRefresh.value ? '实时' : '已暂停'
-})
-
-const warnings = computed<string[]>(() => {
-  const list = [...(data.value?.warnings ?? [])]
-  if (previewMode && import.meta.env.DEV) {
-    list.unshift('当前展示的是浏览器预览样例数据，非真实采集结果')
-  }
-  return list
 })
 </script>
 
@@ -569,23 +556,47 @@ const warnings = computed<string[]>(() => {
       </div>
 
       <template v-else>
-        <!-- 一、KPI -->
-        <section class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <KpiCard
-            v-for="(k, i) in kpis"
-            :key="k.label"
-            v-bind="k"
-            class="kpi-in"
-            :style="`--i: ${i}`"
-          />
+        <!-- 一、状态带：异常优先 -->
+        <section v-if="pulse" class="status-strip rise" :style="'--i: 0'">
+          <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span class="flex items-center gap-1.5">
+              <span class="live-dot" :data-state="liveState" />
+              <span class="text-[12px] font-medium" :class="error || warnings.length ? 'text-c-warning' : 'text-c-strong'">
+                {{ healthLabel }}
+              </span>
+            </span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span class="font-mono text-[11px] tabular-nums text-c-secondary">{{ pulse.generatedAt }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-c-muted">
+            <span>运行时长 <span class="font-mono tabular-nums text-c-secondary">{{ pulse.uptime }}</span></span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span>最新快照 <span class="font-mono tabular-nums text-c-secondary">{{ pulse.latestDate }}</span></span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span :class="pulse.stale ? 'text-c-warning' : ''">{{ pulse.freshness }}</span>
+          </div>
         </section>
 
-        <!-- 一·五、正在播放卡：音乐模块播放状态的只读快照与快捷入口 -->
+        <!-- 二、正在播放卡：保留原组件与原语义 -->
         <div class="mt-4">
           <NowPlayingCard />
         </div>
 
-        <!-- 二、榜单图表：2 列网格 -->
+        <!-- 三、指标行：四项核心读数 -->
+        <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div
+            v-for="(m, i) in metrics"
+            :key="m.key"
+            class="metric-tile rise"
+            :style="`--i: ${i + 1}`"
+          >
+            <p class="text-[11px] text-c-muted">{{ m.label }}</p>
+            <p class="mt-1 font-mono text-[22px] font-medium leading-none tabular-nums text-c-strong">{{ m.value }}</p>
+            <p class="mt-1.5 text-[10px] text-c-placeholder">{{ m.note }}</p>
+          </div>
+        </section>
+
+        <!-- 四、榜单图表：日历全宽，趋势与语言并列 -->
         <div v-for="(group, gi) in chartGroups" :key="group.key" class="mt-4">
           <div class="mb-2 flex items-baseline justify-between gap-2 border-b border-c-border-soft pb-1.5">
             <h2 class="wb-section-title">{{ group.title }}</h2>
@@ -614,10 +625,34 @@ const warnings = computed<string[]>(() => {
           </div>
         </div>
 
-        <!-- 三、页脚摘要 -->
+        <!-- 五、运行环境：端口与 GPU 紧凑状态 -->
+        <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div
+            v-for="(tile, i) in runtimeTiles"
+            :key="tile.key"
+            class="runtime-tile rise"
+            :style="`--i: ${i + 5}`"
+          >
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[12px] font-medium text-c-secondary">{{ tile.label }}</span>
+              <span class="font-mono text-[17px] font-medium tabular-nums text-c-strong">{{ tile.value }}</span>
+            </div>
+            <p class="mt-1 truncate text-[10px]" :class="tile.ok ? 'text-c-muted' : 'text-c-warning'">{{ tile.note }}</p>
+            <div class="bar-track mt-2">
+              <div
+                class="bar-fill"
+                :class="tile.tone === 'strong' ? 'bar-strong' : 'bar-secondary'"
+                :style="{ width: `${tile.ratio}%` }"
+              />
+            </div>
+            <p class="mt-1.5 font-mono text-[10px] text-c-placeholder">{{ tile.detail }}</p>
+          </div>
+        </section>
+
+        <!-- 六、页脚摘要 -->
         <footer
           class="rise mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-c-border-soft pt-3 text-[10.5px] text-c-placeholder"
-          :style="'--i: 12'"
+          :style="'--i: 8'"
         >
           <span class="font-mono">{{ data.system.version || '—' }}</span>
           <span class="h-2.5 w-px bg-c-divider" />
@@ -636,9 +671,8 @@ const warnings = computed<string[]>(() => {
 
 <style scoped>
 /* ---------------------------------------------------------------------------
- * 仪表盘的「仪器感」落在三件事上：入场有次序、悬停有回应、状态有指示灯。
- * 所有动画都用 fill-mode: backwards——延迟期间先把元素藏起来，播完立刻交还
- * 样式控制权，否则动画的终态会盖住 hover 的 transform。
+ * 入场有次序、悬停有回应、状态有指示灯。
+ * 所有动画都用 fill-mode: backwards，播完立刻交还样式控制权给 hover。
  * ------------------------------------------------------------------------- */
 
 .live-dot {
@@ -676,8 +710,29 @@ const warnings = computed<string[]>(() => {
   }
 }
 
-/* 入场：一屏内容按 42ms 的间隔依次落位 */
-.kpi-in,
+.status-strip,
+.metric-tile,
+.runtime-tile {
+  border: 1px solid var(--c-border-soft);
+  border-radius: 12px;
+  background: var(--c-surface);
+  padding: 12px 14px;
+}
+
+.status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.metric-tile,
+.runtime-tile {
+  animation: rise-in 480ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 42ms);
+}
+
 .rise {
   animation: rise-in 480ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   animation-delay: calc(var(--i, 0) * 42ms);
@@ -693,6 +748,27 @@ const warnings = computed<string[]>(() => {
     opacity: 1;
     transform: none;
   }
+}
+
+.bar-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--c-fill);
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 320ms ease;
+}
+
+.bar-strong {
+  background: var(--c-strong);
+}
+
+.bar-secondary {
+  background: var(--c-secondary);
 }
 
 /* 图表卡：悬停只抬 1px、边框亮一档 */
@@ -714,7 +790,6 @@ const warnings = computed<string[]>(() => {
   transform: translateY(-1px);
 }
 
-/* 资源卡沿用同一道内高光 */
 .wb-panel {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
