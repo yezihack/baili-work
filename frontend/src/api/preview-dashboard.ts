@@ -4,7 +4,7 @@
  * 仅在「未运行在 Wails 运行时 + DEV 构建」下被 HomeView 动态 import，
  * 生产构建时这段会被 Vite 摇树移除，不进入桌面应用产物。
  */
-import type { Dashboard, DashboardCount } from '@/types/dashboard'
+import type { Dashboard, DashboardCount, DashboardPoem } from '@/types/dashboard'
 import { formatClockTime } from '@/utils/dashboard-clock'
 
 function isoDate(d: Date): string {
@@ -31,6 +31,58 @@ function makeDaily(): DashboardCount[] {
     out.push(n(isoDate(d), v))
   }
   return out
+}
+
+/** 预览用诗词样例；每次「换一首」轮换，便于检查长诗与短诗两种版式 */
+const PREVIEW_POEMS: DashboardPoem[] = [
+  {
+    available: true,
+    message: '',
+    title: '感皇恩',
+    author: '李纲',
+    dynasty: '宋',
+    type: '宋词',
+    content: [
+      '九日菊花迟，茱萸却早。',
+      '嫩蕊浓香自妍好。',
+      '一簪华发，只恐西风吹帽。',
+      '细看还遍插，人忘老。',
+      '千古此时，清欢多少。',
+      '铁马台空但荒草。',
+      '旅愁如海，须把金尊销了。',
+      '暮天秋影碧，云如扫。',
+    ],
+    fetchedAt: '',
+  },
+  {
+    available: true,
+    message: '',
+    title: '静夜思',
+    author: '李白',
+    dynasty: '唐',
+    type: '唐诗',
+    content: ['床前明月光，疑是地上霜。', '举头望明月，低头思故乡。'],
+    fetchedAt: '',
+  },
+  {
+    available: true,
+    message: '',
+    title: '天净沙·秋思',
+    author: '马致远',
+    dynasty: '元',
+    type: '元曲',
+    content: ['枯藤老树昏鸦，', '小桥流水人家，', '古道西风瘦马。', '夕阳西下，', '断肠人在天涯。'],
+    fetchedAt: '',
+  },
+]
+
+let previewPoemIndex = 0
+
+/** 浏览器预览下的随机诗词替身，生产构建会被摇树移除 */
+export function previewPoem(): DashboardPoem {
+  const poem = PREVIEW_POEMS[previewPoemIndex % PREVIEW_POEMS.length]
+  previewPoemIndex++
+  return { ...poem, fetchedAt: new Date().toLocaleString('zh-CN', { hour12: false }) }
 }
 
 export function previewDashboard(): Dashboard {

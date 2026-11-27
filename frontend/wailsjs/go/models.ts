@@ -673,6 +673,32 @@ export namespace app {
 	
 	
 	
+	export class DashboardPoem {
+	    available: boolean;
+	    message: string;
+	    title: string;
+	    author: string;
+	    dynasty: string;
+	    type: string;
+	    content: string[];
+	    fetchedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DashboardPoem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.message = source["message"];
+	        this.title = source["title"];
+	        this.author = source["author"];
+	        this.dynasty = source["dynasty"];
+	        this.type = source["type"];
+	        this.content = source["content"];
+	        this.fetchedAt = source["fetchedAt"];
+	    }
+	}
 	
 	
 	export class DashboardResources {

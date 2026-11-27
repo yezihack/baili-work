@@ -43,6 +43,7 @@ import {
   TestAICandidate,
   TestAllAICandidates,
   GetDashboard,
+  GetDashboardPoem,
   GetGpuSnapshot,
   GetHardwareSpec,
   GetGpuMonitor,
@@ -151,7 +152,7 @@ import type {
 
 import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, ResourceOverview, UpdateResult } from '@/types/settings'
 
-import type { Dashboard } from '@/types/dashboard'
+import type { Dashboard, DashboardPoem } from '@/types/dashboard'
 
 import type { TodoTask, TodoStats } from '@/types/todo'
 
@@ -703,6 +704,16 @@ export async function terminateProcessApp(key: string): Promise<TerminateResult>
 export async function fetchDashboard(): Promise<Dashboard> {
   const raw = await GetDashboard()
   return raw as unknown as Dashboard
+}
+
+/**
+ * 取一首随机诗词：只应在进页与用户点「换一首」时调用。
+ *
+ * Go 侧失败不外抛异常，而是以 available=false + message 降级；
+ * 这里的类型转换仅用于对齐本地镜像类型。
+ */
+export async function fetchDashboardPoem(): Promise<DashboardPoem> {
+  return (await GetDashboardPoem()) as unknown as DashboardPoem
 }
 
 // ---------------------------------------------------------------------------

@@ -81,6 +81,8 @@ export function GetBootstrap():Promise<app.Bootstrap>;
 
 export function GetDashboard():Promise<app.Dashboard>;
 
+export function GetDashboardPoem():Promise<app.DashboardPoem>;
+
 export function GetGpuMonitor(arg1:number):Promise<gpu.MonitorData>;
 
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;

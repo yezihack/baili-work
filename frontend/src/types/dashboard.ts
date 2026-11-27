@@ -176,3 +176,20 @@ export interface Dashboard {
   self: DashboardSelf
   warnings: string[]
 }
+
+/**
+ * 仪表盘随机诗词卡片的一次加载结果。
+ *
+ * 与 Dashboard 聚合接口分开：进页取一次、手动「换一首」才再请求，
+ * 不跟随 10 秒轮询。失败时 available=false，message 给出可展示原因。
+ */
+export interface DashboardPoem {
+  available: boolean
+  message: string
+  title: string
+  author: string
+  dynasty: string
+  type: string
+  content: string[]
+  fetchedAt: string
+}

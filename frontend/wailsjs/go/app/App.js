@@ -134,6 +134,10 @@ export function GetDashboard() {
   return window['go']['app']['App']['GetDashboard']();
 }
 
+export function GetDashboardPoem() {
+  return window['go']['app']['App']['GetDashboardPoem']();
+}
+
 export function GetGpuMonitor(arg1) {
   return window['go']['app']['App']['GetGpuMonitor'](arg1);
 }

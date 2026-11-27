@@ -34,6 +34,7 @@ import (
 	"workbench/internal/music/streamproxy"
 	"workbench/internal/navigation"
 	"workbench/internal/ports"
+	"workbench/internal/poetry"
 	"workbench/internal/processes"
 	"workbench/internal/store"
 	"workbench/internal/themeauto"
@@ -89,6 +90,9 @@ type App struct {
 	// 把 musicStreamProxy 的局域网地址推给设备并遥控播放。
 	musicDLNA *dlna.Renderer
 
+	// poetryClient 随机诗词抓取（仪表盘诗词卡片），无状态、不依赖工作台库；
+	// 与 GetDashboard 的 10 秒轮询解耦，只在进页与手动「换一首」时调用。
+	poetryClient poetrySource
 	// autoRefreshTimer 是「启动后延迟一次」的自动采集定时器；nil 表示未启用或已触发。
 	// 每次保存设置会 Stop 旧定时器并按新间隔重新安排；触发后不再重复。
 	autoRefreshTimer *time.Timer
@@ -174,6 +178,7 @@ func New(
 		musicCatalog: catalog,
 		musicLiked:   likedSvc,
 		musicDLNA:    dlna.NewRenderer(log),
+		poetryClient: poetry.New(),
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
 	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)
