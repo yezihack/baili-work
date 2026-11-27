@@ -74,7 +74,8 @@ const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
-const showArchived = ref(false)
+const showFrozen = ref(false)
+const showDropped = ref(false)
 const showFailed = ref(false)
 
 /** 列表 / 看板视图模式，用户选择记在本地，下次打开沿用 */
@@ -254,15 +255,13 @@ function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped' | 'failed'
 
 const frozenTasks = computed(() => closedRoots('frozen'))
 const droppedTasks = computed(() => closedRoots('dropped'))
-/** 封存 = 已冻结 + 已放弃，与「失败」是两个独立分组 */
-const archivedTasks = computed(() => [...frozenTasks.value, ...droppedTasks.value])
 const failedTasks = computed(() => closedRoots('failed'))
 
 /** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
 const emptyHint = computed(() => {
   if (bucket.value !== 'all') return '这个分区没有待办'
-  if (archivedTasks.value.length || failedTasks.value.length) {
-    return '没有在办任务，封存 / 已失败的分组在下方'
+  if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
+    return '没有在办任务，已冻结 / 已放弃 / 已失败的分组在下方'
   }
   return '当前筛选下没有待办'
 })
@@ -423,8 +422,8 @@ async function onStatus(payload: { id: number; status: TodoStatus }): Promise<vo
   try {
     await setTaskStatus(payload.id, payload.status)
     await refresh()
-    // 冻结 / 放弃都进入「封存」分组，展开让用户看见它去了哪里
-    if (payload.status === 'frozen' || payload.status === 'dropped') showArchived.value = true
+    if (payload.status === 'frozen') showFrozen.value = true
+    if (payload.status === 'dropped') showDropped.value = true
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '状态变更失败')
   }
@@ -1056,36 +1055,89 @@ onBeforeUnmount(() => {
                 </TransitionGroup>
               </div>
 
-              <!-- 封存（已冻结 + 已放弃，不计入完成度） -->
+              <!-- 已冻结（挂起封存，不计入完成度） -->
               <div
-                v-if="archivedTasks.length"
+                v-if="frozenTasks.length"
                 class="mt-2 border-t border-dashed border-c-border pt-1.5"
               >
                 <button
                   type="button"
                   class="todo-done-toggle"
-                  title="已冻结与已放弃的任务，不计入完成度，可随时恢复"
-                  @click="showArchived = !showArchived"
+                  title="挂起封存的任务，不计入完成度，可随时恢复"
+                  @click="showFrozen = !showFrozen"
                 >
                   <el-icon
                     :size="11"
                     class="transition-transform duration-200"
-                    :class="showArchived ? 'rotate-90' : ''"
+                    :class="showFrozen ? 'rotate-90' : ''"
                   >
                     <ArrowRight />
                   </el-icon>
-                  封存
-                  <span class="font-mono text-[10px] tabular-nums">{{ archivedTasks.length }}</span>
+                  已冻结
+                  <span class="font-mono text-[10px] tabular-nums">{{ frozenTasks.length }}</span>
                 </button>
 
                 <TransitionGroup
-                  v-if="showArchived"
+                  v-if="showFrozen"
                   name="todo"
                   tag="div"
                   class="todo-list mt-1 space-y-[2px] opacity-75"
                 >
                   <TodoNode
-                    v-for="(node, i) in archivedTasks"
+                    v-for="(node, i) in frozenTasks"
+                    :key="node.id"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="false"
+                    :dragging-id="null"
+                    :drop-hint="null"
+                    :highlight="null"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
+                    @tag="onTag"
+                  />
+                </TransitionGroup>
+              </div>
+
+              <!-- 已放弃（中途不做了，不计入完成度） -->
+              <div
+                v-if="droppedTasks.length"
+                class="mt-2 border-t border-dashed border-c-border pt-1.5"
+              >
+                <button
+                  type="button"
+                  class="todo-done-toggle"
+                  title="中途不做了的任务，不计入完成度，可随时恢复"
+                  @click="showDropped = !showDropped"
+                >
+                  <el-icon
+                    :size="11"
+                    class="transition-transform duration-200"
+                    :class="showDropped ? 'rotate-90' : ''"
+                  >
+                    <ArrowRight />
+                  </el-icon>
+                  已放弃
+                  <span class="font-mono text-[10px] tabular-nums">{{ droppedTasks.length }}</span>
+                </button>
+
+                <TransitionGroup
+                  v-if="showDropped"
+                  name="todo"
+                  tag="div"
+                  class="todo-list mt-1 space-y-[2px] opacity-75"
+                >
+                  <TodoNode
+                    v-for="(node, i) in droppedTasks"
                     :key="node.id"
                     :node="node"
                     :index="i"
