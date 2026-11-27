@@ -74,8 +74,7 @@ const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(false)
-const showFrozen = ref(false)
-const showDropped = ref(false)
+const showArchived = ref(false)
 const showFailed = ref(false)
 
 /** 列表 / 看板视图模式，用户选择记在本地，下次打开沿用 */
@@ -94,22 +93,6 @@ const boardDragOver = ref<TodoPriority | null>(null)
 
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
-
-watch(viewMode, (v) => {
-  // 看板没有分区标签，离开「封存 / 失败」分区时回到全部，避免留下看不见的筛选态
-  if (v === 'board' && (bucket.value === 'archived' || bucket.value === 'failed')) {
-    bucket.value = 'all'
-  }
-})
-
-/** 切到「封存」或「失败」分区时展开对应分组，点标签即可看见内容 */
-watch(bucket, (v) => {
-  if (v === 'archived') {
-    showFrozen.value = true
-    showDropped.value = true
-  }
-  if (v === 'failed') showFailed.value = true
-})
 const sortBy = ref<TodoSort>('manual')
 const tagFilter = ref<string | null>(null)
 const matchedIds = ref<Set<number> | null>(null)
@@ -140,8 +123,6 @@ const buckets: Array<{ key: TodoBucket; label: string }> = [
   { key: 'soon', label: '即将' },
   { key: 'overdue', label: '逾期' },
   { key: 'none', label: '无日期' },
-  { key: 'archived', label: '封存' },
-  { key: 'failed', label: '失败' },
 ]
 
 const sortOptions: Array<{ value: TodoSort; label: string }> = [
@@ -214,7 +195,7 @@ function pruneTodo(node: TodoTaskNode): TodoTaskNode {
   }
 }
 
-function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all' | 'archived'> {
+function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all'> {
   if (!node.dueAt) return 'none'
   if (node.dueAt * 1000 < Date.now()) return 'overdue'
   const end = new Date()
@@ -252,23 +233,18 @@ const baseTasks = computed(() => {
   return list
 })
 
-const activeTasks = computed(() => {
-  // 封存 / 失败分区不走截止日分桶，列表区只留下方对应分组
-  if (bucket.value === 'archived' || bucket.value === 'failed') return []
-  return bucket.value === 'all'
-    ? baseTasks.value
-    : baseTasks.value.filter((n) => bucketOf(n) === bucket.value)
-})
+const activeTasks = computed(() =>
+  bucket.value === 'all' ? baseTasks.value : baseTasks.value.filter((n) => bucketOf(n) === bucket.value),
+)
 
 const doneTasks = computed(() => {
-  if (bucket.value === 'archived' || bucket.value === 'failed') return []
   let list = tasks.value.filter((n) => n.status === 'done')
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
   if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
   return list
 })
 
-/** 状态分组：已冻结 / 已放弃 / 已失败。UI 上封存只含前两者，失败独立成区；统一取根任务 */
+/** 状态分组：只列根任务，搜索与标签筛选同样生效 */
 function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped' | 'failed'>): TodoTaskNode[] {
   let list = tasks.value.filter((n) => n.status === status)
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
@@ -278,28 +254,23 @@ function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped' | 'failed'
 
 const frozenTasks = computed(() => closedRoots('frozen'))
 const droppedTasks = computed(() => closedRoots('dropped'))
+/** 封存 = 已冻结 + 已放弃，与「失败」是两个独立分组 */
+const archivedTasks = computed(() => [...frozenTasks.value, ...droppedTasks.value])
 const failedTasks = computed(() => closedRoots('failed'))
 
 /** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
 const emptyHint = computed(() => {
-  if (bucket.value === 'archived') return '暂无封存任务'
-  if (bucket.value === 'failed') return '暂无失败任务'
   if (bucket.value !== 'all') return '这个分区没有待办'
-  if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
-    return '没有在办任务，已冻结 / 已放弃 / 已失败的分组在下方'
+  if (archivedTasks.value.length || failedTasks.value.length) {
+    return '没有在办任务，封存 / 已失败的分组在下方'
   }
   return '当前筛选下没有待办'
 })
 
 const bucketCounts = computed(() => {
-  const counts: Record<TodoBucket, number> = {
-    all: 0, today: 0, soon: 0, overdue: 0, none: 0, archived: 0, failed: 0,
-  }
+  const counts: Record<TodoBucket, number> = { all: 0, today: 0, soon: 0, overdue: 0, none: 0 }
   counts.all = baseTasks.value.length
   baseTasks.value.forEach((n) => counts[bucketOf(n)]++)
-  // 封存 = 冻结 + 放弃；失败单独计数。均只数根任务，搜索与标签筛选同样生效
-  counts.archived = frozenTasks.value.length + droppedTasks.value.length
-  counts.failed = failedTasks.value.length
   return counts
 })
 
@@ -452,8 +423,8 @@ async function onStatus(payload: { id: number; status: TodoStatus }): Promise<vo
   try {
     await setTaskStatus(payload.id, payload.status)
     await refresh()
-    if (payload.status === 'frozen') showFrozen.value = true
-    if (payload.status === 'dropped') showDropped.value = true
+    // 冻结 / 放弃都进入「封存」分组，展开让用户看见它去了哪里
+    if (payload.status === 'frozen' || payload.status === 'dropped') showArchived.value = true
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : '状态变更失败')
   }
@@ -983,10 +954,7 @@ onBeforeUnmount(() => {
               加载中…
             </div>
 
-            <div
-              v-else-if="tasks.length === 0 && bucket !== 'archived' && bucket !== 'failed'"
-              class="todo-empty"
-            >
+            <div v-else-if="tasks.length === 0" class="todo-empty">
               <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
               <p class="text-[12.5px] text-c-muted">还没有任务</p>
               <p class="text-[11px] text-c-placeholder">
@@ -996,7 +964,7 @@ onBeforeUnmount(() => {
 
             <template v-else>
               <div
-                v-if="activeTasks.length === 0 && bucket !== 'archived'"
+                v-if="activeTasks.length === 0"
                 class="py-12 text-center text-[12px] text-c-placeholder"
               >
                 {{ emptyHint }}
@@ -1088,89 +1056,36 @@ onBeforeUnmount(() => {
                 </TransitionGroup>
               </div>
 
-              <!-- 已冻结（挂起封存，不计入完成度） -->
+              <!-- 封存（已冻结 + 已放弃，不计入完成度） -->
               <div
-                v-if="frozenTasks.length && bucket !== 'failed'"
+                v-if="archivedTasks.length"
                 class="mt-2 border-t border-dashed border-c-border pt-1.5"
               >
                 <button
                   type="button"
                   class="todo-done-toggle"
-                  title="挂起封存的任务，不计入完成度，可随时恢复"
-                  @click="showFrozen = !showFrozen"
+                  title="已冻结与已放弃的任务，不计入完成度，可随时恢复"
+                  @click="showArchived = !showArchived"
                 >
                   <el-icon
                     :size="11"
                     class="transition-transform duration-200"
-                    :class="showFrozen ? 'rotate-90' : ''"
+                    :class="showArchived ? 'rotate-90' : ''"
                   >
                     <ArrowRight />
                   </el-icon>
-                  已冻结
-                  <span class="font-mono text-[10px] tabular-nums">{{ frozenTasks.length }}</span>
+                  封存
+                  <span class="font-mono text-[10px] tabular-nums">{{ archivedTasks.length }}</span>
                 </button>
 
                 <TransitionGroup
-                  v-if="showFrozen"
+                  v-if="showArchived"
                   name="todo"
                   tag="div"
                   class="todo-list mt-1 space-y-[2px] opacity-75"
                 >
                   <TodoNode
-                    v-for="(node, i) in frozenTasks"
-                    :key="node.id"
-                    :node="node"
-                    :index="i"
-                    :depth="0"
-                    :draggable-enabled="false"
-                    :dragging-id="null"
-                    :drop-hint="null"
-                    :highlight="null"
-                    @toggle="onToggle"
-                    @add="onAddSub"
-                    @remove="onRemove"
-                    @note="onNote"
-                    @title="onTitle"
-                    @due="onDue"
-                    @status="onStatus"
-                    @restore="onRestore"
-                    @start-focus="onStartFocus"
-                    @stop-focus="onStopFocus"
-                    @tag="onTag"
-                  />
-                </TransitionGroup>
-              </div>
-
-              <!-- 已放弃（中途不做了，不计入完成度） -->
-              <div
-                v-if="droppedTasks.length && bucket !== 'failed'"
-                class="mt-2 border-t border-dashed border-c-border pt-1.5"
-              >
-                <button
-                  type="button"
-                  class="todo-done-toggle"
-                  title="中途不做了的任务，不计入完成度，可随时恢复"
-                  @click="showDropped = !showDropped"
-                >
-                  <el-icon
-                    :size="11"
-                    class="transition-transform duration-200"
-                    :class="showDropped ? 'rotate-90' : ''"
-                  >
-                    <ArrowRight />
-                  </el-icon>
-                  已放弃
-                  <span class="font-mono text-[10px] tabular-nums">{{ droppedTasks.length }}</span>
-                </button>
-
-                <TransitionGroup
-                  v-if="showDropped"
-                  name="todo"
-                  tag="div"
-                  class="todo-list mt-1 space-y-[2px] opacity-75"
-                >
-                  <TodoNode
-                    v-for="(node, i) in droppedTasks"
+                    v-for="(node, i) in archivedTasks"
                     :key="node.id"
                     :node="node"
                     :index="i"
@@ -1196,7 +1111,7 @@ onBeforeUnmount(() => {
 
               <!-- 已失败（计时到点未完成，不计入完成度） -->
               <div
-                v-if="failedTasks.length && bucket !== 'archived'"
+                v-if="failedTasks.length"
                 class="mt-2 border-t border-dashed border-c-border pt-1.5"
               >
                 <button
@@ -1249,16 +1164,6 @@ onBeforeUnmount(() => {
                 </TransitionGroup>
               </div>
 
-              <!-- 封存 / 失败分区为空时给明确提示，而不是留一片空白 -->
-              <div
-                v-if="
-                  (bucket === 'archived' && !frozenTasks.length && !droppedTasks.length) ||
-                  (bucket === 'failed' && !failedTasks.length)
-                "
-                class="py-12 text-center text-[12px] text-c-placeholder"
-              >
-                {{ bucket === 'failed' ? '暂无失败任务' : '暂无封存任务' }}
-              </div>
             </template>
           </div>
 
