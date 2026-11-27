@@ -20,19 +20,7 @@ import { useChartColors, withAlpha } from '@/utils/chartColors'
 import type { EChartsCoreOption } from 'echarts/core'
 import { loadStats, subscribeTodoEvents } from '@/api/todo'
 import { useCountUp } from '@/utils/animate'
-import { useNavigationStore } from '@/stores/navigation'
-import { useTabsStore } from '@/stores/tabs'
 import type { TodoStats } from '@/types/todo'
-
-const navStore = useNavigationStore()
-const tabsStore = useTabsStore()
-
-/** KPI 卡片 -> 封存明细页，形成「统计数字 -> 具体任务」的闭环 */
-function openArchived(): void {
-  const node = navStore.findByViewKey('todo-archived')
-  if (!node) return
-  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
-}
 
 const stats = ref<TodoStats | null>(null)
 const loading = ref(false)
@@ -116,8 +104,6 @@ interface KpiCard {
   color: string
   icon: Component
   hint: string
-  /** 可点击跳转到对应明细页（目前仅「封存」卡片） */
-  jump?: boolean
 }
 
 /**
@@ -172,7 +158,6 @@ const kpis = computed<KpiCard[]>(() => {
       color: c.violet,
       icon: Box,
       hint: `放弃 ${s.dropped} · 冻结 ${s.frozen} · 失败 ${s.failed}`,
-      jump: true,
     },
     {
       key: 'week',
@@ -773,10 +758,7 @@ onBeforeUnmount(() => {
               v-for="(card, i) in kpis"
               :key="card.key"
               class="stat-card wb-panel relative overflow-hidden px-3.5 py-3"
-              :class="card.jump ? 'is-jump' : ''"
               :style="{ '--i': i }"
-              :title="card.jump ? '点击查看封存任务' : card.hint"
-              @click="card.jump && openArchived()"
             >
               <span class="stat-card__rule" :style="{ background: card.color }" />
               <div class="flex items-center gap-2">
@@ -963,9 +945,6 @@ onBeforeUnmount(() => {
 .stat-card:hover {
   transform: translateY(-1px);
   border-color: var(--c-border);
-}
-.stat-card.is-jump {
-  cursor: pointer;
 }
 
 /* 顶部 1px 主题线：默认只露 35%，悬停拉满 —— 用 scaleX 不动布局 */

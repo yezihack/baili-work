@@ -94,6 +94,19 @@ const boardDragOver = ref<TodoPriority | null>(null)
 
 const keyword = ref('')
 const bucket = ref<TodoBucket>('all')
+
+watch(viewMode, (v) => {
+  // 看板没有分区标签，离开「封存」分区时回到全部，避免留下看不见的筛选态
+  if (v === 'board' && bucket.value === 'archived') bucket.value = 'all'
+})
+
+/** 切到「封存」分区时展开三组，点标签即可看见内容 */
+watch(bucket, (v) => {
+  if (v !== 'archived') return
+  showFrozen.value = true
+  showDropped.value = true
+  showFailed.value = true
+})
 const sortBy = ref<TodoSort>('manual')
 const tagFilter = ref<string | null>(null)
 const matchedIds = ref<Set<number> | null>(null)
@@ -124,6 +137,7 @@ const buckets: Array<{ key: TodoBucket; label: string }> = [
   { key: 'soon', label: '即将' },
   { key: 'overdue', label: '逾期' },
   { key: 'none', label: '无日期' },
+  { key: 'archived', label: '封存' },
 ]
 
 const sortOptions: Array<{ value: TodoSort; label: string }> = [
@@ -196,7 +210,7 @@ function pruneTodo(node: TodoTaskNode): TodoTaskNode {
   }
 }
 
-function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all'> {
+function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all' | 'archived'> {
   if (!node.dueAt) return 'none'
   if (node.dueAt * 1000 < Date.now()) return 'overdue'
   const end = new Date()
@@ -234,11 +248,16 @@ const baseTasks = computed(() => {
   return list
 })
 
-const activeTasks = computed(() =>
-  bucket.value === 'all' ? baseTasks.value : baseTasks.value.filter((n) => bucketOf(n) === bucket.value),
-)
+const activeTasks = computed(() => {
+  // 封存分区不走截止日分桶，列表区只留下方三组封存任务
+  if (bucket.value === 'archived') return []
+  return bucket.value === 'all'
+    ? baseTasks.value
+    : baseTasks.value.filter((n) => bucketOf(n) === bucket.value)
+})
 
 const doneTasks = computed(() => {
+  if (bucket.value === 'archived') return []
   let list = tasks.value.filter((n) => n.status === 'done')
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
   if (tagFilter.value) list = list.filter((n) => hasTag(n.title, tagFilter.value!))
@@ -259,6 +278,7 @@ const failedTasks = computed(() => closedRoots('failed'))
 
 /** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
 const emptyHint = computed(() => {
+  if (bucket.value === 'archived') return '暂无封存任务'
   if (bucket.value !== 'all') return '这个分区没有待办'
   if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
     return '没有在办任务，已冻结 / 已放弃 / 已失败的分组在下方'
@@ -267,9 +287,14 @@ const emptyHint = computed(() => {
 })
 
 const bucketCounts = computed(() => {
-  const counts: Record<TodoBucket, number> = { all: 0, today: 0, soon: 0, overdue: 0, none: 0 }
+  const counts: Record<TodoBucket, number> = {
+    all: 0, today: 0, soon: 0, overdue: 0, none: 0, archived: 0,
+  }
   counts.all = baseTasks.value.length
   baseTasks.value.forEach((n) => counts[bucketOf(n)]++)
+  // 与下方三组同口径：只数根任务，搜索与标签筛选同样生效
+  counts.archived =
+    closedRoots('frozen').length + closedRoots('dropped').length + closedRoots('failed').length
   return counts
 })
 
@@ -953,7 +978,7 @@ onBeforeUnmount(() => {
               加载中…
             </div>
 
-            <div v-else-if="tasks.length === 0" class="todo-empty">
+            <div v-else-if="tasks.length === 0 && bucket !== 'archived'" class="todo-empty">
               <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
               <p class="text-[12.5px] text-c-muted">还没有任务</p>
               <p class="text-[11px] text-c-placeholder">
@@ -963,7 +988,7 @@ onBeforeUnmount(() => {
 
             <template v-else>
               <div
-                v-if="activeTasks.length === 0"
+                v-if="activeTasks.length === 0 && bucket !== 'archived'"
                 class="py-12 text-center text-[12px] text-c-placeholder"
               >
                 {{ emptyHint }}
@@ -1214,6 +1239,19 @@ onBeforeUnmount(() => {
                     @tag="onTag"
                   />
                 </TransitionGroup>
+              </div>
+
+              <!-- 封存分区为空时给明确提示，而不是留一片空白 -->
+              <div
+                v-if="
+                  bucket === 'archived' &&
+                  !frozenTasks.length &&
+                  !droppedTasks.length &&
+                  !failedTasks.length
+                "
+                class="py-12 text-center text-[12px] text-c-placeholder"
+              >
+                暂无封存任务
               </div>
             </template>
           </div>

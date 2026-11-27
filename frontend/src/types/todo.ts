@@ -77,8 +77,8 @@ export interface TodoReminder {
   overdue: boolean
 }
 
-/** 分区：按根任务的截止时刻划分 */
-export type TodoBucket = 'all' | 'today' | 'soon' | 'overdue' | 'none'
+/** 分区：按根任务的截止时刻划分；archived 是按状态筛选的封存区 */
+export type TodoBucket = 'all' | 'today' | 'soon' | 'overdue' | 'none' | 'archived'
 
 /** 分区筛选标签项（供 TodoFilterTabs 渲染） */
 export interface TodoFilterTab {

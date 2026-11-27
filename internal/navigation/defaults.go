@@ -36,14 +36,6 @@ func DefaultTree() []*Node {
 					Description: "自然语言录入与树形管理，列表 / 看板两种看法自由切换，支持拖拽、计时与级联完成。",
 				},
 				{
-					ID:          "page.todo.archived",
-					Label:       "封存",
-					Icon:        "Box",
-					Kind:        KindPage,
-					ViewKey:     "todo-archived",
-					Description: "封存任务：集中查看已冻结 / 已放弃 / 已失败的任务，可随时恢复为待办。",
-				},
-				{
 					ID:          "page.todo.checkin",
 					Label:       "打卡",
 					Icon:        "Timer",

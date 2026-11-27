@@ -31,14 +31,6 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '自然语言录入与树形管理，列表 / 看板两种看法自由切换，支持拖拽、计时与级联完成。',
       },
       {
-        id: 'page.todo.archived',
-        label: '封存',
-        icon: 'Box',
-        kind: 'page',
-        viewKey: 'todo-archived',
-        description: '封存任务：集中查看已冻结 / 已放弃 / 已失败的任务，可随时恢复为待办。',
-      },
-      {
         id: 'page.todo.checkin',
         label: '打卡',
         icon: 'Timer',
