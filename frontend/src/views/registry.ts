@@ -24,6 +24,7 @@ import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
 import PortListView from './PortListView.vue'
 import SettingsView from './SettingsView.vue'
+import TodoArchivedView from './TodoArchivedView.vue'
 import TodoCalendarView from './TodoCalendarView.vue'
 import TodoGameView from './TodoGameView.vue'
 import TodoStatsView from './TodoStatsView.vue'
@@ -56,6 +57,8 @@ const registry: Record<string, Component> = {
   todo: TodoView,
   // 兼容旧会话里已打开的「任务列表」tab：映射到同一合并视图，避免白屏
   'todo-board': TodoView,
+  // 封存页：集中查看已冻结 / 已放弃 / 已失败的任务
+  'todo-archived': TodoArchivedView,
   // 独立打卡：与任务完全解耦，有自己的目标、时限与热力图
   'todo-checkin': CheckinView,
   'todo-calendar': TodoCalendarView,
