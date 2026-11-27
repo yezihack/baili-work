@@ -542,8 +542,6 @@ const chartGroups = computed<ChartGroup[]>(() => {
               <span class="tracking-wide">{{ liveLabel }}</span>
             </span>
             <span class="h-3 w-px bg-c-divider" />
-            <span class="font-mono tabular-nums text-c-secondary">{{ currentClock }}</span>
-            <span class="h-3 w-px bg-c-divider" />
             <span>榜单 · 端口 · GPU · 运行状态</span>
           </p>
         </div>
