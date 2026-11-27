@@ -5,6 +5,7 @@
  * 生产构建时这段会被 Vite 摇树移除，不进入桌面应用产物。
  */
 import type { Dashboard, DashboardCount } from '@/types/dashboard'
+import { formatClockTime } from '@/utils/dashboard-clock'
 
 function isoDate(d: Date): string {
   const y = d.getFullYear()
@@ -37,7 +38,7 @@ export function previewDashboard(): Dashboard {
   const daily = makeDaily()
 
   return {
-    generatedAt: now.toLocaleString('zh-CN', { hour12: false }),
+    generatedAt: formatClockTime(now.getTime()),
     warnings: [],
     system: {
       uptimeSec: 2 * 3600 + 3 * 60 + 4,

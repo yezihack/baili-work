@@ -3,7 +3,7 @@
  * 系统仪表盘（原「概览 / 工作台首页」）。
  *
  * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU 实时指标。
- * 页面按「状态 → 音乐 → 数据概览 → 时间分布 → 结构趋势 → 运行环境 → 事实摘要」
+ * 页面按「状态 → 诗词 → 音乐 → 数据概览 → 时间分布 → 结构趋势 → 运行环境 → 事实摘要」
  * 组织；任一模块采集失败只让对应区域降级，不让整页白屏。
  *
  * 保留约束：正在播放卡与榜单日历热力图沿用原组件 / 原口径，不做语义改造。
@@ -13,12 +13,20 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import EChart from '@/components/workbench/EChart.vue'
+import PoemCard from '@/components/workbench/PoemCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { Dashboard, DashboardCount } from '@/types/dashboard'
 import type { TabItem } from '@/types/tab'
 import { useChartColors } from '@/utils/chartColors'
+import {
+  fmtUptime,
+  formatClockTime,
+  parseServerTime,
+  snapshotFreshness,
+} from '@/utils/dashboard-clock'
+import { describeLunarDay } from '@/utils/lunar-calendar'
 
 defineProps<{ tab?: TabItem }>()
 
@@ -52,19 +60,6 @@ function alpha(hex: string, a: number): string {
 
 function fmtNum(v: number): string {
   return Number(v ?? 0).toLocaleString('zh-CN')
-}
-
-/** 运行时长：中文口语化（2天3时 / 5时12分） */
-function fmtUptime(sec: number): string {
-  if (!sec || sec < 0) return '—'
-  const d = Math.floor(sec / 86400)
-  const h = Math.floor((sec % 86400) / 3600)
-  const m = Math.floor((sec % 3600) / 60)
-  const s = Math.floor(sec % 60)
-  if (d > 0) return `${d}天${h}时`
-  if (h > 0) return `${h}时${m}分`
-  if (m > 0) return `${m}分${s}秒`
-  return `${s}秒`
 }
 
 function shortText(s: string, n: number): string {
@@ -289,6 +284,15 @@ let disposed = false
 let inFlight = false
 let timer: number | undefined
 
+/**
+ * 状态带时钟：以最近一次后端快照为基准，由本地 1 秒计数器推进。
+ * 时间与运行时长都不等待 10 秒轮询才跳字；轮询只负责校准基准，避免长时间漂移。
+ */
+const nowMs = ref(Date.now())
+const clockBase = ref<{ ms: number; at: number } | null>(null)
+const uptimeBase = ref<{ sec: number; at: number } | null>(null)
+let clockTimer: number | undefined
+
 function isVisible(): boolean {
   if (document.visibilityState === 'hidden') return false
   return rootRef.value !== null && rootRef.value.offsetParent !== null
@@ -309,6 +313,12 @@ async function tick(): Promise<void> {
     } else {
       data.value = await fetchDashboard()
     }
+    const snapshot = data.value
+    if (snapshot) {
+      const at = Date.now()
+      clockBase.value = { ms: parseServerTime(snapshot.generatedAt) ?? at, at }
+      uptimeBase.value = { sec: Math.max(0, snapshot.system.uptimeSec ?? 0), at }
+    }
     error.value = ''
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
@@ -327,6 +337,9 @@ async function loop(): Promise<void> {
 }
 
 onMounted(() => {
+  clockTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
   void tick()
   void loop()
 })
@@ -334,6 +347,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   if (timer) window.clearTimeout(timer)
+  if (clockTimer) window.clearInterval(clockTimer)
 })
 
 // 页脚只需要自身 PID；CPU / 内存 / 显存读数由底部状态栏独立采集展示。
@@ -367,15 +381,37 @@ const healthLabel = computed(() => {
 // 状态带：异常优先，运行时长与数据新鲜度同屏
 // ---------------------------------------------------------------------------
 
+/** 时钟每秒推进；农历按日期缓存，避免每秒重复计算 */
+const currentClock = computed(() => {
+  if (!clockBase.value) return data.value?.generatedAt || '——'
+  return formatClockTime(clockBase.value.ms + Math.max(0, nowMs.value - clockBase.value.at))
+})
+
+const todayKey = computed(() => currentClock.value.slice(0, 10))
+
+const lunarText = computed(() =>
+  /^\d{4}-\d{2}-\d{2}$/.test(todayKey.value)
+    ? describeLunarDay(new Date(`${todayKey.value}T00:00:00`))
+    : '',
+)
+
+const currentUptime = computed(() => {
+  if (!uptimeBase.value) return '—'
+  const elapsed = Math.max(0, Math.floor((nowMs.value - uptimeBase.value.at) / 1000))
+  return fmtUptime(uptimeBase.value.sec + elapsed)
+})
+
 const pulse = computed(() => {
   const d = data.value
   if (!d) return null
+  const freshness = snapshotFreshness(d.trend.latestDate, todayKey.value)
   return {
-    uptime: fmtUptime(d.system.uptimeSec),
-    generatedAt: d.generatedAt,
+    clock: currentClock.value,
+    lunar: lunarText.value,
+    uptime: currentUptime.value,
     latestDate: d.trend.latestDate ? d.trend.latestDate.slice(5) : '—',
-    freshness: d.trend.isStale ? `已 ${d.trend.staleDays} 天未更新` : '今日已更新',
-    stale: d.trend.isStale,
+    freshness: freshness.label,
+    stale: freshness.stale,
   }
 })
 
@@ -506,7 +542,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
               <span class="tracking-wide">{{ liveLabel }}</span>
             </span>
             <span class="h-3 w-px bg-c-divider" />
-            <span class="font-mono tabular-nums text-c-secondary">{{ data?.generatedAt || '——' }}</span>
+            <span class="font-mono tabular-nums text-c-secondary">{{ currentClock }}</span>
             <span class="h-3 w-px bg-c-divider" />
             <span>榜单 · 端口 · GPU · 运行状态</span>
           </p>
@@ -566,7 +602,9 @@ const chartGroups = computed<ChartGroup[]>(() => {
               </span>
             </span>
             <span class="h-3 w-px bg-c-divider" />
-            <span class="font-mono text-[11px] tabular-nums text-c-secondary">{{ pulse.generatedAt }}</span>
+            <span class="font-mono text-[11px] tabular-nums text-c-secondary">{{ pulse.clock }}</span>
+            <span class="h-3 w-px bg-c-divider" />
+            <span class="text-[11px] text-c-secondary">{{ pulse.lunar }}</span>
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-c-muted">
             <span>运行时长 <span class="font-mono tabular-nums text-c-secondary">{{ pulse.uptime }}</span></span>
@@ -577,12 +615,17 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 二、正在播放卡：保留原组件与原语义 -->
+        <!-- 二、随机诗词：独立组件自取一次，不跟随 10 秒轮询 -->
+        <div class="mt-4">
+          <PoemCard />
+        </div>
+
+        <!-- 三、正在播放卡：保留原组件与原语义 -->
         <div class="mt-4">
           <NowPlayingCard />
         </div>
 
-        <!-- 三、指标行：四项核心读数 -->
+        <!-- 四、指标行：四项核心读数 -->
         <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           <div
             v-for="(m, i) in metrics"
@@ -596,7 +639,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 四、榜单图表：日历全宽，趋势与语言并列 -->
+        <!-- 五、榜单图表：日历全宽，趋势与语言并列 -->
         <div v-for="(group, gi) in chartGroups" :key="group.key" class="mt-4">
           <div class="mb-2 flex items-baseline justify-between gap-2 border-b border-c-border-soft pb-1.5">
             <h2 class="wb-section-title">{{ group.title }}</h2>
@@ -625,7 +668,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </div>
 
-        <!-- 五、运行环境：端口与 GPU 紧凑状态 -->
+        <!-- 六、运行环境：端口与 GPU 紧凑状态 -->
         <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <div
             v-for="(tile, i) in runtimeTiles"
@@ -649,7 +692,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 六、页脚摘要 -->
+        <!-- 七、页脚摘要 -->
         <footer
           class="rise mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-c-border-soft pt-3 text-[10.5px] text-c-placeholder"
           :style="'--i: 8'"
