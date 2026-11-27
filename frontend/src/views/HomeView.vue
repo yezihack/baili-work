@@ -3,17 +3,20 @@
  * 系统仪表盘（原「概览 / 工作台首页」）。
  *
  * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU 实时指标。
- * 页面按「状态 → 诗词 → 音乐 → 数据概览 → 时间分布 → 结构趋势 → 运行环境 → 事实摘要」
+ * 页面按「状态 → 诗词 → 音乐 → 任务/打卡 → 数据概览 → 时间分布 → 运行环境 → 事实摘要」
  * 组织；任一模块采集失败只让对应区域降级，不让整页白屏。
  *
  * 保留约束：正在播放卡与榜单日历热力图沿用原组件 / 原口径，不做语义改造。
  * 轮询纪律：setTimeout 链 + inFlight 防叠加 + offsetParent 可见性判断，
- * 离开页面即停，避免上一次请求没回来时叠加。
+ * 离开页面即停，避免上一次请求没回来时叠加。任务/打卡卡自带一次性加载与事件刷新，
+ * 不进入 10 秒轮询。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import EChart from '@/components/workbench/EChart.vue'
 import PoemCard from '@/components/workbench/PoemCard.vue'
+import DashboardTodoCard from '@/components/workbench/DashboardTodoCard.vue'
+import DashboardCheckinCard from '@/components/workbench/DashboardCheckinCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -623,7 +626,13 @@ const chartGroups = computed<ChartGroup[]>(() => {
           <NowPlayingCard />
         </div>
 
-        <!-- 四、指标行：四项核心读数 -->
+        <!-- 四、任务与打卡：独立加载 + 事件刷新，不跟随 10 秒轮询 -->
+        <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+          <DashboardTodoCard />
+          <DashboardCheckinCard />
+        </section>
+
+        <!-- 五、指标行：四项核心读数 -->
         <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
           <div
             v-for="(m, i) in metrics"
@@ -637,7 +646,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 五、榜单图表：日历全宽，趋势与语言并列 -->
+        <!-- 六、榜单图表：日历全宽，趋势与语言并列 -->
         <div v-for="(group, gi) in chartGroups" :key="group.key" class="mt-4">
           <div class="mb-2 flex items-baseline justify-between gap-2 border-b border-c-border-soft pb-1.5">
             <h2 class="wb-section-title">{{ group.title }}</h2>
@@ -666,7 +675,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </div>
 
-        <!-- 六、运行环境：端口与 GPU 紧凑状态 -->
+        <!-- 七、运行环境：端口与 GPU 紧凑状态 -->
         <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
           <div
             v-for="(tile, i) in runtimeTiles"
@@ -690,7 +699,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 七、页脚摘要 -->
+        <!-- 八、页脚摘要 -->
         <footer
           class="rise mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-c-border-soft pt-3 text-[10.5px] text-c-placeholder"
           :style="'--i: 8'"
