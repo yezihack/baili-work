@@ -115,7 +115,7 @@ const unfinishedShown = useCountUp(computed(() => stats.value?.unfinished ?? 0))
 const archivedShown = useCountUp(
   computed(() => {
     const s = stats.value
-    return s ? s.dropped + s.frozen + s.failed : 0
+    return s ? s.dropped + s.frozen : 0
   }),
 )
 const weekShown = useCountUp(computed(() => stats.value?.completedLast7Days ?? 0))
@@ -126,8 +126,9 @@ const kpis = computed<KpiCard[]>(() => {
   const s = stats.value
   if (!s) return []
   const c = colors.value
-  const archived = s.dropped + s.frozen + s.failed
-  const allRows = s.total + archived
+  // 封存只含冻结 + 放弃；失败是独立状态，不计入封存 KPI
+  const archived = s.dropped + s.frozen
+  const allRows = s.total + archived + s.failed
   // 昨日完成对比近 14 天单日峰值，进度条才有参照系
   const peak14 = Math.max(1, ...s.dailyCompleted.map((d) => d.count))
   const takeRate = s.createdLast7Days > 0 ? rawPercent(s.completedLast7Days, s.createdLast7Days) : null
@@ -157,7 +158,7 @@ const kpis = computed<KpiCard[]>(() => {
       progress: ratio(archived, allRows),
       color: c.violet,
       icon: Box,
-      hint: `放弃 ${s.dropped} · 冻结 ${s.frozen} · 失败 ${s.failed}`,
+      hint: `放弃 ${s.dropped} · 冻结 ${s.frozen}`,
     },
     {
       key: 'week',
