@@ -10,7 +10,7 @@ import {
   Search,
   View,
 } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 
 import {
   isWailsRuntime,
@@ -149,19 +149,21 @@ function flushSave(): void {
 
 async function removeNote(): Promise<void> {
   if (!note.value) return
+  // 普通删除只进回收站，可恢复，无需确认。
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
   try {
-    await ElMessageBox.confirm(`「${title.value || '无标题笔记'}」将被移入回收站，确定吗？`, '删除笔记', {
-      type: 'warning',
-      confirmButtonText: '移入回收站',
-      cancelButtonText: '取消',
-    })
     await noteDelete(note.value.id)
-    ElMessage.success('已移入回收站')
+    saveState.value = 'idle'
     selectedId.value = 0
     note.value = null
     await loadList()
-  } catch {
-    // 用户取消
+    ElMessage.success('已移入回收站')
+  } catch (err) {
+    saveState.value = 'error'
+    ElMessage.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
