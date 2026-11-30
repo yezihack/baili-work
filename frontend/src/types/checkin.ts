@@ -1,4 +1,4 @@
-/** 独立的打卡目标，与 TODO 任务无任何关联 */
+/** 独立的打卡目标，与 TODO 任务无任何关联；renewCount 为该目标累计续期次数 */
 export interface CheckinGoal {
   id: number
   title: string
@@ -7,6 +7,7 @@ export interface CheckinGoal {
   endDay: string
   createdAt: number
   archivedAt: number
+  renewCount: number
 }
 
 /** 一个自然日的打卡记录，金额是当时快照 */

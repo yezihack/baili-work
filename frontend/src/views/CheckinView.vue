@@ -350,6 +350,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
                 <h2 class="truncate text-[13px] font-semibold text-c-strong">{{ goal.goal.title }}</h2>
                 <p class="mt-0.5 text-[10px] text-c-placeholder">
                   {{ goal.goal.startDay }} → {{ goal.goal.endDay }} · 共 {{ goal.goal.durationDays }} 天
+                  <span v-if="goal.goal.renewCount > 0" class="checkin-renew-count">· 已续期 {{ goal.goal.renewCount }} 次</span>
                 </p>
               </div>
               <span class="checkin-status" :class="statusOf(goal).cls">{{ statusOf(goal).label }}</span>
@@ -601,6 +602,10 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+}
+.checkin-renew-count {
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
 }
 .checkin-status {
   flex: 0 0 auto;

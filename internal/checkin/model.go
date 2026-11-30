@@ -22,6 +22,7 @@ const (
 )
 
 // Goal 一个独立的打卡目标。时限从 StartDay 起算，EndDay 为含当天的最后一天。
+// RenewCount 记录该目标累计续期次数，游戏重置不清零。
 type Goal struct {
 	ID           int64  `json:"id"`
 	Title        string `json:"title"`
@@ -30,6 +31,7 @@ type Goal struct {
 	EndDay       string `json:"endDay"`
 	CreatedAt    int64  `json:"createdAt"`
 	ArchivedAt   int64  `json:"archivedAt"`
+	RenewCount   int64  `json:"renewCount"`
 }
 
 // Archived 是否已归档（归档后不再出现在默认列表，热力图仍统计历史）。

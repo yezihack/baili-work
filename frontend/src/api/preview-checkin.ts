@@ -36,9 +36,9 @@ function shiftYmd(day: string, n: number): string {
 let goalSeq = 100
 let recordSeq = 1000
 let goals: CheckinGoal[] = [
-  { id: 1, title: '每天读书 30 分钟', durationDays: 30, startDay: ymd(addDays(nowSec(), -6)), endDay: ymd(addDays(nowSec(), 23)), createdAt: nowSec() - 6 * DAY, archivedAt: 0 },
-  { id: 2, title: '早起喝水', durationDays: 7, startDay: ymd(addDays(nowSec(), -2)), endDay: ymd(addDays(nowSec(), 4)), createdAt: nowSec() - 2 * DAY, archivedAt: 0 },
-  { id: 3, title: '练字', durationDays: 3, startDay: ymd(addDays(nowSec(), -5)), endDay: ymd(addDays(nowSec(), -3)), createdAt: nowSec() - 5 * DAY, archivedAt: 0 },
+  { id: 1, title: '每天读书 30 分钟', durationDays: 30, startDay: ymd(addDays(nowSec(), -6)), endDay: ymd(addDays(nowSec(), 23)), createdAt: nowSec() - 6 * DAY, archivedAt: 0, renewCount: 2 },
+  { id: 2, title: '早起喝水', durationDays: 7, startDay: ymd(addDays(nowSec(), -2)), endDay: ymd(addDays(nowSec(), 4)), createdAt: nowSec() - 2 * DAY, archivedAt: 0, renewCount: 0 },
+  { id: 3, title: '练字', durationDays: 3, startDay: ymd(addDays(nowSec(), -5)), endDay: ymd(addDays(nowSec(), -3)), createdAt: nowSec() - 5 * DAY, archivedAt: 0, renewCount: 1 },
 ]
 
 let records: CheckinRecord[] = []
@@ -201,6 +201,7 @@ export const previewCheckinService = {
       endDay: shiftYmd(start, days - 1),
       createdAt: nowSec(),
       archivedAt: 0,
+      renewCount: 0,
     }
     goals.push(goal)
     return { ...goal }
@@ -219,6 +220,7 @@ export const previewCheckinService = {
     goal.startDay = start
     goal.endDay = shiftYmd(start, goal.durationDays - 1)
     goal.archivedAt = 0
+    goal.renewCount += 1
     awardedStages.delete(goal.id)
   },
   archive(id: number): void {

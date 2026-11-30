@@ -162,6 +162,9 @@ func TestGoalRangeHeatmapRenewArchiveAndReset(t *testing.T) {
 	if detail.Goal.StartDay != dayOffset(0) || detail.Goal.EndDay != dayOffset(2) {
 		t.Fatalf("renew should reset dates: %+v", detail.Goal)
 	}
+	if detail.Goal.RenewCount != 1 {
+		t.Fatalf("renew should count once: %+v", detail.Goal)
+	}
 	if len(detail.Records) != 1 {
 		t.Fatalf("renew must keep history")
 	}
@@ -182,6 +185,56 @@ func TestGoalRangeHeatmapRenewArchiveAndReset(t *testing.T) {
 	}
 	if detail.Goal.StartDay != dayOffset(0) {
 		t.Fatalf("reset should move start to today: %s", detail.Goal.StartDay)
+	}
+	if detail.Goal.RenewCount != 1 {
+		t.Fatalf("reset should preserve renew count: %+v", detail.Goal)
+	}
+}
+
+func TestRenewCountAccumulatesPerGoalAndMigratesLegacyDB(t *testing.T) {
+	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "renew-count.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	// 模拟旧库：建表时还没有 renew_count 列，且已有一条存量目标。
+	if _, err := db.Exec(`
+		CREATE TABLE checkin_goals (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+			duration_days INTEGER NOT NULL, start_day TEXT NOT NULL,
+			end_day TEXT NOT NULL, created_at INTEGER NOT NULL,
+			archived_at INTEGER NOT NULL DEFAULT 0);
+		INSERT INTO checkin_goals(title, duration_days, start_day, end_day, created_at)
+		VALUES('存量目标', 3, '2026-01-01', '2026-01-03', 1)`); err != nil {
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	svc, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("migrate legacy db: %v", err)
+	}
+	goals, err := svc.List(true)
+	if err != nil || len(goals) != 1 || goals[0].Goal.RenewCount != 0 {
+		t.Fatalf("legacy goal should start with zero renewals: %+v err=%v", goals, err)
+	}
+	for i := 1; i <= 3; i += 1 {
+		if err := svc.Renew(goals[0].Goal.ID); err != nil {
+			t.Fatalf("renew %d: %v", i, err)
+		}
+	}
+	if err := svc.Renew(goals[0].Goal.ID + 99); err == nil {
+		t.Fatalf("renew missing goal should fail")
+	}
+	detail, err := svc.Detail(goals[0].Goal.ID)
+	if err != nil || detail.Goal.RenewCount != 3 {
+		t.Fatalf("renew count should be 3: %+v err=%v", detail.Goal, err)
+	}
+	// 重启服务再次迁移，计数不应被重置。
+	if _, err := NewWithDB(db); err != nil {
+		t.Fatalf("reopen service: %v", err)
+	}
+	detail, _ = svc.Detail(goals[0].Goal.ID)
+	if detail.Goal.RenewCount != 3 {
+		t.Fatalf("reopen should preserve renew count: %+v", detail.Goal)
 	}
 }
 

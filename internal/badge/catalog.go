@@ -1,6 +1,6 @@
 package badge
 
-// Catalog 首版 12 枚徽章。判据全部可由现有任务/打卡/专注数据重算。
+// Catalog 首版 16 枚徽章（任务 6 / 打卡 10）。判据全部可由现有任务/打卡/专注数据重算。
 // 调整名称或阈值时，必须同步前端 utils/badge-rules.js 与对应测试。
 var Catalog = []Definition{
 	{ID: "todo-first-done", Name: "初露锋芒", Category: CategoryTodo, Description: "完成第一个任务", Icon: "一", Unit: "个任务", Target: 1, metric: metricTodosDone, step: 1},
@@ -16,4 +16,10 @@ var Catalog = []Definition{
 	{ID: "checkin-backfill-ten", Name: "拾遗补缺", Category: CategoryCheckin, Description: "累计补签 10 次", Icon: "补", Unit: "次", Target: 10, metric: metricCheckinBackfills, step: 1},
 	{ID: "checkin-three-goals", Name: "三线并进", Category: CategoryCheckin, Description: "同一天为 3 个目标打卡", Icon: "三", Unit: "个目标", Target: 3, metric: metricCheckinSameDay, step: 1},
 	{ID: "checkin-goal-complete", Name: "圆满收官", Category: CategoryCheckin, Description: "某个目标在时限内打满天数", Icon: "圆", Unit: "个目标", Target: 1, metric: metricCheckinCompletedGoal, step: 1},
+
+	// 续期成就：同一目标可以多次续期，前四枚按累计续期次数解锁。
+	{ID: "checkin-renew-one", Name: "再启新程", Category: CategoryCheckin, Description: "累计续期打卡目标 1 次", Icon: "续", Unit: "次续期", Target: 1, metric: metricCheckinRenewals, step: 1},
+	{ID: "checkin-renew-three", Name: "三度扬帆", Category: CategoryCheckin, Description: "累计续期打卡目标 3 次", Icon: "帆", Unit: "次续期", Target: 3, metric: metricCheckinRenewals, step: 1},
+	{ID: "checkin-renew-five", Name: "五轮不倦", Category: CategoryCheckin, Description: "累计续期打卡目标 5 次", Icon: "轮", Unit: "次续期", Target: 5, metric: metricCheckinRenewals, step: 1},
+	{ID: "checkin-renew-ten", Name: "十期恒心", Category: CategoryCheckin, Description: "累计续期打卡目标 10 次", Icon: "恒", Unit: "次续期", Target: 10, metric: metricCheckinRenewals, step: 1},
 }

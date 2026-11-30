@@ -172,6 +172,7 @@ function badgeMetrics(): Record<string, number> {
     checkin_backfills: backfills,
     checkin_same_day: Math.max(0, ...byDay.values()),
     checkin_completed_goal: completedGoals,
+    checkin_renewals: checkinDetails.reduce((sum, g) => sum + (g.goal.renewCount ?? 0), 0),
   }
 }
 

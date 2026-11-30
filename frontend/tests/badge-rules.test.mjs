@@ -9,12 +9,12 @@ import {
   BADGE_TOTAL,
 } from '../src/utils/badge-rules.js'
 
-test('catalog has twelve unique badges split evenly between tasks and checkins', () => {
-  assert.equal(BADGE_TOTAL, 12)
-  assert.equal(BADGE_CATALOG.length, 12)
-  assert.equal(new Set(BADGE_CATALOG.map((b) => b.id)).size, 12)
+test('catalog has sixteen unique badges split between tasks and checkins', () => {
+  assert.equal(BADGE_TOTAL, 16)
+  assert.equal(BADGE_CATALOG.length, 16)
+  assert.equal(new Set(BADGE_CATALOG.map((b) => b.id)).size, 16)
   assert.equal(BADGE_CATALOG.filter((b) => b.category === BADGE_CATEGORY_TODO).length, 6)
-  assert.equal(BADGE_CATALOG.filter((b) => b.category === BADGE_CATEGORY_CHECKIN).length, 6)
+  assert.equal(BADGE_CATALOG.filter((b) => b.category === BADGE_CATEGORY_CHECKIN).length, 10)
   assert.deepEqual(BADGE_GROUPS.map((g) => g.key), [BADGE_CATEGORY_TODO, BADGE_CATEGORY_CHECKIN])
 })
 
@@ -34,6 +34,14 @@ test('thresholds and names mirror the Go catalog', () => {
   assert.equal(byID['checkin-backfill-ten'].target, 10)
   assert.equal(byID['checkin-three-goals'].target, 3)
   assert.equal(byID['checkin-goal-complete'].target, 1)
+  assert.equal(byID['checkin-renew-one'].target, 1)
+  assert.equal(byID['checkin-renew-three'].target, 3)
+  assert.equal(byID['checkin-renew-five'].target, 5)
+  assert.equal(byID['checkin-renew-ten'].target, 10)
+  for (const id of ['checkin-renew-one', 'checkin-renew-three', 'checkin-renew-five', 'checkin-renew-ten']) {
+    assert.equal(byID[id].metric, 'checkin_renewals')
+    assert.equal(byID[id].step, 1)
+  }
 })
 
 test('every badge has display metadata for the wall', () => {

@@ -23,6 +23,12 @@ export const BADGE_CATALOG = [
   { id: 'checkin-backfill-ten', name: '拾遗补缺', category: BADGE_CATEGORY_CHECKIN, description: '累计补签 10 次', icon: '补', unit: '次', target: 10, metric: 'checkin_backfills', step: 1 },
   { id: 'checkin-three-goals', name: '三线并进', category: BADGE_CATEGORY_CHECKIN, description: '同一天为 3 个目标打卡', icon: '三', unit: '个目标', target: 3, metric: 'checkin_same_day', step: 1 },
   { id: 'checkin-goal-complete', name: '圆满收官', category: BADGE_CATEGORY_CHECKIN, description: '某个目标在时限内打满天数', icon: '圆', unit: '个目标', target: 1, metric: 'checkin_completed_goal', step: 1 },
+
+  // 续期成就：按累计续期次数解锁，与 Go catalog 一一对应。
+  { id: 'checkin-renew-one', name: '再启新程', category: BADGE_CATEGORY_CHECKIN, description: '累计续期打卡目标 1 次', icon: '续', unit: '次续期', target: 1, metric: 'checkin_renewals', step: 1 },
+  { id: 'checkin-renew-three', name: '三度扬帆', category: BADGE_CATEGORY_CHECKIN, description: '累计续期打卡目标 3 次', icon: '帆', unit: '次续期', target: 3, metric: 'checkin_renewals', step: 1 },
+  { id: 'checkin-renew-five', name: '五轮不倦', category: BADGE_CATEGORY_CHECKIN, description: '累计续期打卡目标 5 次', icon: '轮', unit: '次续期', target: 5, metric: 'checkin_renewals', step: 1 },
+  { id: 'checkin-renew-ten', name: '十期恒心', category: BADGE_CATEGORY_CHECKIN, description: '累计续期打卡目标 10 次', icon: '恒', unit: '次续期', target: 10, metric: 'checkin_renewals', step: 1 },
 ]
 
 export const BADGE_TOTAL = BADGE_CATALOG.length

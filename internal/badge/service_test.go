@@ -156,6 +156,62 @@ func TestCheckinBadgesSurviveUndo(t *testing.T) {
 	}
 }
 
+func TestRenewalBadgesEarnByCumulativeCountAndSurviveReset(t *testing.T) {
+	db := newTestDB(t)
+	exec(t, db, `INSERT INTO checkin_goals(title, duration_days, start_day, end_day, created_at, renew_count)
+		VALUES('续期目标', 7, '2026-01-01', '2026-01-07', 1, 0)`)
+
+	svc, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("new badge service: %v", err)
+	}
+	sum, err := svc.List()
+	if err != nil {
+		t.Fatalf("list badges: %v", err)
+	}
+	if sum.Total != 16 || len(sum.Badges) != 16 {
+		t.Fatalf("catalog should contain 16 badges: %+v", sum.Total)
+	}
+	byID := map[string]Status{}
+	for _, st := range sum.Badges {
+		byID[st.ID] = st
+	}
+	if _, ok := byID["checkin-renew-one"]; !ok {
+		t.Fatalf("renew badge missing from catalog")
+	}
+	if byID["checkin-renew-one"].Earned || byID["checkin-renew-ten"].Earned {
+		t.Fatalf("no renewal badge should be earned yet")
+	}
+
+	exec(t, db, `UPDATE checkin_goals SET renew_count = 3`)
+	earned, err := svc.Evaluate()
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if !hasID(earned, "checkin-renew-one") || !hasID(earned, "checkin-renew-three") {
+		t.Fatalf("first two renewal badges should be earned: %v", earned)
+	}
+	if hasID(earned, "checkin-renew-five") || hasID(earned, "checkin-renew-ten") {
+		t.Fatalf("higher renewal badges should stay locked: %v", earned)
+	}
+
+	// 游戏重置只清历史流水，不动 renew_count；重评不重复发放。
+	exec(t, db, `DELETE FROM checkin_records`)
+	earned, err = svc.Evaluate()
+	if err != nil || len(earned) != 0 {
+		t.Fatalf("evaluate should be idempotent: %v err=%v", earned, err)
+	}
+	sum, _ = svc.List()
+	if sum.Earned != 2 {
+		t.Fatalf("two badges should remain earned: %d", sum.Earned)
+	}
+	for _, st := range sum.Badges {
+		if st.ID == "checkin-renew-five" && (st.Earned || st.Progress != 3) {
+			t.Fatalf("unexpected five-renew progress: %+v", st)
+		}
+	}
+}
+
 func TestFocusBadgeSurvivesReset(t *testing.T) {
 	db := newTestDB(t)
 	now := time.Now().Unix()

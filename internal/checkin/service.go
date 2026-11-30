@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS checkin_goals (
   start_day     TEXT    NOT NULL,
   end_day       TEXT    NOT NULL,
   created_at    INTEGER NOT NULL,
-  archived_at   INTEGER NOT NULL DEFAULT 0
+  archived_at   INTEGER NOT NULL DEFAULT 0,
+  renew_count   INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS checkin_records (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -81,6 +82,13 @@ func NewWithDB(db *sql.DB) (*Service, error) {
 	}
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return nil, fmt.Errorf("初始化打卡表失败: %w", err)
+	}
+	// 兼容旧库：续期次数列不存在时补上，已有则忽略 duplicate column 错误。
+	// 存量目标按 0 次计，历史续期无法追溯，不影响后续累计。
+	if _, err := db.Exec("ALTER TABLE checkin_goals ADD COLUMN renew_count INTEGER NOT NULL DEFAULT 0"); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			return nil, fmt.Errorf("迁移打卡续期次数失败: %w", err)
+		}
 	}
 	s := &Service{db: db}
 	if err := s.seedGoalProgress(); err != nil {
@@ -241,8 +249,8 @@ func (s *Service) Add(title string, durationDays int) (Goal, error) {
 		CreatedAt:    now.Unix(),
 	}
 	res, err := s.db.Exec(`
-		INSERT INTO checkin_goals(title, duration_days, start_day, end_day, created_at, archived_at)
-		VALUES(?, ?, ?, ?, ?, 0)`,
+		INSERT INTO checkin_goals(title, duration_days, start_day, end_day, created_at, archived_at, renew_count)
+		VALUES(?, ?, ?, ?, ?, 0, 0)`,
 		goal.Title, goal.DurationDays, goal.StartDay, goal.EndDay, goal.CreatedAt)
 	if err != nil {
 		return Goal{}, fmt.Errorf("写入打卡目标失败: %w", err)
@@ -256,7 +264,7 @@ func (s *Service) Add(title string, durationDays int) (Goal, error) {
 
 // List 返回打卡目标及其卡片状态。includeArchived=false 时过滤已归档目标。
 func (s *Service) List(includeArchived bool) ([]GoalDetail, error) {
-	q := `SELECT id, title, duration_days, start_day, end_day, created_at, archived_at FROM checkin_goals`
+	q := `SELECT id, title, duration_days, start_day, end_day, created_at, archived_at, renew_count FROM checkin_goals`
 	if !includeArchived {
 		q += " WHERE archived_at = 0"
 	}
@@ -268,7 +276,7 @@ func (s *Service) List(includeArchived bool) ([]GoalDetail, error) {
 	var goals []Goal
 	for rows.Next() {
 		var g Goal
-		if err := rows.Scan(&g.ID, &g.Title, &g.DurationDays, &g.StartDay, &g.EndDay, &g.CreatedAt, &g.ArchivedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.Title, &g.DurationDays, &g.StartDay, &g.EndDay, &g.CreatedAt, &g.ArchivedAt, &g.RenewCount); err != nil {
 			rows.Close()
 			return nil, fmt.Errorf("读取打卡目标失败: %w", err)
 		}
@@ -305,6 +313,7 @@ func (s *Service) Detail(goalID int64) (GoalDetail, error) {
 }
 
 // Renew 以今天为起点续期，时限长度不变；历史打卡保留，可继续累计连续天数。
+// 每次续期把目标累计次数 +1；该计数不受游戏重置影响。
 func (s *Service) Renew(goalID int64) error {
 	g, err := s.goal(goalID)
 	if err != nil {
@@ -313,7 +322,7 @@ func (s *Service) Renew(goalID int64) error {
 	start := startOfDay(time.Now(), time.Local)
 	end := start.AddDate(0, 0, g.DurationDays-1)
 	_, err = s.db.Exec(`
-		UPDATE checkin_goals SET start_day = ?, end_day = ?, archived_at = 0 WHERE id = ?`,
+		UPDATE checkin_goals SET start_day = ?, end_day = ?, archived_at = 0, renew_count = renew_count + 1 WHERE id = ?`,
 		start.Format(dateLayout), end.Format(dateLayout), goalID)
 	if err != nil {
 		return fmt.Errorf("续期打卡目标失败: %w", err)
@@ -557,9 +566,9 @@ func (s *Service) ClearHistoryTx(tx *sql.Tx) error {
 func (s *Service) goal(id int64) (Goal, error) {
 	var g Goal
 	err := s.db.QueryRow(`
-		SELECT id, title, duration_days, start_day, end_day, created_at, archived_at
+		SELECT id, title, duration_days, start_day, end_day, created_at, archived_at, renew_count
 		FROM checkin_goals WHERE id = ?`, id).Scan(
-		&g.ID, &g.Title, &g.DurationDays, &g.StartDay, &g.EndDay, &g.CreatedAt, &g.ArchivedAt)
+		&g.ID, &g.Title, &g.DurationDays, &g.StartDay, &g.EndDay, &g.CreatedAt, &g.ArchivedAt, &g.RenewCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Goal{}, ErrGoalNotFound
 	}

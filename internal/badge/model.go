@@ -24,6 +24,7 @@ const (
 	metricCheckinBackfills     metric = "checkin_backfills"
 	metricCheckinSameDay       metric = "checkin_same_day"
 	metricCheckinCompletedGoal metric = "checkin_completed_goal"
+	metricCheckinRenewals      metric = "checkin_renewals"
 )
 
 // Definition 一枚徽章的静态定义。Step 把原始指标换算成展示单位（专注秒 → 小时）。

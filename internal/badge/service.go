@@ -63,6 +63,7 @@ type snapshot struct {
 	backfills      int64
 	sameDayGoals   int64
 	completedGoals int64
+	renewals       int64
 }
 
 func (s *Service) snapshot() (snapshot, error) {
@@ -113,6 +114,9 @@ func (s *Service) snapshot() (snapshot, error) {
 	) >= g.duration_days`).Scan(&sn.completedGoals); err != nil {
 		return sn, fmt.Errorf("统计达标打卡目标失败: %w", err)
 	}
+	if err := s.db.QueryRow(`SELECT COALESCE(SUM(renew_count), 0) FROM checkin_goals`).Scan(&sn.renewals); err != nil {
+		return sn, fmt.Errorf("统计打卡续期次数失败: %w", err)
+	}
 	return sn, nil
 }
 
@@ -138,6 +142,8 @@ func valueOf(sn snapshot, m metric) int64 {
 		return sn.sameDayGoals
 	case metricCheckinCompletedGoal:
 		return sn.completedGoals
+	case metricCheckinRenewals:
+		return sn.renewals
 	default:
 		return 0
 	}

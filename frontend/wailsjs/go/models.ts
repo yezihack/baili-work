@@ -1575,6 +1575,7 @@ export namespace checkin {
 	    endDay: string;
 	    createdAt: number;
 	    archivedAt: number;
+	    renewCount: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Goal(source);
@@ -1589,6 +1590,7 @@ export namespace checkin {
 	        this.endDay = source["endDay"];
 	        this.createdAt = source["createdAt"];
 	        this.archivedAt = source["archivedAt"];
+	        this.renewCount = source["renewCount"];
 	    }
 	}
 	export class Record {
