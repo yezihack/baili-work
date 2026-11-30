@@ -56,6 +56,7 @@ md.renderer.rules.heading_open = (tokens, idx, options, _env, self) => {
   return self.renderToken(tokens, idx, options)
 }
 
+const showPreview = computed(() => previewVisible.value && note.value !== null)
 const previewHtml = computed(() =>
   rewriteAssetUrls(note.value ? md.render(body.value) : '', assetPrefix.value),
 )
@@ -264,7 +265,7 @@ onBeforeUnmount(() => flushSave())
 </script>
 
 <template>
-  <div class="notes-page">
+  <div class="notes-page" :class="{ 'preview-hidden': !showPreview }">
     <!-- 左：笔记列表 -->
     <aside class="notes-sidebar">
       <div class="notes-sidebar-head">
@@ -346,7 +347,7 @@ onBeforeUnmount(() => flushSave())
     </section>
 
     <!-- 右：预览 + 目录 -->
-    <aside v-show="previewVisible && note" ref="previewPane" class="notes-preview">
+    <aside v-show="showPreview" ref="previewPane" class="notes-preview">
       <div class="notes-preview-head">
         <span>大纲</span>
         <el-button link :icon="ArrowUp" size="small" @click="scrollPreviewTop">回到顶部</el-button>
@@ -377,7 +378,9 @@ onBeforeUnmount(() => flushSave())
   min-height: 0;
   padding: 16px;
   box-sizing: border-box;
+  transition: grid-template-columns 220ms ease;
 }
+.notes-page.preview-hidden { grid-template-columns: 260px minmax(360px, 1fr); }
 .notes-sidebar,
 .notes-editor,
 .notes-preview {
@@ -527,7 +530,8 @@ onBeforeUnmount(() => flushSave())
 :deep(.notes-preview-body th), :deep(.notes-preview-body td) { border: 1px solid var(--el-border-color-lighter); padding: 6px 8px; }
 
 @media (max-width: 1100px) {
-  .notes-page { grid-template-columns: 220px minmax(320px, 1fr); }
+  .notes-page,
+  .notes-page.preview-hidden { grid-template-columns: 220px minmax(320px, 1fr); }
   .notes-preview { display: none !important; }
 }
 </style>
