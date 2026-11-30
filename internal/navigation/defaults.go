@@ -134,6 +134,30 @@ func DefaultTree() []*Node {
 			},
 		},
 		{
+			ID:    "group.notes",
+			Label: "笔记",
+			Icon:  "Notebook",
+			Kind:  KindGroup,
+			Children: []*Node{
+				{
+					ID:          "page.notes.all",
+					Label:       "全部笔记",
+					Icon:        "Document",
+					Kind:        KindPage,
+					ViewKey:     "notes",
+					Description: "自由撰写 Markdown 笔记：记录想法与代码片段，粘贴图片、自动生成目录，按标签与全文检索。",
+				},
+				{
+					ID:          "page.notes.trash",
+					Label:       "回收站",
+					Icon:        "Delete",
+					Kind:        KindPage,
+					ViewKey:     "notes-trash",
+					Description: "已删除的笔记：可恢复或彻底删除，图片资源保留。",
+				},
+			},
+		},
+		{
 			ID:    "group.system",
 			Label: "系统管理",
 			Icon:  "Setting",

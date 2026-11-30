@@ -139,6 +139,18 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.notes',
+    label: '笔记',
+    icon: 'Notebook',
+    kind: 'group',
+    children: [
+      { id: 'page.notes.all', label: '全部笔记', icon: 'Document', kind: 'page', viewKey: 'notes',
+        description: '自由撰写 Markdown 笔记：记录想法与代码片段，粘贴图片、自动生成目录，按标签与全文检索。' },
+      { id: 'page.notes.trash', label: '回收站', icon: 'Delete', kind: 'page', viewKey: 'notes-trash',
+        description: '已删除的笔记：可恢复或彻底删除，图片资源保留。' },
+    ],
+  },
+  {
     id: 'group.system',
     label: '系统管理',
     icon: 'Setting',

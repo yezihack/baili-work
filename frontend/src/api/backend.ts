@@ -90,6 +90,15 @@ import {
   MusicDLNASeek,
   MusicDLNAStatus as GoMusicDLNAStatus,
   MusicDLNADisconnect,
+  NoteList,
+  NoteGet,
+  NoteCreate,
+  NoteUpdate,
+  NoteDelete,
+  NoteRestore,
+  NotePurge,
+  NoteSaveAsset,
+  NoteAssetURLPrefix,
 } from '../../wailsjs/go/app/App'
 
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
@@ -159,6 +168,8 @@ import type { TodoTask, TodoStats } from '@/types/todo'
 import type { AIInterpretResult } from '@/types/trendshift'
 
 import type { AddFavoriteByRefResult, Favorite, FavoriteInput } from '@/types/favorites'
+
+import type { Note, NoteListOptions, NoteSummary } from '@/types/notes'
 
 /** Wails 运行时是否可用（浏览器里直接跑 npm run dev 时为 false） */
 export function isWailsRuntime(): boolean {
@@ -804,6 +815,60 @@ export async function removeFavorite(repo: string): Promise<void> {
 /** 更新某收藏的用户备注 */
 export async function setFavoriteNote(repo: string, note: string): Promise<void> {
   await SetFavoriteNote(repo, note)
+}
+
+// ---------------------------------------------------------------------------
+// 笔记
+// ---------------------------------------------------------------------------
+
+/** 拉取笔记列表；includeDeleted=true 时返回回收站内容。 */
+export async function noteList(opt: NoteListOptions = {}): Promise<NoteSummary[]> {
+  const raw = await NoteList(opt.query ?? '', opt.tag ?? '', opt.includeDeleted ?? false)
+  return (raw ?? []) as unknown as NoteSummary[]
+}
+
+/** 读取一篇笔记完整正文。 */
+export async function noteGet(id: number): Promise<Note> {
+  return (await NoteGet(id)) as unknown as Note
+}
+
+/** 新建笔记；标题留空时后端回退为「无标题笔记」。 */
+export async function noteCreate(title = ''): Promise<Note> {
+  return (await NoteCreate(title)) as unknown as Note
+}
+
+/** 保存笔记标题、正文与标签。 */
+export async function noteUpdate(id: number, title: string, body: string, tags: string[]): Promise<void> {
+  await NoteUpdate(id, title, body, JSON.stringify(tags))
+}
+
+/** 软删除到回收站。 */
+export async function noteDelete(id: number): Promise<void> {
+  await NoteDelete(id)
+}
+
+/** 从回收站恢复。 */
+export async function noteRestore(id: number): Promise<void> {
+  await NoteRestore(id)
+}
+
+/** 彻底删除（图片资源保留）。 */
+export async function notePurge(id: number): Promise<void> {
+  await NotePurge(id)
+}
+
+/**
+ * 保存粘贴/拖入的图片，返回正文可用的 assets/ 相对引用。
+ * dataBase64 为不含 data URL 前缀的纯 base64。
+ */
+export async function noteSaveAsset(dataBase64: string, ext: string): Promise<string> {
+  return (await NoteSaveAsset(dataBase64, ext)) as string
+}
+
+/** WebView 内访问笔记图片的路由前缀。 */
+export async function noteAssetURLPrefix(): Promise<string> {
+  if (!isWailsRuntime()) return '/__notes_assets/'
+  return (await NoteAssetURLPrefix()) as string
 }
 
 // ---------------------------------------------------------------------------

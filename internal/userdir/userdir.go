@@ -49,6 +49,12 @@ func ProcessNamesPath() string {
 	return filepath.Join(Dir(), "process-names.zh.json")
 }
 
+// NotesAssetsDir 返回笔记图片资源目录：~/.bailiwork/notes/assets。
+// 图片与笔记正文（工作台库）分离存放，备份时需一并保留。
+func NotesAssetsDir() string {
+	return filepath.Join(Dir(), "notes", "assets")
+}
+
 // LogDir 返回日志目录：~/.bailiwork/logs。
 func LogDir() string {
 	return filepath.Join(Dir(), "logs")

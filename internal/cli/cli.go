@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -35,6 +36,7 @@ import (
 	"workbench/internal/music/liked"
 	"workbench/internal/music/netease"
 	"workbench/internal/navigation"
+	"workbench/internal/note"
 	"workbench/internal/ports"
 	"workbench/internal/processes"
 	"workbench/internal/singleinstance"
@@ -262,6 +264,7 @@ func run(_ context.Context, f *flags) error {
 	var badgeSvc *badge.Service
 	var ledgerSvc *investledger.Service
 	var likedSvc *liked.Service
+	var noteSvc *note.Service
 	if st != nil {
 		shared := st.DB()
 		// 曲目红心本地存储：与其他业务共用同一 SQLite 连接，只建自己的表。
@@ -325,6 +328,14 @@ func run(_ context.Context, f *flags) error {
 			ledgerSvc = nil
 		}
 
+		// 笔记：复用 journal 表，图片落在用户目录；与修行体系零耦合。
+		var noteErr error
+		noteSvc, noteErr = note.NewWithDB(shared, userdir.NotesAssetsDir())
+		if noteErr != nil {
+			logger.Warn().Err(noteErr).Msg("初始化笔记服务失败，笔记功能将不可用")
+			noteSvc = nil
+		}
+
 		// 首次启动把旧版三个分散库的数据合并进工作台库（旧文件原地保留备份）。
 		// 放在三套表都建好之后执行，确保 todos / favorites 目标表存在。
 		rep, migErr := st.MigrateLegacy(store.LegacyPaths(dbPath))
@@ -378,7 +389,7 @@ func run(_ context.Context, f *flags) error {
 		}()
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc)
 
 	logger.Info().
 		Str("app", cfg.App.Name).
@@ -403,6 +414,13 @@ func run(_ context.Context, f *flags) error {
 	)
 	defer tray.Stop()
 
+	// 笔记图片的本地路由：WebView 里 <img src="/__notes_assets/xxx.png"> 会走
+	// Wails 资产服务器，Middleware 拦截该前缀并从用户目录读文件；其余请求透传。
+	var assetMiddleware assetserver.Middleware = func(next http.Handler) http.Handler { return next }
+	if noteSvc != nil {
+		assetMiddleware = noteSvc.AssetMiddleware
+	}
+
 	return wails.Run(&options.App{
 		Title:     cfg.App.Title,
 		Width:     cfg.App.Width,
@@ -410,7 +428,8 @@ func run(_ context.Context, f *flags) error {
 		MinWidth:  cfg.App.MinWidth,
 		MinHeight: cfg.App.MinHeight,
 		AssetServer: &assetserver.Options{
-			Assets: web.Assets,
+			Assets:     web.Assets,
+			Middleware: assetMiddleware,
 		},
 		BackgroundColour:         &options.RGBA{R: 15, G: 23, B: 42, A: 1},
 		EnableDefaultContextMenu: false,

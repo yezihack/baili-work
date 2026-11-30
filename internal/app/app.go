@@ -33,6 +33,7 @@ import (
 	"workbench/internal/music/liked"
 	"workbench/internal/music/streamproxy"
 	"workbench/internal/navigation"
+	"workbench/internal/note"
 	"workbench/internal/ports"
 	"workbench/internal/poetry"
 	"workbench/internal/processes"
@@ -76,6 +77,9 @@ type App struct {
 	fav *favorites.Service
 	// ledger 跨平台投资账本服务（持仓 / 快照 / 报告），复用 store 的共享连接。
 	ledger *investledger.Service
+	// noteSvc 笔记服务（journal 表 + 本地图片资源），复用 store 的共享连接。
+	// 为 nil 时笔记功能不可用；不参与灵石/修为/徽章体系。
+	noteSvc *note.Service
 	// ledgerStop 控制账本后台刷新 goroutine，退出时先停再关库。
 	ledgerStop chan struct{}
 	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
@@ -159,6 +163,7 @@ func New(
 	ledgerSvc *investledger.Service,
 	catalog music.Catalog,
 	likedSvc *liked.Service,
+	noteService *note.Service,
 ) *App {
 	a := &App{
 		cfg:          cfg,
@@ -175,6 +180,7 @@ func New(
 		badge:        badgeSvc,
 		fav:          favSvc,
 		ledger:       ledgerSvc,
+		noteSvc:      noteService,
 		musicCatalog: catalog,
 		musicLiked:   likedSvc,
 		musicDLNA:    dlna.NewRenderer(log),

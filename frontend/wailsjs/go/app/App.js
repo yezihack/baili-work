@@ -358,6 +358,42 @@ export function NotImplemented(arg1) {
   return window['go']['app']['App']['NotImplemented'](arg1);
 }
 
+export function NoteAssetURLPrefix() {
+  return window['go']['app']['App']['NoteAssetURLPrefix']();
+}
+
+export function NoteCreate(arg1) {
+  return window['go']['app']['App']['NoteCreate'](arg1);
+}
+
+export function NoteDelete(arg1) {
+  return window['go']['app']['App']['NoteDelete'](arg1);
+}
+
+export function NoteGet(arg1) {
+  return window['go']['app']['App']['NoteGet'](arg1);
+}
+
+export function NoteList(arg1, arg2, arg3) {
+  return window['go']['app']['App']['NoteList'](arg1, arg2, arg3);
+}
+
+export function NotePurge(arg1) {
+  return window['go']['app']['App']['NotePurge'](arg1);
+}
+
+export function NoteRestore(arg1) {
+  return window['go']['app']['App']['NoteRestore'](arg1);
+}
+
+export function NoteSaveAsset(arg1, arg2) {
+  return window['go']['app']['App']['NoteSaveAsset'](arg1, arg2);
+}
+
+export function NoteUpdate(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['NoteUpdate'](arg1, arg2, arg3, arg4);
+}
+
 export function OpenAppPath(arg1) {
   return window['go']['app']['App']['OpenAppPath'](arg1);
 }

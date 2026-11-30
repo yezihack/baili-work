@@ -20,6 +20,8 @@ import MusicLikedView from './MusicLikedView.vue'
 import MusicPlaylistsView from './MusicPlaylistsView.vue'
 import MusicPlayerView from './MusicPlayerView.vue'
 import MusicSearchView from './MusicSearchView.vue'
+import NotesView from './NotesView.vue'
+import NotesTrashView from './NotesTrashView.vue'
 import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
 import PortListView from './PortListView.vue'
@@ -75,6 +77,9 @@ const registry: Record<string, Component> = {
   'music-playlists': MusicPlaylistsView,
   // 音乐模块：我喜欢的音乐（本地红心曲目，离线可看，云端尽力同步）
   'music-liked': MusicLikedView,
+  // 笔记：Markdown 源码 + 预览 + 目录，图片本地落盘
+  notes: NotesView,
+  'notes-trash': NotesTrashView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

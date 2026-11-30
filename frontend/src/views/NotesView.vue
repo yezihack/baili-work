@@ -1,0 +1,533 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import MarkdownIt from 'markdown-it'
+import {
+  ArrowUp,
+  Delete,
+  DocumentAdd,
+  Download,
+  Picture,
+  Search,
+  View,
+} from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+
+import {
+  isWailsRuntime,
+  noteAssetURLPrefix,
+  noteCreate,
+  noteDelete,
+  noteGet,
+  noteList,
+  noteSaveAsset,
+  noteUpdate,
+} from '@/api/backend'
+import type { Note, NoteSummary } from '@/types/notes'
+import { extractAssetRefs, parseToc, rewriteAssetUrls } from '@/utils/note-markdown'
+
+const SAVE_DEBOUNCE_MS = 800
+const MAX_ASSET_MB = 20
+
+const list = ref<NoteSummary[]>([])
+const selectedId = ref<number>(0)
+const note = ref<Note | null>(null)
+const title = ref('')
+const body = ref('')
+const tagsText = ref('')
+const keyword = ref('')
+const activeTag = ref('')
+const assetPrefix = ref('/__notes_assets/')
+const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const loading = ref(false)
+const previewVisible = ref(true)
+const editorArea = ref<HTMLTextAreaElement | null>(null)
+const previewPane = ref<HTMLElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+// 加载笔记时给标题/正文/标签赋值会触发 watch，用该标志抑制一次多余的自动保存。
+let loadingNote = false
+
+// markdown-it：html:false 防脚本文本注入；给标题注入 id 供目录跳转。
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
+md.renderer.rules.heading_open = (tokens, idx, options, _env, self) => {
+  const token = tokens[idx]
+  const line = token.map?.[0] ?? 0
+  token.attrSet('id', `note-h-${line}`)
+  return self.renderToken(tokens, idx, options)
+}
+
+const previewHtml = computed(() =>
+  rewriteAssetUrls(note.value ? md.render(body.value) : '', assetPrefix.value),
+)
+const toc = computed(() => parseToc(body.value))
+const allTags = computed(() => {
+  const set = new Set<string>()
+  for (const item of list.value) for (const tag of item.tags) set.add(tag)
+  return Array.from(set).sort()
+})
+
+async function loadList(): Promise<void> {
+  try {
+    list.value = await noteList({ query: keyword.value, tag: activeTag.value })
+  } catch (err) {
+    ElMessage.error(`读取笔记列表失败：${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+async function selectNote(id: number): Promise<void> {
+  if (id === selectedId.value) return
+  flushSave()
+  selectedId.value = id
+  loading.value = true
+  loadingNote = true
+  try {
+    const n = await noteGet(id)
+    note.value = n
+    title.value = n.title
+    body.value = n.body
+    tagsText.value = n.tags.join(', ')
+    saveState.value = 'idle'
+  } catch (err) {
+    ElMessage.error(`读取笔记失败：${err instanceof Error ? err.message : String(err)}`)
+    note.value = null
+  } finally {
+    loading.value = false
+    await nextTick()
+    loadingNote = false
+  }
+}
+
+async function createNote(): Promise<void> {
+  flushSave()
+  try {
+    const n = await noteCreate('')
+    await loadList()
+    selectedId.value = 0
+    await selectNote(n.id)
+    await nextTick()
+    editorArea.value?.focus()
+  } catch (err) {
+    ElMessage.error(`新建笔记失败：${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+function parseTags(input: string): string[] {
+  return Array.from(new Set(input.split(/[,，]/).map((t) => t.trim()).filter(Boolean)))
+}
+
+function scheduleSave(): void {
+  if (loadingNote) return
+  saveState.value = 'saving'
+  if (saveTimer !== null) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void saveNow(), SAVE_DEBOUNCE_MS)
+}
+
+async function saveNow(): Promise<void> {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  if (!note.value || selectedId.value === 0) return
+  try {
+    await noteUpdate(selectedId.value, title.value, body.value, parseTags(tagsText.value))
+    saveState.value = 'saved'
+    await loadList()
+  } catch (err) {
+    saveState.value = 'error'
+    ElMessage.error(`保存笔记失败：${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+function flushSave(): void {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    void saveNow()
+  }
+}
+
+async function removeNote(): Promise<void> {
+  if (!note.value) return
+  try {
+    await ElMessageBox.confirm(`「${title.value || '无标题笔记'}」将被移入回收站，确定吗？`, '删除笔记', {
+      type: 'warning',
+      confirmButtonText: '移入回收站',
+      cancelButtonText: '取消',
+    })
+    await noteDelete(note.value.id)
+    ElMessage.success('已移入回收站')
+    selectedId.value = 0
+    note.value = null
+    await loadList()
+  } catch {
+    // 用户取消
+  }
+}
+
+function scrollToLine(line: number): void {
+  const el = previewPane.value?.querySelector(`#note-h-${line}`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function scrollPreviewTop(): void {
+  previewPane.value?.querySelector('.notes-preview-body')?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function insertAtCursor(text: string): void {
+  const area = editorArea.value
+  if (!area) {
+    body.value += text
+    scheduleSave()
+    return
+  }
+  const start = area.selectionStart ?? body.value.length
+  const end = area.selectionEnd ?? start
+  body.value = body.value.slice(0, start) + text + body.value.slice(end)
+  scheduleSave()
+  void nextTick(() => {
+    area.focus()
+    const pos = start + text.length
+    area.setSelectionRange(pos, pos)
+  })
+}
+
+async function importImage(blob: Blob, extHint: string): Promise<void> {
+  if (!blob.size) return
+  if (blob.size > MAX_ASSET_MB * 1024 * 1024) {
+    ElMessage.error(`图片超过 ${MAX_ASSET_MB} MB 上限`)
+    return
+  }
+  const ext = extHint || blob.type.split('/')[1] || 'png'
+  const buffer = await blob.arrayBuffer()
+  let binary = ''
+  const bytes = new Uint8Array(buffer)
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
+  try {
+    const ref = await noteSaveAsset(btoa(binary), ext)
+    insertAtCursor(`![图片](${ref})`)
+    ElMessage.success('图片已插入')
+  } catch (err) {
+    ElMessage.error(`保存图片失败：${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+function onPaste(event: ClipboardEvent): void {
+  const items = event.clipboardData?.items
+  if (!items) return
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      event.preventDefault()
+      const file = item.getAsFile()
+      if (file) void importImage(file, item.type.split('/')[1] || 'png')
+      return
+    }
+  }
+}
+
+function onDrop(event: DragEvent): void {
+  const files = event.dataTransfer?.files
+  if (!files || files.length === 0) return
+  event.preventDefault()
+  const file = files[0]
+  void importImage(file, file.name.split('.').pop() || file.type.split('/')[1] || 'png')
+}
+
+function onFilePick(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (file) void importImage(file, file.name.split('.').pop() || 'png')
+  input.value = ''
+}
+
+function exportMarkdown(): void {
+  if (!note.value) return
+  const blob = new Blob([body.value], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${(title.value || '无标题笔记').replace(/[\\/:*?"<>|]/g, '_')}.md`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+watch(body, () => scheduleSave())
+watch(title, () => scheduleSave())
+watch(tagsText, () => scheduleSave())
+watch([keyword, activeTag], () => void loadList())
+
+onMounted(async () => {
+  assetPrefix.value = await noteAssetURLPrefix()
+  await loadList()
+})
+
+onBeforeUnmount(() => flushSave())
+</script>
+
+<template>
+  <div class="notes-page">
+    <!-- 左：笔记列表 -->
+    <aside class="notes-sidebar">
+      <div class="notes-sidebar-head">
+        <el-input v-model="keyword" placeholder="搜索标题或正文" clearable :prefix-icon="Search" size="small" />
+        <el-button type="primary" :icon="DocumentAdd" size="small" @click="createNote">新建</el-button>
+      </div>
+      <div v-if="allTags.length" class="notes-tags">
+        <el-button
+          v-for="tag in allTags"
+          :key="tag"
+          size="small"
+          :type="activeTag === tag ? 'primary' : 'info'"
+          plain
+          @click="activeTag = activeTag === tag ? '' : tag"
+        >{{ tag }}</el-button>
+      </div>
+      <div class="notes-list">
+        <button
+          v-for="item in list"
+          :key="item.id"
+          class="notes-list-item"
+          :class="{ active: item.id === selectedId }"
+          type="button"
+          @click="selectNote(item.id)"
+        >
+          <span class="notes-list-title">{{ item.title || '无标题笔记' }}</span>
+          <span class="notes-list-excerpt">{{ item.excerpt || '（空笔记）' }}</span>
+          <span class="notes-list-meta">
+            <span v-for="tag in item.tags" :key="tag" class="notes-list-tag">{{ tag }}</span>
+            <span class="notes-list-time">{{ new Date(item.updatedAt * 1000).toLocaleString() }}</span>
+          </span>
+        </button>
+        <div v-if="!list.length" class="notes-empty">暂无笔记，点「新建」开始记录</div>
+      </div>
+    </aside>
+
+    <!-- 中：源码编辑 -->
+    <section class="notes-editor">
+      <template v-if="note">
+        <div class="notes-editor-head">
+          <el-input v-model="title" class="notes-title-input" placeholder="无标题笔记" />
+          <div class="notes-editor-actions">
+            <span class="notes-save-state" :class="`is-${saveState}`">
+              {{ saveState === 'saving' ? '保存中…' : saveState === 'saved' ? '已保存' : saveState === 'error' ? '保存失败' : '就绪' }}
+            </span>
+            <el-button size="small" :icon="Download" @click="exportMarkdown">导出 .md</el-button>
+            <el-button size="small" :icon="Delete" @click="removeNote">删除</el-button>
+            <el-button size="small" :icon="View" @click="previewVisible = !previewVisible">
+              {{ previewVisible ? '隐藏预览' : '显示预览' }}
+            </el-button>
+          </div>
+        </div>
+        <div class="notes-tags-edit">
+          <span class="notes-field-label">标签</span>
+          <el-input v-model="tagsText" placeholder="用逗号分隔，例如：想法, 代码" size="small" />
+        </div>
+        <textarea
+          ref="editorArea"
+          v-model="body"
+          class="notes-source"
+          spellcheck="false"
+          placeholder="# 从这里开始写 Markdown…&#10;&#10;粘贴或拖入图片即可插入笔记。"
+          @paste="onPaste"
+          @drop="onDrop"
+          @dragover.prevent
+          @blur="flushSave"
+        />
+        <div class="notes-editor-foot">
+          <el-button size="small" :icon="Picture" @click="fileInput?.click()">插入图片</el-button>
+          <input ref="fileInput" type="file" accept="image/*" hidden @change="onFilePick" />
+          <span class="notes-hint">截图可直接 Ctrl+V 粘贴 · 单张 ≤ {{ MAX_ASSET_MB }} MB</span>
+        </div>
+      </template>
+      <div v-else class="notes-placeholder">
+        <el-icon :size="48"><DocumentAdd /></el-icon>
+        <p>选择左侧笔记，或新建一篇开始记录</p>
+        <p v-if="!isWailsRuntime()" class="notes-hint">浏览器预览模式：后端接口不可用，界面仅用于样式调试</p>
+      </div>
+    </section>
+
+    <!-- 右：预览 + 目录 -->
+    <aside v-show="previewVisible && note" ref="previewPane" class="notes-preview">
+      <div class="notes-preview-head">
+        <span>大纲</span>
+        <el-button link :icon="ArrowUp" size="small" @click="scrollPreviewTop">回到顶部</el-button>
+      </div>
+      <div class="notes-toc">
+        <button
+          v-for="(item, index) in toc"
+          :key="`${item.line}-${index}`"
+          class="notes-toc-item"
+          :class="`level-${item.level}`"
+          type="button"
+          @click="scrollToLine(item.line)"
+        >{{ item.text }}</button>
+        <div v-if="!toc.length" class="notes-hint">用 # 写标题，这里会自动生成目录</div>
+      </div>
+      <div class="notes-preview-body markdown-body" v-html="previewHtml" />
+      <div class="notes-asset-hint">共 {{ extractAssetRefs(body).length }} 张本地图片</div>
+    </aside>
+  </div>
+</template>
+
+<style scoped>
+.notes-page {
+  display: grid;
+  grid-template-columns: 260px minmax(360px, 1fr) minmax(300px, 0.9fr);
+  gap: 12px;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  box-sizing: border-box;
+}
+.notes-sidebar,
+.notes-editor,
+.notes-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: var(--el-bg-color);
+  overflow: hidden;
+}
+.notes-sidebar-head {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+}
+.notes-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.notes-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.notes-list-item {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: transparent;
+  color: var(--c-text);
+  text-align: left;
+  cursor: pointer;
+}
+.notes-list-item:hover { background: var(--el-fill-color-light); }
+.notes-list-item.active { background: var(--el-fill-color); border-left: 3px solid var(--el-color-primary); }
+.notes-list-title { display: block; font-weight: 500; margin-bottom: 4px; }
+.notes-list-excerpt {
+  display: block;
+  font-size: 12px;
+  color: var(--c-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notes-list-meta { display: flex; gap: 4px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.notes-list-tag { font-size: 11px; color: var(--el-color-primary); }
+.notes-list-time { font-size: 11px; color: var(--c-muted); margin-left: auto; }
+.notes-empty, .notes-placeholder {
+  padding: 24px 12px;
+  color: var(--c-muted);
+  text-align: center;
+  font-size: 13px;
+}
+.notes-placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.notes-editor-head { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.notes-title-input { flex: 1; }
+.notes-title-input :deep(.el-input__inner) { font-size: 16px; font-weight: 600; }
+.notes-editor-actions { display: flex; gap: 6px; align-items: center; }
+.notes-save-state { font-size: 12px; color: var(--c-muted); white-space: nowrap; }
+.notes-save-state.is-saved { color: var(--el-color-success); }
+.notes-save-state.is-error { color: var(--el-color-danger); }
+.notes-tags-edit { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; }
+.notes-field-label { font-size: 12px; color: var(--c-muted); white-space: nowrap; }
+.notes-source {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  border: 0;
+  border-top: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--el-bg-color);
+  color: var(--c-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+}
+.notes-editor-foot { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.notes-hint { font-size: 11px; color: var(--c-muted); }
+.notes-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--c-muted);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.notes-toc { padding: 8px 12px; border-bottom: 1px solid var(--el-border-color-lighter); max-height: 180px; overflow-y: auto; }
+.notes-toc-item {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--c-text);
+  text-align: left;
+  padding: 3px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+.notes-toc-item:hover { color: var(--el-color-primary); }
+.notes-toc-item.level-2 { padding-left: 14px; }
+.notes-toc-item.level-3 { padding-left: 28px; }
+.notes-preview-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.notes-asset-hint { padding: 8px 12px; font-size: 11px; color: var(--c-muted); border-top: 1px solid var(--el-border-color-lighter); }
+
+:deep(.notes-preview-body > :first-child) { margin-top: 0; }
+:deep(.notes-preview-body h1), :deep(.notes-preview-body h2), :deep(.notes-preview-body h3) {
+  color: var(--c-strong);
+  margin: 16px 0 8px;
+}
+:deep(.notes-preview-body h1) { font-size: 20px; border-bottom: 1px solid var(--el-border-color-lighter); padding-bottom: 6px; }
+:deep(.notes-preview-body h2) { font-size: 17px; }
+:deep(.notes-preview-body h3) { font-size: 15px; }
+:deep(.notes-preview-body p), :deep(.notes-preview-body ul), :deep(.notes-preview-body ol) { line-height: 1.7; }
+:deep(.notes-preview-body code) {
+  background: var(--el-fill-color);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+:deep(.notes-preview-body pre) {
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  padding: 12px;
+  overflow-x: auto;
+}
+:deep(.notes-preview-body pre code) { background: transparent; padding: 0; }
+:deep(.notes-preview-body img) { max-width: 100%; border-radius: 8px; }
+:deep(.notes-preview-body blockquote) {
+  border-left: 3px solid var(--el-color-primary);
+  margin: 8px 0;
+  padding: 4px 12px;
+  color: var(--c-muted);
+}
+:deep(.notes-preview-body table) { border-collapse: collapse; width: 100%; }
+:deep(.notes-preview-body th), :deep(.notes-preview-body td) { border: 1px solid var(--el-border-color-lighter); padding: 6px 8px; }
+
+@media (max-width: 1100px) {
+  .notes-page { grid-template-columns: 220px minmax(320px, 1fr); }
+  .notes-preview { display: none !important; }
+}
+</style>

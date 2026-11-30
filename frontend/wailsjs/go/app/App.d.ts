@@ -13,6 +13,7 @@ import {processes} from '../models';
 import {trendshift} from '../models';
 import {investledger} from '../models';
 import {ports} from '../models';
+import {note} from '../models';
 import {todo} from '../models';
 
 export function AIChat(arg1:string):Promise<string>;
@@ -192,6 +193,24 @@ export function MusicQRStart():Promise<app.MusicQRSession>;
 export function MusicSearch(arg1:string):Promise<app.MusicSearchResult>;
 
 export function NotImplemented(arg1:string):Promise<string>;
+
+export function NoteAssetURLPrefix():Promise<string>;
+
+export function NoteCreate(arg1:string):Promise<note.Note>;
+
+export function NoteDelete(arg1:number):Promise<void>;
+
+export function NoteGet(arg1:number):Promise<note.Note>;
+
+export function NoteList(arg1:string,arg2:string,arg3:boolean):Promise<Array<note.Summary>>;
+
+export function NotePurge(arg1:number):Promise<void>;
+
+export function NoteRestore(arg1:number):Promise<void>;
+
+export function NoteSaveAsset(arg1:string,arg2:string):Promise<string>;
+
+export function NoteUpdate(arg1:number,arg2:string,arg3:string,arg4:string):Promise<void>;
 
 export function OpenAppPath(arg1:string):Promise<void>;
 

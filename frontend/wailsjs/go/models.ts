@@ -2789,6 +2789,59 @@ export namespace navigation {
 
 }
 
+export namespace note {
+	
+	export class Note {
+	    id: number;
+	    title: string;
+	    body: string;
+	    tags: string[];
+	    createdAt: number;
+	    updatedAt: number;
+	    deletedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Note(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.body = source["body"];
+	        this.tags = source["tags"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.deletedAt = source["deletedAt"];
+	    }
+	}
+	export class Summary {
+	    id: number;
+	    title: string;
+	    tags: string[];
+	    excerpt: string;
+	    createdAt: number;
+	    updatedAt: number;
+	    deletedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Summary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.tags = source["tags"];
+	        this.excerpt = source["excerpt"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.deletedAt = source["deletedAt"];
+	    }
+	}
+
+}
+
 export namespace ports {
 	
 	export class Entry {
