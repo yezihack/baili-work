@@ -169,14 +169,14 @@ function flushSave(): void {
   }
 }
 
-/** 显式开关：展开态收起；收起态（含悬停临时展开）固定为展开。 */
+/** 显式开关：固定展开态才收起；悬停临时展开时点击则固定为展开。 */
 function toggleSidebar(): void {
-  if (sidebarVisible.value) {
+  if (sidebarOpen.value) {
     sidebarOpen.value = false
-    sidebarHoverOpen.value = false
   } else {
     sidebarOpen.value = true
   }
+  sidebarHoverOpen.value = false
 }
 
 function onSidebarEnter(): void {
@@ -377,10 +377,10 @@ onBeforeUnmount(() => flushSave())
           <el-button
             link
             class="notes-sidebar-toggle"
-            :icon="ArrowLeft"
+            :icon="sidebarOpen ? ArrowLeft : ArrowRight"
             size="small"
-            title="收起侧栏"
-            aria-label="收起侧栏"
+            :title="sidebarOpen ? '收起侧栏' : '固定展开侧栏'"
+            :aria-label="sidebarOpen ? '收起侧栏' : '固定展开侧栏'"
             @click="toggleSidebar"
           />
         </div>
