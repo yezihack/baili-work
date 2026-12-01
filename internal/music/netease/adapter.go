@@ -22,7 +22,7 @@ import (
 	"github.com/chaunsin/netease-cloud-music/api/types"
 	"github.com/chaunsin/netease-cloud-music/api/weapi"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 const musicDomain = "https://music.163.com"

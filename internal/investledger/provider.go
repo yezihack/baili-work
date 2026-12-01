@@ -385,7 +385,7 @@ func (p *EastmoneyProvider) get(ctx context.Context, rawURL string, headers map[
 	if err != nil {
 		return nil, fmt.Errorf("构造行情请求失败: %w", err)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) workbench-invest-ledger/1.0")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) baili-work-invest-ledger/1.0")
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}

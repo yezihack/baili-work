@@ -18,10 +18,10 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/logging"
-	"workbench/internal/processes"
-	"workbench/internal/trendshift"
-	"workbench/internal/version"
+	"github.com/yezihack/baili-work/internal/logging"
+	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/trendshift"
+	"github.com/yezihack/baili-work/internal/version"
 )
 
 const bytesPerMB = 1024 * 1024

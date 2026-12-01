@@ -1,5 +1,5 @@
 @echo off
-REM workbench one-click build entry (double-click).
+REM baili-work one-click build entry (double-click).
 REM Delegates to dev.cmd / dev.ps1 (pure-Go build, no CGO / DuckDB dependency).
 REM
 REM Usage:
@@ -13,7 +13,7 @@ set "EXTRA_ARG=%~1"
 
 echo.
 echo ========================================
-echo   workbench build
+echo   baili-work build
 echo ========================================
 echo.
 

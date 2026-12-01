@@ -5,7 +5,7 @@
  * 调试界面样式）。真正运行时一律以 Go 侧 internal/navigation 返回的导航树为准，
  * 本文件不参与正常业务流程。
  */
-import type { AppInfo, Bootstrap, MenuNode } from '@/types/workbench'
+import type { AppInfo, Bootstrap, MenuNode } from '@/types/baili-work'
 
 export const PREVIEW_MENU: MenuNode[] = [
   {
@@ -178,7 +178,7 @@ export const PREVIEW_MENU: MenuNode[] = [
 
 export const PREVIEW_BOOTSTRAP: Bootstrap = {
   runtime: {
-    appName: 'workbench',
+    appName: 'baili-work',
     appTitle: '百里觅码工作台',
     version: 'preview',
     commit: 'browser',
@@ -202,7 +202,7 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
  * 让页面结构与真实环境一致，走查与截图时不出现空行。
  */
 export const PREVIEW_APP_INFO: AppInfo = {
-  appName: 'workbench',
+  appName: 'baili-work',
   appTitle: '百里觅码工作台',
   version: '0.1.0',
   commit: 'preview',
@@ -212,7 +212,7 @@ export const PREVIEW_APP_INFO: AppInfo = {
   arch: 'amd64',
   debug: true,
   executablePath: 'C:\\Program Files\\百里觅码\\bailiwork\\bailiwork.exe',
-  databasePath: 'C:\\Users\\demo\\.bailiwork\\workbench.db',
-  logPath: 'C:\\Users\\demo\\.bailiwork\\logs\\workbench.log',
+  databasePath: 'C:\\Users\\demo\\.bailiwork\\baili-work.db',
+  logPath: 'C:\\Users\\demo\\.bailiwork\\logs\\baili-work.log',
   configPath: 'C:\\Users\\demo\\.bailiwork\\config.yaml',
 }

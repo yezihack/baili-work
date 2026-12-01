@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"workbench/internal/config"
+	"github.com/yezihack/baili-work/internal/config"
 )
 
 // Endpoint 一个模型候选项：一档完整的接入配置（协议 / 地址 / 密钥 / 模型）。

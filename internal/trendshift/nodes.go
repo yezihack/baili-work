@@ -1,6 +1,6 @@
 package trendshift
 
-import "workbench/internal/navigation"
+import "github.com/yezihack/baili-work/internal/navigation"
 
 // 视图键与榜单标识的映射关系：
 // 一个分组下挂六个页面，viewKey 与 source 一一对应。

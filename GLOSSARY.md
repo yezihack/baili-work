@@ -4,8 +4,8 @@ Domain terms for this project. Populated lazily by the `/domain-modeling` skill 
 
 ## Terms
 
-### 工作台库 (Workbench DB)
-本工作台唯一的本地数据库，单个文件 `data/workbench.db`。全部数据都落在其中，各模块共享同一连接；不存在第二个物理库。
+### 工作台库 (Baili-work DB)
+本工作台唯一的本地数据库，单个文件 `data/baili-work.db`。全部数据都落在其中，各模块共享同一连接；不存在第二个物理库。
 _Avoid_: 统一 SQLite 库、统一库、主库、榜单库
 
 ### 榜单数据 (Board Data)

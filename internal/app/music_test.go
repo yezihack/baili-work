@@ -8,10 +8,10 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/config"
-	"workbench/internal/music"
-	"workbench/internal/music/liked"
-	"workbench/internal/store"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/music/liked"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
 // fakeCatalog 是曲库服务的替身：按预设顺序吐出扫码状态，不依赖真实网络。

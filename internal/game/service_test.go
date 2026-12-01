@@ -9,7 +9,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"workbench/internal/todo"
+	"github.com/yezihack/baili-work/internal/todo"
 )
 
 func newTestDB(t *testing.T) *sql.DB {
@@ -33,7 +33,7 @@ func ledgerWithoutStarter(entries []LedgerEntry) []LedgerEntry {
 	return out
 }
 
-func TestMigrateIsIdempotentOnSharedWorkbenchDB(t *testing.T) {
+func TestMigrateIsIdempotentOnSharedBailiWorkDB(t *testing.T) {
 	db := newTestDB(t)
 
 	// 共用连接：先把 TODO 表建在同一个库里

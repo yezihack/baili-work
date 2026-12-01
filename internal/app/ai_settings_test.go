@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/ai"
-	"workbench/internal/config"
-	"workbench/internal/store"
+	"github.com/yezihack/baili-work/internal/ai"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
 func newAITestApp(t *testing.T) (*App, *store.Store) {

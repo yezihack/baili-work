@@ -4,14 +4,14 @@ import { computed, ref } from 'vue'
 import { fetchBootstrap, isWailsRuntime, logger } from '@/api/backend'
 import { PREVIEW_BOOTSTRAP } from '@/api/preview'
 import { useNavigationStore } from '@/stores/navigation'
-import type { Bootstrap, RuntimeInfo, UIPreferences } from '@/types/workbench'
+import type { Bootstrap, RuntimeInfo, UIPreferences } from '@/types/baili-work'
 
 /**
  * 应用级状态：运行信息、界面偏好、初始化流程。
  */
 export const useAppStore = defineStore('app', () => {
   const runtime = ref<RuntimeInfo>({
-    appName: 'workbench',
+    appName: 'baili-work',
     appTitle: '百里觅码工作台',
     version: '-',
     commit: '-',

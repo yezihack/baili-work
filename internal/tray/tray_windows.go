@@ -9,7 +9,7 @@ import (
 
 	"github.com/getlantern/systray"
 
-	"workbench/internal/winui"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 //go:embed assets/icon.ico

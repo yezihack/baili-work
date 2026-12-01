@@ -3,8 +3,8 @@ package app
 import (
 	"github.com/rs/zerolog"
 
-	"workbench/internal/checkin"
-	"workbench/internal/game"
+	"github.com/yezihack/baili-work/internal/checkin"
+	"github.com/yezihack/baili-work/internal/game"
 )
 
 // gameCheckinSink 把独立打卡事件翻译成修行账本流水。

@@ -7,7 +7,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"workbench/internal/trendstore"
+	"github.com/yezihack/baili-work/internal/trendstore"
 )
 
 // openTestTrendDB 打开一个内存 SQLite 并初始化工作台库表结构，供读取层测试。

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"workbench/internal/userdir"
+	"github.com/yezihack/baili-work/internal/userdir"
 )
 
 // TestSavePreservesDBSection 验证 Save() 不会抹掉 db 段。
@@ -20,7 +20,7 @@ func TestSavePreservesDBSection(t *testing.T) {
 
 	c := &Config{
 		ConfigFilePath: p,
-		DB:             DB{SQLitePath: `G:\db\workbench.db`},
+		DB:             DB{SQLitePath: `G:\db\baili-work.db`},
 	}
 	if err := c.Save(); err != nil {
 		t.Fatalf("Save 失败: %v", err)
@@ -33,7 +33,7 @@ func TestSavePreservesDBSection(t *testing.T) {
 	got := string(raw)
 	for _, want := range []string{
 		"sqlitePath",
-		`G:\db\workbench.db`,
+		`G:\db\baili-work.db`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("保存后的配置缺少 %q：\n%s", want, got)
@@ -45,8 +45,8 @@ func TestSavePreservesDBSection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新加载配置失败: %v", err)
 	}
-	if got := reloaded.ResolveSQLitePath(); got != `G:\db\workbench.db` {
-		t.Errorf("重新加载后 SQLite 路径期望 %q，实际 %q", `G:\db\workbench.db`, got)
+	if got := reloaded.ResolveSQLitePath(); got != `G:\db\baili-work.db` {
+		t.Errorf("重新加载后 SQLite 路径期望 %q，实际 %q", `G:\db\baili-work.db`, got)
 	}
 }
 
@@ -93,12 +93,12 @@ func TestDefaultDBPathUnderUserDir(t *testing.T) {
 
 // TestRelativeDBPathIsIgnored 锁定「相对路径一律忽略」的约定。
 //
-// 回归背景：迁移逻辑把旧 config.yaml 里的 `./data/workbench.db` 原样搬到用户
+// 回归背景：迁移逻辑把旧 config.yaml 里的 `./data/baili-work.db` 原样搬到用户
 // 目录，若照单全收，双击 exe 时 cwd 是安装/下载目录，相对路径会解析到那里并
-// 凭空建出 data/ 空库，真正的台账数据却留在 ~/.bailiwork/workbench.db 未被使用。
+// 凭空建出 data/ 空库，真正的台账数据却留在 ~/.bailiwork/baili-work.db 未被使用。
 func TestRelativeDBPathIsIgnored(t *testing.T) {
 	want := userdir.DBPath()
-	for _, rel := range []string{"./data/workbench.db", "data/workbench.db", `data\workbench.db`, "workbench.db"} {
+	for _, rel := range []string{"./data/baili-work.db", "data/baili-work.db", `data\baili-work.db`, "baili-work.db"} {
 		c := &Config{DB: DB{SQLitePath: rel}}
 		if got := c.ResolveSQLitePath(); got != want {
 			t.Errorf("相对路径 %q 应回退到默认 %q，实际 %q", rel, want, got)
@@ -106,7 +106,7 @@ func TestRelativeDBPathIsIgnored(t *testing.T) {
 	}
 
 	// 绝对路径必须原样保留（用户显式自定义的合法场景）
-	abs := filepath.Join(os.TempDir(), "custom-workbench.db")
+	abs := filepath.Join(os.TempDir(), "custom-baili-work.db")
 	c := &Config{DB: DB{SQLitePath: abs}}
 	if got := c.ResolveSQLitePath(); got != abs {
 		t.Errorf("绝对路径应原样保留 %q，实际 %q", abs, got)

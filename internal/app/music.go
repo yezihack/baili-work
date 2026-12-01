@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/music"
-	"workbench/internal/store"
+	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
 // 音乐模块的绑定数据结构。字段统一 snake_case，与 Wails 生成的 TS 绑定一致。

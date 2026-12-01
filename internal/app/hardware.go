@@ -1,8 +1,8 @@
 package app
 
 import (
-	"workbench/internal/hardware"
-	"workbench/internal/winui"
+	"github.com/yezihack/baili-work/internal/hardware"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // GetHardwareSpec 返回本机静态硬件规格，供「进程资源」页顶部概览与规格详情抽屉使用。

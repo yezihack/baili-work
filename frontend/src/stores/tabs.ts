@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import type { TabItem } from '@/types/tab'
-import type { MenuNode } from '@/types/workbench'
+import type { MenuNode } from '@/types/baili-work'
 
 /**
  * 选项卡（工作区）状态。

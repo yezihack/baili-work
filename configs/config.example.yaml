@@ -6,22 +6,22 @@
 #   3. ./configs/config.yaml      同上
 # 也可通过命令行显式指定：bailiwork --config /path/to/config.yaml
 #
-# 所有配置项均可被环境变量覆盖，前缀 WORKBENCH_，层级用下划线连接，
-# 例如 WORKBENCH_APP_WIDTH=1600 等价于 app.width: 1600。
+# 所有配置项均可被环境变量覆盖，前缀 BAILI_WORK_，层级用下划线连接，
+# 例如 BAILI_WORK_APP_WIDTH=1600 等价于 app.width: 1600。
 #
 # 数据文件统一放在用户数据目录 ~/.bailiwork（首次启动自动创建，旧数据自动迁移）：
-#   ~/.bailiwork/workbench.db             工作台库（设置/密钥/TODO/收藏/榜单快照/中文解读）
+#   ~/.bailiwork/baili-work.db             工作台库（设置/密钥/TODO/收藏/榜单快照/中文解读）
 #   ~/.bailiwork/process-names.zh.json    进程中文名缓存
 #   ~/.bailiwork/logs/                    运行日志与崩溃日志
 # Windows 下 ~ 即 %USERPROFILE%。此处 db.sqlitePath 留空即用上述默认路径；
-# 显式配置绝对路径可覆盖（环境变量 WORKBENCH_DB_SQLITEPATH 同理）。
+# 显式配置绝对路径可覆盖（环境变量 BAILI_WORK_DB_SQLITEPATH 同理）。
 #
 # 另请注意：设置页保存时只会写回下面的 trendshift 与 db 两段（config.Save 的行为），
 # 手工写在 app / log / ui 段的值会被覆盖；需要持久化这几项请改用环境变量。
 
 app:
   # 应用标识（用于日志标识）
-  name: workbench
+  name: baili-work
   # 窗口标题
   title: 百里觅码工作台
   # 初始窗口尺寸
@@ -39,8 +39,8 @@ log:
   # console：开发期可读输出；json：生产环境便于采集
   format: console
   # 日志文件路径。留空则写入默认位置：
-  #   %LOCALAPPDATA%\workbench\logs\workbench.log     常规日志
-  #   %LOCALAPPDATA%\workbench\logs\crash.log         启动阶段致命错误
+  #   %LOCALAPPDATA%\baili-work\logs\baili-work.log     常规日志
+  #   %LOCALAPPDATA%\baili-work\logs\crash.log         启动阶段致命错误
   #
   # 之所以默认落盘而不是只输出到控制台：构建产物是 GUI 子系统程序，
   # 双击启动时没有控制台，仅输出到标准输出等于「日志全部丢失」，
@@ -74,18 +74,18 @@ trendshift:
 #
 # 所有数据（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）统一存放在
 # 同一个 SQLite 库文件中，默认位于用户数据目录：
-#   ~/.bailiwork/workbench.db   —— settings / secrets / journal / todos / favorites / 榜单
+#   ~/.bailiwork/baili-work.db   —— settings / secrets / journal / todos / favorites / 榜单
 #
 # db.sqlitePath 可被环境变量覆盖：
-#   WORKBENCH_DB_SQLITEPATH   → db.sqlitePath
+#   BAILI_WORK_DB_SQLITEPATH   → db.sqlitePath
 #
 # 留空时回落到内置默认（见下方注释）。首次启动会自动把旧 cwd 下的
-# data/workbench.db、config.yaml、进程名缓存与日志迁移到 ~/.bailiwork，
+# data/baili-work.db、config.yaml、进程名缓存与日志迁移到 ~/.bailiwork，
 # 旧文件原地保留作为备份，不会删除。
 db:
   # 工作台库路径（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）。
-  # 留空 ⇒ 默认 ~/.bailiwork/workbench.db（用户目录，安装包下也可写）。
-  # 只接受绝对路径：相对路径（如 ./data/workbench.db）会被忽略并回退到默认，
+  # 留空 ⇒ 默认 ~/.bailiwork/baili-work.db（用户目录，安装包下也可写）。
+  # 只接受绝对路径：相对路径（如 ./data/baili-work.db）会被忽略并回退到默认，
   # 因为双击启动时 cwd 不可控，相对路径会在下载/安装目录里建出空库。
   sqlitePath: ""
 

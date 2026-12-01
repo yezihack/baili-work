@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"workbench/internal/processes"
+	"github.com/yezihack/baili-work/internal/processes"
 )
 
 // 真实环境冒烟：自身进程树必须能被定位，PID 与树规模有效。

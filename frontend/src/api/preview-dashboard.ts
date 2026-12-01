@@ -110,8 +110,8 @@ export function previewDashboard(): Dashboard {
       groups: 5,
       pages: 13,
       files: [
-        { name: '工作台库（业务数据 + 榜单数据）', path: 'C:\\Users\\demo\\data\\workbench.db', bytes: 4 * 1024 * 1024, modifiedAt: '2026-11-05 15:41:02', exists: true },
-        { name: '运行日志', path: 'C:\\Users\\demo\\AppData\\Local\\workbench\\logs\\workbench.log', bytes: 734 * 1024, modifiedAt: '2026-11-05 15:42:10', exists: true },
+        { name: '工作台库（业务数据 + 榜单数据）', path: 'C:\\Users\\demo\\data\\baili-work.db', bytes: 4 * 1024 * 1024, modifiedAt: '2026-11-05 15:41:02', exists: true },
+        { name: '运行日志', path: 'C:\\Users\\demo\\AppData\\Local\\baili-work\\logs\\baili-work.log', bytes: 734 * 1024, modifiedAt: '2026-11-05 15:42:10', exists: true },
       ],
     },
     trend: {

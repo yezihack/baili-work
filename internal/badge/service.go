@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"workbench/internal/game"
+	"github.com/yezihack/baili-work/internal/game"
 )
 
 // schemaSQL 只存获得记录；目录与判据留在代码中，避免配置与实现分裂。

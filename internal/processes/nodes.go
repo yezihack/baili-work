@@ -1,6 +1,6 @@
 package processes
 
-import "workbench/internal/navigation"
+import "github.com/yezihack/baili-work/internal/navigation"
 
 // Nodes 返回本模块要挂到「系统工具」分组下的页面节点。
 //

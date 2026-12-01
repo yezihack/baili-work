@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"workbench/internal/config"
+	"github.com/yezihack/baili-work/internal/config"
 )
 
 // newTestOpenAIClient 用 httptest 起一个假的 OpenAI 兼容端点，返回固定响应体。

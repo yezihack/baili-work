@@ -6,8 +6,8 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"workbench/internal/store"
-	"workbench/internal/trendshift"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/trendshift"
 )
 
 // ---------------------------------------------------------------------------

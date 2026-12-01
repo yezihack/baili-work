@@ -13,10 +13,10 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
-import EChart from '@/components/workbench/EChart.vue'
-import PoemCard from '@/components/workbench/PoemCard.vue'
-import DashboardTodoCard from '@/components/workbench/DashboardTodoCard.vue'
-import DashboardCheckinCard from '@/components/workbench/DashboardCheckinCard.vue'
+import EChart from '@/components/baili-work/EChart.vue'
+import PoemCard from '@/components/baili-work/PoemCard.vue'
+import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
+import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import type { EChartsCoreOption } from 'echarts/core'

@@ -10,8 +10,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
-import GpuChart from '@/components/workbench/GpuChart.vue'
-import GpuMonitorDrawer from '@/components/workbench/GpuMonitorDrawer.vue'
+import GpuChart from '@/components/baili-work/GpuChart.vue'
+import GpuMonitorDrawer from '@/components/baili-work/GpuMonitorDrawer.vue'
 import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'

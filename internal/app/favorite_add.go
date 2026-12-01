@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/favorites"
+	"github.com/yezihack/baili-work/internal/favorites"
 )
 
 // AddFavoriteByRefResult 按地址添加收藏的结果。

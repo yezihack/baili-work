@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/config"
+	"github.com/yezihack/baili-work/internal/config"
 )
 
 // defaultCooldown 是服务端未给出任何重置提示时的保守冷却时长。

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"workbench/internal/game"
+	"github.com/yezihack/baili-work/internal/game"
 )
 
 // TestConcurrentGameProfileNoBusy 复现用户报的 "写入起步灵石失败: database is locked"：

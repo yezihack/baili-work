@@ -1,4 +1,4 @@
-module workbench
+module github.com/yezihack/baili-work
 
 go 1.26.0
 

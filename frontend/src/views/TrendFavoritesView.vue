@@ -25,7 +25,7 @@ import {
 } from '@/api/backend'
 import { SOURCE_LABELS, type AddFavoriteByRefResult, type Favorite } from '@/types/favorites'
 import type { TabItem } from '@/types/tab'
-import FavStamp from '@/components/workbench/FavStamp.vue'
+import FavStamp from '@/components/baili-work/FavStamp.vue'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
 import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'

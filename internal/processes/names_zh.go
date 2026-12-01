@@ -230,11 +230,8 @@ var builtinNames = map[string]NameInfo{
 	"llama.exe":          {Zh: "llama.cpp 本地推理服务", En: "llama.cpp Server"},
 	"llama-server.exe":   {Zh: "llama.cpp 本地推理服务", En: "llama.cpp Server"},
 	"ollama.exe":         {Zh: "Ollama 本地模型服务", En: "Ollama"},
-	"baili-work.exe":     {Zh: "百里觅码工作台", En: "Baili Work Workbench"},
-	"baili-work-dev.exe": {Zh: "百里觅码工作台（开发版）", En: "Baili Work Workbench (dev)"},
-	// 改名前构建的旧产物：同一应用，优先按新名字展示。
-	"workbench.exe":     {Zh: "百里觅码工作台", En: "Baili Work Workbench"},
-	"workbench-dev.exe": {Zh: "百里觅码工作台（开发版）", En: "Baili Work Workbench (dev)"},
+	"baili-work.exe":     {Zh: "百里觅码工作台", En: "Baili Work"},
+	"baili-work-dev.exe": {Zh: "百里觅码工作台（开发版）", En: "Baili Work (dev)"},
 	"workbuddy.exe":     {Zh: "WorkBuddy 智能助手", En: "WorkBuddy"},
 	"workbuddyai.exe":   {Zh: "WorkBuddy AI 服务", En: "WorkBuddy AI"},
 	"codebuddy cn.exe":  {Zh: "CodeBuddy 编程助手", En: "CodeBuddy"},

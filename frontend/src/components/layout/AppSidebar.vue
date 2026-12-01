@@ -7,7 +7,7 @@ import TodoFocusCard from '@/components/todo/TodoFocusCard.vue'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
-import type { MenuNode } from '@/types/workbench'
+import type { MenuNode } from '@/types/baili-work'
 
 const appStore = useAppStore()
 const navStore = useNavigationStore()

@@ -18,7 +18,7 @@ import { CopyDocument, FolderOpened } from '@element-plus/icons-vue'
 import logoUrl from '@/assets/images/bl-work-mark.svg'
 import { copyText, fetchAppInfo, openAppPath, openExternal } from '@/api/backend'
 import { useAppStore } from '@/stores/app'
-import type { AppInfo, AppPathKey } from '@/types/workbench'
+import type { AppInfo, AppPathKey } from '@/types/baili-work'
 import type { TabItem } from '@/types/tab'
 
 defineProps<{ tab?: TabItem }>()

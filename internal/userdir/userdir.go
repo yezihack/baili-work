@@ -34,9 +34,9 @@ func Dir() string {
 	return filepath.Join(homeDir(), DirName)
 }
 
-// DBPath 返回统一工作台库路径：~/.bailiwork/workbench.db。
+// DBPath 返回统一工作台库路径：~/.bailiwork/baili-work.db。
 func DBPath() string {
-	return filepath.Join(Dir(), "workbench.db")
+	return filepath.Join(Dir(), "baili-work.db")
 }
 
 // ConfigPath 返回配置文件路径：~/.bailiwork/config.yaml。
@@ -60,9 +60,9 @@ func LogDir() string {
 	return filepath.Join(Dir(), "logs")
 }
 
-// LogFile 返回常规日志路径：~/.bailiwork/logs/workbench.log。
+// LogFile 返回常规日志路径：~/.bailiwork/logs/baili-work.log。
 func LogFile() string {
-	return filepath.Join(LogDir(), "workbench.log")
+	return filepath.Join(LogDir(), "baili-work.log")
 }
 
 // CrashLogFile 返回启动崩溃日志路径：~/.bailiwork/logs/crash.log。

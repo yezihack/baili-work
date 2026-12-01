@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/music"
-	"workbench/internal/music/dlna"
+	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/music/dlna"
 )
 
 // 音乐模块 DLNA 投屏绑定结构。

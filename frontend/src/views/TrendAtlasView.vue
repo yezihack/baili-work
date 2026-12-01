@@ -17,7 +17,7 @@ import type { EChartsCoreOption } from 'echarts/core'
 import { ElMessage } from 'element-plus'
 import { Refresh, Search, Link as LinkIcon, Star } from '@element-plus/icons-vue'
 
-import EChart from '@/components/workbench/EChart.vue'
+import EChart from '@/components/baili-work/EChart.vue'
 import {
   addFavorite,
   aiInterpretRepo,

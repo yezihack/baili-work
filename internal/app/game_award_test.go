@@ -7,9 +7,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/game"
-	"workbench/internal/store"
-	"workbench/internal/todo"
+	"github.com/yezihack/baili-work/internal/game"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/todo"
 )
 
 // newGameAwardTestApp 装配带真实共享库的 TODO + 修行服务，并接上 App 侧适配器。

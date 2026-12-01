@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    workbench 开发/构建启动脚本
+    baili-work 开发/构建启动脚本
 .DESCRIPTION
     检查依赖（Go / Wails CLI / 前端依赖）后根据模式启动：
       - dev:   启动 `wails dev`，带前端热重载
@@ -11,7 +11,7 @@
       1. Wails v2.13+ 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
       2. Windows 上用 npm.cmd（而非 npm）调用，规避 PowerShell 执行策略 / 沙箱拦截；
       3. 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可，
-         榜单 / 中文解读数据全部存放在工作台库 data/workbench.db。
+         榜单 / 中文解读数据全部存放在工作台库 data/baili-work.db。
 
     用法：
       .\dev.cmd            （双击，默认 dev 模式）

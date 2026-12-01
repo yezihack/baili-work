@@ -3,7 +3,7 @@ package app
 import (
 	"errors"
 
-	"workbench/internal/checkin"
+	"github.com/yezihack/baili-work/internal/checkin"
 )
 
 var errCheckinUnavailable = errors.New("打卡服务未就绪（本地数据库不可用）")

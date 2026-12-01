@@ -11,7 +11,7 @@ name: Build & Release
 #   - linux/arm64 用原生 arm runner（ubuntu-24.04-arm），避免 GTK/WebKit 的 CGO 交叉编译
 #   - macOS 用 macos-latest（Apple Silicon），分别构建 darwin/amd64 与 darwin/arm64（SDK 支持）
 #
-# 版本注入：-ldflags "-X workbench/internal/version.Version=... Commit=... BuildTime=..."
+# 版本注入：-ldflags "-X github.com/yezihack/baili-work/internal/version.Version=... Commit=... BuildTime=..."
 
 on:
   push:
@@ -121,7 +121,7 @@ jobs:
           COMMIT="${GITHUB_SHA::7}"
           BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "ldflags=-X workbench/internal/version.Version=${VERSION} -X workbench/internal/version.Commit=${COMMIT} -X workbench/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
+          echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
 
       # 只安装依赖；前端编译交给 wails build（读取 wails.json 的 frontend:build）

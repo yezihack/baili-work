@@ -42,7 +42,7 @@ import {
   type TrendListResult,
   type TrendMeta,
 } from '@/types/trendshift'
-import TrendCalendar from '@/components/workbench/TrendCalendar.vue'
+import TrendCalendar from '@/components/baili-work/TrendCalendar.vue'
 import TrendRow from '@/components/trend/TrendRow.vue'
 import TrendCard from '@/components/trend/TrendCard.vue'
 import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'

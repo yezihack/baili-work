@@ -2,7 +2,7 @@
 //
 // 之所以单独抽出该包：Wails v2 的 CLI（wails build / wails dev）会以「项目根目录」
 // 作为 Go 包路径进行编译与绑定生成，因此根目录必须存在一个 main 包。
-// 根目录 main.go 与 cmd/workbench/main.go 都只是本包 Main() 的薄封装，
+// 根目录 main.go 与 cmd/baili-work/main.go 都只是本包 Main() 的薄封装，
 // 真正的命令定义与依赖装配统一维护在这里，避免出现两份实现。
 package cli
 
@@ -23,31 +23,31 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"workbench/internal/app"
-	"workbench/internal/badge"
-	"workbench/internal/checkin"
-	"workbench/internal/config"
-	"workbench/internal/favorites"
-	"workbench/internal/game"
-	"workbench/internal/gpu"
-	"workbench/internal/investledger"
-	"workbench/internal/logging"
-	"workbench/internal/music"
-	"workbench/internal/music/liked"
-	"workbench/internal/music/netease"
-	"workbench/internal/navigation"
-	"workbench/internal/note"
-	"workbench/internal/ports"
-	"workbench/internal/processes"
-	"workbench/internal/singleinstance"
-	"workbench/internal/store"
-	"workbench/internal/todo"
-	"workbench/internal/tray"
-	"workbench/internal/trendshift"
-	"workbench/internal/trendstore"
-	"workbench/internal/userdir"
-	"workbench/internal/version"
-	"workbench/internal/web"
+	"github.com/yezihack/baili-work/internal/app"
+	"github.com/yezihack/baili-work/internal/badge"
+	"github.com/yezihack/baili-work/internal/checkin"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/favorites"
+	"github.com/yezihack/baili-work/internal/game"
+	"github.com/yezihack/baili-work/internal/gpu"
+	"github.com/yezihack/baili-work/internal/investledger"
+	"github.com/yezihack/baili-work/internal/logging"
+	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/music/liked"
+	"github.com/yezihack/baili-work/internal/music/netease"
+	"github.com/yezihack/baili-work/internal/navigation"
+	"github.com/yezihack/baili-work/internal/note"
+	"github.com/yezihack/baili-work/internal/ports"
+	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/singleinstance"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/todo"
+	"github.com/yezihack/baili-work/internal/tray"
+	"github.com/yezihack/baili-work/internal/trendshift"
+	"github.com/yezihack/baili-work/internal/trendstore"
+	"github.com/yezihack/baili-work/internal/userdir"
+	"github.com/yezihack/baili-work/internal/version"
+	"github.com/yezihack/baili-work/internal/web"
 )
 
 // flags 命令行参数。
@@ -91,7 +91,7 @@ func newRootCmd() *cobra.Command {
 	f := &flags{}
 
 	cmd := &cobra.Command{
-		Use:           "workbench",
+		Use:           "baili-work",
 		Short:         "百里觅码工作台桌面应用",
 		Long:          "百里觅码工作台：基于 Go + Wails v2 + Vue3 的桌面工作台骨架。\n不带子命令直接运行即启动图形界面。",
 		SilenceUsage:  true,
@@ -115,7 +115,7 @@ func newVersionCmd() *cobra.Command {
 		Short: "打印版本信息",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			info := version.Get()
-			cmd.Printf("workbench %s (commit %s, built %s)\n", info.Version, info.Commit, info.BuildTime)
+			cmd.Printf("baili-work %s (commit %s, built %s)\n", info.Version, info.Commit, info.BuildTime)
 			cmd.Printf("go: %s, platform: %s\n", info.GoVersion, info.Platform)
 			return nil
 		},
@@ -125,7 +125,7 @@ func newVersionCmd() *cobra.Command {
 // run 完成依赖装配并启动 Wails 应用。
 func run(_ context.Context, f *flags) error {
 	// 单实例保护：点 X 会隐藏到托盘而非退出，用户很容易忘记程序仍在后台，
-	// 于是反复双击 exe。多个实例同开一个 workbench.db 会争抢 SQLite 写锁
+	// 于是反复双击 exe。多个实例同开一个 baili-work.db 会争抢 SQLite 写锁
 	// （实测日志出现 SQLITE_BUSY），新窗口初始化被拖慢，表现为「双击没反应」。
 	// 这里在碰任何数据文件之前先检测：若已有实例，唤醒它的窗口并立即返回，
 	// 本进程不加载配置、不迁移数据、不启动托盘，干净退出。
@@ -183,7 +183,7 @@ func run(_ context.Context, f *flags) error {
 	// ---------------------------------------------------------------------
 
 	// 工作台库：settings / secrets / journal / todos / favorites / 榜单
-	// 全部落在同一个 data/workbench.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
+	// 全部落在同一个 data/baili-work.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
 	// 打开失败不阻断启动，降级为 nil：AI 配置回退只读 config.yaml，榜单功能显示明确错误。
 	// 连接生命周期由 store 拥有，app.Shutdown 统一关闭。
 	dbPath := cfg.ResolveSQLitePath()

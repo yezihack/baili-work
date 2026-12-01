@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 // 用户视角：搜索「周杰伦」拿到曲目列表，封面、曲名、歌手、专辑与时长都正确

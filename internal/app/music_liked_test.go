@@ -6,7 +6,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 // 用户视角：红心曲目先落本地，云端同步成功时给出完整反馈；

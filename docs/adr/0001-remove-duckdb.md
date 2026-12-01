@@ -1,6 +1,6 @@
 # 移除 DuckDB，榜单数据并入工作台库
 
-榜单数据原存于独立的 DuckDB 文件（CGO 绑定），与业务数据的 SQLite 库分离；现统一改用 `modernc.org/sqlite`（纯 Go、无 CGO），全部数据落在单个 `data/workbench.db`（**工作台库**），不再需要 C 工具链，也不再随分发附送 `duckdb.dll`。历史快照与中文解读经「DuckDB 只读导出 JSON → 纯 Go 导入」两段式迁移保住，未重新采集。
+榜单数据原存于独立的 DuckDB 文件（CGO 绑定），与业务数据的 SQLite 库分离；现统一改用 `modernc.org/sqlite`（纯 Go、无 CGO），全部数据落在单个 `data/baili-work.db`（**工作台库**），不再需要 C 工具链，也不再随分发附送 `duckdb.dll`。历史快照与中文解读经「DuckDB 只读导出 JSON → 纯 Go 导入」两段式迁移保住，未重新采集。
 
 ## Status
 

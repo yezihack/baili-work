@@ -78,7 +78,7 @@ func TestMigrateLegacyCopiesAndIsIdempotent(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(legacyCwd, "data"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	oldDB := filepath.Join(legacyCwd, "data", "workbench.db")
+	oldDB := filepath.Join(legacyCwd, "data", "baili-work.db")
 	oldContent := []byte("legacy-db-payload")
 	if err := os.WriteFile(oldDB, oldContent, 0o644); err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestMigrateLegacySkipsWhenTargetExists(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(legacyCwd, "data"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(legacyCwd, "data", "workbench.db"), []byte("old"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(legacyCwd, "data", "baili-work.db"), []byte("old"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := Ensure(); err != nil {

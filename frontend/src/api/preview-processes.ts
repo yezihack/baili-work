@@ -52,7 +52,7 @@ const SEEDS: Seed[] = [
   { name: 'msedge.exe', count: 9, pid: 5200, cpu: 18.4, memMB: 2450, vramMB: 720, gpu: 6.2, path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
   { name: 'Code.exe', count: 6, pid: 14700, cpu: 12.1, memMB: 1860, vramMB: 430, gpu: 3.1, path: 'D:\\Program Files\\Microsoft VS Code\\Code.exe' },
   { name: 'llama.exe', count: 1, pid: 8808, cpu: 9.6, memMB: 9840, vramMB: 5120, gpu: 24.8, path: 'C:\\Users\\htop\\.local\\bin\\llama.exe' },
-  { name: 'workbench.exe', count: 2, pid: 23100, cpu: 5.3, memMB: 410, vramMB: 210, gpu: 1.4, path: 'G:\\AIDevlop\\agent-vibercoding\\work-platform\\build\\bin\\workbench.exe' },
+  { name: 'baili-work.exe', count: 2, pid: 23100, cpu: 5.3, memMB: 410, vramMB: 210, gpu: 1.4, path: 'G:\\AIDevlop\\agent-vibercoding\\work-platform\\build\\bin\\baili-work.exe' },
   { name: 'chrome.exe', count: 7, pid: 3300, cpu: 4.8, memMB: 1620, vramMB: 380, gpu: 2.2, path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
   { name: 'dwm.exe', count: 1, pid: 1760, cpu: 3.2, memMB: 320, vramMB: 1136, gpu: 4.6, path: 'C:\\Windows\\System32\\dwm.exe' },
   { name: 'WeChat.exe', count: 4, pid: 9100, cpu: 2.4, memMB: 890, vramMB: 160, gpu: 0.8, path: 'D:\\Program Files\\Tencent\\WeChat\\WeChat.exe' },
@@ -75,7 +75,7 @@ const PREVIEW_NAMES: Record<string, { zh: string; en: string }> = {
   'msedge.exe': { zh: '微软 Edge 浏览器', en: 'Microsoft Edge' },
   'code.exe': { zh: 'VS Code 编辑器', en: 'Visual Studio Code' },
   'llama.exe': { zh: 'llama.cpp 本地推理服务', en: 'llama.cpp Server' },
-  'workbench.exe': { zh: '百里觅码工作台', en: 'Bailiwork' },
+  'baili-work.exe': { zh: '百里觅码工作台', en: 'Bailiwork' },
   'chrome.exe': { zh: '谷歌浏览器', en: 'Google Chrome' },
   'dwm.exe': { zh: '桌面窗口管理器', en: 'Desktop Window Manager' },
   'wechat.exe': { zh: '微信', en: 'WeChat' },
@@ -96,7 +96,7 @@ const PREVIEW_NAMES: Record<string, { zh: string; en: string }> = {
  * 「结束」按钮禁用状态与桌面版一致。
  */
 const PREVIEW_GUARD: Record<string, string> = {
-  'workbench.exe': '不能结束工作台自身进程',
+  'baili-work.exe': '不能结束工作台自身进程',
   'dwm.exe': '系统关键进程（桌面窗口管理器），已拒绝结束',
   'explorer.exe': '系统关键进程（Windows 资源管理器），已拒绝结束',
   'svchost.exe': '系统关键进程（系统服务宿主进程），已拒绝结束',

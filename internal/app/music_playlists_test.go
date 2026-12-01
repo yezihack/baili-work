@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 // 用户视角：在「我创建的 / 我收藏的」之间切换，拿到各自的歌单卡片数据，

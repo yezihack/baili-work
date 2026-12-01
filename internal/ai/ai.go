@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"workbench/internal/config"
+	"github.com/yezihack/baili-work/internal/config"
 )
 
 // Client 统一的对话式大模型客户端接口。

@@ -3,7 +3,7 @@ package app
 import (
 	"errors"
 
-	"workbench/internal/badge"
+	"github.com/yezihack/baili-work/internal/badge"
 )
 
 var errBadgeUnavailable = errors.New("徽章服务未就绪（本地数据库不可用）")

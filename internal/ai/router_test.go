@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"workbench/internal/config"
+	"github.com/yezihack/baili-work/internal/config"
 )
 
 const okChatBody = `{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}`

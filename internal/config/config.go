@@ -3,7 +3,7 @@
 // 配置查找顺序（后者覆盖前者）：
 //  1. 内置默认值
 //  2. 配置文件（显式 --config 指定，或依次在 ~/.bailiwork、.、./configs 下查找）
-//  3. 环境变量（前缀 WORKBENCH_，层级用下划线连接，如 WORKBENCH_APP_WIDTH）
+//  3. 环境变量（前缀 BAILI_WORK_，层级用下划线连接，如 BAILI_WORK_APP_WIDTH）
 //  4. 命令行传入的覆盖项（由调用方通过 Apply* 方法显式设置）
 //
 // 用户数据目录（~/.bailiwork）是可写配置的最终落点：安装包双击运行时 cwd 为
@@ -20,7 +20,7 @@ import (
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
 
-	"workbench/internal/userdir"
+	"github.com/yezihack/baili-work/internal/userdir"
 )
 
 // App 应用窗口与外观配置。
@@ -59,14 +59,14 @@ type UI struct {
 // TrendShift 榜单配置。
 //
 // 数据由应用内置的 Go 采集器（internal/collector）抓取，写入工作台库
-// （workbench.db）的 snapshots / repo_profiles 表，桌面应用直读同一个库；
+// （baili-work.db）的 snapshots / repo_profiles 表，桌面应用直读同一个库；
 // 不再有 JSON 快照文件与兜底读取路径，也不再单独维护一个工作台库文件。
 //
 // 原有的 pythonBin / runScript（外部 Python 采集脚本）与 snapshotPath
 // （JSON 兜底快照）均已移除。旧配置文件里的这些键会被静默忽略
 // （viper 未启用 ErrorUnused），不影响加载。
 //
-// 数据与配置统一位于用户目录 ~/.bailiwork：workbench.db（本库）、
+// 数据与配置统一位于用户目录 ~/.bailiwork：baili-work.db（本库）、
 // config.yaml、process-names.zh.json、logs/。
 type TrendShift struct {
 	// AutoRefreshMinutes 启动后延迟采集的分钟数；<=0 关闭；当天成功更新过则跳过（含手动更新）
@@ -80,9 +80,9 @@ type TrendShift struct {
 //
 // 工作台库（纯 Go，modernc.org/sqlite，无 CGO）承载全部业务表：
 // 配置 / 密钥 / 日记本 / TODO / 收藏，以及榜单 snapshots / repo_profiles
-// （采集与中文解读数据也落在这个库）。库文件统一为 ~/.bailiwork/workbench.db。
+// （采集与中文解读数据也落在这个库）。库文件统一为 ~/.bailiwork/baili-work.db。
 type DB struct {
-	// SQLitePath 工作台库路径；为空用默认 ~/.bailiwork/workbench.db
+	// SQLitePath 工作台库路径；为空用默认 ~/.bailiwork/baili-work.db
 	SQLitePath string `mapstructure:"sqlitePath"`
 }
 
@@ -121,13 +121,13 @@ type Config struct {
 	ConfigFilePath string `mapstructure:"-"`
 }
 
-const envPrefix = "WORKBENCH"
+const envPrefix = "BAILI_WORK"
 
 // Default 返回内置默认配置。
 func Default() *Config {
 	return &Config{
 		App: App{
-			Name:      "workbench",
+			Name:      "baili-work",
 			Title:     "百里觅码工作台",
 			Width:     1360,
 			Height:    860,
@@ -180,7 +180,7 @@ const (
 	ProtocolGemini    = "gemini"
 )
 
-// DefaultSQLiteDBPath 统一工作台库的默认绝对路径：~/.bailiwork/workbench.db。
+// DefaultSQLiteDBPath 统一工作台库的默认绝对路径：~/.bailiwork/baili-work.db。
 //
 // 所有业务表（settings / secrets / journal / todos / favorites 以及榜单
 // snapshots / repo_profiles）都落在同一个 SQLite 文件。改为用户目录下的绝对路径，
@@ -190,23 +190,23 @@ var DefaultSQLiteDBPath = func() string { return userdir.DBPath() }
 
 // ResolveSQLitePath 返回配置库（SQLite）文件的实际路径。
 //
-// viper 在 Load 阶段已将配置文件与环境变量（WORKBENCH_DB_SQLITEPATH）按
+// viper 在 Load 阶段已将配置文件与环境变量（BAILI_WORK_DB_SQLITEPATH）按
 // 「环境变量 > 配置文件 > 默认值」合并进结构体字段。
 //
 // 关键约束：相对路径一律忽略并回退到用户数据目录的默认路径。原因见 commit
-// 10e05d1 之后的实际事故：迁移逻辑把旧 config.yaml 中的 `./data/workbench.db`
+// 10e05d1 之后的实际事故：迁移逻辑把旧 config.yaml 中的 `./data/baili-work.db`
 // 原样搬进 ~/.bailiwork，ResolveSQLitePath 若照单全收，相对路径会以「双击 exe
 // 时的工作目录」为基准解析，于是便携包目录里凭空多出一个 data/ 空库——用户既
 // 丢了榜单数据（真库在 ~/.bailiwork），又误以为程序没按约定存到用户目录。
 // 本程序是 GUI 桌面应用，cwd 不可控（安装目录 / 下载目录 / 快捷方式起始位置
 // 都可能），因此只接受绝对路径；相对路径视为旧布局残留，统一回退到
-// ~/.bailiwork/workbench.db。
+// ~/.bailiwork/baili-work.db。
 func (c *Config) ResolveSQLitePath() string {
 	return resolveDBPath(c.DB.SQLitePath, DefaultSQLiteDBPath())
 }
 
 // resolveDBPath 只接受绝对路径；空值或相对路径都回退到内置默认路径
-// （~/.bailiwork/workbench.db），杜绝相对路径以 cwd 为基准解析。
+// （~/.bailiwork/baili-work.db），杜绝相对路径以 cwd 为基准解析。
 func resolveDBPath(v, def string) string {
 	if v != "" && filepath.IsAbs(v) {
 		return v
@@ -311,7 +311,7 @@ func yamlMarshal(v any) ([]byte, error) {
 // normalize 修正非法或缺失的关键字段。
 func (c *Config) normalize() {
 	if c.App.Name == "" {
-		c.App.Name = "workbench"
+		c.App.Name = "baili-work"
 	}
 	if c.App.Title == "" {
 		c.App.Title = "百里觅码工作台"
@@ -368,7 +368,7 @@ func (c *Config) Normalize() {
 // Save 将当前配置中「用户可编辑」的部分写回 ConfigFilePath（YAML 格式）。
 //
 // 仅持久化 trendshift 全量字段 + db 段：AI 配置（含 API Key）自 P1 起改存本地 SQLite
-// （~/.bailiwork/workbench.db），密钥以 AES-GCM 密文落库，明文不再写入本文件。
+// （~/.bailiwork/baili-work.db），密钥以 AES-GCM 密文落库，明文不再写入本文件。
 // db 段必须一起写回：若这里漏写，用户在设置页保存一次就会把路径配置抹掉。
 // 其余字段继续走默认值/环境变量，由 Load 的「文件覆盖默认值」机制自动合并，
 // 避免整结构体序列化带来的键名（camelCase）与 mapstructure 不一致问题。

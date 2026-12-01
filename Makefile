@@ -5,7 +5,7 @@
 #
 # 构建说明：
 #   - 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可。
-#   - 榜单 / 中文解读数据全部存放在工作台库 data/workbench.db。
+#   - 榜单 / 中文解读数据全部存放在工作台库 data/baili-work.db。
 
 APP_NAME := bailiwork
 BUILD_DIR := build/bin

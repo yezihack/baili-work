@@ -20,7 +20,7 @@
 ### 日志配置 (log)
 - `level`: 日志级别（trace/debug/info/warn/error/fatal）
 - `format`: 日志格式（console/json）
-- `file`: 日志文件路径（空则写入默认位置 `%LOCALAPPDATA%\workbench\logs\workbench.log`）
+- `file`: 日志文件路径（空则写入默认位置 `%LOCALAPPDATA%\baili-work\logs\baili-work.log`）
 
 ### 界面配置 (ui)
 - `sidebarWidth`: 侧边栏宽度
@@ -28,7 +28,7 @@
 - `homeViewKey`: 首页视图键
 
 ### 数据库配置 (db)
-- `sqlitePath`: 工作台库路径。留空 ⇒ 默认 `./data/workbench.db`。
+- `sqlitePath`: 工作台库路径。留空 ⇒ 默认 `./data/baili-work.db`。
   业务数据与榜单数据都在这个库里，共用同一条连接。
 
 ### 榜单配置 (trendshift)
@@ -119,7 +119,7 @@ work-platform/
 ├── configs/
 │   └── config.yaml          # 配置文件
 ├── data/                    # 数据目录（自动创建）
-│   └── workbench.db         # 工作台库（业务数据 + 榜单数据，单文件）
+│   └── baili-work.db         # 工作台库（业务数据 + 榜单数据，单文件）
 ├── build/
 │   └── bin/                 # 构建产物
 │       └── bailiwork.exe
@@ -154,7 +154,7 @@ go install github.com/wailsapp/wails/v2/cmd/wails@v2.x.x
 **问题**：双击 exe 没反应
 
 **解决**：
-- 查看日志 `%LOCALAPPDATA%\workbench\logs\workbench.log` 与 `crash.log`
+- 查看日志 `%LOCALAPPDATA%\baili-work\logs\baili-work.log` 与 `crash.log`
 - 确认 WebView2 Runtime 已安装
 - 用 `bailiwork.exe version` 验证 exe 本身可执行
 
@@ -183,10 +183,10 @@ log:
 ```
 
 ### 环境变量覆盖
-使用 `WORKBENCH_` 前缀覆盖配置：
+使用 `BAILI_WORK_` 前缀覆盖配置：
 ```bash
-$env:WORKBENCH_APP_WIDTH = 1920
-$env:WORKBENCH_DB_SQLITEPATH = "D:\data\workbench.db"
+$env:BAILI_WORK_APP_WIDTH = 1920
+$env:BAILI_WORK_DB_SQLITEPATH = "D:\data\baili-work.db"
 .\dev.ps1 dev
 ```
 

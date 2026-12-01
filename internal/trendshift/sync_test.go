@@ -3,7 +3,7 @@ package trendshift
 import (
 	"testing"
 
-	"workbench/internal/collector"
+	"github.com/yezihack/baili-work/internal/collector"
 )
 
 // TestToSnapshotRowsNullSemantics 验证空值转 NULL 而非空串。

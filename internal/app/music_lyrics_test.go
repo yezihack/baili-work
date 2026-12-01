@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 // 逐字歌词替身：只覆盖歌词读取，其余曲库能力沿用通用替身，不依赖真实网络。

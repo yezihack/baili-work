@@ -24,7 +24,7 @@ import {
 import type { EChartsCoreOption } from 'echarts/core'
 
 import MarkdownIt from 'markdown-it'
-import EChart from '@/components/workbench/EChart.vue'
+import EChart from '@/components/baili-work/EChart.vue'
 import { useChartColors } from '@/utils/chartColors'
 import {
   addHolding,

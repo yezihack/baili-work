@@ -8,9 +8,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/config"
-	"workbench/internal/store"
-	"workbench/internal/trendshift"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/trendshift"
 )
 
 // 当天记忆落在工作台库 KV，必须跨进程保留；只有「今天」的日期会抑制采集，

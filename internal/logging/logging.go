@@ -8,7 +8,7 @@
 // 因此本包把日志默认同时写入用户数据目录下的固定文件，控制台输出降级为「附加副本」。
 // 排查启动类问题的入口固定为：
 //
-//	~/.bailiwork/logs/workbench.log   —— 常规日志
+//	~/.bailiwork/logs/baili-work.log   —— 常规日志
 //	~/.bailiwork/logs/crash.log       —— 启动阶段致命错误
 //
 // （Windows 下 ~ 为 %USERPROFILE%，即 %USERPROFILE%\.bailiwork\logs）。
@@ -25,15 +25,15 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/config"
-	"workbench/internal/userdir"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/userdir"
 )
 
 // Logger 别名，方便上层引用。
 type Logger = zerolog.Logger
 
 const (
-	logFileName = "workbench.log"
+	logFileName = "baili-work.log"
 	crashName   = "crash.log"
 	startupName = "startup.log"
 )

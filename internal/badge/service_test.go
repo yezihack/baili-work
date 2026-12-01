@@ -8,9 +8,9 @@ import (
 
 	_ "modernc.org/sqlite"
 
-	"workbench/internal/checkin"
-	"workbench/internal/game"
-	"workbench/internal/todo"
+	"github.com/yezihack/baili-work/internal/checkin"
+	"github.com/yezihack/baili-work/internal/game"
+	"github.com/yezihack/baili-work/internal/todo"
 )
 
 func newTestDB(t *testing.T) *sql.DB {

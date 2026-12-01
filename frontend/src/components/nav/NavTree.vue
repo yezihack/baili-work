@@ -2,7 +2,7 @@
 import { ElTree } from 'element-plus'
 import { computed, ref, watch } from 'vue'
 
-import type { MenuNode } from '@/types/workbench'
+import type { MenuNode } from '@/types/baili-work'
 
 /**
  * 左侧树形导航。

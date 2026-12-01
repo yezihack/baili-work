@@ -79,7 +79,7 @@ func TestCollectProcessTreeMissing(t *testing.T) {
 
 func TestGuardReason(t *testing.T) {
 	const selfPID = 4242
-	const selfName = "workbench.exe"
+	const selfName = "baili-work.exe"
 	cases := []struct {
 		name   string
 		pid    int
@@ -89,7 +89,7 @@ func TestGuardReason(t *testing.T) {
 		{"EXPLORER.EXE", 100, true},
 		{"svchost.exe", 100, true},
 		{"System", 100, true},
-		{"workbench.exe", 5000, true},
+		{"baili-work.exe", 5000, true},
 		{"app.exe", selfPID, true},
 		{"app.exe", 4, true},
 		{"  ", 100, false},

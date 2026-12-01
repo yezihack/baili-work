@@ -3,7 +3,7 @@
 // Package singleinstance 保证桌面应用同一时刻只有一个实例在运行。
 //
 // 为什么需要（来自实际事故）：点窗口 X 时程序隐藏到托盘而非退出，用户记不清
-// 它还在后台，于是反复双击 exe。每个新实例都会去打开同一个 workbench.db，
+// 它还在后台，于是反复双击 exe。每个新实例都会去打开同一个 baili-work.db，
 // 多个进程争抢 SQLite 写锁，日志出现大量 SQLITE_BUSY，新实例的窗口初始化被
 // 拖慢甚至失败——用户看到的正是「双击没反应、没有窗口」。
 //
@@ -18,7 +18,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"workbench/internal/winui"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // mutexName 会话级命名 Mutex。用 Local\ 前缀而非 Global\：创建 Global 对象需要

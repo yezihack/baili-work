@@ -20,7 +20,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/music"
+	"github.com/yezihack/baili-work/internal/music"
 )
 
 // referer 是网易音频 CDN 防盗链要求的来源页。

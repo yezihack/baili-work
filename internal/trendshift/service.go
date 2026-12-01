@@ -9,7 +9,7 @@
 //	               再经 app 层暴露给前端
 //
 // 不再有任何 JSON 快照文件：读兜底、采集后导出、无库时的降级采集均已移除。
-// 工作台库为纯 Go 的 SQLite（modernc.org/sqlite，无 CGO），与工作台库 workbench.db
+// 工作台库为纯 Go 的 SQLite（modernc.org/sqlite，无 CGO），与工作台库 baili-work.db
 // 共用同一个连接；连接不可用（未打开）时所有读取都返回明确错误。
 package trendshift
 
@@ -23,8 +23,8 @@ import (
 	"sync"
 	"time"
 
-	"workbench/internal/collector"
-	"workbench/internal/trendstore"
+	"github.com/yezihack/baili-work/internal/collector"
+	"github.com/yezihack/baili-work/internal/trendstore"
 )
 
 // ---------------------------------------------------------------------------

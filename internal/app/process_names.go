@@ -25,9 +25,9 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/ai"
-	"workbench/internal/processes"
-	"workbench/internal/userdir"
+	"github.com/yezihack/baili-work/internal/ai"
+	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/userdir"
 )
 
 // DefaultProcessNamesCachePath 进程名缓存路径，落在用户数据目录 ~/.bailiwork。

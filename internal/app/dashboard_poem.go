@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"workbench/internal/poetry"
+	"github.com/yezihack/baili-work/internal/poetry"
 )
 
 // DashboardPoem 仪表盘诗词卡片的一次加载结果。

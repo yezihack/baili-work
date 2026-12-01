@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import type { MenuNode } from '@/types/workbench'
+import type { MenuNode } from '@/types/baili-work'
 
 /**
  * 导航树状态：树数据、展开项、当前高亮项、搜索关键字。

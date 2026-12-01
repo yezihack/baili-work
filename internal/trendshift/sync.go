@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"workbench/internal/collector"
-	"workbench/internal/trendstore"
+	"github.com/yezihack/baili-work/internal/collector"
+	"github.com/yezihack/baili-work/internal/trendstore"
 )
 
 // 本文件是「采集 → 入库」编排层，取代原先的 trendshift-data/scripts/run_sync.py。

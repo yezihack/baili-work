@@ -9,9 +9,9 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"workbench/internal/store"
-	"workbench/internal/tray"
-	"workbench/internal/winui"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/tray"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // 资源显示偏好与实时概览。

@@ -6,7 +6,7 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"workbench/internal/todo"
+	"github.com/yezihack/baili-work/internal/todo"
 )
 
 // errTodoUnavailable TODO 服务未就绪（库打开失败）时统一返回的错误。

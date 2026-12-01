@@ -7,8 +7,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/config"
-	"workbench/internal/store"
+	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
 // 回归：AI 配置以 SQLite 为真相源。

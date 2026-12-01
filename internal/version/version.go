@@ -5,7 +5,7 @@ import "runtime"
 
 // 以下变量可在构建时通过 -ldflags 覆盖：
 //
-//	go build -ldflags "-X workbench/internal/version.Version=1.0.0"
+//	go build -ldflags "-X github.com/yezihack/baili-work/internal/version.Version=1.0.0"
 var (
 	// Version 语义化版本号
 	Version = "0.1.0"

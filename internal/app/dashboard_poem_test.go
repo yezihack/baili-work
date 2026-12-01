@@ -7,7 +7,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/poetry"
+	"github.com/yezihack/baili-work/internal/poetry"
 )
 
 type fakePoetrySource struct {

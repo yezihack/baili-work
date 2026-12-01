@@ -8,8 +8,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/game"
-	"workbench/internal/store"
+	"github.com/yezihack/baili-work/internal/game"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
 // newGameTestApp 装配一个带真实共享库的 App，仅填充修行 API 需要的依赖。

@@ -51,16 +51,16 @@ type candidateGroup struct {
 // collectCandidates 收集所有待迁移项。
 //
 // 旧布局（相对 cwd，即旧版安装目录或源码根目录）：
-//   - ./data/workbench.db              统一工作台库
+//   - ./data/baili-work.db              统一工作台库
 //   - ./config.yaml / ./configs/config.yaml  本地配置
 //   - ./data/process-names.zh.json     进程名缓存
-//   - %LOCALAPPDATA%/workbench/logs/*  旧日志（若存在）
+//   - %LOCALAPPDATA%/baili-work/logs/*  旧日志（若存在）
 //
 // 新布局全部位于 ~/.bailiwork 下。日志按文件名逐个迁移，不整体搬目录，
 // 以免把无关文件带进来。
 func collectCandidates(cwd string, legacyLogDir string) []candidateGroup {
 	groups := []candidateGroup{
-		{target: DBPath(), sources: []string{filepath.Join(cwd, "data", "workbench.db")}},
+		{target: DBPath(), sources: []string{filepath.Join(cwd, "data", "baili-work.db")}},
 		{target: ConfigPath(), sources: []string{
 			filepath.Join(cwd, "config.yaml"),
 			filepath.Join(cwd, "configs", "config.yaml"),
@@ -69,7 +69,7 @@ func collectCandidates(cwd string, legacyLogDir string) []candidateGroup {
 	}
 
 	if legacyLogDir != "" {
-		for _, name := range []string{"workbench.log", "crash.log", "startup.log"} {
+		for _, name := range []string{"baili-work.log", "crash.log", "startup.log"} {
 			groups = append(groups, candidateGroup{
 				target:  filepath.Join(LogDir(), name),
 				sources: []string{filepath.Join(legacyLogDir, name)},
@@ -87,7 +87,7 @@ func collectCandidates(cwd string, legacyLogDir string) []candidateGroup {
 //   - 复制成功后写 .migration.json 标记，重复启动不再处理同一目标；
 //   - 旧文件原地保留（用户要求不删，作为回滚备份）。
 //
-// 该函数在 config.Load 之前调用：这样新库路径已是 ~/.bailiwork/workbench.db，
+// 该函数在 config.Load 之前调用：这样新库路径已是 ~/.bailiwork/baili-work.db，
 // 迁移完成后 config / store 直接读到搬过去的数据，无需二次修正路径。
 func MigrateLegacy() MigrationReport {
 	var rep MigrationReport
@@ -194,10 +194,10 @@ func copyFile(src, dst string) (int64, error) {
 	return n, nil
 }
 
-// legacyLogDirFromEnv 返回旧日志目录（Windows 下 %LOCALAPPDATA%\workbench\logs）。
+// legacyLogDirFromEnv 返回旧日志目录（Windows 下 %LOCALAPPDATA%\baili-work\logs）。
 func legacyLogDirFromEnv() string {
 	if local := os.Getenv("LOCALAPPDATA"); local != "" {
-		return filepath.Join(local, "workbench", "logs")
+		return filepath.Join(local, "baili-work", "logs")
 	}
 	return ""
 }

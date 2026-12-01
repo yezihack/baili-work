@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"workbench/internal/store"
-	"workbench/internal/themeauto"
+	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/themeauto"
 )
 
 // autoThemeHTTPClient 专用于 IP 定位请求：短超时，避免离线时拖慢首屏。

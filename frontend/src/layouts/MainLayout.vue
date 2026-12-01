@@ -6,7 +6,7 @@ import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
-import ViewContainer from '@/components/workbench/ViewContainer.vue'
+import ViewContainer from '@/components/baili-work/ViewContainer.vue'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
 

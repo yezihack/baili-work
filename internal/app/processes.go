@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	"workbench/internal/processes"
+	"github.com/yezihack/baili-work/internal/processes"
 )
 
 // 进程资源视图的编排层。

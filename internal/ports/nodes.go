@@ -1,6 +1,6 @@
 package ports
 
-import "workbench/internal/navigation"
+import "github.com/yezihack/baili-work/internal/navigation"
 
 // Nodes 返回本模块要挂载到导航树上的节点。
 //

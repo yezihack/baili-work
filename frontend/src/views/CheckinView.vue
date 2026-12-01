@@ -10,7 +10,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh, Timer } from '@element-plus/icons-vue'
 import type { EChartsCoreOption } from 'echarts/core'
-import EChart from '@/components/workbench/EChart.vue'
+import EChart from '@/components/baili-work/EChart.vue'
 import {
   addCheckinGoal,
   archiveCheckinGoal,

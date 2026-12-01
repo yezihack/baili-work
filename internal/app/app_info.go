@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"strings"
 
-	"workbench/internal/logging"
-	"workbench/internal/version"
-	"workbench/internal/winui"
+	"github.com/yezihack/baili-work/internal/logging"
+	"github.com/yezihack/baili-work/internal/version"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // AppInfo 是「关于」页展示的完整应用信息。

@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"workbench/internal/game"
-	"workbench/internal/todo"
+	"github.com/yezihack/baili-work/internal/game"
+	"github.com/yezihack/baili-work/internal/todo"
 )
 
 // gameAwardSink 把 TODO 领域事件翻译成修行记账。

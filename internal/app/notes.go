@@ -3,7 +3,7 @@ package app
 import (
 	"fmt"
 
-	"workbench/internal/note"
+	"github.com/yezihack/baili-work/internal/note"
 )
 
 // ---------------------------------------------------------------------------

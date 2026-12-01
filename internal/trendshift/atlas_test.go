@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"workbench/internal/trendstore"
+	"github.com/yezihack/baili-work/internal/trendstore"
 )
 
 // strPtr 构造 *string，便于给可空文本列赋值。

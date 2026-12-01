@@ -33,7 +33,7 @@ baili-work/
 ├── main.go                     # Wails 构建入口（薄封装，见文末「已知约束」）
 ├── wails.json                  # Wails 工程配置
 ├── cmd/
-│   └── workbench/main.go       # project-layout 约定的等价入口
+│   └── baili-work/main.go       # project-layout 约定的等价入口
 ├── internal/                   # 业务实现，外部不可导入
 │   ├── cli/                    # cobra 命令定义与依赖装配（唯一实现）
 │   ├── app/                    # Wails 绑定层：暴露给前端的 Go API
@@ -62,7 +62,7 @@ baili-work/
 │       │   ├── layout/         # 顶部栏、侧边栏、状态栏
 │       │   ├── nav/            # NavTree 树形导航
 │       │   ├── tabs/           # TabBar / TabItem / TabContextMenu
-│       │   └── workbench/      # ViewContainer 内容区
+│       │   └── baili-work/      # ViewContainer 内容区
 │       └── views/              # 页面组件 + registry.ts 视图注册表
 └── build/                      # Wails 打包资源（图标、清单、安装脚本）
 ```
@@ -244,31 +244,31 @@ wails generate module
 
 ```
 ~/.bailiwork/
-├── workbench.db              # 工作台库：设置 / 密钥 / TODO / 收藏 / 榜单快照 / 中文解读
+├── baili-work.db              # 工作台库：设置 / 密钥 / TODO / 收藏 / 榜单快照 / 中文解读
 ├── config.yaml               # 本地配置（设置页保存写回这里）
 ├── process-names.zh.json     # 进程中文名缓存
 ├── .migration.json           # 旧数据迁移标记
-└── logs/                     # workbench.log / crash.log / startup.log
+└── logs/                     # baili-work.log / crash.log / startup.log
 ```
 
 该目录由程序首次启动时自动创建；若检测到旧布局（源码根目录或旧安装目录的
-`data/workbench.db`、`config.yaml`、进程名缓存、`%LOCALAPPDATA%\workbench\logs`），
+`data/baili-work.db`、`config.yaml`、进程名缓存、`%LOCALAPPDATA%\baili-work\logs`），
 会**自动复制一份**到新目录并写入迁移标记，旧文件原地保留不删除。NSIS 安装时也会预建目录，卸载时保留用户数据。
 
 配置加载顺序（后者覆盖前者）：
 
 1. 内置默认值
 2. 配置文件：`--config` 显式指定，否则依次查找 `~/.bailiwork/config.yaml` → `./config.yaml` → `./configs/config.yaml`
-3. 环境变量（前缀 `WORKBENCH_`，层级用 `_` 连接，如 `WORKBENCH_APP_WIDTH=1600`）
+3. 环境变量（前缀 `BAILI_WORK_`，层级用 `_` 连接，如 `BAILI_WORK_APP_WIDTH=1600`）
 
 需要自定义位置时，复制 `configs/config.example.yaml` 为 `~/.bailiwork/config.yaml` 即可；
-也可用 `WORKBENCH_DB_SQLITEPATH` 覆盖数据库路径。`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
+也可用 `BAILI_WORK_DB_SQLITEPATH` 覆盖数据库路径。`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
 
 ---
 
 ## 七、已知约束
 
-- **Wails v2 的 CLI 以项目根目录作为编译与绑定生成目标**，因此根目录必须存在 main 包。为此根目录 `main.go` 与 `cmd/workbench/main.go` 都只是 `internal/cli.Main()` 的薄封装，命令实现与依赖装配只有一份（在 `internal/cli`）。
+- **Wails v2 的 CLI 以项目根目录作为编译与绑定生成目标**，因此根目录必须存在 main 包。为此根目录 `main.go` 与 `cmd/baili-work/main.go` 都只是 `internal/cli.Main()` 的薄封装，命令实现与依赖装配只有一份（在 `internal/cli`）。
 - 修改 Go 侧结构体或导出方法后，需执行 `wails generate module`（或直接 `wails dev`）刷新前端绑定。
 - `internal/config` 目前只读不写，界面偏好尚未落盘。
 
@@ -303,9 +303,9 @@ Go 侧 internal/trendshift（直读 SQLite）
 ```
 
 采集由应用内置的 Go 采集器（`internal/collector`）完成，抓取 trendshift.io 六个榜写入
-工作台库（`~/.bailiwork/workbench.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
+工作台库（`~/.bailiwork/baili-work.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
 SQLite 是榜单数据的**唯一真相源**，不再有 JSON 快照文件与独立的榜单引擎，应用启动即会对工作台库
-做只读校验。工作台库默认落在 `~/.bailiwork/workbench.db`，可通过 `config.yaml` 或环境变量覆盖
+做只读校验。工作台库默认落在 `~/.bailiwork/baili-work.db`，可通过 `config.yaml` 或环境变量覆盖
 （详见 `configs/config.example.yaml`）。
 
 ### 列表字段
@@ -339,11 +339,11 @@ trendshift:
   # 启动后延迟 N 分钟采集一次榜单；同一自然日成功更新过一次后不再重复（含手动更新）；默认 0 关闭
   autoRefreshMinutes: 0
 db:
-  # 工作台库（配置/密钥/日记本/TODO/收藏/榜单快照/中文解读），留空用 ~/.bailiwork/workbench.db
+  # 工作台库（配置/密钥/日记本/TODO/收藏/榜单快照/中文解读），留空用 ~/.bailiwork/baili-work.db
   sqlitePath: ""
 ```
 
-也可用环境变量 `WORKBENCH_DB_SQLITEPATH` 覆盖。
+也可用环境变量 `BAILI_WORK_DB_SQLITEPATH` 覆盖。
 
 ### 新增 API
 
@@ -360,10 +360,10 @@ db:
 
 ## 九、已知约束（续）
 
-- 所有数据统一放在用户目录 `~/.bailiwork/` 下的**工作台库** `workbench.db`（单个 SQLite 文件）：
+- 所有数据统一放在用户目录 `~/.bailiwork/` 下的**工作台库** `baili-work.db`（单个 SQLite 文件）：
   业务数据（AI 设置/密钥、日记本、TODO、收藏）与榜单数据（快照、仓库画像、中文解读）
-  共用同一个库与同一条连接。首次启动会把旧 cwd 下的 `data/workbench.db`、`config.yaml`、
-  进程名缓存与旧日志自动迁移到用户目录，并合并旧版散落在根目录的 `workbench*.db`，
+  共用同一个库与同一条连接。首次启动会把旧 cwd 下的 `data/baili-work.db`、`config.yaml`、
+  进程名缓存与旧日志自动迁移到用户目录，并合并旧版散落在根目录的 `baili-work*.db`，
   旧文件均原地保留作为备份。
 - 榜单数据没有 JSON 兜底快照：工作台库不可写或表结构初始化失败时，榜单功能不可用，
   界面显示空状态并给出提示，但不会阻断应用启动。历史上下文需要连续采集多天才有意义。

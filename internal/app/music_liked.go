@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"workbench/internal/music"
-	"workbench/internal/music/liked"
+	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/music/liked"
 )
 
 // ---------------------------------------------------------------------------

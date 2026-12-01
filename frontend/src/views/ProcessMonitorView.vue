@@ -18,9 +18,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
-import EChart from '@/components/workbench/EChart.vue'
-import HardwareSpecPanel from '@/components/workbench/HardwareSpecPanel.vue'
-import ProcessMonitorDrawer from '@/components/workbench/ProcessMonitorDrawer.vue'
+import EChart from '@/components/baili-work/EChart.vue'
+import HardwareSpecPanel from '@/components/baili-work/HardwareSpecPanel.vue'
+import ProcessMonitorDrawer from '@/components/baili-work/ProcessMonitorDrawer.vue'
 import {
   fetchHardwareSpec,
   fetchProcessNameStatus,

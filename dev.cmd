@@ -1,5 +1,5 @@
 @echo off
-REM Workbench dev/build launcher (double-click entry point).
+REM Baili-work dev/build launcher (double-click entry point).
 REM IMPORTANT: keep this file pure ASCII with CRLF line endings.
 REM cmd.exe parses .cmd files with the system ANSI code page (GBK on zh-CN
 REM Windows). UTF-8 Chinese bytes here get paired with the ASCII characters

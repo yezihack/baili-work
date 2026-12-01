@@ -133,7 +133,7 @@ import type {
   PageDescriptor,
   RuntimeInfo,
   UIPreferences,
-} from '@/types/workbench'
+} from '@/types/baili-work'
 
 import type {
   TrendAtlas,
@@ -216,7 +216,7 @@ export const logger = {
 function emit(level: 'debug' | 'info' | 'warn' | 'error', msg: string, args: unknown[]): void {
   const text = args.length > 0 ? `${msg} ${JSON.stringify(args)}` : msg
   // eslint-disable-next-line no-console
-  console[level === 'debug' ? 'log' : level](`[workbench] ${text}`)
+  console[level === 'debug' ? 'log' : level](`[baili-work] ${text}`)
   logToBackend(level, text)
 }
 

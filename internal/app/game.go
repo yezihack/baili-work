@@ -1,7 +1,7 @@
 package app
 
 import (
-	"workbench/internal/game"
+	"github.com/yezihack/baili-work/internal/game"
 )
 
 // ---------------------------------------------------------------------------

@@ -7,8 +7,8 @@ import (
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
-	"workbench/internal/ai"
-	"workbench/internal/investledger"
+	"github.com/yezihack/baili-work/internal/ai"
+	"github.com/yezihack/baili-work/internal/investledger"
 )
 
 const ledgerUpdatedEvent = "invest-ledger:updated"
