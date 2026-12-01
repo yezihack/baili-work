@@ -67,6 +67,16 @@ export function rewriteAssetUrls(html, prefix) {
 }
 
 /**
+ * 判断预览中的链接是否应交由系统浏览器打开。
+ * 仅放行 http/https，避免 javascript: / data: 等危险协议。
+ * @param {string} href
+ */
+export function isSafeExternalUrl(href) {
+  if (typeof href !== 'string') return false
+  return /^https?:\/\//i.test(href)
+}
+
+/**
  * 从 Markdown 源码提取所有 assets/ 图片引用文件名。
  * @param {string} body
  */

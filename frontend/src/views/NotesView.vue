@@ -21,9 +21,15 @@ import {
   noteList,
   noteSaveAsset,
   noteUpdate,
+  openExternal,
 } from '@/api/backend'
 import type { Note, NoteSummary } from '@/types/notes'
-import { extractAssetRefs, parseToc, rewriteAssetUrls } from '@/utils/note-markdown'
+import {
+  extractAssetRefs,
+  isSafeExternalUrl,
+  parseToc,
+  rewriteAssetUrls,
+} from '@/utils/note-markdown'
 
 const SAVE_DEBOUNCE_MS = 800
 const MAX_ASSET_MB = 20
@@ -39,7 +45,7 @@ const activeTag = ref('')
 const assetPrefix = ref('/__notes_assets/')
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const loading = ref(false)
-const previewVisible = ref(true)
+const previewVisible = ref(false)
 const editorArea = ref<HTMLTextAreaElement | null>(null)
 const previewPane = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -174,6 +180,19 @@ function scrollToLine(line: number): void {
 
 function scrollPreviewTop(): void {
   previewPane.value?.querySelector('.notes-preview-body')?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+/** 预览里的链接交给系统浏览器打开，避免在 WebView 内跳转丢失当前页面。 */
+function onPreviewClick(event: MouseEvent): void {
+  if (!event.target || !(event.target instanceof Element)) return
+  const anchor = event.target.closest('a[href]')
+  if (!anchor) return
+  const href = anchor.getAttribute('href') || ''
+  if (!isSafeExternalUrl(href)) return
+  event.preventDefault()
+  void openExternal(href).catch((err) => {
+    ElMessage.error(`打开链接失败：${err instanceof Error ? err.message : String(err)}`)
+  })
 }
 
 function insertAtCursor(text: string): void {
@@ -365,7 +384,7 @@ onBeforeUnmount(() => flushSave())
         >{{ item.text }}</button>
         <div v-if="!toc.length" class="notes-hint">用 # 写标题，这里会自动生成目录</div>
       </div>
-      <div class="notes-preview-body markdown-body" v-html="previewHtml" />
+      <div class="notes-preview-body markdown-body" v-html="previewHtml" @click="onPreviewClick" />
       <div class="notes-asset-hint">共 {{ extractAssetRefs(body).length }} 张本地图片</div>
     </aside>
   </div>
@@ -507,6 +526,11 @@ onBeforeUnmount(() => flushSave())
 :deep(.notes-preview-body h2) { font-size: 17px; }
 :deep(.notes-preview-body h3) { font-size: 15px; }
 :deep(.notes-preview-body p), :deep(.notes-preview-body ul), :deep(.notes-preview-body ol) { line-height: 1.7; }
+/* Tailwind preflight 会清空列表标记，这里显式恢复编号/项目符号与缩进。 */
+:deep(.notes-preview-body ol) { list-style-type: decimal; padding-left: 1.6em; }
+:deep(.notes-preview-body ul) { list-style-type: disc; padding-left: 1.6em; }
+:deep(.notes-preview-body li) { margin: 2px 0; }
+:deep(.notes-preview-body a) { color: var(--el-color-primary); text-decoration: underline; cursor: pointer; }
 :deep(.notes-preview-body code) {
   background: var(--el-fill-color);
   border-radius: 4px;

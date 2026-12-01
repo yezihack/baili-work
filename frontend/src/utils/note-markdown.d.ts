@@ -13,3 +13,6 @@ export function rewriteAssetUrls(html: string, prefix: string): string
 
 /** 从 Markdown 源码提取所有 assets/ 图片引用文件名（去重）。 */
 export function extractAssetRefs(body: string): string[]
+
+/** 预览里的链接是否允许交给系统浏览器打开（仅 http/https）。 */
+export function isSafeExternalUrl(href: string): boolean

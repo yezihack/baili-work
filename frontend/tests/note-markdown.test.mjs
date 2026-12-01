@@ -5,6 +5,7 @@ import {
   parseToc,
   rewriteAssetUrls,
   extractAssetRefs,
+  isSafeExternalUrl,
 } from '../src/utils/note-markdown.js'
 
 test('目录只取 h1-h3 并清理行内标记', () => {
@@ -40,4 +41,14 @@ test('图片引用改写为本地路由前缀', () => {
 test('提取图片引用并去重', () => {
   const body = '![a](assets/a.png) ![b](assets/b.jpg) ![c](assets/a.png) ![外链](https://x/y.png)'
   assert.deepEqual(extractAssetRefs(body), ['a.png', 'b.jpg'])
+})
+
+test('预览链接只放行 http/https，阻止脚本与本地协议', () => {
+  assert.equal(isSafeExternalUrl('https://github.com/yezihack/llama-tune-skill'), true)
+  assert.equal(isSafeExternalUrl('http://example.com/a?b=1#c'), true)
+  assert.equal(isSafeExternalUrl('javascript:alert(1)'), false)
+  assert.equal(isSafeExternalUrl('data:text/html;base64,AAA'), false)
+  assert.equal(isSafeExternalUrl('file:///C:/secret'), false)
+  assert.equal(isSafeExternalUrl('/__notes_assets/a.png'), false)
+  assert.equal(isSafeExternalUrl(''), false)
 })
