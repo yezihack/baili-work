@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   Delete,
   DocumentAdd,
@@ -34,6 +36,15 @@ import {
 
 const SAVE_DEBOUNCE_MS = 800
 const MAX_ASSET_MB = 20
+const SIDEBAR_OPEN_KEY = 'bailiwork.notes.sidebar-open'
+
+function readSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_OPEN_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
 
 const list = ref<NoteSummary[]>([])
 const selectedId = ref<number>(0)
@@ -47,6 +58,9 @@ const assetPrefix = ref('/__notes_assets/')
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const loading = ref(false)
 const previewVisible = ref(false)
+const sidebarOpen = ref(readSidebarOpen())
+// 收起态下悬停左边缘临时展开；离开侧栏即恢复，不写入本地状态。
+const sidebarHoverOpen = ref(false)
 const editorArea = ref<HTMLTextAreaElement | null>(null)
 const previewPane = ref<HTMLElement | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -64,6 +78,7 @@ md.renderer.rules.heading_open = (tokens, idx, options, _env, self) => {
 }
 
 const showPreview = computed(() => previewVisible.value && note.value !== null)
+const sidebarVisible = computed(() => sidebarOpen.value || sidebarHoverOpen.value)
 const previewHtml = computed(() =>
   rewriteAssetUrls(note.value ? md.render(body.value) : '', assetPrefix.value),
 )
@@ -152,6 +167,24 @@ function flushSave(): void {
     saveTimer = null
     void saveNow()
   }
+}
+
+/** 显式开关：展开态收起；收起态（含悬停临时展开）固定为展开。 */
+function toggleSidebar(): void {
+  if (sidebarVisible.value) {
+    sidebarOpen.value = false
+    sidebarHoverOpen.value = false
+  } else {
+    sidebarOpen.value = true
+  }
+}
+
+function onSidebarEnter(): void {
+  if (!sidebarOpen.value) sidebarHoverOpen.value = true
+}
+
+function onSidebarLeave(): void {
+  sidebarHoverOpen.value = false
 }
 
 async function removeNote(): Promise<void> {
@@ -303,6 +336,13 @@ watch(body, () => scheduleSave())
 watch(title, () => scheduleSave())
 watch(tagsText, () => scheduleSave())
 watch([keyword, activeTag], () => void loadList())
+watch(sidebarOpen, (v) => {
+  try {
+    localStorage.setItem(SIDEBAR_OPEN_KEY, v ? '1' : '0')
+  } catch {
+    /* localStorage 不可用时仅影响记忆，不影响本次会话 */
+  }
+})
 
 onMounted(async () => {
   assetPrefix.value = await noteAssetURLPrefix()
@@ -313,41 +353,76 @@ onBeforeUnmount(() => flushSave())
 </script>
 
 <template>
-  <div class="notes-page" :class="{ 'preview-hidden': !showPreview }">
+  <div
+    class="notes-page"
+    :class="{ 'preview-hidden': !showPreview, 'sidebar-collapsed': !sidebarVisible }"
+  >
     <!-- 左：笔记列表 -->
-    <aside class="notes-sidebar">
-      <div class="notes-sidebar-head">
-        <el-input v-model="keyword" placeholder="搜索标题或正文" clearable :prefix-icon="Search" size="small" />
-        <el-button type="primary" :icon="DocumentAdd" size="small" @click="createNote">新建</el-button>
-      </div>
-      <div v-if="allTags.length" class="notes-tags">
-        <el-button
-          v-for="tag in allTags"
-          :key="tag"
-          size="small"
-          :type="activeTag === tag ? 'primary' : 'info'"
-          plain
-          @click="activeTag = activeTag === tag ? '' : tag"
-        >{{ tag }}</el-button>
-      </div>
-      <div class="notes-list">
-        <button
-          v-for="item in list"
-          :key="item.id"
-          class="notes-list-item"
-          :class="{ active: item.id === selectedId }"
-          type="button"
-          @click="selectNote(item.id)"
-        >
-          <span class="notes-list-title">{{ item.title || '无标题笔记' }}</span>
-          <span class="notes-list-excerpt">{{ item.excerpt || '（空笔记）' }}</span>
-          <span class="notes-list-meta">
-            <span v-for="tag in item.tags" :key="tag" class="notes-list-tag">{{ tag }}</span>
-            <span class="notes-list-time">{{ new Date(item.updatedAt * 1000).toLocaleString() }}</span>
-          </span>
-        </button>
-        <div v-if="!list.length" class="notes-empty">暂无笔记，点「新建」开始记录</div>
-      </div>
+    <aside
+      class="notes-sidebar"
+      @mouseenter="onSidebarEnter"
+      @mouseleave="onSidebarLeave"
+    >
+      <template v-if="sidebarVisible">
+        <div class="notes-sidebar-head">
+          <el-input
+            v-model="keyword"
+            class="notes-sidebar-search"
+            placeholder="搜索标题或正文"
+            clearable
+            :prefix-icon="Search"
+            size="small"
+          />
+          <el-button type="primary" :icon="DocumentAdd" size="small" @click="createNote">新建</el-button>
+          <el-button
+            link
+            class="notes-sidebar-toggle"
+            :icon="ArrowLeft"
+            size="small"
+            title="收起侧栏"
+            aria-label="收起侧栏"
+            @click="toggleSidebar"
+          />
+        </div>
+        <div v-if="allTags.length" class="notes-tags">
+          <el-button
+            v-for="tag in allTags"
+            :key="tag"
+            size="small"
+            :type="activeTag === tag ? 'primary' : 'info'"
+            plain
+            @click="activeTag = activeTag === tag ? '' : tag"
+          >{{ tag }}</el-button>
+        </div>
+        <div class="notes-list">
+          <button
+            v-for="item in list"
+            :key="item.id"
+            class="notes-list-item"
+            :class="{ active: item.id === selectedId }"
+            type="button"
+            @click="selectNote(item.id)"
+          >
+            <span class="notes-list-title">{{ item.title || '无标题笔记' }}</span>
+            <span class="notes-list-excerpt">{{ item.excerpt || '（空笔记）' }}</span>
+            <span class="notes-list-meta">
+              <span v-for="tag in item.tags" :key="tag" class="notes-list-tag">{{ tag }}</span>
+              <span class="notes-list-time">{{ new Date(item.updatedAt * 1000).toLocaleString() }}</span>
+            </span>
+          </button>
+          <div v-if="!list.length" class="notes-empty">暂无笔记，点「新建」开始记录</div>
+        </div>
+      </template>
+      <button
+        v-else
+        class="notes-sidebar-rail"
+        type="button"
+        title="展开笔记列表"
+        aria-label="展开笔记列表"
+        @click="toggleSidebar"
+      >
+        <el-icon><ArrowRight /></el-icon>
+      </button>
     </aside>
 
     <!-- 中：源码编辑 -->
@@ -420,8 +495,9 @@ onBeforeUnmount(() => flushSave())
 
 <style scoped>
 .notes-page {
+  --notes-sidebar-width: 260px;
   display: grid;
-  grid-template-columns: 260px minmax(360px, 1fr) minmax(300px, 0.9fr);
+  grid-template-columns: var(--notes-sidebar-width) minmax(360px, 1fr) minmax(300px, 0.9fr);
   gap: 12px;
   height: 100%;
   min-height: 0;
@@ -429,7 +505,8 @@ onBeforeUnmount(() => flushSave())
   box-sizing: border-box;
   transition: grid-template-columns 220ms ease;
 }
-.notes-page.preview-hidden { grid-template-columns: 260px minmax(360px, 1fr); }
+.notes-page.sidebar-collapsed { --notes-sidebar-width: 18px; }
+.notes-page.preview-hidden { grid-template-columns: var(--notes-sidebar-width) minmax(360px, 1fr); }
 .notes-sidebar,
 .notes-editor,
 .notes-preview {
@@ -443,9 +520,25 @@ onBeforeUnmount(() => flushSave())
 }
 .notes-sidebar-head {
   display: flex;
+  align-items: center;
   gap: 8px;
   padding: 12px;
 }
+.notes-sidebar-search { flex: 1; min-width: 0; }
+.notes-sidebar-toggle { flex: 0 0 auto; width: 22px; margin-left: -4px; }
+.notes-sidebar-rail {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-muted);
+  cursor: pointer;
+}
+.notes-sidebar-rail:hover { color: var(--el-color-primary); background: var(--el-fill-color-light); }
 .notes-tags {
   display: flex;
   flex-wrap: wrap;
@@ -585,7 +678,11 @@ onBeforeUnmount(() => flushSave())
 
 @media (max-width: 1100px) {
   .notes-page,
-  .notes-page.preview-hidden { grid-template-columns: 220px minmax(320px, 1fr); }
+  .notes-page.preview-hidden {
+    --notes-sidebar-width: 220px;
+    grid-template-columns: var(--notes-sidebar-width) minmax(320px, 1fr);
+  }
+  .notes-page.sidebar-collapsed { --notes-sidebar-width: 18px; }
   .notes-preview { display: none !important; }
 }
 </style>
