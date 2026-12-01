@@ -12,6 +12,8 @@
 package config
 
 import (
+	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -121,6 +123,12 @@ type Config struct {
 	ConfigFilePath string `mapstructure:"-"`
 }
 
+// configExample 是首次运行时写入用户数据目录的默认配置模板。
+// 通过 go:embed 编入二进制，安装版运行不依赖源码目录中的示例文件。
+//
+//go:embed config.example.yaml
+var configExample string
+
 const envPrefix = "BAILI_WORK"
 
 // Default 返回内置默认配置。
@@ -214,8 +222,35 @@ func resolveDBPath(v, def string) string {
 	return def
 }
 
+// EnsureUserConfig 在用户数据目录配置缺失或为空时，用内嵌示例模板创建 config.yaml。
+//
+// 仅在默认查找路径（未显式传 --config）时调用；用户已有非空配置一律不覆盖。
+// 返回错误供调用方按需记录，Load 内部会忽略：即使目录不可写也应能以默认值启动。
+func EnsureUserConfig() error {
+	p := userdir.ConfigPath()
+	info, err := os.Stat(p)
+	switch {
+	case err == nil && info.Size() > 0:
+		return nil
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return fmt.Errorf("检查用户配置失败: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return fmt.Errorf("创建用户配置目录失败: %w", err)
+	}
+	if err := os.WriteFile(p, []byte(configExample), 0o644); err != nil {
+		return fmt.Errorf("写入默认配置失败: %w", err)
+	}
+	return nil
+}
+
 // Load 加载配置。path 为空时按默认查找顺序搜索配置文件；文件不存在不算错误。
+// 默认模式下若用户数据目录配置缺失或为空，会先用内嵌模板生成一份再加载。
 func Load(path string) (*Config, error) {
+	if path == "" {
+		// 非致命：写不进去时继续按现有配置/默认值运行，不阻断启动。
+		_ = EnsureUserConfig()
+	}
 	v := viper.New()
 	v.SetConfigType("yaml")
 

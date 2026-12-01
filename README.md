@@ -37,7 +37,8 @@ baili-work/
 ├── internal/                   # 业务实现，外部不可导入
 │   ├── cli/                    # cobra 命令定义与依赖装配（唯一实现）
 │   ├── app/                    # Wails 绑定层：暴露给前端的 Go API
-│   ├── config/                 # viper 配置加载
+│   ├── config/                 # viper 配置加载 + embed 默认模板
+│   │   └── config.example.yaml # 内嵌模板，首次启动写入用户目录
 │   ├── logging/                # zerolog 初始化
 │   ├── navigation/             # 导航树领域模型与服务（菜单来源）
 │   ├── trendshift/             # TrendShift 榜单模块（数据读取 + 导航节点）
@@ -45,7 +46,7 @@ baili-work/
 │   └── web/                    # 前端产物 embed（dist/ 为 Vite 输出目录）
 ├── pkg/                        # 可对外复用的公共库（当前为空）
 ├── configs/
-│   └── config.example.yaml     # 配置模板
+│   └── config.yaml             # 源码运行时可选配置（不入库）
 ├── frontend/                   # Vue3 前端工程
 │   ├── index.html
 │   ├── vite.config.ts
@@ -261,8 +262,8 @@ wails generate module
 2. 配置文件：`--config` 显式指定，否则依次查找 `~/.bailiwork/config.yaml` → `./config.yaml` → `./configs/config.yaml`
 3. 环境变量（前缀 `BAILI_WORK_`，层级用 `_` 连接，如 `BAILI_WORK_APP_WIDTH=1600`）
 
-需要自定义位置时，复制 `configs/config.example.yaml` 为 `~/.bailiwork/config.yaml` 即可；
-也可用 `BAILI_WORK_DB_SQLITEPATH` 覆盖数据库路径。`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
+首次启动若 `~/.bailiwork/config.yaml` 不存在或为空，程序会自动用内嵌模板生成该文件；模板源为 `internal/config/config.example.yaml`，已有非空配置不会被覆盖。
+需要自定义时直接编辑 `~/.bailiwork/config.yaml` 即可，也可用 `BAILI_WORK_DB_SQLITEPATH` 覆盖数据库路径。`ui.homeViewKey` 决定启动时自动打开的首页选项卡，该选项卡为固定不可关闭。
 
 ---
 
@@ -306,7 +307,7 @@ Go 侧 internal/trendshift（直读 SQLite）
 工作台库（`~/.bailiwork/baili-work.db` 中的 snapshots 表），应用通过 `internal/trendstore` 直读。
 SQLite 是榜单数据的**唯一真相源**，不再有 JSON 快照文件与独立的榜单引擎，应用启动即会对工作台库
 做只读校验。工作台库默认落在 `~/.bailiwork/baili-work.db`，可通过 `config.yaml` 或环境变量覆盖
-（详见 `configs/config.example.yaml`）。
+（详见 `internal/config/config.example.yaml`，首次启动会自动复制到用户目录）。
 
 ### 列表字段
 

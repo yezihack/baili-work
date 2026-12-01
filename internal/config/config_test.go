@@ -1,8 +1,10 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -153,5 +155,114 @@ func TestAutoInterpretLegacyLimitMigration(t *testing.T) {
 	}
 	if !c.TrendShift.AutoInterpretOnFetch {
 		t.Fatal("旧 autoInterpretLimit > 0 应迁移为开启抓取后一次补全")
+	}
+}
+
+// withTempHome 把 HOME / USERPROFILE 指向临时目录，隔离真实的 ~/.bailiwork。
+func withTempHome(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	if runtime.GOOS == "windows" {
+		t.Setenv("USERPROFILE", dir)
+	}
+	return dir
+}
+
+// TestLoadCreatesUserConfigFromEmbed 验证首次运行时用户目录配置由内嵌模板生成。
+func TestLoadCreatesUserConfigFromEmbed(t *testing.T) {
+	withTempHome(t)
+	wantPath := userdir.ConfigPath()
+	if _, err := os.Stat(wantPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("前置条件：用户配置应不存在，实际 err=%v", err)
+	}
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	raw, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatalf("读取自动生成的用户配置失败: %v", err)
+	}
+	if string(raw) != configExample {
+		t.Fatalf("生成的配置应与内嵌模板完全一致，实际 %d 字节，模板 %d 字节", len(raw), len(configExample))
+	}
+	if cfg.ConfigFilePath != wantPath {
+		t.Errorf("生效配置路径期望 %q，实际 %q", wantPath, cfg.ConfigFilePath)
+	}
+	if cfg.App.Name != "baili-work" || cfg.App.Width != 1360 {
+		t.Errorf("内嵌模板值未生效：name=%q width=%d", cfg.App.Name, cfg.App.Width)
+	}
+}
+
+// TestLoadFillsEmptyUserConfig 验证 0 字节配置也被视为「无配置」。
+func TestLoadFillsEmptyUserConfig(t *testing.T) {
+	withTempHome(t)
+	p := userdir.ConfigPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatalf("创建用户目录失败: %v", err)
+	}
+	if err := os.WriteFile(p, nil, 0o644); err != nil {
+		t.Fatalf("写入空配置失败: %v", err)
+	}
+
+	if _, err := Load(""); err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("读取用户配置失败: %v", err)
+	}
+	if string(raw) != configExample {
+		t.Fatalf("空配置应被模板填充，实际 %d 字节，模板 %d 字节", len(raw), len(configExample))
+	}
+}
+
+// TestLoadKeepsExistingUserConfig 验证已有非空配置绝不被模板覆盖。
+func TestLoadKeepsExistingUserConfig(t *testing.T) {
+	withTempHome(t)
+	p := userdir.ConfigPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatalf("创建用户目录失败: %v", err)
+	}
+	content := "app:\n  width: 1700\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatalf("写入既有配置失败: %v", err)
+	}
+
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("读取用户配置失败: %v", err)
+	}
+	if string(raw) != content {
+		t.Fatalf("既有配置不应被覆盖，实际内容:\n%s", raw)
+	}
+	if cfg.App.Width != 1700 {
+		t.Errorf("既有配置值应生效，width 期望 1700，实际 %d", cfg.App.Width)
+	}
+}
+
+// TestLoadExplicitPathDoesNotCreateUserConfig 验证显式 --config 时不生成用户目录配置。
+func TestLoadExplicitPathDoesNotCreateUserConfig(t *testing.T) {
+	withTempHome(t)
+	p := filepath.Join(t.TempDir(), "explicit.yaml")
+	if err := os.WriteFile(p, []byte("app:\n  width: 1500\n"), 0o644); err != nil {
+		t.Fatalf("写显式配置失败: %v", err)
+	}
+
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatalf("Load 失败: %v", err)
+	}
+	if cfg.App.Width != 1500 {
+		t.Errorf("显式配置值应生效，width 期望 1500，实际 %d", cfg.App.Width)
+	}
+	if _, err := os.Stat(userdir.ConfigPath()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("显式指定配置时不应生成用户目录配置，实际 err=%v", err)
 	}
 }
