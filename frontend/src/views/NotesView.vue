@@ -25,6 +25,7 @@ import {
 } from '@/api/backend'
 import type { Note, NoteSummary } from '@/types/notes'
 import {
+  continueMarkdownList,
   extractAssetRefs,
   isSafeExternalUrl,
   parseToc,
@@ -213,6 +214,32 @@ function insertAtCursor(text: string): void {
   })
 }
 
+/** 源码编辑器里按 Enter 自动续写列表；Shift/组合键与输入法组合期保持原生换行。 */
+function onEditorKeydown(event: KeyboardEvent): void {
+  if (
+    event.key !== 'Enter' ||
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.isComposing
+  ) {
+    return
+  }
+  const area = editorArea.value
+  if (!area) return
+  const start = area.selectionStart ?? body.value.length
+  const end = area.selectionEnd ?? start
+  const continuation = continueMarkdownList(body.value, start, end)
+  if (!continuation) return
+  event.preventDefault()
+  body.value = continuation.value
+  void nextTick(() => {
+    area.focus()
+    area.setSelectionRange(continuation.selectionStart, continuation.selectionEnd)
+  })
+}
+
 async function importImage(blob: Blob, extHint: string): Promise<void> {
   if (!blob.size) return
   if (blob.size > MAX_ASSET_MB * 1024 * 1024) {
@@ -349,6 +376,7 @@ onBeforeUnmount(() => flushSave())
           class="notes-source"
           spellcheck="false"
           placeholder="# 从这里开始写 Markdown…&#10;&#10;粘贴或拖入图片即可插入笔记。"
+          @keydown="onEditorKeydown"
           @paste="onPaste"
           @drop="onDrop"
           @dragover.prevent

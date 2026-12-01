@@ -90,3 +90,55 @@ export function extractAssetRefs(body) {
   }
   return out
 }
+
+/**
+ * 源码编辑器按 Enter 时，计算列表标记的自动延续结果。
+ *
+ * 规则：有序列表序号 +1（保留 . 或 ) 与缩进），无序列表沿用原符号；
+ * 光标在行中时拆分文本并让新行继承列表标记；空列表项则清掉标记退出列表。
+ * 有选区、非列表行、光标落在标记内部时返回 null，走浏览器默认换行。
+ *
+ * @param {string} value 编辑器全文
+ * @param {number} caret 光标位置
+ * @param {number} selectionEnd 选区结束位置
+ * @returns {{value: string, selectionStart: number, selectionEnd: number} | null}
+ */
+export function continueMarkdownList(value, caret, selectionEnd) {
+  if (typeof value !== 'string' || value === '') return null
+  if (!Number.isInteger(caret) || !Number.isInteger(selectionEnd)) return null
+  if (caret !== selectionEnd) return null
+  const lineStart = value.lastIndexOf('\n', caret - 1) + 1
+  const nextBreak = value.indexOf('\n', caret)
+  const lineEnd = nextBreak === -1 ? value.length : nextBreak
+  const line = value.slice(lineStart, lineEnd)
+  const match = /^([ \t]*)(?:(\d+)([.)])|([-+*]))([ \t]|$)/.exec(line)
+  if (!match) return null
+  const markerEnd = match[0].length
+  if (caret - lineStart < markerEnd) return null
+
+  const indent = match[1]
+  const content = line.slice(markerEnd)
+  if (content.trim() === '') {
+    // 空项：移除标记，回到缩进后的普通行，不插入下一项。
+    const pos = lineStart + indent.length
+    return {
+      value: value.slice(0, lineStart) + indent + value.slice(lineEnd),
+      selectionStart: pos,
+      selectionEnd: pos,
+    }
+  }
+
+  const ordered = match[2] !== undefined
+  const marker = ordered
+    ? `${Number.parseInt(match[2], 10) + 1}${match[3]}`
+    : match[4]
+  const gap = match[5] || ' '
+  const prefix = `${indent}${marker}${gap}`
+  const inserted = `\n${prefix}`
+  const pos = caret + inserted.length
+  return {
+    value: value.slice(0, caret) + inserted + value.slice(caret),
+    selectionStart: pos,
+    selectionEnd: pos,
+  }
+}

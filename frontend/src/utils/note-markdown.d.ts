@@ -16,3 +16,17 @@ export function extractAssetRefs(body: string): string[]
 
 /** 预览里的链接是否允许交给系统浏览器打开（仅 http/https）。 */
 export function isSafeExternalUrl(href: string): boolean
+
+/** Enter 续写列表后的全文与新光标位置；不适用时返回 null。 */
+export interface MarkdownListContinuation {
+  value: string
+  selectionStart: number
+  selectionEnd: number
+}
+
+/** 源码编辑器按 Enter 时延续有序/无序列表，空项则退出列表。 */
+export function continueMarkdownList(
+  value: string,
+  caret: number,
+  selectionEnd: number,
+): MarkdownListContinuation | null
