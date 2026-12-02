@@ -91,7 +91,10 @@ jobs:
       - name: Install NSIS (Windows)
         if: matrix.os_name == 'windows'
         shell: powershell
-        run: choco install nsis -y --no-progress
+        run: |
+          choco install nsis -y --no-progress
+          # choco 安装的 makensis 不在 runner 初始 PATH 中，必须显式注入后续步骤
+          [System.IO.File]::AppendAllText($env:GITHUB_PATH, "C:\Program Files (x86)\NSIS`n")
 
       # Linux 原生依赖：24.04 用 webkit2gtk-4.1（配 webkit2_41 tag），22.04 用 4.0
       - name: Install Linux dependencies
@@ -179,7 +182,9 @@ jobs:
           # 安装包：bailiwork-amd64-installer.exe / bailiwork-arm64-installer.exe
           for arch in amd64 arm64; do
             installer="build/bin/${{ env.APP_NAME }}-${arch}-installer.exe"
-            [ -e "$installer" ] && cp "$installer" "dist/${{ env.APP_NAME }}-windows-${arch}-setup.exe"
+            # 安装包缺失时直接失败，避免 Release 静默漏发
+            if [ ! -e "$installer" ]; then echo "missing installer: $installer" >&2; exit 1; fi
+            cp "$installer" "dist/${{ env.APP_NAME }}-windows-${arch}-setup.exe"
             # 便携版：bailiwork-amd64.exe / bailiwork-arm64.exe
             exe="build/bin/${{ env.APP_NAME }}-${arch}.exe"
             if [ -e "$exe" ]; then
