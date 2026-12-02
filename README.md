@@ -93,6 +93,18 @@ wails build
 # 产物：build/bin/bailiwork.exe
 ```
 
+### 本地一键打包（Windows）
+
+双击 `package.cmd`（或 `package.cmd 0.2.0` 指定版本）即可构建 amd64 产物到 `dist/`：
+
+- `bailiwork-windows-<arch>-setup.exe`：NSIS 安装版
+- `bailiwork-windows-<arch>-portable.zip`：绿色版，解压后双击 `bailiwork.exe`
+- `bailiwork-windows-<arch>.exe`：单文件版，双击运行
+
+需要 Go 1.25+、Wails CLI v2.16、Node.js 及 `makensis`（可用 `scoop install nsis` 安装）。
+绿色版与安装版共用 `~/.bailiwork` 数据目录，发布包不含本地数据。
+本机默认只构建 amd64；arm64 交叉编译在部分 Go 工具链下会挂起，双架构产物由 GitHub Actions 产出（见下）。
+
 ### GitHub Actions 自动构建 / 发布
 
 `.github/workflows/build.yml` 会在推送 `v*` 标签（如 `v0.2.0`）或手动触发时，构建以下 6 个目标：

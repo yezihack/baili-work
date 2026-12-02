@@ -1,5 +1,7 @@
 # 构建产物
 build/bin
+build/windows/installer/
+/dist/
 
 # 依赖
 node_modules
