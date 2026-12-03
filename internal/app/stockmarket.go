@@ -74,7 +74,7 @@ func (a *App) StockMarketRefresh() (investledger.StockMarketRefreshResult, error
 	res, err := ledger.StockMarketRefresh(ctx)
 	if err != nil {
 		a.log.Warn().Err(err).Msg("股票市场清单刷新失败")
-		return res, err
+		return res, fmt.Errorf("股票清单刷新失败，已保留原有缓存，请稍后重试：%w", err)
 	}
 	a.log.Info().Int64("stocks", res.Total).Int64("fetchedAt", res.FetchedAt).Msg("股票市场清单已更新")
 	return res, nil

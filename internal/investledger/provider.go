@@ -387,10 +387,37 @@ func floatFromAny(v any) float64 {
 	}
 }
 
+const (
+	// 东方财富 push2 偶发直接断连（EOF）；有限重试可覆盖大多数瞬时失败。
+	marketRequestAttempts = 3
+	marketRetryBaseDelay  = 150 * time.Millisecond
+)
+
 func (p *EastmoneyProvider) get(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	var lastErr error
+	for attempt := 1; attempt <= marketRequestAttempts; attempt++ {
+		body, retry, err := p.getOnce(ctx, rawURL, headers)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if !retry || attempt == marketRequestAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("请求行情数据失败: %w", ctx.Err())
+		case <-time.After(time.Duration(attempt) * marketRetryBaseDelay):
+		}
+	}
+	return nil, fmt.Errorf("请求行情数据失败: %w", lastErr)
+}
+
+// getOnce 返回是否需要重试。仅传输层错误、429 与 5xx 可重试；4xx 是明确拒绝。
+func (p *EastmoneyProvider) getOnce(ctx context.Context, rawURL string, headers map[string]string) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("构造行情请求失败: %w", err)
+		return nil, false, fmt.Errorf("构造行情请求失败: %w", err)
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) baili-work-invest-ledger/1.0")
 	for k, v := range headers {
@@ -398,17 +425,18 @@ func (p *EastmoneyProvider) get(ctx context.Context, rawURL string, headers map[
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求行情数据失败: %w", err)
+		return nil, true, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("行情接口返回 HTTP %d", resp.StatusCode)
+		return nil, resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500,
+			fmt.Errorf("行情接口返回 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return nil, fmt.Errorf("读取行情数据失败: %w", err)
+		return nil, true, fmt.Errorf("读取行情数据失败: %w", err)
 	}
-	return body, nil
+	return body, false, nil
 }
 
 func jsonBody(data []byte) []byte {
