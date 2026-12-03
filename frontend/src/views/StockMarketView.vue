@@ -97,6 +97,23 @@ const staleQuote = computed(() => {
   return new Date(ts * 1000).toDateString() !== new Date().toDateString()
 })
 
+// 旧版本缓存只有代码/名称/价格，扩展字段全为 0；此时应提示补齐而不是让用户猜「—」。
+const fieldsMissing = computed(() => {
+  const sample = rows.value.length ? rows.value : detail.value ? [detail.value] : []
+  if (!sample.length) return false
+  return !sample.some((r) =>
+    r.marketCap > 0 || r.pe > 0 || r.pb > 0 || r.amount > 0 || r.turnover > 0 ||
+    r.listedAt > 0 || !!r.industry,
+  )
+})
+
+const detailFieldsMissing = computed(() => {
+  const r = detail.value
+  if (!r) return false
+  return !(r.marketCap > 0 || r.pe > 0 || r.pb > 0 || r.amount > 0 ||
+    r.turnover > 0 || r.listedAt > 0 || !!r.industry)
+})
+
 function price(v: number): string {
   return v > 0 ? v.toFixed(2) : '—'
 }
@@ -199,6 +216,11 @@ async function refresh(): Promise<void> {
   } finally {
     refreshing.value = false
   }
+}
+
+async function refreshFromDetail(): Promise<void> {
+  detailVisible.value = false
+  await refresh()
 }
 
 async function addToHolding(row: StockRow): Promise<void> {
@@ -402,6 +424,9 @@ onMounted(async () => {
         <span>行情时间：{{ cacheTime }}</span>
         <span class="cache-hint">检索与排序只读取本地缓存；关注清单只存代码，不缓存价格。</span>
       </div>
+      <el-alert v-if="fieldsMissing" type="warning" :closable="false" show-icon class="mb-4">
+        当前缓存由旧版本生成，行业 / 市值 / PE 等扩展字段尚未补齐，因此显示为「—」。请点击「刷新股票清单」更新（不会自动联网）。
+      </el-alert>
 
       <el-card shadow="never" class="filter-card">
         <div class="filter-row">
@@ -575,8 +600,12 @@ onMounted(async () => {
           <div><span>换手率</span><strong>{{ detail.turnover > 0 ? `${detail.turnover.toFixed(2)}%` : '—' }}</strong></div>
           <div><span>上市日期</span><strong>{{ listedDate(detail.listedAt) }}</strong></div>
         </div>
-        <p class="detail-note">行情来自本地缓存快照，仅作浏览参考，不构成投资建议。</p>
+        <p class="detail-note">
+          {{ detailFieldsMissing ? '当前缓存缺少行业 / 市值等扩展字段，请刷新股票清单后查看。' : '' }}
+          行情来自本地缓存快照，仅作浏览参考，不构成投资建议。
+        </p>
         <div class="detail-actions">
+          <el-button v-if="detailFieldsMissing" :icon="Refresh" @click="refreshFromDetail">刷新补齐字段</el-button>
           <el-button type="primary" :icon="Plus" @click="addToHolding(detail)">加入持仓</el-button>
           <el-button :icon="detail.watched ? StarFilled : Star" @click="toggleWatch(detail)">
             {{ detail.watched ? '取消关注' : '加入关注' }}
