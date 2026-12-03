@@ -626,17 +626,21 @@ onMounted(async () => {
 .cache-line { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--el-text-color-secondary); }
 .cache-hint { color: var(--el-text-color-placeholder); }
 .filter-card { border-radius: 14px; }
-.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Element Plus 默认给 .el-card__body 设了 overflow:auto，窄窗口下会出现横向滚动条；
+   筛选条改为换行平铺，不需要滚动容器。 */
+.filter-card :deep(.el-card__body) { overflow: visible; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; }
 .filter-row + .filter-row { margin-top: 10px; }
 .industry-select { width: 150px; }
 .board-select { width: 140px; }
 .search-input { width: 220px; }
 .sort-select { width: 125px; }
-.chip-row { gap: 6px; }
+.chip-row { gap: 6px; width: 100%; min-width: 0; }
 .chip-label { font-size: 12px; color: var(--el-text-color-secondary); margin-right: 2px; }
 .chip-divider { width: 1px; height: 16px; background: var(--el-border-color-lighter); margin: 0 6px; }
 .chip {
-  display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--el-border-color-lighter);
+  display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; white-space: nowrap;
+  border: 1px solid var(--el-border-color-lighter);
   background: var(--el-bg-color); color: var(--el-text-color-regular); border-radius: 999px;
   padding: 4px 11px; font-size: 12px; cursor: pointer; transition: all 160ms ease;
 }
