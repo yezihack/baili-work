@@ -2904,6 +2904,8 @@ export namespace investledger {
 	    total: number;
 	    fetchedAt: number;
 	    boards: StockBoardCount[];
+	    source: string;
+	    message: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new StockMarketRefreshResult(source);
@@ -2914,6 +2916,8 @@ export namespace investledger {
 	        this.total = source["total"];
 	        this.fetchedAt = source["fetchedAt"];
 	        this.boards = this.convertValues(source["boards"], StockBoardCount);
+	        this.source = source["source"];
+	        this.message = source["message"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

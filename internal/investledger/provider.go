@@ -394,9 +394,14 @@ const (
 )
 
 func (p *EastmoneyProvider) get(ctx context.Context, rawURL string, headers map[string]string) ([]byte, error) {
+	return getWithRetry(ctx, p.client, rawURL, headers)
+}
+
+// getWithRetry 对所有行情数据源统一做有限重试，避免上游瞬时断连直接失败。
+func getWithRetry(ctx context.Context, client *http.Client, rawURL string, headers map[string]string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= marketRequestAttempts; attempt++ {
-		body, retry, err := p.getOnce(ctx, rawURL, headers)
+		body, retry, err := getOnce(ctx, client, rawURL, headers)
 		if err == nil {
 			return body, nil
 		}
@@ -414,7 +419,7 @@ func (p *EastmoneyProvider) get(ctx context.Context, rawURL string, headers map[
 }
 
 // getOnce 返回是否需要重试。仅传输层错误、429 与 5xx 可重试；4xx 是明确拒绝。
-func (p *EastmoneyProvider) getOnce(ctx context.Context, rawURL string, headers map[string]string) ([]byte, bool, error) {
+func getOnce(ctx context.Context, client *http.Client, rawURL string, headers map[string]string) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, false, fmt.Errorf("构造行情请求失败: %w", err)
@@ -423,7 +428,7 @@ func (p *EastmoneyProvider) getOnce(ctx context.Context, rawURL string, headers 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := p.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, true, err
 	}

@@ -197,6 +197,7 @@ func TestStockMarketRefreshFailureKeepsOldCache(t *testing.T) {
 	}
 
 	s.SetMarketProvider(fakeMarketProvider{err: errors.New("接口不可用")})
+	s.marketFallback = staticMarketProvider{err: errors.New("备用源不可用")}
 	if _, err := s.StockMarketRefresh(context.Background()); err == nil {
 		t.Fatal("刷新失败应当返回错误")
 	}

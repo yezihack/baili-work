@@ -84,6 +84,7 @@ type Service struct {
 	db             *sql.DB
 	provider       PriceProvider
 	marketProvider StockMarketProvider
+	marketFallback StockMarketProvider
 	now            func() time.Time
 }
 
@@ -102,6 +103,7 @@ func NewWithDB(db *sql.DB) (*Service, error) {
 	p := NewEastmoneyProvider(ProviderOptions{})
 	s.provider = p
 	s.marketProvider = p
+	s.marketFallback = NewSinaMarketProvider(nil)
 	return s, nil
 }
 

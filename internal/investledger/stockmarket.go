@@ -106,6 +106,8 @@ type StockMarketRefreshResult struct {
 	Total     int64             `json:"total"`
 	FetchedAt int64             `json:"fetchedAt"`
 	Boards    []StockBoardCount `json:"boards"`
+	Source    string            `json:"source"`
+	Message   string            `json:"message"`
 }
 
 // StockHoldingPrefill 从股票市场加入持仓时回传给表单的预填字段。
@@ -501,8 +503,19 @@ func (s *Service) StockMarketRefresh(ctx context.Context) (StockMarketRefreshRes
 		return StockMarketRefreshResult{}, fmt.Errorf("股票清单数据源不可用")
 	}
 	rows, err := s.marketProvider.FetchMarket(ctx)
+	source := "eastmoney"
+	message := ""
 	if err != nil {
-		return StockMarketRefreshResult{}, err
+		primaryErr := err
+		if s.marketFallback == nil {
+			return StockMarketRefreshResult{}, primaryErr
+		}
+		rows, err = s.marketFallback.FetchMarket(ctx)
+		if err != nil {
+			return StockMarketRefreshResult{}, fmt.Errorf("主行情源失败: %v；备用行情源失败: %w", primaryErr, err)
+		}
+		source = "sina"
+		message = "主行情源暂不可用，已通过备用行情源更新；行业分类以新浪口径为准。"
 	}
 	now := s.now().Unix()
 	if err := s.replaceStockMaster(rows, now); err != nil {
@@ -512,7 +525,7 @@ func (s *Service) StockMarketRefresh(ctx context.Context) (StockMarketRefreshRes
 	if err != nil {
 		return StockMarketRefreshResult{}, err
 	}
-	return StockMarketRefreshResult{Total: overview.Total, FetchedAt: now, Boards: overview.Boards}, nil
+	return StockMarketRefreshResult{Total: overview.Total, FetchedAt: now, Boards: overview.Boards, Source: source, Message: message}, nil
 }
 
 func (s *Service) replaceStockMaster(rows []StockRow, fetchedAt int64) error {

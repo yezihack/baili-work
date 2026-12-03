@@ -60,6 +60,7 @@ export interface StockMarketRefreshResult {
   total: number
   fetchedAt: number
   boards: StockBoardCount[]
+  source?: string
   message?: string
 }
 
