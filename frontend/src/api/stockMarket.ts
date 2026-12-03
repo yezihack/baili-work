@@ -6,6 +6,7 @@ import {
   StockMarketHoldingPrefill as GoHoldingPrefill,
   StockMarketIndustries as GoIndustries,
   StockMarketIndustryStocks as GoIndustryStocks,
+  StockMarketDetail as GoDetail,
   StockMarketList as GoList,
   StockMarketOverview as GoOverview,
   StockMarketRefresh as GoRefresh,
@@ -113,6 +114,13 @@ export async function listStocks(
     pageSize,
     fetchedAt: Math.floor(Date.now() / 1000),
   }
+}
+
+export async function loadStockDetail(code: string): Promise<StockRow> {
+  if (isWailsRuntime()) return (await GoDetail(code)) as unknown as StockRow
+  const row = previewRows().find((r) => r.code === code)
+  if (!row) throw new Error(`预览数据中没有股票 ${code}`)
+  return row
 }
 
 export async function loadStockIndustries(exchange: string, board: string, onlyWatched: boolean): Promise<StockIndustryGroup[]> {

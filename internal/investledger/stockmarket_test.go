@@ -104,6 +104,26 @@ func TestStockMarketRefreshListAndPrefill(t *testing.T) {
 	}
 }
 
+func TestStockMarketDetailReadsFreshFullRow(t *testing.T) {
+	s := newTestService(t, time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local))
+	s.SetMarketProvider(fakeMarketProvider{rows: marketRows()})
+	if _, err := s.StockMarketRefresh(context.Background()); err != nil {
+		t.Fatalf("刷新股票市场失败: %v", err)
+	}
+	row, err := s.StockMarketDetail(" 600000 ")
+	if err != nil {
+		t.Fatalf("读取单只股票详情失败: %v", err)
+	}
+	if row.Code != "600000" || row.Industry != "银行" || row.MarketCap != 300e8 ||
+		row.PE != 5 || row.PB != 0.6 || row.Amount != 1e8 || row.Turnover != 0.5 ||
+		row.ListedAt != 19991110 {
+		t.Fatalf("详情未返回完整扩展字段: %+v", row)
+	}
+	if _, err := s.StockMarketDetail("999999"); err == nil {
+		t.Fatal("不存在的代码应当报错")
+	}
+}
+
 func TestStockMarketClassificationAndWatchlist(t *testing.T) {
 	s := newTestService(t, time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local))
 	rows := []StockRow{

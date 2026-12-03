@@ -556,6 +556,20 @@ func (s *Service) replaceStockMaster(rows []StockRow, fetchedAt int64) error {
 }
 
 // StockByCode 按代码从缓存读取一只股票，供「加入持仓」预填表单。
+// StockMarketDetail 按代码实时读取单只股票的缓存快照（含行业/市值等扩展字段）。
+// 供详情抽屉打开与手动「同步数据」时调用，避免界面沿用列表里的旧行对象。
+func (s *Service) StockMarketDetail(code string) (StockRow, error) {
+	code = strings.TrimSpace(code)
+	row, err := scanStockRow(s.db.QueryRow(stockRowSelect+` WHERE code = ?`, code))
+	if err == sql.ErrNoRows {
+		return StockRow{}, fmt.Errorf("股票清单中没有 %s，请先刷新股票清单", code)
+	}
+	if err != nil {
+		return StockRow{}, fmt.Errorf("读取股票详情失败: %w", err)
+	}
+	return row, nil
+}
+
 func (s *Service) StockByCode(code string) (StockHoldingPrefill, error) {
 	var out StockHoldingPrefill
 	var price float64

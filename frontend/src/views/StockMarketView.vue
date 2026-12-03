@@ -13,6 +13,7 @@ import { ArrowLeft, Plus, Refresh, Search, Star, StarFilled } from '@element-plu
 import {
   listStocks,
   loadIndustryStocks,
+  loadStockDetail,
   loadStockIndustries,
   loadStockMarketOverview,
   loadWatchlist,
@@ -73,6 +74,7 @@ const notice = ref('')
 const watchedCodes = ref<Set<string>>(new Set())
 const detailVisible = ref(false)
 const detail = ref<StockRow | null>(null)
+const detailLoading = ref(false)
 
 const boardsForExchange = computed(() =>
   STOCK_BOARDS.filter((b) => !b.exchange || b.exchange === exchange.value),
@@ -218,9 +220,27 @@ async function refresh(): Promise<void> {
   }
 }
 
+async function syncDetail(code: string): Promise<void> {
+  // 实时查本地缓存，避免详情沿用列表里可能过期的行对象。
+  detailLoading.value = true
+  try {
+    const fresh = await loadStockDetail(code)
+    if (detail.value?.code === code) detail.value = fresh
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 async function refreshFromDetail(): Promise<void> {
+  if (!detail.value) return
+  const code = detail.value.code
   detailVisible.value = false
   await refresh()
+  // 刷新后重新打开该股详情，确保展示的是最新缓存快照。
+  detailVisible.value = true
+  await syncDetail(code)
 }
 
 async function addToHolding(row: StockRow): Promise<void> {
@@ -238,8 +258,10 @@ async function addToHolding(row: StockRow): Promise<void> {
 }
 
 function openDetail(row: StockRow): void {
-  detail.value = row
+  // 先用列表行占位，再实时查库覆盖（库里可能已有刷新补齐的扩展字段）。
+  detail.value = { ...row }
   detailVisible.value = true
+  void syncDetail(row.code)
 }
 
 async function toggleWatch(row: StockRow): Promise<void> {
@@ -601,11 +623,11 @@ onMounted(async () => {
           <div><span>上市日期</span><strong>{{ listedDate(detail.listedAt) }}</strong></div>
         </div>
         <p class="detail-note">
-          {{ detailFieldsMissing ? '当前缓存缺少行业 / 市值等扩展字段，请刷新股票清单后查看。' : '' }}
+          {{ detailFieldsMissing ? '当前缓存缺少行业 / 市值等扩展字段，可点「同步数据」拉取最新清单后查看。' : '' }}
           行情来自本地缓存快照，仅作浏览参考，不构成投资建议。
         </p>
         <div class="detail-actions">
-          <el-button v-if="detailFieldsMissing" :icon="Refresh" @click="refreshFromDetail">刷新补齐字段</el-button>
+          <el-button :icon="Refresh" :loading="refreshing || detailLoading" @click="refreshFromDetail">同步数据</el-button>
           <el-button type="primary" :icon="Plus" @click="addToHolding(detail)">加入持仓</el-button>
           <el-button :icon="detail.watched ? StarFilled : Star" @click="toggleWatch(detail)">
             {{ detail.watched ? '取消关注' : '加入关注' }}

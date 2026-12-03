@@ -446,6 +446,10 @@ export function ShowMainWindow() {
   return window['go']['app']['App']['ShowMainWindow']();
 }
 
+export function StockMarketDetail(arg1) {
+  return window['go']['app']['App']['StockMarketDetail'](arg1);
+}
+
 export function StockMarketHoldingPrefill(arg1) {
   return window['go']['app']['App']['StockMarketHoldingPrefill'](arg1);
 }

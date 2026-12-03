@@ -238,6 +238,8 @@ export function SetTheme(arg1:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
 
+export function StockMarketDetail(arg1:string):Promise<investledger.StockRow>;
+
 export function StockMarketHoldingPrefill(arg1:string):Promise<investledger.StockHoldingPrefill>;
 
 export function StockMarketIndustries(arg1:string,arg2:string,arg3:boolean):Promise<Array<investledger.StockIndustryGroup>>;

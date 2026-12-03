@@ -44,6 +44,15 @@ func (a *App) StockMarketIndustryStocks(industry, exchange, board string, onlyWa
 	return ledger.StockIndustryStocks(industry, exchange, board, onlyWatched, limit)
 }
 
+// StockMarketDetail 实时读取单只股票的缓存快照，供详情展示与手动同步按钮使用。
+func (a *App) StockMarketDetail(code string) (investledger.StockRow, error) {
+	ledger, err := a.requireLedger()
+	if err != nil {
+		return investledger.StockRow{}, err
+	}
+	return ledger.StockMarketDetail(code)
+}
+
 // StockMarketWatchlist 读取已关注股票代码。
 func (a *App) StockMarketWatchlist() ([]string, error) {
 	ledger, err := a.requireLedger()
