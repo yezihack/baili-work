@@ -28,7 +28,17 @@ var stockBoardDefs = []stockBoardDef{
 	{Key: "bse", Name: "北交所", Exchange: "bj", ExchangeName: "北交所", FS: "m:0+t:81+s:2048"},
 }
 
-const stockMarketPageSize = 100
+const (
+	stockMarketPageSize = 100
+	maxIndustryStocks   = 500
+	// 行业缺失统一落空字符串，展示层映射为「未分类」；筛选键为 unknown。
+	industryUnknownKey   = "unknown"
+	industryUnknownLabel = "未分类"
+	// 市值档阈值，单位人民币元。
+	capMicroMax = 20e8
+	capSmallMax = 100e8
+	capMidMax   = 500e8
+)
 
 // StockRow 股票市场清单中的一只在市 A 股。price / changePct 为 0 表示停牌或接口未给值。
 type StockRow struct {
@@ -40,6 +50,14 @@ type StockRow struct {
 	Price     float64 `json:"price"`
 	ChangePct float64 `json:"changePct"`
 	FetchedAt int64   `json:"fetchedAt"`
+	Industry  string  `json:"industry"`
+	MarketCap float64 `json:"marketCap"`
+	PE        float64 `json:"pe"`
+	PB        float64 `json:"pb"`
+	Amount    float64 `json:"amount"`
+	Turnover  float64 `json:"turnover"`
+	ListedAt  int64   `json:"listedAt"`
+	Watched   bool    `json:"watched"`
 }
 
 // StockExchangeCount 一个交易所的股票数量。
@@ -55,6 +73,14 @@ type StockBoardCount struct {
 	Name     string `json:"name"`
 	Exchange string `json:"exchange"`
 	Count    int64  `json:"count"`
+}
+
+// StockIndustryGroup 行业图谱首层节点：行业名称、股票数、平均涨跌幅与总市值。
+type StockIndustryGroup struct {
+	Name      string  `json:"name"`
+	Count     int64   `json:"count"`
+	AvgChange float64 `json:"avgChange"`
+	MarketCap float64 `json:"marketCap"`
 }
 
 // StockMarketOverview 缓存概览：总量、抓取时间与各分类数量。
@@ -134,7 +160,7 @@ func (p *EastmoneyProvider) fetchStockBoard(ctx context.Context, board stockBoar
 		q.Set("invt", "2")
 		q.Set("fid", "f12")
 		q.Set("fs", board.FS)
-		q.Set("fields", "f12,f13,f14,f2,f3")
+		q.Set("fields", "f12,f13,f14,f2,f3,f100,f20,f9,f23,f6,f8,f26")
 		data, err := p.get(ctx, p.marketBaseURL+"?"+q.Encode(), map[string]string{
 			"Referer": "https://quote.eastmoney.com/",
 			"Accept":  "application/json, text/plain, */*",
@@ -146,10 +172,17 @@ func (p *EastmoneyProvider) fetchStockBoard(ctx context.Context, board stockBoar
 			Data *struct {
 				Total int64 `json:"total"`
 				Diff  []struct {
-					Code   string `json:"f12"`
-					Name   string `json:"f14"`
-					Price  any    `json:"f2"`
-					Change any    `json:"f3"`
+					Code      string `json:"f12"`
+					Name      string `json:"f14"`
+					Price     any    `json:"f2"`
+					Change    any    `json:"f3"`
+					Industry  any    `json:"f100"`
+					MarketCap any    `json:"f20"`
+					PE        any    `json:"f9"`
+					PB        any    `json:"f23"`
+					Amount    any    `json:"f6"`
+					Turnover  any    `json:"f8"`
+					ListedAt  any    `json:"f26"`
 				} `json:"diff"`
 			} `json:"data"`
 		}
@@ -173,10 +206,19 @@ func (p *EastmoneyProvider) fetchStockBoard(ctx context.Context, board stockBoar
 			if board.Exchange == "sh" {
 				secPrefix = "1."
 			}
+			industry, _ := item.Industry.(string)
 			rows = append(rows, StockRow{
 				Code: code, Name: name, Exchange: board.Exchange, Board: board.Key,
-				SecID: secPrefix + code,
-				Price: floatFromAny(item.Price), ChangePct: floatFromAny(item.Change),
+				SecID:     secPrefix + code,
+				Price:     floatFromAny(item.Price),
+				ChangePct: floatFromAny(item.Change),
+				Industry:  strings.TrimSpace(industry),
+				MarketCap: floatFromAny(item.MarketCap),
+				PE:        floatFromAny(item.PE),
+				PB:        floatFromAny(item.PB),
+				Amount:    floatFromAny(item.Amount),
+				Turnover:  floatFromAny(item.Turnover),
+				ListedAt:  int64(floatFromAny(item.ListedAt)),
 			})
 		}
 		if len(resp.Data.Diff) < stockMarketPageSize || len(rows) >= int(total) {
@@ -228,8 +270,24 @@ func (s *Service) StockMarketOverview() (StockMarketOverview, error) {
 	return out, rows.Err()
 }
 
-// StockMarketList 在本地缓存中按交易所、板块与关键词分页检索，不发网络请求。
-func (s *Service) StockMarketList(exchange, board, keyword, sortBy string, page, pageSize int) (StockMarketListResult, error) {
+// stockRowSelect 统一的行投影；watched 由关注表实时判定，不冗余到主表。
+const stockRowSelect = `SELECT code, name, exchange, board, secid, price, change_pct, fetched_at,
+  COALESCE(industry, ''), market_cap, pe, pb, amount, turnover, listed_at,
+  CASE WHEN EXISTS(SELECT 1 FROM invest_stock_watchlist w WHERE w.code = invest_stock_master.code) THEN 1 ELSE 0 END
+  FROM invest_stock_master`
+
+func scanStockRow(scanner interface{ Scan(...any) error }) (StockRow, error) {
+	var row StockRow
+	var watched int
+	err := scanner.Scan(&row.Code, &row.Name, &row.Exchange, &row.Board, &row.SecID,
+		&row.Price, &row.ChangePct, &row.FetchedAt, &row.Industry, &row.MarketCap,
+		&row.PE, &row.PB, &row.Amount, &row.Turnover, &row.ListedAt, &watched)
+	row.Watched = watched == 1
+	return row, err
+}
+
+// StockMarketList 在本地缓存中按交易所、板块、行业、市值档、涨跌区间与关键词分页检索，不发网络请求。
+func (s *Service) StockMarketList(exchange, board, industry, capTier, moveTier, keyword, sortBy string, onlyWatched bool, page, pageSize int) (StockMarketListResult, error) {
 	out := StockMarketListResult{Rows: []StockRow{}, Page: 1, PageSize: 50}
 	if page > 0 {
 		out.Page = page
@@ -241,7 +299,7 @@ func (s *Service) StockMarketList(exchange, board, keyword, sortBy string, page,
 		out.PageSize = 200
 	}
 
-	where, args := stockMarketWhere(exchange, board, keyword)
+	where, args := stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword, onlyWatched)
 	countSQL := `SELECT COUNT(*) FROM invest_stock_master` + where
 	if err := s.db.QueryRow(countSQL, args...).Scan(&out.Total); err != nil {
 		return out, fmt.Errorf("统计股票清单失败: %w", err)
@@ -258,9 +316,18 @@ func (s *Service) StockMarketList(exchange, board, keyword, sortBy string, page,
 		order = "name ASC, code ASC"
 	case "price-desc":
 		order = "price DESC, code ASC"
+	case "market-cap-desc":
+		order = "market_cap DESC, code ASC"
+	case "amount-desc":
+		order = "amount DESC, code ASC"
+	case "turnover-desc":
+		order = "turnover DESC, code ASC"
+	case "listed-desc":
+		order = "listed_at DESC, code ASC"
+	case "industry":
+		order = "industry ASC, code ASC"
 	}
-	querySQL := `SELECT code, name, exchange, board, secid, price, change_pct, fetched_at FROM invest_stock_master` +
-		where + ` ORDER BY ` + order + ` LIMIT ? OFFSET ?`
+	querySQL := stockRowSelect + where + ` ORDER BY ` + order + ` LIMIT ? OFFSET ?`
 	queryArgs := append(append([]any{}, args...), out.PageSize, (out.Page-1)*out.PageSize)
 	rows, err := s.db.Query(querySQL, queryArgs...)
 	if err != nil {
@@ -268,9 +335,8 @@ func (s *Service) StockMarketList(exchange, board, keyword, sortBy string, page,
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var row StockRow
-		if err := rows.Scan(&row.Code, &row.Name, &row.Exchange, &row.Board, &row.SecID,
-			&row.Price, &row.ChangePct, &row.FetchedAt); err != nil {
+		row, err := scanStockRow(rows)
+		if err != nil {
 			return out, fmt.Errorf("读取股票清单失败: %w", err)
 		}
 		out.Rows = append(out.Rows, row)
@@ -278,9 +344,9 @@ func (s *Service) StockMarketList(exchange, board, keyword, sortBy string, page,
 	return out, rows.Err()
 }
 
-func stockMarketWhere(exchange, board, keyword string) (string, []any) {
-	clauses := make([]string, 0, 3)
-	args := make([]any, 0, 3)
+func stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword string, onlyWatched bool) (string, []any) {
+	clauses := make([]string, 0, 8)
+	args := make([]any, 0, 8)
 	if strings.TrimSpace(exchange) != "" && exchange != "all" {
 		clauses = append(clauses, `exchange = ?`)
 		args = append(args, strings.TrimSpace(exchange))
@@ -289,15 +355,137 @@ func stockMarketWhere(exchange, board, keyword string) (string, []any) {
 		clauses = append(clauses, `board = ?`)
 		args = append(args, strings.TrimSpace(board))
 	}
+	if strings.TrimSpace(industry) != "" && industry != "all" {
+		if strings.TrimSpace(industry) == industryUnknownKey {
+			clauses = append(clauses, `(industry = '' OR industry IS NULL)`)
+		} else {
+			clauses = append(clauses, `industry = ?`)
+			args = append(args, strings.TrimSpace(industry))
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(capTier)) {
+	case "micro":
+		clauses = append(clauses, `market_cap > 0 AND market_cap < ?`)
+		args = append(args, capMicroMax)
+	case "small":
+		clauses = append(clauses, `market_cap >= ? AND market_cap < ?`)
+		args = append(args, capMicroMax, capSmallMax)
+	case "mid":
+		clauses = append(clauses, `market_cap >= ? AND market_cap < ?`)
+		args = append(args, capSmallMax, capMidMax)
+	case "large":
+		clauses = append(clauses, `market_cap >= ?`)
+		args = append(args, capMidMax)
+	}
+	switch strings.ToLower(strings.TrimSpace(moveTier)) {
+	case "limit-up":
+		clauses = append(clauses, `((board IN ('sh-main','sz-main') AND change_pct >= 9.8) OR (board IN ('star','chinext') AND change_pct >= 19.8) OR (board = 'bse' AND change_pct >= 29.8))`)
+	case "limit-down":
+		clauses = append(clauses, `((board IN ('sh-main','sz-main') AND change_pct <= -9.8) OR (board IN ('star','chinext') AND change_pct <= -19.8) OR (board = 'bse' AND change_pct <= -29.8))`)
+	case "big-up":
+		clauses = append(clauses, `change_pct >= 5`)
+	case "up":
+		clauses = append(clauses, `change_pct > 0 AND change_pct < 5`)
+	case "flat":
+		clauses = append(clauses, `change_pct = 0`)
+	case "down":
+		clauses = append(clauses, `change_pct < 0 AND change_pct > -5`)
+	case "big-down":
+		clauses = append(clauses, `change_pct <= -5`)
+	}
 	if strings.TrimSpace(keyword) != "" {
 		kw := "%" + escapeLike(strings.TrimSpace(keyword)) + "%"
-		clauses = append(clauses, `(code LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\')`)
-		args = append(args, kw, kw)
+		clauses = append(clauses, `(code LIKE ? ESCAPE '\' OR name LIKE ? ESCAPE '\' OR industry LIKE ? ESCAPE '\')`)
+		args = append(args, kw, kw, kw)
+	}
+	if onlyWatched {
+		clauses = append(clauses, `EXISTS(SELECT 1 FROM invest_stock_watchlist w WHERE w.code = invest_stock_master.code)`)
 	}
 	if len(clauses) == 0 {
 		return "", args
 	}
 	return " WHERE " + strings.Join(clauses, " AND "), args
+}
+
+// StockIndustries 聚合行业图谱首层节点；交换所、板块与关注开关生效，行业筛选不生效以便横向切换。
+func (s *Service) StockIndustries(exchange, board string, onlyWatched bool) ([]StockIndustryGroup, error) {
+	out := []StockIndustryGroup{}
+	where, args := stockMarketWhere(exchange, board, "", "", "", "", onlyWatched)
+	query := `SELECT CASE WHEN industry = '' OR industry IS NULL THEN '` + industryUnknownLabel + `' ELSE industry END,
+	  COUNT(*), COALESCE(AVG(change_pct), 0), COALESCE(SUM(market_cap), 0)
+	  FROM invest_stock_master` + where + ` GROUP BY 1 ORDER BY COUNT(*) DESC, 1 ASC`
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return out, fmt.Errorf("读取行业分类失败: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var group StockIndustryGroup
+		if err := rows.Scan(&group.Name, &group.Count, &group.AvgChange, &group.MarketCap); err != nil {
+			return out, fmt.Errorf("读取行业分类失败: %w", err)
+		}
+		out = append(out, group)
+	}
+	return out, rows.Err()
+}
+
+// StockIndustryStocks 读取某行业的个股，供图谱第二层下钻；按总市值降序，上限 500 只。
+func (s *Service) StockIndustryStocks(industry, exchange, board string, onlyWatched bool, limit int) ([]StockRow, error) {
+	out := []StockRow{}
+	if limit <= 0 || limit > maxIndustryStocks {
+		limit = maxIndustryStocks
+	}
+	where, args := stockMarketWhere(exchange, board, industry, "", "", "", onlyWatched)
+	queryArgs := append(append([]any{}, args...), limit)
+	rows, err := s.db.Query(stockRowSelect+where+` ORDER BY market_cap DESC, code ASC LIMIT ?`, queryArgs...)
+	if err != nil {
+		return out, fmt.Errorf("读取行业股票失败: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		row, err := scanStockRow(rows)
+		if err != nil {
+			return out, fmt.Errorf("读取行业股票失败: %w", err)
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// StockWatchlist 返回已关注股票代码，按关注时间倒序。
+func (s *Service) StockWatchlist() ([]string, error) {
+	out := []string{}
+	rows, err := s.db.Query(`SELECT code FROM invest_stock_watchlist ORDER BY created_at DESC, code ASC`)
+	if err != nil {
+		return out, fmt.Errorf("读取关注清单失败: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return out, fmt.Errorf("读取关注清单失败: %w", err)
+		}
+		out = append(out, code)
+	}
+	return out, rows.Err()
+}
+
+// StockWatchSet 幂等增删关注清单；关注只存代码，价格始终读主表。
+func (s *Service) StockWatchSet(code string, watched bool) error {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return fmt.Errorf("股票代码不能为空")
+	}
+	if watched {
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO invest_stock_watchlist(code, created_at) VALUES(?, ?)`, code, s.now().Unix()); err != nil {
+			return fmt.Errorf("加入关注清单失败: %w", err)
+		}
+		return nil
+	}
+	if _, err := s.db.Exec(`DELETE FROM invest_stock_watchlist WHERE code = ?`, code); err != nil {
+		return fmt.Errorf("移出关注清单失败: %w", err)
+	}
+	return nil
 }
 
 func escapeLike(v string) string {
@@ -336,14 +524,15 @@ func (s *Service) replaceStockMaster(rows []StockRow, fetchedAt int64) error {
 	if _, err := tx.Exec(`DELETE FROM invest_stock_master`); err != nil {
 		return fmt.Errorf("清空股票清单缓存失败: %w", err)
 	}
-	stmt, err := tx.Prepare(`INSERT INTO invest_stock_master(code, name, exchange, board, secid, price, change_pct, fetched_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)`)
+	stmt, err := tx.Prepare(`INSERT INTO invest_stock_master(code, name, exchange, board, secid, price, change_pct, fetched_at, industry, market_cap, pe, pb, amount, turnover, listed_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return fmt.Errorf("准备股票清单写入失败: %w", err)
 	}
 	defer stmt.Close()
 	for _, row := range rows {
 		if _, err := stmt.Exec(row.Code, row.Name, row.Exchange, row.Board, row.SecID,
-			row.Price, row.ChangePct, fetchedAt); err != nil {
+			row.Price, row.ChangePct, fetchedAt, row.Industry, row.MarketCap, row.PE,
+			row.PB, row.Amount, row.Turnover, row.ListedAt); err != nil {
 			return fmt.Errorf("写入股票 %s 失败: %w", row.Code, err)
 		}
 	}

@@ -1,4 +1,4 @@
-/** 股票市场：按交易所与板块分类的在市 A 股清单。 */
+/** 股票市场：按交易所、市场板块与行业分类的在市 A 股清单。 */
 
 export interface StockRow {
   code: string
@@ -9,6 +9,14 @@ export interface StockRow {
   price: number
   changePct: number
   fetchedAt: number
+  industry: string
+  marketCap: number
+  pe: number
+  pb: number
+  amount: number
+  turnover: number
+  listedAt: number
+  watched: boolean
 }
 
 export interface StockExchangeCount {
@@ -22,6 +30,14 @@ export interface StockBoardCount {
   name: string
   exchange: string
   count: number
+}
+
+/** 行业图谱首层节点。 */
+export interface StockIndustryGroup {
+  name: string
+  count: number
+  avgChange: number
+  marketCap: number
 }
 
 export interface StockMarketOverview {
@@ -71,3 +87,8 @@ export const STOCK_BOARDS = [
   { key: 'chinext', name: '创业板', exchange: 'sz' },
   { key: 'bse', name: '北交所', exchange: 'bj' },
 ] as const
+
+/** 行业缺失在前端的筛选键与展示名，须与后端一致。 */
+export const STOCK_INDUSTRY_UNKNOWN = 'unknown'
+export const STOCK_INDUSTRY_UNKNOWN_LABEL = '未分类'
+export const STOCK_VIEW_KEY = 'bailiwork.stock-market.view-mode'

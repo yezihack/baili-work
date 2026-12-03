@@ -17,13 +17,49 @@ func (a *App) StockMarketOverview() (investledger.StockMarketOverview, error) {
 	return ledger.StockMarketOverview()
 }
 
-// StockMarketList 在本地缓存中分页检索股票，不发网络请求。
-func (a *App) StockMarketList(exchange, board, keyword, sortBy string, page, pageSize int) (investledger.StockMarketListResult, error) {
+// StockMarketList 在本地缓存中按行业 / 市值档 / 涨跌区间等条件分页检索股票，不发网络请求。
+func (a *App) StockMarketList(exchange, board, industry, capTier, moveTier, keyword, sortBy string, onlyWatched bool, page, pageSize int) (investledger.StockMarketListResult, error) {
 	ledger, err := a.requireLedger()
 	if err != nil {
 		return investledger.StockMarketListResult{}, err
 	}
-	return ledger.StockMarketList(exchange, board, keyword, sortBy, page, pageSize)
+	return ledger.StockMarketList(exchange, board, industry, capTier, moveTier, keyword, sortBy, onlyWatched, page, pageSize)
+}
+
+// StockMarketIndustries 读取行业图谱首层聚合；交换所、板块与只看关注生效。
+func (a *App) StockMarketIndustries(exchange, board string, onlyWatched bool) ([]investledger.StockIndustryGroup, error) {
+	ledger, err := a.requireLedger()
+	if err != nil {
+		return nil, err
+	}
+	return ledger.StockIndustries(exchange, board, onlyWatched)
+}
+
+// StockMarketIndustryStocks 读取某行业个股，供图谱下钻；上限 500 只。
+func (a *App) StockMarketIndustryStocks(industry, exchange, board string, onlyWatched bool, limit int) ([]investledger.StockRow, error) {
+	ledger, err := a.requireLedger()
+	if err != nil {
+		return nil, err
+	}
+	return ledger.StockIndustryStocks(industry, exchange, board, onlyWatched, limit)
+}
+
+// StockMarketWatchlist 读取已关注股票代码。
+func (a *App) StockMarketWatchlist() ([]string, error) {
+	ledger, err := a.requireLedger()
+	if err != nil {
+		return nil, err
+	}
+	return ledger.StockWatchlist()
+}
+
+// StockMarketWatchSet 幂等增删关注清单；关注不是持仓，不产生任何奖励。
+func (a *App) StockMarketWatchSet(code string, watched bool) error {
+	ledger, err := a.requireLedger()
+	if err != nil {
+		return err
+	}
+	return ledger.StockWatchSet(code, watched)
 }
 
 // StockMarketRefresh 手动拉取全市场股票清单并替换缓存。

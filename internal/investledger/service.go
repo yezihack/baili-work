@@ -61,9 +61,20 @@ CREATE TABLE IF NOT EXISTS invest_stock_master (
   secid      TEXT NOT NULL,
   price      REAL NOT NULL DEFAULT 0,
   change_pct REAL NOT NULL DEFAULT 0,
-  fetched_at INTEGER NOT NULL
+  fetched_at INTEGER NOT NULL,
+  industry   TEXT NOT NULL DEFAULT '',
+  market_cap REAL NOT NULL DEFAULT 0,
+  pe         REAL NOT NULL DEFAULT 0,
+  pb         REAL NOT NULL DEFAULT 0,
+  amount     REAL NOT NULL DEFAULT 0,
+  turnover   REAL NOT NULL DEFAULT 0,
+  listed_at  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_invest_stock_board ON invest_stock_master(exchange, board);
+CREATE TABLE IF NOT EXISTS invest_stock_watchlist (
+  code       TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
 `
 
 const dateLayout = "2006-01-02"
@@ -110,6 +121,26 @@ func (s *Service) Migrate() error {
 		if !strings.Contains(err.Error(), "duplicate column") {
 			return fmt.Errorf("升级持仓份额口径字段失败: %w", err)
 		}
+	}
+	// 旧库升级：股票主表补分类字段。缺失行业归入「未分类」，不强制重抓旧缓存。
+	for _, col := range []struct{ sql, label string }{
+		{`ALTER TABLE invest_stock_master ADD COLUMN industry TEXT NOT NULL DEFAULT ''`, "行业"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN market_cap REAL NOT NULL DEFAULT 0`, "总市值"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN pe REAL NOT NULL DEFAULT 0`, "市盈率"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN pb REAL NOT NULL DEFAULT 0`, "市净率"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN amount REAL NOT NULL DEFAULT 0`, "成交额"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN turnover REAL NOT NULL DEFAULT 0`, "换手率"},
+		{`ALTER TABLE invest_stock_master ADD COLUMN listed_at INTEGER NOT NULL DEFAULT 0`, "上市日期"},
+	} {
+		if _, err := s.db.Exec(col.sql); err != nil {
+			if !strings.Contains(err.Error(), "duplicate column") {
+				return fmt.Errorf("升级股票分类字段%s失败: %w", col.label, err)
+			}
+		}
+	}
+	// 索引必须在补列之后建，否则旧库在 ALTER 前会因列不存在而建索引失败。
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_invest_stock_industry ON invest_stock_master(industry)`); err != nil {
+		return fmt.Errorf("建立股票行业索引失败: %w", err)
 	}
 	return nil
 }

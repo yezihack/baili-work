@@ -21,11 +21,11 @@ func (f fakeMarketProvider) FetchMarket(_ context.Context) ([]StockRow, error) {
 
 func marketRows() []StockRow {
 	return []StockRow{
-		{Code: "600000", Name: "浦发银行", Exchange: "sh", Board: "sh-main", SecID: "1.600000", Price: 10.5, ChangePct: 1.2},
-		{Code: "688001", Name: "华兴源创", Exchange: "sh", Board: "star", SecID: "1.688001", Price: 30, ChangePct: -0.8},
-		{Code: "000001", Name: "平安银行", Exchange: "sz", Board: "sz-main", SecID: "0.000001", Price: 12, ChangePct: 0.5},
-		{Code: "300750", Name: "宁德时代", Exchange: "sz", Board: "chinext", SecID: "0.300750", Price: 200, ChangePct: 2.3},
-		{Code: "920319", Name: "天广实", Exchange: "bj", Board: "bse", SecID: "0.920319", Price: 80, ChangePct: 44},
+		{Code: "600000", Name: "浦发银行", Exchange: "sh", Board: "sh-main", SecID: "1.600000", Price: 10.5, ChangePct: 1.2, Industry: "银行", MarketCap: 300e8, PE: 5, PB: 0.6, Amount: 1e8, Turnover: 0.5, ListedAt: 19991110},
+		{Code: "688001", Name: "华兴源创", Exchange: "sh", Board: "star", SecID: "1.688001", Price: 30, ChangePct: -0.8, Industry: "半导体", MarketCap: 80e8, PE: 40, PB: 4, Amount: 2e8, Turnover: 1.2, ListedAt: 20190722},
+		{Code: "000001", Name: "平安银行", Exchange: "sz", Board: "sz-main", SecID: "0.000001", Price: 12, ChangePct: 0.5, Industry: "银行", MarketCap: 2500e8, PE: 6, PB: 0.7, Amount: 3e8, Turnover: 0.8, ListedAt: 19910403},
+		{Code: "300750", Name: "宁德时代", Exchange: "sz", Board: "chinext", SecID: "0.300750", Price: 200, ChangePct: 2.3, Industry: "电池", MarketCap: 9000e8, PE: 25, PB: 5, Amount: 8e8, Turnover: 1.1, ListedAt: 20180611},
+		{Code: "920319", Name: "天广实", Exchange: "bj", Board: "bse", SecID: "0.920319", Price: 80, ChangePct: 44, Industry: "医药生物", MarketCap: 100e8, PE: 30, PB: 3, Amount: 0.5e8, Turnover: 2.4, ListedAt: 20230321},
 	}
 }
 
@@ -71,25 +71,28 @@ func TestStockMarketRefreshListAndPrefill(t *testing.T) {
 		}
 	}
 
-	bj, err := s.StockMarketList("bj", "", "", "code", 1, 10)
+	bj, err := s.StockMarketList("bj", "", "", "", "", "", "code", false, 1, 10)
 	if err != nil || bj.Total != 1 || len(bj.Rows) != 1 || bj.Rows[0].Code != "920319" {
 		t.Fatalf("北交所筛选失败: total=%d rows=%+v err=%v", bj.Total, bj.Rows, err)
 	}
-	star, err := s.StockMarketList("sh", "star", "", "code", 1, 10)
+	star, err := s.StockMarketList("sh", "star", "", "", "", "", "code", false, 1, 10)
 	if err != nil || star.Total != 1 || star.Rows[0].Board != "star" {
 		t.Fatalf("板块筛选失败: %+v err=%v", star, err)
 	}
-	kw, err := s.StockMarketList("", "", "宁德", "code", 1, 10)
+	kw, err := s.StockMarketList("", "", "", "", "", "宁德", "code", false, 1, 10)
 	if err != nil || kw.Total != 1 || kw.Rows[0].Code != "300750" {
 		t.Fatalf("名称搜索失败: %+v err=%v", kw, err)
 	}
-	page, err := s.StockMarketList("", "", "", "change-desc", 1, 2)
+	page, err := s.StockMarketList("", "", "", "", "", "", "change-desc", false, 1, 2)
 	if err != nil || page.Total != 5 || len(page.Rows) != 2 || page.Rows[0].Code != "920319" {
 		t.Fatalf("排序分页失败: %+v err=%v", page, err)
 	}
-	escape, err := s.StockMarketList("", "", "%", "code", 1, 10)
+	escape, err := s.StockMarketList("", "", "", "", "", "%", "code", false, 1, 10)
 	if err != nil || escape.Total != 0 {
 		t.Fatalf("LIKE 转义失败: %+v err=%v", escape, err)
+	}
+	if page.Rows[0].Industry != "医药生物" || page.Rows[0].MarketCap != 100e8 || page.Rows[0].ListedAt != 20230321 {
+		t.Fatalf("分类字段未写入缓存: %+v", page.Rows[0])
 	}
 
 	prefill, err := s.StockByCode("920319")
@@ -101,20 +104,109 @@ func TestStockMarketRefreshListAndPrefill(t *testing.T) {
 	}
 }
 
+func TestStockMarketClassificationAndWatchlist(t *testing.T) {
+	s := newTestService(t, time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local))
+	rows := []StockRow{
+		{Code: "600000", Name: "甲银行", Exchange: "sh", Board: "sh-main", SecID: "1.600000", Industry: "银行", MarketCap: 300e8, ChangePct: 6},
+		{Code: "000001", Name: "乙银行", Exchange: "sz", Board: "sz-main", SecID: "0.000001", Industry: "银行", MarketCap: 400e8, ChangePct: 1},
+		{Code: "300750", Name: "电池股", Exchange: "sz", Board: "chinext", SecID: "0.300750", Industry: "电池", MarketCap: 9000e8, ChangePct: -6},
+		{Code: "920319", Name: "未分类股", Exchange: "bj", Board: "bse", SecID: "0.920319", Industry: "", MarketCap: 10e8, ChangePct: 30},
+		{Code: "688001", Name: "半导体股", Exchange: "sh", Board: "star", SecID: "1.688001", Industry: "半导体", MarketCap: 15e8, ChangePct: 19.9},
+	}
+	s.SetMarketProvider(fakeMarketProvider{rows: rows})
+	if _, err := s.StockMarketRefresh(context.Background()); err != nil {
+		t.Fatalf("刷新失败: %v", err)
+	}
+
+	cases := []struct {
+		name, industry, capTier, moveTier string
+		want                              int64
+	}{
+		{"行业筛选", "银行", "", "", 2},
+		{"未分类筛选", industryUnknownKey, "", "", 1},
+		{"微盘", "", "micro", "", 2},
+		{"大盘", "", "large", "", 1},
+		{"涨停按板块阈值", "", "", "limit-up", 2},
+		{"大跌", "", "", "big-down", 1},
+	}
+	for _, tc := range cases {
+		got, err := s.StockMarketList("", "", tc.industry, tc.capTier, tc.moveTier, "", "code", false, 1, 20)
+		if err != nil || got.Total != tc.want {
+			t.Errorf("%s: total=%d want=%d err=%v", tc.name, got.Total, tc.want, err)
+		}
+	}
+
+	industries, err := s.StockIndustries("", "", false)
+	if err != nil || len(industries) != 4 {
+		t.Fatalf("行业聚合失败: %+v err=%v", industries, err)
+	}
+	if industries[0].Name != "银行" || industries[0].Count != 2 {
+		t.Fatalf("行业应按数量降序: %+v", industries[0])
+	}
+	var unknownCount int64
+	for _, group := range industries {
+		if group.Name == industryUnknownLabel {
+			unknownCount = group.Count
+		}
+	}
+	if unknownCount != 1 {
+		t.Fatalf("未分类数量应为 1，实际 %d", unknownCount)
+	}
+	bankStocks, err := s.StockIndustryStocks("银行", "", "", false, 500)
+	if err != nil || len(bankStocks) != 2 || bankStocks[0].Code != "000001" {
+		t.Fatalf("行业下钻应按市值降序: %+v err=%v", bankStocks, err)
+	}
+
+	if err := s.StockWatchSet("600000", true); err != nil {
+		t.Fatalf("加入关注失败: %v", err)
+	}
+	if err := s.StockWatchSet("600000", true); err != nil {
+		t.Fatalf("重复加入关注应幂等: %v", err)
+	}
+	codes, err := s.StockWatchlist()
+	if err != nil || len(codes) != 1 || codes[0] != "600000" {
+		t.Fatalf("关注清单不符: %v err=%v", codes, err)
+	}
+	watched, err := s.StockMarketList("", "", "", "", "", "", "code", true, 1, 20)
+	if err != nil || watched.Total != 1 || len(watched.Rows) != 1 || !watched.Rows[0].Watched {
+		t.Fatalf("只看关注失败: %+v err=%v", watched, err)
+	}
+	if err := s.StockWatchSet("600000", false); err != nil {
+		t.Fatalf("移出关注失败: %v", err)
+	}
+	codes, err = s.StockWatchlist()
+	if err != nil || len(codes) != 0 {
+		t.Fatalf("移出关注后应为空: %v err=%v", codes, err)
+	}
+	if err := s.StockWatchSet("HACK", true); err != nil {
+		t.Fatalf("关注代码校验不应依赖缓存: %v", err)
+	}
+	if err := s.StockWatchSet("", true); err == nil {
+		t.Fatal("空代码应当报错")
+	}
+}
+
 func TestStockMarketRefreshFailureKeepsOldCache(t *testing.T) {
 	s := newTestService(t, time.Date(2026, 12, 3, 9, 0, 0, 0, time.Local))
 	s.SetMarketProvider(fakeMarketProvider{rows: marketRows()})
 	if _, err := s.StockMarketRefresh(context.Background()); err != nil {
 		t.Fatalf("首次刷新失败: %v", err)
 	}
+	if err := s.StockWatchSet("600000", true); err != nil {
+		t.Fatalf("加入关注失败: %v", err)
+	}
 
 	s.SetMarketProvider(fakeMarketProvider{err: errors.New("接口不可用")})
 	if _, err := s.StockMarketRefresh(context.Background()); err == nil {
 		t.Fatal("刷新失败应当返回错误")
 	}
-	list, err := s.StockMarketList("", "", "", "code", 1, 10)
+	list, err := s.StockMarketList("", "", "", "", "", "", "code", false, 1, 10)
 	if err != nil || list.Total != 5 {
 		t.Fatalf("失败后旧缓存应保留: total=%d err=%v", list.Total, err)
+	}
+	watched, err := s.StockMarketList("", "", "", "", "", "", "code", true, 1, 10)
+	if err != nil || watched.Total != 1 {
+		t.Fatalf("刷新失败不应丢失关注: total=%d err=%v", watched.Total, err)
 	}
 }
 
@@ -131,6 +223,12 @@ func TestEastmoneyFetchMarketPagination(t *testing.T) {
 		if r.URL.Query().Get("pz") != "100" {
 			t.Errorf("分页大小应为 100，实际 %s", r.URL.Query().Get("pz"))
 		}
+		fields := r.URL.Query().Get("fields")
+		for _, field := range []string{"f12", "f14", "f2", "f3", "f100", "f20", "f9", "f23", "f6", "f8", "f26"} {
+			if !strings.Contains(fields, field) {
+				t.Errorf("缺少字段 %s: %s", field, fields)
+			}
+		}
 		code := "600000"
 		switch fs {
 		case "m:1+t:23":
@@ -143,7 +241,7 @@ func TestEastmoneyFetchMarketPagination(t *testing.T) {
 			code = "920319"
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":{"total":1,"diff":[{"f12":"` + code + `","f14":"测试股票","f2":12.34,"f3":"-"}]}}`))
+		_, _ = w.Write([]byte(`{"data":{"total":1,"diff":[{"f12":"` + code + `","f14":"测试股票","f2":12.34,"f3":"-","f100":"测试行业","f20":1234567890,"f9":12.5,"f23":2.1,"f6":987654321,"f8":1.5,"f26":20210909}]}}`))
 	}))
 	defer server.Close()
 
@@ -161,6 +259,9 @@ func TestEastmoneyFetchMarketPagination(t *testing.T) {
 	for _, row := range rows {
 		if row.Price != 12.34 || row.ChangePct != 0 {
 			t.Fatalf("行情数值解析错误: %+v", row)
+		}
+		if row.Industry != "测试行业" || row.MarketCap != 1234567890 || row.PE != 12.5 || row.PB != 2.1 || row.Amount != 987654321 || row.Turnover != 1.5 || row.ListedAt != 20210909 {
+			t.Fatalf("分类字段解析错误: %+v", row)
 		}
 		if row.Code == "920319" && (row.Exchange != "bj" || row.SecID != "0.920319") {
 			t.Fatalf("北交所映射错误: %+v", row)

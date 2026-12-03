@@ -2764,6 +2764,24 @@ export namespace investledger {
 	        this.nav = source["nav"];
 	    }
 	}
+	export class StockIndustryGroup {
+	    name: string;
+	    count: number;
+	    avgChange: number;
+	    marketCap: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockIndustryGroup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.count = source["count"];
+	        this.avgChange = source["avgChange"];
+	        this.marketCap = source["marketCap"];
+	    }
+	}
 	export class StockRow {
 	    code: string;
 	    name: string;
@@ -2773,6 +2791,14 @@ export namespace investledger {
 	    price: number;
 	    changePct: number;
 	    fetchedAt: number;
+	    industry: string;
+	    marketCap: number;
+	    pe: number;
+	    pb: number;
+	    amount: number;
+	    turnover: number;
+	    listedAt: number;
+	    watched: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new StockRow(source);
@@ -2788,6 +2814,14 @@ export namespace investledger {
 	        this.price = source["price"];
 	        this.changePct = source["changePct"];
 	        this.fetchedAt = source["fetchedAt"];
+	        this.industry = source["industry"];
+	        this.marketCap = source["marketCap"];
+	        this.pe = source["pe"];
+	        this.pb = source["pb"];
+	        this.amount = source["amount"];
+	        this.turnover = source["turnover"];
+	        this.listedAt = source["listedAt"];
+	        this.watched = source["watched"];
 	    }
 	}
 	export class StockMarketListResult {

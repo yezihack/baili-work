@@ -450,8 +450,16 @@ export function StockMarketHoldingPrefill(arg1) {
   return window['go']['app']['App']['StockMarketHoldingPrefill'](arg1);
 }
 
-export function StockMarketList(arg1, arg2, arg3, arg4, arg5, arg6) {
-  return window['go']['app']['App']['StockMarketList'](arg1, arg2, arg3, arg4, arg5, arg6);
+export function StockMarketIndustries(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StockMarketIndustries'](arg1, arg2, arg3);
+}
+
+export function StockMarketIndustryStocks(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['app']['App']['StockMarketIndustryStocks'](arg1, arg2, arg3, arg4, arg5);
+}
+
+export function StockMarketList(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
+  return window['go']['app']['App']['StockMarketList'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
 }
 
 export function StockMarketOverview() {
@@ -460,6 +468,14 @@ export function StockMarketOverview() {
 
 export function StockMarketRefresh() {
   return window['go']['app']['App']['StockMarketRefresh']();
+}
+
+export function StockMarketWatchSet(arg1, arg2) {
+  return window['go']['app']['App']['StockMarketWatchSet'](arg1, arg2);
+}
+
+export function StockMarketWatchlist() {
+  return window['go']['app']['App']['StockMarketWatchlist']();
 }
 
 export function StopGpuMonitor() {

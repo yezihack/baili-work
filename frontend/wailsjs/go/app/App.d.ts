@@ -240,11 +240,19 @@ export function ShowMainWindow():Promise<void>;
 
 export function StockMarketHoldingPrefill(arg1:string):Promise<investledger.StockHoldingPrefill>;
 
-export function StockMarketList(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number,arg6:number):Promise<investledger.StockMarketListResult>;
+export function StockMarketIndustries(arg1:string,arg2:string,arg3:boolean):Promise<Array<investledger.StockIndustryGroup>>;
+
+export function StockMarketIndustryStocks(arg1:string,arg2:string,arg3:string,arg4:boolean,arg5:number):Promise<Array<investledger.StockRow>>;
+
+export function StockMarketList(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:string,arg8:boolean,arg9:number,arg10:number):Promise<investledger.StockMarketListResult>;
 
 export function StockMarketOverview():Promise<investledger.StockMarketOverview>;
 
 export function StockMarketRefresh():Promise<investledger.StockMarketRefreshResult>;
+
+export function StockMarketWatchSet(arg1:string,arg2:boolean):Promise<void>;
+
+export function StockMarketWatchlist():Promise<Array<string>>;
 
 export function StopGpuMonitor():Promise<gpu.MonitorState>;
 

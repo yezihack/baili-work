@@ -13,7 +13,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { init, use } from 'echarts/core'
 import type { EChartsCoreOption } from 'echarts/core'
-import { BarChart, GaugeChart, GraphChart, HeatmapChart, LineChart, PieChart } from 'echarts/charts'
+import { BarChart, GaugeChart, GraphChart, HeatmapChart, LineChart, PieChart, TreemapChart } from 'echarts/charts'
 import {
   AxisPointerComponent,
   CalendarComponent,
@@ -35,6 +35,8 @@ use([
   GaugeChart,
   HeatmapChart,
   GraphChart,
+  // 股票市场行业图谱：行业 → 个股两级下钻
+  TreemapChart,
   GridComponent,
   TooltipComponent,
   // 折线图悬停十字准线与「峰值」标注需要单独注册；累计积压图用 markLine 画零轴
