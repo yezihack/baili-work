@@ -238,6 +238,14 @@ export function SetTheme(arg1:string):Promise<void>;
 
 export function ShowMainWindow():Promise<void>;
 
+export function StockMarketHoldingPrefill(arg1:string):Promise<investledger.StockHoldingPrefill>;
+
+export function StockMarketList(arg1:string,arg2:string,arg3:string,arg4:string,arg5:number,arg6:number):Promise<investledger.StockMarketListResult>;
+
+export function StockMarketOverview():Promise<investledger.StockMarketOverview>;
+
+export function StockMarketRefresh():Promise<investledger.StockMarketRefreshResult>;
+
 export function StopGpuMonitor():Promise<gpu.MonitorState>;
 
 export function StopProcessMonitor():Promise<processes.MonitorState>;

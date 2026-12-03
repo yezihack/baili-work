@@ -71,17 +71,25 @@ func DefaultTree() []*Node {
 		},
 		{
 			ID:    "group.invest",
-			Label: "投资账本",
+			Label: "投资管理",
 			Icon:  "Wallet",
 			Kind:  KindGroup,
 			Children: []*Node{
 				{
 					ID:          "page.invest.ledger",
-					Label:       "持仓账本",
+					Label:       "持仓管理",
 					Icon:        "TrendCharts",
 					Kind:        KindPage,
 					ViewKey:     "invest-ledger",
 					Description: "跨平台记录基金 / 股票持仓，自动补昨日收益，计算累计与年化收益，生成历史分析与 AI 报告。",
+				},
+				{
+					ID:          "page.invest.market",
+					Label:       "股票市场",
+					Icon:        "DataLine",
+					Kind:        KindPage,
+					ViewKey:     "invest-market",
+					Description: "按上交所、深交所与北交所分类浏览全部在市 A 股，检索代码与名称，可一键加入持仓。",
 				},
 			},
 		},

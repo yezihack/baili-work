@@ -26,6 +26,7 @@ import PlaceholderView from './PlaceholderView.vue'
 import ProcessMonitorView from './ProcessMonitorView.vue'
 import PortListView from './PortListView.vue'
 import SettingsView from './SettingsView.vue'
+import StockMarketView from './StockMarketView.vue'
 import TodoCalendarView from './TodoCalendarView.vue'
 import TodoGameView from './TodoGameView.vue'
 import TodoStatsView from './TodoStatsView.vue'
@@ -65,8 +66,10 @@ const registry: Record<string, Component> = {
   'todo-game': TodoGameView,
   // 仓库收藏：从任意榜单一键收藏，集中查看地址 / 简介 / 解决了什么 / 备注
   'trend-favorites': TrendFavoritesView,
-  // 投资账本：跨平台持仓、昨日收益、历史分析与 AI 报告
+  // 投资管理：跨平台持仓、昨日收益、历史分析与 AI 报告
   'invest-ledger': InvestLedgerView,
+  // 投资管理：股票市场，按交易所与板块浏览在市 A 股
+  'invest-market': StockMarketView,
   // 音乐模块：发现音乐（热门推荐 / 个性化推荐 / 榜单）
   'music-discover': MusicDiscoverView,
   // 音乐模块：播放页（左侧曲目与播放控制，右侧逐字歌词）

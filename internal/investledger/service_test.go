@@ -23,7 +23,7 @@ func newTestService(t *testing.T, now time.Time) *Service {
 	t.Cleanup(func() { _ = db.Close() })
 	s, err := NewWithDB(db)
 	if err != nil {
-		t.Fatalf("初始化账本失败: %v", err)
+		t.Fatalf("初始化投资管理失败: %v", err)
 	}
 	s.now = func() time.Time { return now }
 	return s

@@ -320,11 +320,11 @@ func run(_ context.Context, f *flags) error {
 			})
 		}
 
-		// 跨平台投资账本：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
+		// 跨平台投资管理：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
 		var ledgerErr error
 		ledgerSvc, ledgerErr = investledger.NewWithDB(shared)
 		if ledgerErr != nil {
-			logger.Warn().Err(ledgerErr).Msg("初始化投资账本失败，账本功能将不可用")
+			logger.Warn().Err(ledgerErr).Msg("初始化投资管理失败，投资管理功能将不可用")
 			ledgerSvc = nil
 		}
 

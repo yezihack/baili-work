@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * 投资账本页。
+ * 投资管理页。
  *
  * 三块能力：
- *   1) 账本：跨平台记录基金 / 股票的首次买入、本金、当前余额与类型；
+ *   1) 持仓：跨平台记录基金 / 股票的首次买入、本金、当前余额与类型；
  *   2) 收益：昨日收益、累计收益、年化收益与资产分布，行情由后端每日补齐；
  *   3) 分析：历史快照指标 + 数据报告 + AI 深度分析，报告落库可回看。
  *
@@ -25,6 +25,7 @@ import type { EChartsCoreOption } from 'echarts/core'
 
 import MarkdownIt from 'markdown-it'
 import EChart from '@/components/baili-work/EChart.vue'
+import { useInvestHandoffStore } from '@/stores/investHandoff'
 import { useChartColors } from '@/utils/chartColors'
 import {
   addHolding,
@@ -50,6 +51,8 @@ import {
   type Snapshot,
   type Summary,
 } from '@/types/investLedger'
+
+const handoff = useInvestHandoffStore()
 
 const overview = ref<Overview | null>(null)
 const loading = ref(false)
@@ -274,7 +277,7 @@ watch(entryMode, (mode) => {
   form.shareBasis = 'nav'
 })
 
-// 代码联想：输入 6 位基金代码（或 sh/sz + 6 位股票代码）后自动查名称与最新净值。
+// 代码联想：输入 6 位基金代码（或 sh/sz/bj + 6 位股票代码）后自动查名称与最新净值。
 const codeLookupLoading = ref(false)
 const nameAutoFilled = ref(false)
 type LookupState = 'idle' | 'loading' | 'done' | 'error'
@@ -291,12 +294,12 @@ function resetLookup(): void {
 async function lookupCode(manual = false): Promise<void> {
   const code = form.code.trim()
   if (!code) return
-  const valid = /^\d{6}$/.test(code) || /^(sh|sz)\d{6}$/i.test(code)
+  const valid = /^\d{6}$/.test(code) || /^(sh|sz|bj)\d{6}$/i.test(code)
   if (!valid) {
     if (manual) {
       resetLookup()
       lookupState.value = 'error'
-      lookupMessage.value = '请输入 6 位基金代码，或 sh/sz + 6 位股票代码'
+      lookupMessage.value = '请输入 6 位基金代码，或 sh/sz/bj + 6 位股票代码'
       ElMessage.warning(lookupMessage.value)
     }
     return
@@ -357,6 +360,26 @@ function openAdd(): void {
   formVisible.value = true
 }
 
+// 从股票市场「加入持仓」跳转过来：只预填表单，不写入任何数据。
+// 用 watch 而非 onMounted：持仓页常驻在选项卡里，重复进入时组件不会重新挂载。
+watch(
+  () => handoff.prefill,
+  (pending) => {
+    if (!pending) return
+    const prefill = handoff.takePrefill()
+    if (!prefill) return
+    openAdd()
+    Object.assign(form, {
+      platform: '券商',
+      code: prefill.code,
+      name: prefill.name,
+      assetType: prefill.assetType,
+      nav: prefill.nav || 0,
+    })
+  },
+  { immediate: true },
+)
+
 function openEdit(h: Summary): void {
   editingId.value = h.id
   nameAutoFilled.value = false
@@ -390,7 +413,7 @@ async function saveForm(): Promise<void> {
 
 async function archive(h: Summary): Promise<void> {
   try {
-    await ElMessageBox.confirm(`确定归档「${h.name}」吗？历史数据会保留，但不再显示在账本中。`, '归档持仓', {
+    await ElMessageBox.confirm(`确定归档「${h.name}」吗？历史数据会保留，但不再显示在持仓中。`, '归档持仓', {
       type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消',
     })
     await archiveHolding(h.id)
@@ -634,7 +657,7 @@ const size = 'small' as ComponentSize
   <div class="invest-ledger-page">
     <div class="page-head">
       <div>
-        <h2>投资账本</h2>
+        <h2>投资管理</h2>
         <p class="sub">跨平台记录基金 / 股票持仓，自动补昨日收益，沉淀历史分析与 AI 报告。</p>
       </div>
       <div class="head-actions">
@@ -901,7 +924,7 @@ const size = 'small' as ComponentSize
               </el-button>
             </div>
             <div v-if="generating" class="report-progress" role="status">
-              {{ generating === 'ai' ? 'AI 正在分析账本数据，最长约 60 秒；期间请勿重复点击。' : '正在生成数据报告…' }}
+              {{ generating === 'ai' ? 'AI 正在分析持仓数据，最长约 60 秒；期间请勿重复点击。' : '正在生成数据报告…' }}
             </div>
             <div v-if="reports.length" class="report-list">
               <div v-for="r in reports" :key="r.id" class="report-row">

@@ -8,8 +8,8 @@ import (
 	"html"
 	"io"
 	"net/http"
-	"regexp"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +36,7 @@ type ProviderOptions struct {
 	FundQuoteBaseURL  string
 	StockQuoteBaseURL string
 	FundPageBaseURL   string
+	MarketBaseURL     string
 	Client            *http.Client
 	Limit             int
 }
@@ -46,6 +47,7 @@ const (
 	defaultFundQuoteBaseURL  = "https://fundgz.1234567.com.cn/js"
 	defaultStockQuoteBaseURL = "https://push2.eastmoney.com/api/qt/stock/get"
 	defaultFundPageBaseURL   = "https://fund.eastmoney.com"
+	defaultMarketBaseURL     = "https://push2.eastmoney.com/api/qt/clist/get"
 )
 
 var (
@@ -60,6 +62,7 @@ type EastmoneyProvider struct {
 	fundQuoteBaseURL  string
 	stockQuoteBaseURL string
 	fundPageBaseURL   string
+	marketBaseURL     string
 	client            *http.Client
 	limit             int
 }
@@ -81,6 +84,9 @@ func NewEastmoneyProvider(opt ProviderOptions) *EastmoneyProvider {
 	if opt.FundPageBaseURL == "" {
 		opt.FundPageBaseURL = defaultFundPageBaseURL
 	}
+	if opt.MarketBaseURL == "" {
+		opt.MarketBaseURL = defaultMarketBaseURL
+	}
 	if opt.Client == nil {
 		opt.Client = &http.Client{Timeout: 12 * time.Second}
 	}
@@ -94,6 +100,7 @@ func NewEastmoneyProvider(opt ProviderOptions) *EastmoneyProvider {
 		fundQuoteBaseURL:  strings.TrimRight(opt.FundQuoteBaseURL, "/"),
 		stockQuoteBaseURL: opt.StockQuoteBaseURL,
 		fundPageBaseURL:   strings.TrimRight(opt.FundPageBaseURL, "/"),
+		marketBaseURL:     opt.MarketBaseURL,
 		client:            opt.Client,
 		limit:             opt.Limit,
 	}
@@ -214,7 +221,7 @@ func (p *EastmoneyProvider) fetchStock(ctx context.Context, code string) ([]Pric
 		return nil, fmt.Errorf("解析股票历史数据失败: %w", err)
 	}
 	if resp.Data == nil || len(resp.Data.KLines) == 0 {
-		return nil, fmt.Errorf("股票 %s 未返回历史行情（目前仅支持沪深 A 股）", code)
+		return nil, fmt.Errorf("股票 %s 未返回历史行情（目前支持沪深北 A 股）", code)
 	}
 	points := make([]PricePoint, 0, len(resp.Data.KLines))
 	for _, line := range resp.Data.KLines {
@@ -280,7 +287,7 @@ func (p *EastmoneyProvider) Lookup(ctx context.Context, code, assetType string) 
 			return AssetLookup{}, fmt.Errorf("解析股票名称失败: %w", err)
 		}
 		if resp.Data == nil || strings.TrimSpace(resp.Data.Name) == "" {
-			return AssetLookup{}, fmt.Errorf("未查到股票 %s，请确认代码是否正确（目前支持沪深 A 股）", code)
+			return AssetLookup{}, fmt.Errorf("未查到股票 %s，请确认代码是否正确（目前支持沪深北 A 股）", code)
 		}
 		return AssetLookup{
 			Code: resp.Data.Code, Name: strings.TrimSpace(resp.Data.Name),
@@ -424,14 +431,17 @@ func parseFloat(v string) (float64, error) {
 
 func stockSecID(code string) (string, error) {
 	code = strings.ToLower(strings.TrimSpace(code))
-	code = strings.TrimPrefix(strings.TrimPrefix(code, "sh"), "sz")
+	for _, prefix := range []string{"sh", "sz", "bj"} {
+		code = strings.TrimPrefix(code, prefix)
+	}
 	if len(code) != 6 {
-		return "", fmt.Errorf("股票代码应为 6 位数字或 sh/sz 前缀，当前为 %q", code)
+		return "", fmt.Errorf("股票代码应为 6 位数字或 sh/sz/bj 前缀，当前为 %q", code)
 	}
 	if _, err := strconv.Atoi(code); err != nil {
 		return "", fmt.Errorf("股票代码格式不正确: %q", code)
 	}
-	if strings.HasPrefix(code, "6") || strings.HasPrefix(code, "9") {
+	// 沪市 6/9 开头（不含北交所 920 段）走 market 1，深市与北交所均为 market 0。
+	if (strings.HasPrefix(code, "6") || strings.HasPrefix(code, "9")) && !strings.HasPrefix(code, "920") {
 		return "1." + code, nil
 	}
 	return "0." + code, nil

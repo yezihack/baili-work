@@ -53,15 +53,27 @@ CREATE TABLE IF NOT EXISTS invest_reports (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_invest_reports_holding ON invest_reports(holding_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS invest_stock_master (
+  code       TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  exchange   TEXT NOT NULL,
+  board      TEXT NOT NULL,
+  secid      TEXT NOT NULL,
+  price      REAL NOT NULL DEFAULT 0,
+  change_pct REAL NOT NULL DEFAULT 0,
+  fetched_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_invest_stock_board ON invest_stock_master(exchange, board);
 `
 
 const dateLayout = "2006-01-02"
 
-// Service 投资账本服务，复用工作台库共享连接。
+// Service 投资管理服务，复用工作台库共享连接。
 type Service struct {
-	db       *sql.DB
-	provider PriceProvider
-	now      func() time.Time
+	db             *sql.DB
+	provider       PriceProvider
+	marketProvider StockMarketProvider
+	now            func() time.Time
 }
 
 // NewWithDB 复用共享连接并幂等建表。
@@ -76,14 +88,16 @@ func NewWithDB(db *sql.DB) (*Service, error) {
 	if err := s.Migrate(); err != nil {
 		return nil, err
 	}
-	s.provider = NewEastmoneyProvider(ProviderOptions{})
+	p := NewEastmoneyProvider(ProviderOptions{})
+	s.provider = p
+	s.marketProvider = p
 	return s, nil
 }
 
 // Migrate 幂等建表。
 func (s *Service) Migrate() error {
 	if _, err := s.db.Exec(schemaSQL); err != nil {
-		return fmt.Errorf("初始化投资账本表失败: %w", err)
+		return fmt.Errorf("初始化投资管理表失败: %w", err)
 	}
 	// 旧库升级：补列 shares（份额），兼容份额口径上线前已存在的持仓。
 	if _, err := s.db.Exec(`ALTER TABLE invest_holdings ADD COLUMN shares REAL NOT NULL DEFAULT 0`); err != nil {
@@ -104,6 +118,13 @@ func (s *Service) Migrate() error {
 func (s *Service) SetProvider(p PriceProvider) {
 	if p != nil {
 		s.provider = p
+	}
+}
+
+// SetMarketProvider 替换全市场股票清单数据源；主要用于测试。
+func (s *Service) SetMarketProvider(p StockMarketProvider) {
+	if p != nil {
+		s.marketProvider = p
 	}
 }
 
@@ -319,13 +340,13 @@ func summarize(h Holding, dailyProfit float64, now time.Time) Summary {
 		AssetType: h.AssetType, AssetTypeLabel: AssetTypeLabel(h.AssetType),
 		BuyDate: h.BuyDate, Principal: h.Principal, Shares: h.Shares, ShareBasis: h.ShareBasis,
 		CurrentBalance: h.CurrentBalance,
-		Nav: h.Nav, NavDate: h.NavDate, DailyProfit: dailyProfit,
+		Nav:            h.Nav, NavDate: h.NavDate, DailyProfit: dailyProfit,
 		TotalProfit: totalProfit, ProfitRate: profitRate, AnnualizedRate: annualized,
 		HoldingDays: days, Note: h.Note, UpdatedAt: h.UpdatedAt,
 	}
 }
 
-// Overview 读取账本聚合视图。
+// Overview 读取投资管理聚合视图。
 func (s *Service) Overview() (Overview, error) {
 	rows, err := s.db.Query(`
 		SELECT id, platform, code, name, asset_type, buy_date, principal, shares, share_basis, current_balance,

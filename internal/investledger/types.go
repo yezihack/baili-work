@@ -1,4 +1,4 @@
-// Package investledger 实现跨平台基金 / 股票投资账本。
+// Package investledger 实现跨平台基金 / 股票投资管理。
 //
 // 领域边界：
 //   - holding：一笔持仓（平台 + 代码 + 首次买入 + 本金 + 当前余额）；
@@ -150,7 +150,7 @@ type Allocation struct {
 	Ratio     float64 `json:"ratio"`
 }
 
-// Totals 全账本汇总。
+// Totals 全部持仓汇总。
 type Totals struct {
 	Principal      float64 `json:"principal"`
 	CurrentBalance float64 `json:"currentBalance"`
@@ -165,7 +165,7 @@ type DailyProfitPoint struct {
 	Profit float64 `json:"profit"`
 }
 
-// Overview 账本首页聚合结果。
+// Overview 投资管理首页聚合结果。
 type Overview struct {
 	Holdings   []Summary          `json:"holdings"`
 	Totals     Totals             `json:"totals"`

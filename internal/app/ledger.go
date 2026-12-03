@@ -15,7 +15,7 @@ const ledgerUpdatedEvent = "invest-ledger:updated"
 
 func (a *App) requireLedger() (*investledger.Service, error) {
 	if a.ledger == nil {
-		return nil, fmt.Errorf("投资账本不可用，请检查工作台库路径是否可写")
+		return nil, fmt.Errorf("投资管理不可用，请检查工作台库路径是否可写")
 	}
 	return a.ledger, nil
 }
@@ -46,7 +46,7 @@ func (a *App) startLedgerAutoRefresh() {
 		defer ticker.Stop()
 		for {
 			if _, err := a.refreshLedgerOnce(); err != nil {
-				a.log.Warn().Err(err).Msg("投资账本自动刷新失败")
+				a.log.Warn().Err(err).Msg("投资管理自动刷新失败")
 			}
 			select {
 			case <-ticker.C:
@@ -69,7 +69,7 @@ func (a *App) refreshLedgerOnce() (investledger.RefreshResult, error) {
 		return res, err
 	}
 	if res.Updated > 0 {
-		a.log.Info().Int("snapshots", res.Updated).Str("latest", res.LatestDate).Msg("投资账本已更新昨日收益")
+		a.log.Info().Int("snapshots", res.Updated).Str("latest", res.LatestDate).Msg("投资管理已更新昨日收益")
 		a.notifyLedgerUpdated()
 	}
 	return res, nil
@@ -86,7 +86,7 @@ func (a *App) LedgerLookupAsset(code, assetType string) (investledger.AssetLooku
 	return ledger.Lookup(ctx, code, assetType)
 }
 
-// LedgerOverview 读取账本汇总：持仓列表、总收益、资产分布与近期每日收益。
+// LedgerOverview 读取投资管理汇总：持仓列表、总收益、资产分布与近期每日收益。
 func (a *App) LedgerOverview() (investledger.Overview, error) {
 	ledger, err := a.requireLedger()
 	if err != nil {
@@ -178,7 +178,7 @@ func (a *App) LedgerGenerateReport(id int64, withAI bool, focus string) (investl
 	content := investledger.MarkdownReport(history.Holding, history.Snapshots, history.Analysis)
 
 	if withAI {
-		// 深度分析需要跨持仓视角：集中度、重复暴露、单笔在账本中的角色。
+		// 深度分析需要跨持仓视角：集中度、重复暴露、单笔在持仓中的角色。
 		overview, err := ledger.Overview()
 		if err != nil {
 			return investledger.Report{}, err

@@ -446,6 +446,22 @@ export function ShowMainWindow() {
   return window['go']['app']['App']['ShowMainWindow']();
 }
 
+export function StockMarketHoldingPrefill(arg1) {
+  return window['go']['app']['App']['StockMarketHoldingPrefill'](arg1);
+}
+
+export function StockMarketList(arg1, arg2, arg3, arg4, arg5, arg6) {
+  return window['go']['app']['App']['StockMarketList'](arg1, arg2, arg3, arg4, arg5, arg6);
+}
+
+export function StockMarketOverview() {
+  return window['go']['app']['App']['StockMarketOverview']();
+}
+
+export function StockMarketRefresh() {
+  return window['go']['app']['App']['StockMarketRefresh']();
+}
+
 export function StopGpuMonitor() {
   return window['go']['app']['App']['StopGpuMonitor']();
 }

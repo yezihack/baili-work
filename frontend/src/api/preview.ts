@@ -65,6 +65,30 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.invest',
+    label: '投资管理',
+    icon: 'Wallet',
+    kind: 'group',
+    children: [
+      {
+        id: 'page.invest.ledger',
+        label: '持仓管理',
+        icon: 'TrendCharts',
+        kind: 'page',
+        viewKey: 'invest-ledger',
+        description: '跨平台记录基金 / 股票持仓，自动补昨日收益，计算累计与年化收益，生成历史分析与 AI 报告。',
+      },
+      {
+        id: 'page.invest.market',
+        label: '股票市场',
+        icon: 'DataLine',
+        kind: 'page',
+        viewKey: 'invest-market',
+        description: '按上交所、深交所与北交所分类浏览全部在市 A 股，检索代码与名称，可一键加入持仓。',
+      },
+    ],
+  },
+  {
     id: 'group.trendshift',
     label: 'GitHub 榜单',
     icon: 'DataAnalysis',

@@ -1,5 +1,5 @@
 /**
- * 投资账本数据层：Wails 运行时走 Go 后端，浏览器预览走 localStorage 模拟。
+ * 投资管理数据层：Wails 运行时走 Go 后端，浏览器预览走 localStorage 模拟。
  *
  * 这样 npm run dev 下也能完整走通录入 / 收益计算 / 报告界面，
  * 但真实数据永远只保存在本机 SQLite，不依赖浏览器存储。
@@ -299,7 +299,7 @@ export async function deleteReport(id: number): Promise<void> {
   emitPreview()
 }
 
-/** 订阅账本变更事件；返回取消订阅函数。 */
+/** 订阅投资管理变更事件；返回取消订阅函数。 */
 export function subscribeLedgerEvents(handler: () => void): () => void {
   if (isWailsRuntime()) return EventsOn(LEDGER_EVENT, handler)
   window.addEventListener(LEDGER_EVENT, handler)

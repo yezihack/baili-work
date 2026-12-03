@@ -142,7 +142,7 @@ func TestAnalysisPromptCarriesDeepRequirementsAndRawMaterial(t *testing.T) {
 
 func TestAnalysisPromptHandlesEmptySnapshots(t *testing.T) {
 	prompt := AnalysisPrompt(AnalysisMaterial{
-		Holding: Summary{Name: "空账本", Code: "000000"},
+		Holding: Summary{Name: "空持仓", Code: "000000"},
 	})
 	if !strings.Contains(prompt, "【0 数据审计") || !strings.Contains(prompt, "固定免责声明文案") {
 		t.Fatal("空快照时仍应输出完整契约")

@@ -502,7 +502,7 @@ func AnalysisPrompt(m AnalysisMaterial) string {
 
 	var b strings.Builder
 	b.WriteString("# 深度分析任务\n\n")
-	b.WriteString("以下数据来自用户的本地账本，可能含人工录入错误。先做数据审计，再进入分析；任何结论都必须能追溯到具体日期与数值。\n\n")
+	b.WriteString("以下数据来自用户的本地投资记录，可能含人工录入错误。先做数据审计，再进入分析；任何结论都必须能追溯到具体日期与数值。\n\n")
 
 	b.WriteString("## 持仓信息\n")
 	b.WriteString(fmt.Sprintf("- 名称/代码：%s（%s）｜平台：%s｜类型：%s\n", h.Name, h.Code, h.Platform, labelOf(h)))
@@ -554,7 +554,7 @@ func AnalysisPrompt(m AnalysisMaterial) string {
 		}
 	}
 
-	b.WriteString("\n## 跨持仓摘要（全账本，只读上下文）\n")
+	b.WriteString("\n## 跨持仓摘要（全部持仓，只读上下文）\n")
 	t := m.Totals
 	b.WriteString(fmt.Sprintf("- 总本金 %.2f｜总余额 %.2f｜总收益 %.2f（%.2f%%）\n", t.Principal, t.CurrentBalance, t.TotalProfit, t.ProfitRate*100))
 	for _, alloc := range m.Allocation {
@@ -567,7 +567,7 @@ func AnalysisPrompt(m AnalysisMaterial) string {
 			if t.CurrentBalance > 0 {
 				ratio = p.CurrentBalance / t.CurrentBalance
 			}
-			b.WriteString(fmt.Sprintf("  - %s（%s）｜%s｜余额 %.2f｜占总账本 %.2f%%｜累计收益 %.2f（%.2f%%）\n",
+			b.WriteString(fmt.Sprintf("  - %s（%s）｜%s｜余额 %.2f｜占全部持仓 %.2f%%｜累计收益 %.2f（%.2f%%）\n",
 				p.Name, p.Code, labelOf(p), p.CurrentBalance, ratio*100, p.TotalProfit, p.ProfitRate*100))
 		}
 	}

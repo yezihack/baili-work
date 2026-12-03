@@ -75,12 +75,12 @@ type App struct {
 	badge *badge.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
 	fav *favorites.Service
-	// ledger 跨平台投资账本服务（持仓 / 快照 / 报告），复用 store 的共享连接。
+	// ledger 跨平台投资管理服务（持仓 / 快照 / 报告），复用 store 的共享连接。
 	ledger *investledger.Service
 	// noteSvc 笔记服务（journal 表 + 本地图片资源），复用 store 的共享连接。
 	// 为 nil 时笔记功能不可用；不参与灵石/修为/徽章体系。
 	noteSvc *note.Service
-	// ledgerStop 控制账本后台刷新 goroutine，退出时先停再关库。
+	// ledgerStop 控制投资管理后台刷新 goroutine，退出时先停再关库。
 	ledgerStop chan struct{}
 	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
 	// 为 nil 时音乐模块返回明确提示，不影响其他模块。
@@ -243,7 +243,7 @@ func (a *App) Startup(ctx context.Context) {
 		}()
 	}
 
-	// 投资账本：启动后补一次昨日收益，此后每 6 小时检查一次。
+	// 投资管理：启动后补一次昨日收益，此后每 6 小时检查一次。
 	a.startLedgerAutoRefresh()
 
 	// 待办到点提醒：窗口隐藏到托盘后后台 goroutine 仍在跑
