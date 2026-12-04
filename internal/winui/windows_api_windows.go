@@ -10,6 +10,7 @@ package winui
 
 import (
 	"errors"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -18,18 +19,23 @@ import (
 )
 
 var (
-	modUser32 = windows.NewLazySystemDLL("user32.dll")
-	modOle32  = windows.NewLazySystemDLL("ole32.dll")
+	modUser32   = windows.NewLazySystemDLL("user32.dll")
+	modOle32    = windows.NewLazySystemDLL("ole32.dll")
+	modKernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
 	procEnumWindows              = modUser32.NewProc("EnumWindows")
 	procGetWindowThreadProcessId = modUser32.NewProc("GetWindowThreadProcessId")
 	procGetClassNameW            = modUser32.NewProc("GetClassNameW")
 	procShowWindow               = modUser32.NewProc("ShowWindow")
+	procGetForegroundWindow      = modUser32.NewProc("GetForegroundWindow")
+	procAttachThreadInput        = modUser32.NewProc("AttachThreadInput")
 	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
 	procBringWindowToTop         = modUser32.NewProc("BringWindowToTop")
 	procSetWindowLongPtrW        = modUser32.NewProc("SetWindowLongPtrW")
 	procCallWindowProcW          = modUser32.NewProc("CallWindowProcW")
 	procDefWindowProc            = modUser32.NewProc("DefWindowProcW")
+
+	procGetCurrentThreadId = modKernel32.NewProc("GetCurrentThreadId")
 
 	procCoInitializeEx   = modOle32.NewProc("CoInitializeEx")
 	procCoUninitialize   = modOle32.NewProc("CoUninitialize")
@@ -99,8 +105,13 @@ var activateCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
 // 已经在后台运行的那一个实例带到前台，否则用户会以为「双击没反应」。
 //
 // 这里不能复用 FindMainWindow（它只找当前进程）；按「非当前 PID + 类名」
-// 跨进程匹配。返回是否找到并尝试激活（前台置顶是否最终生效取决于 Windows
-// 前台窗口策略，但恢复显示 SW_RESTORE 通常总能成功）。
+// 跨进程匹配。返回是否找到并尝试激活。
+//
+// 关键：置顶必须走 bringWindowToFront 的 AttachThreadInput 流程。Windows 前台锁
+// 会拒绝「非前台进程」直接 SetForegroundWindow——恰好就是二次双击时本进程的
+// 处境，直接调用会被静默忽略，SW_RESTORE 虽然恢复了窗口，但它仍沉在其他窗口
+// 后面，用户看到的就是「双击没反应」。实测该场景 foreground 停在其他进程窗口，
+// 附加前台线程后才能成功激活。
 func ActivateExistingWindow() bool {
 	enumResult = 0
 	procEnumWindows.Call(activateCallback, 0)
@@ -109,9 +120,47 @@ func ActivateExistingWindow() bool {
 	}
 	const swRestore = 9
 	procShowWindow.Call(enumResult, swRestore)
-	procBringWindowToTop.Call(enumResult)
-	procSetForegroundWindow.Call(enumResult)
+	bringWindowToFront(enumResult)
 	return true
+}
+
+// bringWindowToFront 把 hwnd 真正置前（调用方已先 ShowWindow 恢复显示）。
+//
+// Windows 的前台锁规则：只有获得用户输入的进程才能调用 SetForegroundWindow
+// 把窗口切到前台。二次双击 exe 时，发起唤醒的是刚启动的 second instance，
+// 它没有用户输入凭据，直接调用会被系统静默丢弃（返回值也不可靠）。
+// 绕过办法：把当前线程 AttachThreadInput 到前台窗口所属线程，共享输入队列后
+// 再置前；操作完成必须 Detach，否则两个线程的输入状态会持续耦合。
+//
+// 必须锁定 OS 线程：AttachThreadInput 授予的前台权限绑定在调用线程上，而 Go
+// 协程可被调度到另一线程——那样 GetCurrentThreadId 拿到的线程与真正调用
+// SetForegroundWindow 的线程不是同一个，前台锁依旧会拦截。与同包 Taskbar 的
+// withTaskbar 一样，用 runtime.LockOSThread 把整段调用钉在同一线程。
+// 这些均为 user32/kernel32 的裸调用，无 CGO。
+func bringWindowToFront(hwnd uintptr) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	fgHwnd, _, _ := procGetForegroundWindow.Call()
+	fgThread, _, _ := procGetWindowThreadProcessId.Call(fgHwnd, 0)
+	curThread, _, _ := procGetCurrentThreadId.Call()
+
+	if shouldAttachThreadInput(fgHwnd, fgThread, curThread) {
+		// AttachThreadInput(idAttach, idAttachTo, fAttach=TRUE)。
+		_, _, _ = procAttachThreadInput.Call(curThread, fgThread, 1)
+		// 无论置前是否生效都必须解除附加，避免输入队列长期耦合。
+		defer procAttachThreadInput.Call(curThread, fgThread, 0)
+	}
+
+	procBringWindowToTop.Call(hwnd)
+	procSetForegroundWindow.Call(hwnd)
+}
+
+// shouldAttachThreadInput 判断是否需要临时把当前线程附加到前台窗口线程。
+// 没有前台窗口、线程 ID 缺失、或本来就是同一线程时都不应附加：附加到自身
+// 无意义，而缺失的 ID 会让 AttachThreadInput 失败并留下不一致状态。
+func shouldAttachThreadInput(fgHwnd, fgThread, curThread uintptr) bool {
+	return fgHwnd != 0 && fgThread != 0 && curThread != 0 && fgThread != curThread
 }
 
 // ---------------------------------------------------------------------------
