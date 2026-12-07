@@ -58,6 +58,7 @@ function mk(
     failedAt: 0,
     startedAt: 0,
     focusSec: 0,
+    focusTotalSec: 0,
   }
 }
 
@@ -94,6 +95,11 @@ forceStatus(7, 'dropped')
 // 再留一条「进行中」样例，浏览器预览里也能看到左侧进行中卡片与进度条
 tasks.find((t) => t.id === 5)!.startedAt = nowSec() - 20 * 60
 tasks.find((t) => t.id === 5)!.focusSec = 45 * 60
+// 预览里给不同状态的任务铺开累计专注样本，方便直接核对展示效果
+tasks.find((t) => t.id === 1)!.focusTotalSec = 3 * 3600
+tasks.find((t) => t.id === 11)!.focusTotalSec = 2 * 3600 + 20 * 60
+tasks.find((t) => t.id === 5)!.focusTotalSec = 75 * 60
+tasks.find((t) => t.id === 7)!.focusTotalSec = 40 * 60
 
 /** 本地自然日 00:00（unix 秒） */
 function dayStartOf(ts: number): number {
@@ -355,7 +361,10 @@ function applyStatusTo(t: TodoTask, status: TodoStatus, ts: number): void {
   t.droppedAt = status === 'dropped' ? ts : 0
   t.frozenAt = status === 'frozen' ? ts : 0
   t.failedAt = status === 'failed' ? ts : 0
-  // 任务离场就停表，与 Go 侧 setStatusCascade 一致
+  // 任务离场就停表并把本次会话用时计入累计，与 Go 侧 setStatusCascade 一致
+  if (t.startedAt > 0 && t.focusSec > 0) {
+    t.focusTotalSec += Math.min(Math.max(ts - t.startedAt, 0), t.focusSec)
+  }
   t.startedAt = 0
   t.focusSec = 0
 }
@@ -487,6 +496,9 @@ export const previewTodoService = {
   stopFocus(id: number): void {
     const t = tasks.find((x) => x.id === id)
     if (!t) return
+    if (t.startedAt > 0 && t.focusSec > 0) {
+      t.focusTotalSec += Math.min(Math.max(nowSec() - t.startedAt, 0), t.focusSec)
+    }
     t.startedAt = 0
     t.focusSec = 0
   },

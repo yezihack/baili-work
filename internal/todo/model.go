@@ -78,6 +78,11 @@ type Task struct {
 	// StartedAt == 0 表示没在计时；进度与倒计时都由这两个值算，改截止日期不会打断已开始的会话。
 	StartedAt int64 `json:"startedAt"`
 	FocusSec  int64 `json:"focusSec"`
+
+	// FocusTotalSec 是跨会话累计的专注秒数，不含当前正在进行的会话。
+	// 每次暂停 / 完成 / 封存离开在办时把本次会话的实际用时累加进来；
+	// 当前会话的用时由前端实时叠加到这个值上展示，不落库。
+	FocusTotalSec int64 `json:"focusTotalSec"`
 }
 
 // Running 判断任务是否处于「进行中」（未完成且已开始计时）。

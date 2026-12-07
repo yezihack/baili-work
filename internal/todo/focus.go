@@ -78,20 +78,28 @@ func (s *Service) StopFocus(id int64) error {
 		return fmt.Errorf("读取任务失败: %w", err)
 	}
 
-	if _, err := s.db.Exec(
-		"UPDATE todos SET started_at = 0, focus_sec = 0 WHERE id = ?", id,
-	); err != nil {
-		return fmt.Errorf("暂停任务计时失败: %w", err)
-	}
-
-	if s.awardSink != nil && task.Status == StatusTodo && task.StartedAt > 0 && task.FocusSec > 0 {
-		accrued := time.Now().Unix() - task.StartedAt
+	// 会话实际用时：最多计到计划时长，与游戏化结算口径一致。
+	var accrued int64
+	if task.StartedAt > 0 && task.FocusSec > 0 {
+		accrued = time.Now().Unix() - task.StartedAt
 		if accrued > task.FocusSec {
 			accrued = task.FocusSec
 		}
-		if accrued > 0 {
-			_ = s.awardSink.OnFocusSettled(task, accrued)
-		}
+	}
+	query := "UPDATE todos SET started_at = 0, focus_sec = 0"
+	args := []any{id}
+	if accrued > 0 {
+		query = "UPDATE todos SET started_at = 0, focus_sec = 0, focus_total_sec = focus_total_sec + ? WHERE id = ?"
+		args = []any{accrued, id}
+	} else {
+		query += " WHERE id = ?"
+	}
+	if _, err := s.db.Exec(query, args...); err != nil {
+		return fmt.Errorf("暂停任务计时失败: %w", err)
+	}
+
+	if s.awardSink != nil && task.Status == StatusTodo && accrued > 0 {
+		_ = s.awardSink.OnFocusSettled(task, accrued)
 	}
 	return nil
 }

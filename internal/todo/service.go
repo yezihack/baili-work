@@ -33,10 +33,16 @@ CREATE TABLE IF NOT EXISTS todos (
     frozen_at  INTEGER NOT NULL DEFAULT 0,
     failed_at  INTEGER NOT NULL DEFAULT 0,
     started_at INTEGER NOT NULL DEFAULT 0,
-    focus_sec  INTEGER NOT NULL DEFAULT 0
+    focus_sec  INTEGER NOT NULL DEFAULT 0,
+    focus_total_sec INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_todos_parent ON todos(parent_id);
 `
+
+// focusAccrualExpr 在 SET 子句里把本次会话的实际用时累加到 focus_total_sec。
+// 占位参数为「当前时刻」（unix 秒）；没有会话或已超过计划时长时计 0，
+// 与 StopFocus / 游戏化结算的口径一致。
+const focusAccrualExpr = `focus_total_sec + CASE WHEN started_at > 0 AND focus_sec > 0 THEN MIN(MAX(? - started_at, 0), focus_sec) ELSE 0 END`
 
 // Service 封装 TODO 的 SQLite 存储与全部读写逻辑。
 //
@@ -95,6 +101,7 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		"ALTER TABLE todos ADD COLUMN failed_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE todos ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE todos ADD COLUMN focus_sec INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE todos ADD COLUMN focus_total_sec INTEGER NOT NULL DEFAULT 0",
 	} {
 		if _, err := db.Exec(migration); err != nil {
 			if !strings.Contains(err.Error(), "duplicate column") {
@@ -107,6 +114,11 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 	if _, err := db.Exec("UPDATE todos SET status = 'done' WHERE done = 1 AND status = 'todo'"); err != nil {
 		return nil, fmt.Errorf("回填 TODO 状态失败: %w", err)
 	}
+	// 历史专注累计：游戏表里的 accrued_sec 是「总专注 % 24h」的余数，整块部分无法反推，
+	// 这里尽量恢复；游戏表不存在（游戏化未初始化）时静默跳过。
+	if err := backfillFocusTotalSec(db); err != nil {
+		return nil, err
+	}
 	// 旧库创建时建表语句还没有这些索引，这里补建（幂等）。
 	for _, idx := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_at)",
@@ -117,6 +129,37 @@ func newWithDB(db *sql.DB, owns bool) (*Service, error) {
 		}
 	}
 	return &Service{db: db, ownsDB: owns}, nil
+}
+
+// backfillFocusTotalSec 从游戏专注进度表回填历史专注秒数。
+//
+// game_focus_progress.accrued_sec 是跨会话总时长对 FocusBlockSec（24 小时）取模后的余数，
+// 已发奖的整块部分无法从流水反推，因此这里只能尽量恢复；新会话的累计由 focus_total_sec
+// 自己维护，不再依赖游戏表。回填只写当前累计为 0 的任务，重复执行幂等。
+func backfillFocusTotalSec(db *sql.DB) error {
+	var name string
+	err := db.QueryRow(
+		"SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'game_focus_progress'",
+	).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("检查专注进度表失败: %w", err)
+	}
+	_, err = db.Exec(`
+		UPDATE todos
+		SET focus_total_sec = (
+			SELECT COALESCE(g.accrued_sec, 0)
+			FROM game_focus_progress g WHERE g.task_id = todos.id
+		)
+		WHERE focus_total_sec = 0
+		  AND EXISTS (SELECT 1 FROM game_focus_progress g WHERE g.task_id = todos.id)
+		  AND COALESCE((SELECT accrued_sec FROM game_focus_progress g WHERE g.task_id = todos.id), 0) > 0`)
+	if err != nil {
+		return fmt.Errorf("回填历史专注时长失败: %w", err)
+	}
+	return nil
 }
 
 // Close 关闭数据库连接。共享连接（NewWithDB）由 store 统一关闭，这里是空操作。
@@ -229,7 +272,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 		where = append(where, "status = 'todo' AND started_at > 0")
 	}
 
-	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority, status, dropped_at, frozen_at, failed_at, started_at, focus_sec FROM todos"
+	query := "SELECT id, parent_id, title, done, created_at, done_at, order_no, note, due_at, priority, status, dropped_at, frozen_at, failed_at, started_at, focus_sec, focus_total_sec FROM todos"
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -245,7 +288,7 @@ func (s *Service) List(opts ...ListOptions) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var done int
-		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.Status, &t.DroppedAt, &t.FrozenAt, &t.FailedAt, &t.StartedAt, &t.FocusSec); err != nil {
+		if err := rows.Scan(&t.ID, &t.ParentID, &t.Title, &done, &t.CreatedAt, &t.DoneAt, &t.OrderNo, &t.Note, &t.DueAt, &t.Priority, &t.Status, &t.DroppedAt, &t.FrozenAt, &t.FailedAt, &t.StartedAt, &t.FocusSec, &t.FocusTotalSec); err != nil {
 			return nil, fmt.Errorf("读取任务行失败: %w", err)
 		}
 		// 以 status 为准做归一化：空值兜底 todo；done 列残留的 1（迁移前旧数据）补成 done，
@@ -573,28 +616,32 @@ func (s *Service) setStatusCascade(id int64, target, from string) error {
 		}
 	}
 
-	// 自身：无条件切到目标状态；离开「在办」时顺手停表（恢复为待办则保留进行中会话）
+	// 自身：无条件切到目标状态；离开「在办」时停表并把本次会话用时计入累计
+	// （恢复为待办则保留进行中会话，不结算）。
 	selfSQL := "UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?"
+	selfArgs := []any{target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt}
 	if target != StatusTodo {
-		selfSQL += ", started_at = 0, focus_sec = 0"
+		selfSQL += ", focus_total_sec = " + focusAccrualExpr + ", started_at = 0, focus_sec = 0"
+		selfArgs = append(selfArgs, now)
 	}
 	selfSQL += " WHERE id = ?"
-	if _, err := tx.Exec(
-		selfSQL,
-		target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt, id,
-	); err != nil {
+	selfArgs = append(selfArgs, id)
+	if _, err := tx.Exec(selfSQL, selfArgs...); err != nil {
 		return fmt.Errorf("更新任务 %d 状态失败: %w", id, err)
 	}
 
 	if affectsDescendants {
-		q := subTreeCTE + `
-			UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?, started_at = 0, focus_sec = 0
-			WHERE id IN (SELECT id FROM sub) AND ` + cond
-		args := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt}
-		if condArg != nil {
-			args = append(args, condArg)
+		descSQL := "UPDATE todos SET status = ?, done = ?, done_at = ?, dropped_at = ?, frozen_at = ?, failed_at = ?"
+		descArgs := []any{id, target, boolToInt(target == StatusDone), doneAt, droppedAt, frozenAt, failedAt}
+		if target != StatusTodo {
+			descSQL += ", focus_total_sec = " + focusAccrualExpr + ", started_at = 0, focus_sec = 0"
+			descArgs = append(descArgs, now)
 		}
-		if _, err := tx.Exec(q, args...); err != nil {
+		q := subTreeCTE + descSQL + " WHERE id IN (SELECT id FROM sub) AND " + cond
+		if condArg != nil {
+			descArgs = append(descArgs, condArg)
+		}
+		if _, err := tx.Exec(q, descArgs...); err != nil {
 			return fmt.Errorf("级联更新任务 %d 的子孙状态失败: %w", id, err)
 		}
 	}

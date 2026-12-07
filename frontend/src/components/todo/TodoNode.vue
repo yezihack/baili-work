@@ -45,6 +45,12 @@ import type {
   TodoTaskNode,
 } from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
+import {
+  focusElapsedSec,
+  formatDuration,
+  formatDurationCompact,
+  naturalElapsedSec,
+} from '@/utils/todo-duration'
 import { useNowTick } from '@/utils/now-tick'
 import { focusProgress, focusRemainText } from '@/utils/todo-focus'
 import {
@@ -207,6 +213,18 @@ const focus = computed(() => {
 const focusing = computed(() => focus.value !== null)
 /** 进行中的剩余时间，直接挂在徽章上（比百分比更让人有紧迫感） */
 const focusRemain = computed(() => (focus.value ? focusRemainText(focus.value.remainSec) : ''))
+
+/**
+ * 历经时长：自然时长（创建 → 现在 / 完成 / 失败 / 放弃 / 冻结）与累计专注并列。
+ * 在办任务随共享时钟每秒走字，已结束的任务定格在各自的结束时刻。
+ */
+const elapsedText = computed(() => formatDuration(naturalElapsedSec(props.node, now.value)))
+const focusText = computed(() => formatDuration(focusElapsedSec(props.node, now.value)))
+/** 看板紧凑卡片用不带空格的短文案，避免把卡片撑宽 */
+const elapsedCompact = computed(() =>
+  formatDurationCompact(naturalElapsedSec(props.node, now.value)),
+)
+const focusCompact = computed(() => formatDurationCompact(focusElapsedSec(props.node, now.value)))
 
 /** 当前截止落在今天 / 明天 / 后天 中的哪一档；更远的日子或已过期都不点亮 */
 const activePreset = computed(() =>
@@ -703,7 +721,7 @@ function onDragEnd(): void {
         </div>
 
         <!-- 紧凑态常驻：优先级三色点就地切换（看板看法的精髓，展开/收起都在） -->
-        <div v-if="compact && !expanded" class="mt-1.5 flex items-center gap-1">
+        <div v-if="compact && !expanded" class="mt-1.5 flex flex-wrap items-center gap-1">
           <button
             v-for="p in TODO_PRIORITIES"
             :key="p.value"
@@ -715,6 +733,18 @@ function onDragEnd(): void {
           />
           <span v-if="activeChildren.length" class="ml-1 text-[10px] text-c-placeholder">
             {{ activeChildren.length }} 子项
+          </span>
+          <span
+            class="text-[10px] text-c-placeholder"
+            :title="`创建于 ${relativeTime(node.createdAt)}，历经 ${elapsedText}`"
+          >
+            历经 {{ elapsedCompact }}
+          </span>
+          <span
+            class="text-[10px] text-c-placeholder"
+            :title="`累计专注 ${focusText}（含当前进行中会话）`"
+          >
+            专注 {{ focusCompact }}
           </span>
         </div>
 
@@ -762,6 +792,18 @@ function onDragEnd(): void {
           </button>
 
           <span>{{ relativeTime(node.createdAt) }}</span>
+          <span
+            class="text-c-secondary"
+            :title="`创建于 ${relativeTime(node.createdAt)}，${isClosed || node.done ? '至此' : '至今'} ${elapsedText}`"
+          >
+            历经 {{ elapsedText }}
+          </span>
+          <span
+            class="text-c-secondary"
+            :title="`累计专注 ${focusText}（含当前进行中会话）`"
+          >
+            专注 {{ focusText }}
+          </span>
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
             完成于 {{ relativeTime(node.doneAt) }}
           </span>

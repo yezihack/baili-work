@@ -3721,6 +3721,7 @@ export namespace todo {
 	    failedAt: number;
 	    startedAt: number;
 	    focusSec: number;
+	    focusTotalSec: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -3744,6 +3745,7 @@ export namespace todo {
 	        this.failedAt = source["failedAt"];
 	        this.startedAt = source["startedAt"];
 	        this.focusSec = source["focusSec"];
+	        this.focusTotalSec = source["focusTotalSec"];
 	    }
 	}
 

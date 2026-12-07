@@ -55,6 +55,8 @@ export interface TodoTask {
   startedAt: number
   /** 本次计划总时长（秒）：进度条与倒计时都靠它 */
   focusSec: number
+  /** 跨会话累计专注时长（秒），不含当前进行中的会话 */
+  focusTotalSec: number
 }
 
 /** 树形节点（在 TodoTask 基础上带 children） */
