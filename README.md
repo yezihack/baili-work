@@ -93,32 +93,23 @@ wails build
 # 产物：build/bin/bailiwork.exe
 ```
 
-### 本地一键打包（Windows）
+### 打包 / 发布
 
-双击 `package.cmd`（或 `package.cmd 0.2.0` 指定版本）即可构建 amd64 产物到 `dist/`：
+打包统一由 GitHub Actions 完成，不再保留本地一键打包脚本。
 
-- `bailiwork-windows-<arch>-setup.exe`：NSIS 安装版
-- `bailiwork-windows-<arch>-portable.zip`：绿色版，解压后双击 `bailiwork.exe`
-- `bailiwork-windows-<arch>.exe`：单文件版，双击运行
-
-需要 Go 1.25+、Wails CLI v2.16、Node.js 及 `makensis`（可用 `scoop install nsis` 安装）。
-绿色版与安装版共用 `~/.bailiwork` 数据目录，发布包不含本地数据。
-本机默认只构建 amd64；arm64 交叉编译在部分 Go 工具链下会挂起，双架构产物由 GitHub Actions 产出（见下）。
-
-### GitHub Actions 自动构建 / 发布
-
-`.github/workflows/build.yml` 会在推送 `v*` 标签（如 `v0.2.0`）或手动触发时，构建以下 6 个目标：
+`.github/workflows/build.yml` 在推送 `main`、`v*` 标签或手动触发时构建 Windows amd64 / arm64 双架构：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64 / arm64 | NSIS 安装包 `.exe` + 便携版 `.zip` |
-| Linux | amd64 / arm64 | `.tar.gz`（Wails v2 不产出原生 Linux 安装包） |
-| macOS | amd64 / arm64 | `.dmg` + `.app.zip` |
+| Windows | amd64 / arm64 | Inno Setup 安装包 `*-Setup.exe` + 免安装版 `*.zip` |
 
 - **打标签发布**：`git tag v0.2.0 && git push origin v0.2.0`，构建完成后自动创建 GitHub Release，产物作为 Release 资产上传。
-- **手动构建**：在 Actions 页面运行 `Build & Release`，产物上传为本次工作流的工件（不建 Release）。
-- **版本注入**：标签去掉 `v` 前缀写入 `Version`，同时注入短 commit 与 UTC 构建时间；手动触发时版本为 `0.0.0-dev`。运行时用 `bailiwork version` 查看。
-- **构建约束**：Linux / macOS 只能在各自系统的 runner 上构建（Wails 不支持跨 OS 编译），故 Linux arm64 使用原生 arm runner，macOS 由 Apple Silicon runner 分别构建双架构。
+- **其他触发**：推送 `main` 或手动触发只上传 Actions 工件，不创建 Release。
+- **版本注入**：标签去掉 `v` 前缀写入 `Version`，同时注入短 commit 与 UTC 构建时间；非标签构建版本为 `dev`。
+- **数据目录**：安装版与免安装版共用 `%USERPROFILE%\.bailiwork`，发布包不含本地数据。
+
+如需在本机生成安装包，先 `wails build`，再执行
+`iscc /DMyAppVersion=0.2.0 build\installer.iss`（需安装 Inno Setup 6 及中文语言包）。
 
 ### 单独构建前端（产物输出到 internal/web/dist）
 

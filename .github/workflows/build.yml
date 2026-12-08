@@ -1,20 +1,15 @@
-name: Build & Release
+name: Build and Release
 
-# 触发方式：
-#   1. 推送 v* 标签（如 v0.2.0）→ 构建全部目标并创建 GitHub Release
-#   2. 手动触发（workflow_dispatch）→ 构建全部目标，产物上传为 Actions 工件，不建 Release
-#
-# 目标矩阵：windows(amd64+arm64 双架构安装包) / linux(amd64、arm64) / darwin(amd64、arm64)
-# 构建约束（依据 Wails v2.16 源码 cmd/wails/build.go）：
-#   - linux / darwin 只能在同 OS 的 runner 上构建（wails 明确跳过跨 OS 编译）
-#   - windows 可在任意 runner 交叉编译；本项目纯 Go 无 CGO，故 windows-latest 一次构建双架构
-#   - linux/arm64 用原生 arm runner（ubuntu-24.04-arm），避免 GTK/WebKit 的 CGO 交叉编译
-#   - macOS 用 macos-latest（Apple Silicon），分别构建 darwin/amd64 与 darwin/arm64（SDK 支持）
-#
-# 版本注入：-ldflags "-X github.com/yezihack/baili-work/internal/version.Version=... Commit=... BuildTime=..."
+# 参考 WinCleaner 的 Windows 双架构打包流程：
+#   - push main / v* 标签 / 手动触发 → windows/amd64 + windows/arm64
+#   - wails build → ZIP（免安装版）+ Inno Setup 安装包
+#   - 手动触发与 main 推送只上传 Actions 工件；v* 标签额外创建 GitHub Release
+# 版本注入沿用本项目 internal/version.Version / Commit / BuildTime。
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -27,99 +22,63 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_OPTIONS: '--max-old-space-size=4096'
-  WAILS_VERSION: 'v2.16.0'
   APP_NAME: bailiwork
+  WAILS_VERSION: v2.16.0
 
 jobs:
-  build:
-    name: Build ${{ matrix.os_name }}-${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+  build-windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
+        platform: [windows/amd64, windows/arm64]
         include:
-          # Windows：单 runner 一次构建 amd64 + arm64，产出两个 NSIS 安装包 + 两个便携 zip
-          - os_name: windows
-            runner: windows-latest
-            platform: windows/amd64,windows/arm64
-            arch: dual
-          # Linux amd64：ubuntu 22.04 原生，webkit2gtk-4.0
-          - os_name: linux
-            runner: ubuntu-22.04
-            platform: linux/amd64
+          - platform: windows/amd64
             arch: amd64
-          # Linux arm64：原生 arm runner，webkit2gtk-4.1（需 webkit2_41 tag）
-          - os_name: linux
-            runner: ubuntu-24.04-arm
-            platform: linux/arm64
+            output_name: bailiwork-windows-amd64
+          - platform: windows/arm64
             arch: arm64
-          # macOS：Apple Silicon runner 分别构建两架构
-          - os_name: darwin
-            runner: macos-latest
-            platform: darwin/amd64
-            arch: amd64
-          - os_name: darwin
-            runner: macos-latest
-            platform: darwin/arm64
-            arch: arm64
+            output_name: bailiwork-windows-arm64
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout code
+        uses: actions/checkout@v5
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Wails CLI
-        shell: bash
+      - name: Install Wails
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
 
-      # NSIS：wails -nsis 要求 PATH 中有 makensis，GitHub runner 默认未安装
-      - name: Install NSIS (Windows)
-        if: matrix.os_name == 'windows'
-        shell: powershell
-        run: |
-          choco install nsis -y --no-progress
-          # choco 安装的 makensis 不在 runner 初始 PATH 中，必须显式注入后续步骤
-          [System.IO.File]::AppendAllText($env:GITHUB_PATH, "C:\Program Files (x86)\NSIS`n")
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
 
-      # Linux 原生依赖：24.04 用 webkit2gtk-4.1（配 webkit2_41 tag），22.04 用 4.0
-      - name: Install Linux dependencies
-        if: matrix.os_name == 'linux'
-        shell: bash
+      - name: Verify application icons
+        shell: pwsh
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 xdg-utils \
-            libsecret-1-0 libayatana-appindicator3-1 librsvg2-2
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
-          else
-            sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.0-dev
-          fi
+          if (-not (Test-Path "build\appicon.png")) { throw "missing build/appicon.png" }
+          if (-not (Test-Path "build\windows\icon.ico")) { throw "missing build/windows/icon.ico" }
 
-      # 版本号：tag 去掉 v 前缀；手动触发用 0.0.0-dev；commit 短 SHA；构建时间 UTC
-      - name: Resolve version metadata
+      - name: Get version metadata
         id: meta
         shell: bash
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="0.0.0-dev"
+            VERSION="dev"
           fi
           COMMIT="${GITHUB_SHA::7}"
           BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -127,124 +86,101 @@ jobs:
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
 
-      # 只安装依赖；前端编译交给 wails build（读取 wails.json 的 frontend:build）
-      - name: Install frontend dependencies
-        shell: bash
-        working-directory: frontend
-        run: npm ci
-
-      # 注意：多目标构建不能传 -o，否则 wails 自动追加的架构后缀会被覆盖导致互相覆盖
-      - name: Build (Windows dual + NSIS)
-        if: matrix.os_name == 'windows'
+      # 多目标构建不能传 -o；本矩阵每次只构建一个平台，wails 默认输出到 build/bin/bailiwork.exe
+      - name: Build Windows application
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
         run: |
-          wails build \
-            -platform "${{ matrix.platform }}" \
-            -ldflags "$LDFLAGS" \
-            -nsis
+          wails build -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
           ls -lh build/bin
 
-      - name: Build (Linux)
-        if: matrix.os_name == 'linux'
-        shell: bash
+      - name: Create Windows ZIP
+        shell: pwsh
+        run: |
+          $stage = "stage-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "build\bin\bailiwork.exe" -Destination "$stage\bailiwork.exe" -Force
+          Copy-Item "internal\config\config.example.yaml" -Destination "$stage\config.example.yaml" -Force
+          $lines = @(
+            "百里觅码（bailiwork）${{ steps.meta.outputs.version }} 使用说明",
+            "========================================",
+            "",
+            "1. 双击 bailiwork.exe 启动，无需安装；系统需 WebView2 Runtime。",
+            "2. 数据保存在 %USERPROFILE%\.bailiwork，与安装版共用。",
+            "3. 自定义配置：将 config.example.yaml 复制为 %USERPROFILE%\.bailiwork\config.yaml。"
+          )
+          [System.IO.File]::WriteAllText((Join-Path $stage "README.txt"), ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+          Compress-Archive -Path "$stage\*" -DestinationPath "${{ matrix.output_name }}.zip" -Force
+          Remove-Item -LiteralPath $stage -Recurse -Force
+
+      - name: Download Inno Setup Chinese language file
+        shell: pwsh
+        run: |
+          $issDir = "C:\Program Files (x86)\Inno Setup 6\Languages"
+          if (-not (Test-Path $issDir)) { $issDir = "C:\Program Files\Inno Setup 6\Languages" }
+          if (-not (Test-Path $issDir)) { throw "Inno Setup 6 not found on runner" }
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile "$issDir\ChineseSimplified.isl"
+
+      - name: Build Installer with Inno Setup
+        shell: pwsh
         env:
-          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          TAGS=""
-          if [ "${{ matrix.arch }}" = "arm64" ]; then TAGS="-tags webkit2_41"; fi
-          wails build \
-            -platform "${{ matrix.platform }}" \
-            -ldflags "$LDFLAGS" \
-            $TAGS
-          chmod +x "build/bin/${{ env.APP_NAME }}"
-          ls -lh build/bin
+          iscc /DMyAppVersion="$env:VERSION" build\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "iscc failed: $LASTEXITCODE" }
+          $setup = "build\Output\bailiwork-Setup-$env:VERSION.exe"
+          if (-not (Test-Path $setup)) { throw "installer not found: $setup" }
+          Move-Item -Force $setup "${{ matrix.output_name }}-Setup.exe"
 
-      - name: Build (macOS)
-        if: matrix.os_name == 'darwin'
-        shell: bash
-        env:
-          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
-        run: |
-          wails build \
-            -platform "${{ matrix.platform }}" \
-            -ldflags "$LDFLAGS"
-          chmod +x "build/bin/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}"
-          ls -lh build/bin
-
-      # ---- 产物打包：每个目标产出归档文件，便于上传 Release ----
-      - name: Package (Windows)
-        if: matrix.os_name == 'windows'
-        shell: bash
-        run: |
-          mkdir -p dist
-          # 安装包：bailiwork-amd64-installer.exe / bailiwork-arm64-installer.exe
-          for arch in amd64 arm64; do
-            installer="build/bin/${{ env.APP_NAME }}-${arch}-installer.exe"
-            # 安装包缺失时直接失败，避免 Release 静默漏发
-            if [ ! -e "$installer" ]; then echo "missing installer: $installer" >&2; exit 1; fi
-            cp "$installer" "dist/${{ env.APP_NAME }}-windows-${arch}-setup.exe"
-            # 便携版：bailiwork-amd64.exe / bailiwork-arm64.exe
-            exe="build/bin/${{ env.APP_NAME }}-${arch}.exe"
-            if [ -e "$exe" ]; then
-              cp "$exe" "${{ env.APP_NAME }}.exe"
-              7z a -tzip "dist/${{ env.APP_NAME }}-windows-${arch}-portable.zip" "${{ env.APP_NAME }}.exe" >/dev/null
-              rm -f "${{ env.APP_NAME }}.exe"
-            fi
-          done
-          ls -lh dist
-
-      - name: Package (Linux)
-        if: matrix.os_name == 'linux'
-        shell: bash
-        run: |
-          mkdir -p dist
-          tar -czf "dist/${{ env.APP_NAME }}-linux-${{ matrix.arch }}.tar.gz" \
-            -C build/bin "${{ env.APP_NAME }}"
-          ls -lh dist
-
-      - name: Package (macOS .app → dmg + zip)
-        if: matrix.os_name == 'darwin'
-        shell: bash
-        run: |
-          mkdir -p dist
-          hdiutil create -volname "bailiwork" \
-            -srcfolder "build/bin/${{ env.APP_NAME }}.app" \
-            -ov -format UDZO "dist/${{ env.APP_NAME }}-darwin-${{ matrix.arch }}.dmg"
-          ditto -c -k --keepParent \
-            "build/bin/${{ env.APP_NAME }}.app" \
-            "dist/${{ env.APP_NAME }}-darwin-${{ matrix.arch }}.app.zip"
-          ls -lh dist
-
-      - name: Upload artifacts
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.os_name }}-${{ matrix.arch }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 7
+          name: windows-build-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            ${{ matrix.output_name }}.zip
+            ${{ matrix.output_name }}-Setup.exe
+          retention-days: 5
 
   release:
     name: Create Release
-    needs: build
+    needs: build-windows
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Get version from tag
+        id: meta
+        shell: bash
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: windows-build-*
           path: artifacts
           merge-multiple: true
 
       - name: List artifacts
         run: ls -lh artifacts
 
-      - name: Create GitHub Release
+      - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          name: bailiwork ${{ github.ref_name }}
-          tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
+          name: bailiwork v${{ steps.meta.outputs.version }}
+          body: |
+            ## 百里觅码（bailiwork）v${{ steps.meta.outputs.version }}
+
+            Windows 桌面工作台：榜单、TODO / 修行、打卡、笔记、音乐与投资管理。
+
+            ### 下载
+            - x64：`bailiwork-windows-amd64-Setup.exe`（推荐） / `bailiwork-windows-amd64.zip`（免安装）
+            - ARM64：`bailiwork-windows-arm64-Setup.exe`（推荐） / `bailiwork-windows-arm64.zip`（免安装）
+
+            ### 运行要求
+            - Windows 10 / 11，依赖 WebView2 Runtime（Win11 自带）
+            - 数据统一保存在 `%USERPROFILE%\.bailiwork`，与安装版共用
           files: artifacts/*
           fail_on_unmatched_files: true
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
