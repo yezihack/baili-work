@@ -1,0 +1,13 @@
+{
+  "stateRoles": [
+    "needs-triage",
+    "needs-info",
+    "ready-for-agent",
+    "ready-for-human",
+    "wontfix"
+  ],
+  "categories": [
+    "bug",
+    "enhancement"
+  ]
+}

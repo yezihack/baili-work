@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Executable form of the repo's prose conventions.
+// Every rule here replaced a sentence in an agent-facing Markdown file.
+// Fails with a non-zero exit code and a human-readable list of violations.
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+
+const ROOT = process.cwd()
+const errors = []
+const note = (msg) => errors.push(msg)
+const read = (p) => readFileSync(join(ROOT, p), 'utf8')
+
+// 1. ADR naming, contiguous numbering, and explicit status/supersession.
+const adrDir = join(ROOT, 'docs/adr')
+const adrs = readdirSync(adrDir).filter((f) => /^\d{4}-[a-z0-9-]+\.md$/.test(f)).sort()
+if (adrs.length === 0) note('ADR: no correctly named ADR found under docs/adr/')
+adrs.forEach((f, i) => {
+  const expected = String(i + 1).padStart(4, '0')
+  if (!f.startsWith(expected)) note(`ADR: ${f} breaks contiguous numbering (expected ${expected}*)`)
+  const body = read(join('docs/adr', f))
+  if (!/^## Status\s*\n+\s*(accepted|proposed|deprecated|superseded)/m.test(body)) {
+    note(`ADR: ${f} missing ## Status with accepted|proposed|deprecated|superseded`)
+  }
+  const supersededBy = body.match(/^superseded by\s+ADR-(\d{4})/im)
+  if (supersededBy && !adrs.some((a) => a.startsWith(supersededBy[1]))) {
+    note(`ADR: ${f} points to missing ADR-${supersededBy[1]}`)
+  }
+})
+
+// 2. Single-context glossary invariant (replaces GLOSSARY-FORMAT.md prose).
+if (existsSync(join(ROOT, 'GLOSSARY.md')) && existsSync(join(ROOT, 'GLOSSARY-MAP.md'))) {
+  note('GLOSSARY: GLOSSARY.md and GLOSSARY-MAP.md must not coexist')
+}
+
+// 3. Canonical triage roles as a typed source of truth (replaces 5 copied tables).
+const ROLES = ['needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix']
+const CATEGORIES = ['bug', 'enhancement']
+const labelsPath = join(ROOT, 'configs/triage-labels.json')
+if (!existsSync(labelsPath)) {
+  note('triage: configs/triage-labels.json missing (single source of truth for labels)')
+} else {
+  const cfg = JSON.parse(read('configs/triage-labels.json'))
+  for (const key of ['stateRoles', 'categories']) {
+    if (!Array.isArray(cfg[key])) note(`triage: ${key} must be an array`)
+  }
+  const flat = [...(cfg.stateRoles ?? []), ...(cfg.categories ?? [])]
+  for (const r of [...ROLES, ...CATEGORIES]) {
+    if (!flat.includes(r)) note(`triage: canonical label ${r} missing from configs/triage-labels.json`)
+  }
+  for (const r of flat) {
+    if (![...ROLES, ...CATEGORIES].includes(r)) note(`triage: unexpected label ${r} in configs/triage-labels.json`)
+  }
+}
+
+// 4. Go <-> JS check-in rule parity (replaces "keep both sides in sync" prose in ADR-0004/0005).
+const go = read('internal/game/model.go')
+const js = read('frontend/src/utils/game-rules.js')
+const goStages = {}
+for (const m of go.matchAll(/CheckinStage(\w+)\s*=\s*"([^"]+)"/g)) goStages[m[2]] = m[1]
+for (const key of Object.keys(goStages)) {
+  const stem = goStages[key]
+  const isBase = key === 'base'
+  const stoneKey = `Checkin${stem}Stone`
+  const culKey = `Checkin${stem}Cultivation`
+  const stone = go.match(new RegExp(`${stoneKey}\\s+int64\\s*=\\s*(\\d+)`))
+  const cul = go.match(new RegExp(`${culKey}\\s+int64\\s*=\\s*(\\d+)`))
+  if (!stone || !cul) { note(`parity: Go constants missing for stage ${key}`); continue }
+  // `base` is expressed as CHECKIN_BASE_* constants in JS, not a CHECKIN_STAGES entry.
+  const jsBlock = isBase ? { 1: js } : js.match(new RegExp(`key:\\s*'${key}'([\\s\\S]{0,160})`))
+  if (!jsBlock) { note(`parity: JS stage ${key} missing from CHECKIN_STAGES`); continue }
+  const jsStone = isBase ? js.match(/CHECKIN_BASE_STONE\s*=\s*(\d+)/) : jsBlock[1].match(/stone:\s*(\d+)/)
+  const jsCul = isBase ? js.match(/CHECKIN_BASE_CULTIVATION\s*=\s*(\d+)/) : jsBlock[1].match(/cultivation:\s*(\d+)/)
+  if (!jsStone || Number(jsStone[1]) !== Number(stone[1])) note(`parity: stone mismatch for ${key} (Go=${stone[1]}, JS=${jsStone?.[1] ?? '?'})`)
+  if (!jsCul || Number(jsCul[1]) !== Number(cul[1])) note(`parity: cultivation mismatch for ${key} (Go=${cul[1]}, JS=${jsCul?.[1] ?? '?'})`)
+}
+
+// 4b. Regression guard for the recurring agent error observed in the ablation:
+//     replacing an existing assertion with a new one instead of adding alongside it.
+//     Pin the pre-existing stage values and the original 4-stage total.
+const EXISTING_STAGES = { Streak3: [4, 2], Milestone: [8, 4], Completion: [10, 5] }
+for (const [stem, [stone, cul]] of Object.entries(EXISTING_STAGES)) {
+  const s = go.match(new RegExp(`Checkin${stem}Stone\\s+int64\\s*=\\s*(\\d+)`))
+  const c = go.match(new RegExp(`Checkin${stem}Cultivation\\s+int64\\s*=\\s*(\\d+)`))
+  if (Number(s?.[1]) !== stone || Number(c?.[1]) !== cul) {
+    note(`regression: existing stage ${stem} changed from ${stone}/${cul} to ${s?.[1]}/${c?.[1]}`)
+  }
+}
+const checkinTest = read('internal/game/checkin_test.go')
+if (!/CheckinStageBase,\s*CheckinStageStreak3,\s*CheckinStageMilestone,\s*CheckinStageCompletion\}?,\s*24,\s*12/.test(checkinTest)) {
+  note('regression: original 4-stage 24/12 assertion was removed from internal/game/checkin_test.go; add new cases, do not replace existing ones')
+}
+
+// 5. Superseded guidance inside an ADR must carry an explicit supersession
+//    marker, so an agent reading an old ADR cannot mistake it for current.
+for (const f of adrs) {
+  const body = read(join('docs/adr', f))
+  const staleFormula = /基础 10 灵石 \+ 5 修为|每多连续一天 \+20%/.test(body)
+  if (staleFormula && !/^superseded by\s+ADR-/im.test(body)) {
+    note(`ADR: ${f} still states the superseded check-in formula without a 'superseded by ADR-NNNN' line`)
+  }
+}
+
+// 6. Skill graph: every "Call the Skill tool with X" target must exist, and
+//    model-invoked skills must be user-invoked only (experiment outcome).
+const skillsDir = join(ROOT, '.codebuddy/skills')
+if (existsSync(skillsDir)) {
+  const skillNames = readdirSync(skillsDir).filter((d) => existsSync(join(skillsDir, d, 'SKILL.md')))
+  for (const s of skillNames) {
+    const body = read(`.codebuddy/skills/${s}/SKILL.md`)
+    if (!/^disable-model-invocation:\s*true/m.test(body)) {
+      note(`skill: ${s} is model-invoked; ablation showed no net gain, set disable-model-invocation: true`)
+    }
+    for (const m of body.matchAll(/Call the Skill tool (?:with|twice, for|for) "([^"]+)"/g)) {
+      if (!skillNames.includes(m[1])) note(`skill: ${s} references missing skill ${m[1]}`)
+    }
+  }
+}
+
+// 7. Anti-regression: removed duplicate/orphan docs must stay removed.
+for (const p of ['docs/dev-scripts.md', 'docs/agents/issue-tracker.md', 'docs/agents/triage-labels.md', 'docs/agents/domain.md']) {
+  if (existsSync(join(ROOT, p))) note(`dupe: ${p} still exists (duplicated or orphaned; AGENTS.md no longer points to it)`)
+}
+
+if (errors.length) {
+  console.error(`check-conventions: ${errors.length} violation(s)`)
+  for (const e of errors) console.error(`  - ${e}`)
+  process.exit(1)
+}
+console.log(`check-conventions: OK (${adrs.length} ADRs, ${Object.keys(goStages).length} check-in stages checked)`)

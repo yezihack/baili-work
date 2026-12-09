@@ -1,0 +1,47 @@
+name: Verify
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # Prose rules that used to live in AGENTS.md / skills are enforced here.
+      - name: Go static checks
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Frontend checks
+        working-directory: frontend
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Document and cross-language conventions
+        run: node scripts/check-conventions.mjs

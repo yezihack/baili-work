@@ -1,18 +1,5 @@
 # AGENTS.md
 
-Configuration for the engineering agent skills used in this repo.
+Domain vocabulary lives in `GLOSSARY.md`; decision rationale lives in `docs/adr/`. Read them only when a task needs established terminology or the reason behind a past decision. Check each ADR's status before treating it as current — some are superseded.
 
-## Agent skills
-
-### Issue tracker
-
-Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Five canonical triage roles, label strings equal to their names. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout: one `GLOSSARY.md` at the repo root plus `docs/adr/`. See `docs/agents/domain.md`.
-
+Everything mechanically checkable is enforced by CI (`go vet`, `go test`, `npm run typecheck`, `npm test`, `node scripts/check-conventions.mjs`). Do not restate those checks here or in skills.

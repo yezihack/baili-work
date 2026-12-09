@@ -6,6 +6,8 @@
 
 accepted
 
+superseded by ADR-0005 (reward formula only — the module/table decisions below still stand)
+
 ## Considered Options
 
 - **挂在任务下，用任务字段存周期**：实现少，但把「任务完成」与「每日坚持」混为一谈，卡片无法独立命名与限时，且热力图口径会被任务筛选干扰 → 否决。
