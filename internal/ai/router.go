@@ -107,11 +107,11 @@ func (r *Router) ChatWithMeta(ctx context.Context, messages []Message) (string, 
 			until := earliest.Local().Format("01-02 15:04")
 			if lastErr != nil {
 				return "", "", fmt.Errorf(
-					"所有 %d 个 AI 模型都在限速冷却中，最早 %s 自动恢复；可在「系统管理 → 设置」手动清除冷却。最后一次错误：%v",
+					"所有 %d 个 AI 模型都暂时不可用（限速或模型下线），最早 %s 自动恢复；可在「系统管理 → 设置」手动清除冷却。最后一次错误：%v",
 					len(r.entries), until, lastErr)
 			}
 			return "", "", fmt.Errorf(
-				"所有 %d 个 AI 模型都在限速冷却中，最早 %s 自动恢复；可在「系统管理 → 设置」手动清除冷却",
+				"所有 %d 个 AI 模型都暂时不可用（限速或模型下线），最早 %s 自动恢复；可在「系统管理 → 设置」手动清除冷却",
 				len(r.entries), until)
 		}
 
@@ -120,11 +120,20 @@ func (r *Router) ChatWithMeta(ctx context.Context, messages []Message) (string, 
 			return text, e.name, nil
 		}
 		var rl *RateLimitError
-		if !errors.As(err, &rl) {
+		var mu *ModelUnavailableError
+		switch {
+		case errors.As(err, &rl):
+			lastErr = err
+			r.mark(e, rl.ResetAt, rl.Reason, rl.AccountWide)
+		case errors.As(err, &mu):
+			// 模型下线只影响当前候选：冷却它并继续尝试下一个可用候选，
+			// 否则列表里第一个失效模型会永久挡住后面所有正常模型。
+			lastErr = err
+			r.mark(e, mu.ResetAt, "模型已下线", false)
+		default:
+			// 鉴权失败、超时、服务端错误等原样返回，不掩盖配置问题。
 			return "", "", err
 		}
-		lastErr = err
-		r.mark(e, rl)
 		if ctx.Err() != nil {
 			return "", "", fmt.Errorf("切换 AI 模型时请求已超时：%w", ctx.Err())
 		}
@@ -162,15 +171,15 @@ func (r *Router) blockInfo(e *routerCandidate, now time.Time) (bool, time.Time, 
 	return !until.IsZero(), until, reason
 }
 
-// mark 登记一次限速。账号级错误冷却整个 Scope，否则只冷却该候选。
-func (r *Router) mark(e *routerCandidate, rl *RateLimitError) {
+// mark 登记一次候选级故障。账号级限速冷却整个 Scope，否则只冷却该候选。
+func (r *Router) mark(e *routerCandidate, until time.Time, reason string, accountWide bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := e.info.Key
-	if rl.AccountWide {
+	if accountWide {
 		key = e.info.Scope
 	}
-	state := cooldownState{until: rl.ResetAt, reason: rl.Reason, accountWide: rl.AccountWide}
+	state := cooldownState{until: until, reason: reason, accountWide: accountWide}
 	if old, ok := r.cooldowns[key]; ok && old.until.After(state.until) {
 		state.until = old.until
 	}

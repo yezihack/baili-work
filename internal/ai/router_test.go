@@ -281,3 +281,60 @@ func TestRouterCooldownExpiresAutomatically(t *testing.T) {
 		t.Fatal("超过重置时间后应自动恢复可用")
 	}
 }
+
+// 回归：OpenRouter 会下架免费模型，此时返回 404 而非 429。
+// 若不把这类错误当作候选级故障转移，列表里第一个失效模型会永久挡住
+// 后面所有可用候选——用户明明在设置页看到「连接正常」却补全失败。
+func TestRouterFailsOverWhenModelUnavailable(t *testing.T) {
+	deadURL, deadCalls := newStubServer(t, http.StatusNotFound, nil,
+		`{"error":{"message":"recursive/flint-v1.0:free is no longer available on OpenRouter: no provider serves this model anymore","code":404}}`)
+	healthyURL, healthyCalls := newStubServer(t, 200, nil, okChatBody)
+
+	r, err := NewRouter([]Endpoint{
+		testEndpoint("已下线", 0, deadURL, "k1", "dead-model:free"),
+		testEndpoint("可用", 1, healthyURL, "k2", "good-model"),
+	})
+	if err != nil {
+		t.Fatalf("构造轮询客户端失败: %v", err)
+	}
+	text, used, err := chatOne(t, r)
+	if err != nil || text != "OK" || used != "可用" {
+		t.Fatalf("应在本次请求内切到可用候选，text=%q used=%q err=%v", text, used, err)
+	}
+	if deadCalls.Load() != 1 || healthyCalls.Load() != 1 {
+		t.Fatalf("每个候选应各调用一次，dead=%d healthy=%d", deadCalls.Load(), healthyCalls.Load())
+	}
+	st := r.Status()
+	if len(st) != 2 || st[0].Available || !strings.Contains(st[0].Reason, "下线") {
+		t.Fatalf("已下线候选应被标注冷却原因，实际: %+v", st)
+	}
+	if !st[1].Available {
+		t.Fatalf("可用候选不应被冷却，实际: %+v", st[1])
+	}
+
+	// 第二次请求直接跳过被冷却的失效模型，不再重复撞 404。
+	if _, _, err := chatOne(t, r); err != nil {
+		t.Fatalf("第二次请求不应失败: %v", err)
+	}
+	if deadCalls.Load() != 1 || healthyCalls.Load() != 2 {
+		t.Fatalf("失效候选不应被再次请求，dead=%d healthy=%d", deadCalls.Load(), healthyCalls.Load())
+	}
+}
+
+func TestClassifyErrorRecognizesModelUnavailable(t *testing.T) {
+	err := classifyError(&HTTPError{
+		StatusCode: http.StatusNotFound,
+		Body:       `{"error":{"message":"x/y:free is no longer available on OpenRouter: no provider serves this model anymore","code":404}}`,
+	}, testInfo())
+	var mu *ModelUnavailableError
+	if !errors.As(err, &mu) {
+		t.Fatalf("模型下线的 404 应识别为候选级故障，实际: %v", err)
+	}
+	var rl *RateLimitError
+	if errors.As(err, &rl) {
+		t.Fatal("模型下线不应被误判为限速")
+	}
+	if d := time.Until(mu.ResetAt); d <= 0 || d > modelUnavailableCooldown {
+		t.Fatalf("冷却时长应在 (0, %v] 内，实际 %v", modelUnavailableCooldown, d)
+	}
+}

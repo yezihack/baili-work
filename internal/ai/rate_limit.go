@@ -63,6 +63,31 @@ func (e *RateLimitError) Error() string {
 		e.ResetAt.Local().Format("2006-01-02 15:04:05"))
 }
 
+// modelUnavailableCooldown 是模型下线 / 不再提供服务时的冷却时长。
+//
+// 这类故障不会自行恢复（除非服务商重新上架），但仍设一个较长的冷却，
+// 避免批量补全时每一条都在失效模型上浪费一次请求；用户可在设置页
+// 「清除冷却」后立即重试。
+const modelUnavailableCooldown = 24 * time.Hour
+
+// ModelUnavailableError 表示候选模型已下线或服务商不再提供（HTTP 404）。
+//
+// 它只说明「这个候选不能用」，并不代表整份配置失效，因此 Router 应把它
+// 当作候选级故障转移，而不是像 401 / 超时那样直接中断整批补全。
+type ModelUnavailableError struct {
+	Model   string
+	Summary string
+	ResetAt time.Time
+	Scope   string
+	Key     string
+}
+
+func (e *ModelUnavailableError) Error() string {
+	return fmt.Sprintf("模型 %s 已下线或不可用（HTTP 404）：%s；冷却至 %s",
+		e.Model, e.Summary,
+		e.ResetAt.Local().Format("2006-01-02 15:04:05"))
+}
+
 // endpointInfo 是某个候选端点的身份信息，供错误分类与冷却分组使用。
 //
 // Scope 用 BaseURL + APIKey 的哈希，不把密钥明文放进 map 键或日志；
@@ -103,7 +128,36 @@ func classifyError(err error, info endpointInfo) error {
 	if rl := parseRateLimit(he, info); rl != nil {
 		return rl
 	}
+	if mu := parseModelUnavailable(he, info); mu != nil {
+		return mu
+	}
 	return err
+}
+
+// parseModelUnavailable 识别「模型已下线 / 不再有服务商提供」这类 404。
+//
+// 与限速不同，重试同一个模型不会成功，但换一个候选往往可以，因此这里
+// 的冷却只作用于当前候选。仅匹配带模型语义的 404，避免把普通 404
+// （如 BaseURL 路径写错）误判为模型下线。
+func parseModelUnavailable(he *HTTPError, info endpointInfo) *ModelUnavailableError {
+	if he.StatusCode != http.StatusNotFound {
+		return nil
+	}
+	body := strings.ToLower(he.Body)
+	isModelGone := strings.Contains(body, "no longer available") ||
+		strings.Contains(body, "no provider serves this model") ||
+		strings.Contains(body, "model not found") ||
+		(strings.Contains(body, `"code":404`) && strings.Contains(body, "model"))
+	if !isModelGone {
+		return nil
+	}
+	return &ModelUnavailableError{
+		Model:   info.Model,
+		Summary: errorSummary(he.Body),
+		ResetAt: time.Now().Add(modelUnavailableCooldown),
+		Scope:   info.Scope,
+		Key:     info.Key,
+	}
 }
 
 // parseRateLimit 判定是否限速，并算出冷却截止时间。
