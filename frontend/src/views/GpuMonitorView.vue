@@ -445,6 +445,8 @@ onBeforeUnmount(() => {
             size="small"
             stripe
             empty-text="当前没有进程占用 GPU"
+            class="wb-gpu-process-table"
+            @row-click="openMonitor"
           >
             <el-table-column prop="name" label="进程" min-width="200" sortable>
               <template #default="{ row }">
@@ -523,7 +525,7 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <!-- 监控抽屉：仪表盘 + 多指标折线，关闭即暂停（历史按 PID 保留到应用退出） -->
+    <!-- 监控抽屉：进度条 + 多指标折线，关闭即暂停（历史按 PID 保留到应用退出） -->
     <GpuMonitorDrawer
       :open="monitorOpen"
       :pid="monitorPid"
@@ -535,3 +537,10 @@ onBeforeUnmount(() => {
     />
   </div>
 </template>
+
+<style scoped>
+/* 进程行整体可点击：点任意位置即打开该进程的监控抽屉 */
+.wb-gpu-process-table :deep(.el-table__row) {
+  cursor: pointer;
+}
+</style>
