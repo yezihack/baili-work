@@ -31,6 +31,12 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      # internal/web/dist is a generated, gitignored embed source.
+      # Build it before any Go command so go:embed all:dist has real assets.
+      - name: Build frontend for Go embed
+        working-directory: frontend
+        run: npm run build
+
       # Prose rules that used to live in AGENTS.md / skills are enforced here.
       - name: Go static checks
         run: |
