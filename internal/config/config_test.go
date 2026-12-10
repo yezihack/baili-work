@@ -19,10 +19,13 @@ import (
 func TestSavePreservesDBSection(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
+	// 用当前平台的绝对路径：Windows 盘符路径在 Linux 上会被 filepath.IsAbs
+	// 判为相对路径，导致期望值与 ResolveSQLitePath 的跨平台契约相冲突。
+	dbPath := filepath.Join(dir, "baili-work.db")
 
 	c := &Config{
 		ConfigFilePath: p,
-		DB:             DB{SQLitePath: `G:\db\baili-work.db`},
+		DB:             DB{SQLitePath: dbPath},
 	}
 	if err := c.Save(); err != nil {
 		t.Fatalf("Save 失败: %v", err)
@@ -35,7 +38,7 @@ func TestSavePreservesDBSection(t *testing.T) {
 	got := string(raw)
 	for _, want := range []string{
 		"sqlitePath",
-		`G:\db\baili-work.db`,
+		dbPath,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("保存后的配置缺少 %q：\n%s", want, got)
@@ -47,8 +50,8 @@ func TestSavePreservesDBSection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新加载配置失败: %v", err)
 	}
-	if got := reloaded.ResolveSQLitePath(); got != `G:\db\baili-work.db` {
-		t.Errorf("重新加载后 SQLite 路径期望 %q，实际 %q", `G:\db\baili-work.db`, got)
+	if got := reloaded.ResolveSQLitePath(); got != dbPath {
+		t.Errorf("重新加载后 SQLite 路径期望 %q，实际 %q", dbPath, got)
 	}
 }
 
