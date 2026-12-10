@@ -81,6 +81,22 @@ export const useAppStore = defineStore('app', () => {
     ready.value = true
   }
 
+  /**
+   * 设置页保存模块开关后重新拉取引导数据，让导航树即时按新开关过滤。
+   * 与 bootstrap() 不同：本方法不缓存、不重置首屏启动流程，只刷新数据。
+   */
+  async function refreshBootstrap(): Promise<void> {
+    if (!isWailsRuntime()) {
+      useNavigationStore().setTree(PREVIEW_BOOTSTRAP.menu ?? [])
+      return
+    }
+    const data = await fetchBootstrap()
+    runtime.value = data.runtime
+    preferences.value = data.preferences
+    sidebarCollapsed.value = data.preferences.sidebarCollapsed
+    useNavigationStore().setTree(data.menu ?? [])
+  }
+
   function toggleSidebar(): void {
     sidebarCollapsed.value = !sidebarCollapsed.value
   }
@@ -99,6 +115,7 @@ export const useAppStore = defineStore('app', () => {
     appTitle,
     versionText,
     bootstrap,
+    refreshBootstrap,
     toggleSidebar,
     setSidebarCollapsed,
   }

@@ -69,6 +69,9 @@ const (
 	// SettingTrendLastUpdate 记录最近一次「成功采集榜单」的自然日（YYYY-MM-DD，本地时区）。
 	// 自动更新与手动「更新数据」共用：同一自然日成功一次后不再重复采集。
 	SettingTrendLastUpdate = "trend.lastUpdateDate"
+	// SettingModules 存放可插拔模块开关（JSON：modules.Config）。
+	// 设置页即时读写；后端服务的真正启停由装配层在启动时读取本键决定。
+	SettingModules = "modules"
 	// SecretAIKey 存放旧版「单档」AI API Key（加密）的 secrets 主键。
 	// 多候选配置改用 SecretAIKeys；此键仅作为升级后读取旧数据的兼容来源。
 	SecretAIKey = "ai.apiKey"

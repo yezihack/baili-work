@@ -88,6 +88,41 @@ export const TASKBAR_METRICS = [
   { label: '专用显存', value: 'vram' },
 ] as const
 
+/** 可插拔模块开关（与 Go 侧 modules.Config 字段一一对应） */
+export interface ModuleSettings {
+  todo: boolean
+  invest: boolean
+  music: boolean
+  notes: boolean
+  trendshift: boolean
+  tools: boolean
+}
+
+/** 设置页可插拔模块展示项；system 不在列表内——设置页自身不允许隐藏 */
+export const MODULE_ITEMS: ReadonlyArray<{
+  key: keyof ModuleSettings
+  label: string
+  description: string
+}> = [
+  { key: 'todo', label: 'TODO', description: '任务、打卡、日历、统计与修行' },
+  { key: 'invest', label: '投资管理', description: '持仓管理与股票市场' },
+  { key: 'music', label: '音乐', description: '发现、播放、搜索、歌单与红心' },
+  { key: 'notes', label: '笔记', description: '全部笔记与回收站' },
+  { key: 'trendshift', label: 'GitHub 榜单', description: '榜单浏览、收藏与中文解读' },
+  { key: 'tools', label: '系统工具', description: '端口、GPU 与进程监控' },
+]
+
+export function defaultModules(): ModuleSettings {
+  return {
+    todo: true,
+    invest: true,
+    music: true,
+    notes: true,
+    trendshift: true,
+    tools: true,
+  }
+}
+
 /** 设置页整体配置 */
 export interface AppSettings {
   ai: AISettings
@@ -97,6 +132,8 @@ export interface AppSettings {
   autoInterpretOnFetch: boolean
   /** 状态栏 / 任务栏资源显示偏好 */
   resourceBar: ResourceBarSettings
+  /** 可插拔模块开关；关闭后导航即时隐藏，后端服务在重启时不再加载 */
+  modules: ModuleSettings
 }
 
 /** 一次「更新数据」的结果（与 trendshift.UpdateResult 对应） */

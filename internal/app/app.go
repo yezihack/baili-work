@@ -32,6 +32,7 @@ import (
 	"github.com/yezihack/baili-work/internal/music/dlna"
 	"github.com/yezihack/baili-work/internal/music/liked"
 	"github.com/yezihack/baili-work/internal/music/streamproxy"
+	"github.com/yezihack/baili-work/internal/modules"
 	"github.com/yezihack/baili-work/internal/navigation"
 	"github.com/yezihack/baili-work/internal/note"
 	"github.com/yezihack/baili-work/internal/ports"
@@ -97,6 +98,10 @@ type App struct {
 	// poetryClient 随机诗词抓取（仪表盘诗词卡片），无状态、不依赖工作台库；
 	// 与 GetDashboard 的 10 秒轮询解耦，只在进页与手动「换一首」时调用。
 	poetryClient poetrySource
+	// modules 可插拔模块开关：导航树下发前按它过滤，设置页可即时改写；
+	// 后端服务的真正启停由装配层在启动时读取同一配置决定，需重启才完全卸载。
+	modulesMu sync.RWMutex
+	modules   modules.Config
 	// autoRefreshTimer 是「启动后延迟一次」的自动采集定时器；nil 表示未启用或已触发。
 	// 每次保存设置会 Stop 旧定时器并按新间隔重新安排；触发后不再重复。
 	autoRefreshTimer *time.Timer
@@ -170,6 +175,7 @@ func New(
 	catalog music.Catalog,
 	likedSvc *liked.Service,
 	noteService *note.Service,
+	mods modules.Config,
 ) *App {
 	a := &App{
 		cfg:          cfg,
@@ -191,12 +197,16 @@ func New(
 		musicLiked:   likedSvc,
 		musicDLNA:    dlna.NewRenderer(log),
 		poetryClient: poetry.New(),
+		modules:      mods,
 	}
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
-	a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)
+	// 属于「系统工具」模块的后台能力，模块禁用时不启动。
+	if mods.Enabled(modules.Tools) {
+		a.names = newProcessNameResolver(a.log, DefaultProcessNamesCachePath(), a.aiClient, a.aiTimeout)
+	}
 	// 音频转发端点同样需要回调 App 读取解密后的音乐凭证，故在 a 构造完后启动。
-	// 启动失败只影响音乐播放，不阻断工作台其余模块。
-	if catalog != nil {
+	// 启动失败只影响音乐播放，不阻断工作台其余模块；音乐模块禁用时不启动。
+	if mods.Enabled(modules.Music) && catalog != nil {
 		proxy, err := streamproxy.New(catalog, a.loadMusicCredential, log)
 		if err != nil {
 			log.Warn().Err(err).Msg("启动音频转发端点失败，音乐播放将不可用")
@@ -205,6 +215,22 @@ func New(
 		}
 	}
 	return a
+}
+
+// currentModules 返回当前模块开关的快照（读锁保护，供导航过滤与页面守卫使用）。
+func (a *App) currentModules() modules.Config {
+	a.modulesMu.RLock()
+	defer a.modulesMu.RUnlock()
+	return a.modules
+}
+
+// visibleTree 返回按模块开关过滤后的导航树快照。
+// 禁用父项时其整棵子树都不会下发给前端，侧栏、快捷入口与 tab 打开链路因此同时失效。
+func (a *App) visibleTree() []*navigation.Node {
+	if a.nav == nil {
+		return nil
+	}
+	return a.currentModules().FilterTree(a.nav.Tree())
 }
 
 // Ctx 返回 Wails 启动时保存的上下文，供启动链路里的系统托盘回调使用。
@@ -227,33 +253,45 @@ func (a *App) Startup(ctx context.Context) {
 	a.migrateAIFromConfig()
 	a.loadAIFromStoreIntoConfig()
 
+	// 模块开关决定哪些后台任务参与启动；被禁用模块的服务在装配层已置 nil，
+	// 这里再次按开关门控，避免误触已卸载模块的后台逻辑。
+	mods := a.currentModules()
+
 	// 徽章补扫：覆盖迁移前已有的任务/打卡历史，以及上次退出前漏掉的事件。
 	// 判定幂等，已获得的徽章不会被覆盖。
-	a.evaluateBadges()
+	if mods.Enabled(modules.Todo) {
+		a.evaluateBadges()
+	}
 
-	// 若配置了自动采集间隔，启动后台定时更新榜单
-	a.startAutoRefresh()
+	if mods.Enabled(modules.TrendShift) {
+		// 若配置了自动采集间隔，启动后台定时更新榜单
+		a.startAutoRefresh()
 
-	// 当天已经采集过时定时器会跳过；开启「抓取后一次补全」时启动后补跑一次，
-	// 避免本次抓取遗留的解读缺口一直留到明天。
-	if a.cfg.TrendShift.AutoInterpretOnFetch && a.trendUpdatedToday() {
-		go func() {
-			interpret := a.autoFillInterpretations()
-			if interpret == nil || interpret.Succeeded == 0 || a.ctx == nil {
-				return
-			}
-			wailsruntime.EventsEmit(a.ctx, "trend:updated", TrendUpdatedEvent{
-				Meta:          a.ts.Meta(),
-				AutoInterpret: interpret,
-			})
-		}()
+		// 当天已经采集过时定时器会跳过；开启「抓取后一次补全」时启动后补跑一次，
+		// 避免本次抓取遗留的解读缺口一直留到明天。
+		if a.cfg.TrendShift.AutoInterpretOnFetch && a.trendUpdatedToday() {
+			go func() {
+				interpret := a.autoFillInterpretations()
+				if interpret == nil || interpret.Succeeded == 0 || a.ctx == nil {
+					return
+				}
+				wailsruntime.EventsEmit(a.ctx, "trend:updated", TrendUpdatedEvent{
+					Meta:          a.ts.Meta(),
+					AutoInterpret: interpret,
+				})
+			}()
+		}
 	}
 
 	// 投资管理：启动后补一次昨日收益，此后每 6 小时检查一次。
-	a.startLedgerAutoRefresh()
+	if mods.Enabled(modules.Invest) {
+		a.startLedgerAutoRefresh()
+	}
 
 	// 待办到点提醒：窗口隐藏到托盘后后台 goroutine 仍在跑
-	a.startTodoReminder()
+	if mods.Enabled(modules.Todo) {
+		a.startTodoReminder()
+	}
 
 	// 状态栏实时数值 + 任务栏进度条 + 托盘提示：统一由 Go 侧后台采样驱动，
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
@@ -286,9 +324,11 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.procs != nil {
 		a.procs.StopMonitor()
 	}
-	// 释放 PDH 查询句柄
-	if err := a.gpu.Close(); err != nil {
-		a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
+	// 释放 PDH 查询句柄（系统工具模块被禁用时服务为 nil）
+	if a.gpu != nil {
+		if err := a.gpu.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("释放 GPU 采集资源失败")
+		}
 	}
 	// 进程采集不持有常驻句柄，走一遍保持接口一致
 	if a.procs != nil {
@@ -323,8 +363,10 @@ func (a *App) Shutdown(ctx context.Context) {
 		}
 	}
 	// 关闭工作台库连接（Service.Close 为空操作；实际连接由工作台库 store 拥有）
-	if err := a.ts.Close(); err != nil {
-		a.log.Warn().Err(err).Msg("关闭工作台库连接失败")
+	if a.ts != nil {
+		if err := a.ts.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭工作台库连接失败")
+		}
 	}
 	a.log.Info().Msg("工作台正在退出")
 }
@@ -378,13 +420,13 @@ func (a *App) GetBootstrap() Bootstrap {
 			HomeViewKey:      a.cfg.UI.HomeViewKey,
 			Theme:            a.GetTheme(),
 		},
-		Menu: a.nav.Tree(),
+		Menu: a.visibleTree(),
 	}
 }
 
-// GetMenuTree 返回导航树。
+// GetMenuTree 返回当前可见的导航树（已按模块开关过滤）。
 func (a *App) GetMenuTree() []*navigation.Node {
-	return a.nav.Tree()
+	return a.visibleTree()
 }
 
 // GetTheme 返回当前持久化的界面主题模式（"dark" / "light" / "auto"）。
@@ -438,7 +480,11 @@ func (a *App) SetTheme(theme string) error {
 }
 
 // DescribePage 返回指定视图的页面描述，供前端创建选项卡使用。
+// 模块被禁用时即使调用方绕过导航树直接传 viewKey，也一律拒绝。
 func (a *App) DescribePage(viewKey string) (*navigation.PageDescriptor, error) {
+	if !a.currentModules().AllowsViewKey(a.visibleTree(), viewKey) {
+		return nil, fmt.Errorf("模块已禁用，视图 %q 不可访问", viewKey)
+	}
 	desc, err := a.nav.Describe(viewKey)
 	if err != nil {
 		a.log.Warn().Str("viewKey", viewKey).Msg("查询页面描述失败")
@@ -731,6 +777,7 @@ type AppSettings struct {
 	AutoRefreshMinutes   int                 `json:"autoRefreshMinutes"`
 	AutoInterpretOnFetch bool                `json:"autoInterpretOnFetch"`
 	ResourceBar          ResourceBarSettings `json:"resourceBar"`
+	Modules              modules.Config      `json:"modules"`
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
@@ -743,6 +790,7 @@ func (a *App) GetSettings() AppSettings {
 		AutoRefreshMinutes:   a.cfg.TrendShift.AutoRefreshMinutes,
 		AutoInterpretOnFetch: a.cfg.TrendShift.AutoInterpretOnFetch,
 		ResourceBar:          a.getResourceBarSettings(),
+		Modules:              a.currentModules(),
 	}
 }
 
@@ -775,6 +823,16 @@ func (a *App) SaveSettings(s AppSettings) error {
 	if err := a.cfg.Save(); err != nil {
 		a.log.Warn().Err(err).Msg("保存配置失败")
 		return err
+	}
+
+	// 4) 模块开关 → SQLite，同时更新内存快照让导航树即时按新开关过滤。
+	//    后端服务与后台任务的启停在下次启动时按同一配置决定，因此彻底卸载需要重启。
+	a.modulesMu.Lock()
+	a.modules = modules.Normalize(s.Modules)
+	snapshot := a.modules
+	a.modulesMu.Unlock()
+	if err := modules.Save(a.store, snapshot); err != nil {
+		a.log.Warn().Err(err).Msg("保存模块开关失败（已跳过，不影响其他设置）")
 	}
 
 	// 自动更新间隔变化：重启后台定时器

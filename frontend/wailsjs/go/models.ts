@@ -201,6 +201,7 @@ export namespace app {
 	    autoRefreshMinutes: number;
 	    autoInterpretOnFetch: boolean;
 	    resourceBar: ResourceBarSettings;
+	    modules: modules.Config;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -212,6 +213,7 @@ export namespace app {
 	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
 	        this.autoInterpretOnFetch = source["autoInterpretOnFetch"];
 	        this.resourceBar = this.convertValues(source["resourceBar"], ResourceBarSettings);
+	        this.modules = this.convertValues(source["modules"], modules.Config);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -2940,6 +2942,33 @@ export namespace investledger {
 	}
 	
 	
+
+}
+
+export namespace modules {
+	
+	export class Config {
+	    todo: boolean;
+	    invest: boolean;
+	    music: boolean;
+	    notes: boolean;
+	    trendshift: boolean;
+	    tools: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.todo = source["todo"];
+	        this.invest = source["invest"];
+	        this.music = source["music"];
+	        this.notes = source["notes"];
+	        this.trendshift = source["trendshift"];
+	        this.tools = source["tools"];
+	    }
+	}
 
 }
 

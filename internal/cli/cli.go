@@ -35,6 +35,7 @@ import (
 	"github.com/yezihack/baili-work/internal/music"
 	"github.com/yezihack/baili-work/internal/music/liked"
 	"github.com/yezihack/baili-work/internal/music/netease"
+	"github.com/yezihack/baili-work/internal/modules"
 	"github.com/yezihack/baili-work/internal/navigation"
 	"github.com/yezihack/baili-work/internal/note"
 	"github.com/yezihack/baili-work/internal/ports"
@@ -203,51 +204,65 @@ func run(_ context.Context, f *flags) error {
 		logger.Info().Str("path", dbPath).Msg("工作台库已就绪")
 	}
 
+	// 模块开关决定本次启动初始化哪些后端服务。导航节点始终全量挂载，
+	// 让设置页切换开关时可以即时显示/隐藏；被禁用模块的服务保持 nil，
+	// 下次启动时也不会初始化，从而实现「即时隐藏 + 重启彻底卸载」。
+	mods := modules.Load(st)
+
 	// 工作台库（snapshots / repo_profiles）与业务表共用同一个 SQLite 库：
 	// 在共享连接上初始化榜单表结构，使采集与读取都能落在该库。
-	var trendShared *sql.DB
-	if st != nil {
-		if err := trendstore.InitSchema(st.DB()); err != nil {
-			logger.Warn().Err(err).Msg("初始化工作台库表结构失败，榜单功能将不可用")
+	var trendSvc *trendshift.Service
+	if mods.Enabled(modules.TrendShift) {
+		var trendShared *sql.DB
+		if st != nil {
+			if err := trendstore.InitSchema(st.DB()); err != nil {
+				logger.Warn().Err(err).Msg("初始化工作台库表结构失败，榜单功能将不可用")
+			}
+			trendShared = st.DB()
 		}
-		trendShared = st.DB()
-	}
 
-	trendSvc := trendshift.New(trendShared)
+		trendSvc = trendshift.New(trendShared)
+		if err := trendSvc.Err(); err != nil {
+			// 库已打开但暂无数据（如首次安装）不阻断启动，用户可点「更新数据」采集。
+			logger.Warn().
+				Err(err).
+				Msg("TrendShift 榜单尚未加载，榜单页面将显示为空")
+		} else {
+			meta := trendSvc.Meta()
+			logger.Info().
+				Int("boards", len(meta.Boards)).
+				Int("repos", meta.TotalRepos).
+				Str("latest", meta.LatestDate).
+				Msg("TrendShift 数据已就绪")
+		}
+	}
 	// 本模块自带分组节点，挂到根（parentID 为空）；若只想挂到已有分组，
 	// 把 parentID 换成目标分组 ID、并改为传 trendshift.PageNodes() 即可。
+	// 导航节点始终挂载：运行时切换开关只过滤下发，不必重建整棵树。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {
 		return fmt.Errorf("挂载 TrendShift 榜单模块失败: %w", err)
 	}
-	if err := trendSvc.Err(); err != nil {
-		// 库已打开但暂无数据（如首次安装）不阻断启动，用户可点「更新数据」采集。
-		logger.Warn().
-			Err(err).
-			Msg("TrendShift 榜单尚未加载，榜单页面将显示为空")
-	} else {
-		meta := trendSvc.Meta()
-		logger.Info().
-			Int("boards", len(meta.Boards)).
-			Int("repos", meta.TotalRepos).
-			Str("latest", meta.LatestDate).
-			Msg("TrendShift 数据已就绪")
-	}
 
-	// 系统工具模块：同样自带分组节点，挂到根。
-	portSvc := ports.New()
+	// 系统工具模块：自带分组节点始终挂到根，服务只在模块启用时初始化。
+	var portSvc *ports.Service
+	var gpuSvc *gpu.Service
+	var procSvc *processes.Service
+	if mods.Enabled(modules.Tools) {
+		portSvc = ports.New()
+		gpuSvc = gpu.New()
+		procSvc = processes.New()
+	}
 	if err := navSvc.Mount("", ports.Nodes()...); err != nil {
 		return fmt.Errorf("挂载系统工具模块失败: %w", err)
 	}
 
 	// GPU 监控：本模块只提供页面节点，挂到「系统工具」分组下，
 	// 所以 parentID 必须传分组 ID（父分组已由 ports 建好）。
-	gpuSvc := gpu.New()
 	if err := navSvc.Mount(gpu.GroupID, gpu.Nodes()...); err != nil {
 		return fmt.Errorf("挂载 GPU 监控模块失败: %w", err)
 	}
 
 	// 进程资源：按软件聚合 CPU / 内存 / 显存，复用 gpu 服务的按 PID 显存数据。
-	procSvc := processes.New()
 	if err := navSvc.Mount(processes.GroupID, processes.Nodes()...); err != nil {
 		return fmt.Errorf("挂载进程资源模块失败: %w", err)
 	}
@@ -268,72 +283,86 @@ func run(_ context.Context, f *flags) error {
 	if st != nil {
 		shared := st.DB()
 		// 曲目红心本地存储：与其他业务共用同一 SQLite 连接，只建自己的表。
-		var likedErr error
-		likedSvc, likedErr = liked.NewWithDB(shared)
-		if likedErr != nil {
-			logger.Warn().Err(likedErr).Msg("初始化曲目红心表失败，我喜欢的音乐将不可用")
-			likedSvc = nil
-		}
-		var todoErr error
-		todoSvc, todoErr = todo.NewWithDB(shared)
-		if todoErr != nil {
-			logger.Warn().Err(todoErr).Msg("初始化 TODO 表失败，TODO 功能将不可用")
-			todoSvc = nil
-		}
-		var favErr error
-		favSvc, favErr = favorites.NewWithDB(shared)
-		if favErr != nil {
-			logger.Warn().Err(favErr).Msg("初始化收藏表失败，收藏功能将不可用")
-			favSvc = nil
+		if mods.Enabled(modules.Music) {
+			var likedErr error
+			likedSvc, likedErr = liked.NewWithDB(shared)
+			if likedErr != nil {
+				logger.Warn().Err(likedErr).Msg("初始化曲目红心表失败，我喜欢的音乐将不可用")
+				likedSvc = nil
+			}
 		}
 
-		// 修行服务与 TODO / 收藏共用同一连接：建表与预置奖励播种都在 NewWithDB 内幂等完成。
-		var gameErr error
-		gameSvc, gameErr = game.NewWithDB(st.DB())
-		if gameErr != nil {
-			logger.Warn().Err(gameErr).Msg("初始化修行表失败，修行功能将不可用")
-			gameSvc = nil
+		// TODO 分组：任务 / 修行 / 打卡 / 徽章共用同一连接，整组开关统一装配。
+		if mods.Enabled(modules.Todo) {
+			var todoErr error
+			todoSvc, todoErr = todo.NewWithDB(shared)
+			if todoErr != nil {
+				logger.Warn().Err(todoErr).Msg("初始化 TODO 表失败，TODO 功能将不可用")
+				todoSvc = nil
+			}
+
+			// 修行服务与 TODO / 收藏共用同一连接：建表与预置奖励播种都在 NewWithDB 内幂等完成。
+			var gameErr error
+			gameSvc, gameErr = game.NewWithDB(shared)
+			if gameErr != nil {
+				logger.Warn().Err(gameErr).Msg("初始化修行表失败，修行功能将不可用")
+				gameSvc = nil
+			}
+
+			// 独立打卡服务：只用自己的两张表，不依赖 TODO 任务。
+			var checkinErr error
+			checkinSvc, checkinErr = checkin.NewWithDB(shared)
+			if checkinErr != nil {
+				logger.Warn().Err(checkinErr).Msg("初始化打卡表失败，打卡功能将不可用")
+				checkinSvc = nil
+			}
+
+			// 徽章荣誉服务：只读任务/打卡/专注的现有数据，不写流水账。
+			var badgeErr error
+			badgeSvc, badgeErr = badge.NewWithDB(shared)
+			if badgeErr != nil {
+				logger.Warn().Err(badgeErr).Msg("初始化徽章表失败，徽章墙将不可用")
+				badgeSvc = nil
+			} else if todoSvc != nil {
+				badgeSvc.SetStreakSource(func() (current int, best int) {
+					stats, err := todoSvc.Stats()
+					if err != nil {
+						logger.Warn().Err(err).Msg("读取 TODO 连续完成数据失败")
+						return 0, 0
+					}
+					return stats.CurrentStreak, stats.BestStreak
+				})
+			}
 		}
 
-		// 独立打卡服务：只用自己的两张表，不依赖 TODO 任务。
-		var checkinErr error
-		checkinSvc, checkinErr = checkin.NewWithDB(shared)
-		if checkinErr != nil {
-			logger.Warn().Err(checkinErr).Msg("初始化打卡表失败，打卡功能将不可用")
-			checkinSvc = nil
-		}
-
-		// 徽章荣誉服务：只读任务/打卡/专注的现有数据，不写流水账。
-		var badgeErr error
-		badgeSvc, badgeErr = badge.NewWithDB(shared)
-		if badgeErr != nil {
-			logger.Warn().Err(badgeErr).Msg("初始化徽章表失败，徽章墙将不可用")
-			badgeSvc = nil
-		} else if todoSvc != nil {
-			badgeSvc.SetStreakSource(func() (current int, best int) {
-				stats, err := todoSvc.Stats()
-				if err != nil {
-					logger.Warn().Err(err).Msg("读取 TODO 连续完成数据失败")
-					return 0, 0
-				}
-				return stats.CurrentStreak, stats.BestStreak
-			})
+		// 仓库收藏归属 GitHub 榜单模块。
+		if mods.Enabled(modules.TrendShift) {
+			var favErr error
+			favSvc, favErr = favorites.NewWithDB(shared)
+			if favErr != nil {
+				logger.Warn().Err(favErr).Msg("初始化收藏表失败，收藏功能将不可用")
+				favSvc = nil
+			}
 		}
 
 		// 跨平台投资管理：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
-		var ledgerErr error
-		ledgerSvc, ledgerErr = investledger.NewWithDB(shared)
-		if ledgerErr != nil {
-			logger.Warn().Err(ledgerErr).Msg("初始化投资管理失败，投资管理功能将不可用")
-			ledgerSvc = nil
+		if mods.Enabled(modules.Invest) {
+			var ledgerErr error
+			ledgerSvc, ledgerErr = investledger.NewWithDB(shared)
+			if ledgerErr != nil {
+				logger.Warn().Err(ledgerErr).Msg("初始化投资管理失败，投资管理功能将不可用")
+				ledgerSvc = nil
+			}
 		}
 
 		// 笔记：复用 journal 表，图片落在用户目录；与修行体系零耦合。
-		var noteErr error
-		noteSvc, noteErr = note.NewWithDB(shared, userdir.NotesAssetsDir())
-		if noteErr != nil {
-			logger.Warn().Err(noteErr).Msg("初始化笔记服务失败，笔记功能将不可用")
-			noteSvc = nil
+		if mods.Enabled(modules.Notes) {
+			var noteErr error
+			noteSvc, noteErr = note.NewWithDB(shared, userdir.NotesAssetsDir())
+			if noteErr != nil {
+				logger.Warn().Err(noteErr).Msg("初始化笔记服务失败，笔记功能将不可用")
+				noteSvc = nil
+			}
 		}
 
 		// 首次启动把旧版三个分散库的数据合并进工作台库（旧文件原地保留备份）。
@@ -374,22 +403,25 @@ func run(_ context.Context, f *flags) error {
 
 	// 曲库服务适配器：第三方库的类型只留在 netease 包内，App 只拿到 music.Catalog
 	// 接口。初始化失败不阻断工作台启动——音乐模块将给出明确提示，其余模块照常可用。
+	// 音乐模块被禁用时完全不初始化曲库，也不启动音频转发端点。
 	var musicCatalog music.Catalog
-	musicAdapter, musicErr := netease.New(filepath.Dir(dbPath))
-	if musicErr != nil {
-		logger.Warn().Err(musicErr).Msg("曲库服务初始化失败，音乐模块暂不可用")
-	} else {
-		musicCatalog = musicAdapter
-		defer func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := musicAdapter.Close(ctx); err != nil {
-				logger.Warn().Err(err).Msg("关闭曲库服务失败")
-			}
-		}()
+	if mods.Enabled(modules.Music) {
+		musicAdapter, musicErr := netease.New(filepath.Dir(dbPath))
+		if musicErr != nil {
+			logger.Warn().Err(musicErr).Msg("曲库服务初始化失败，音乐模块暂不可用")
+		} else {
+			musicCatalog = musicAdapter
+			defer func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := musicAdapter.Close(ctx); err != nil {
+					logger.Warn().Err(err).Msg("关闭曲库服务失败")
+				}
+			}()
+		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc)
+	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

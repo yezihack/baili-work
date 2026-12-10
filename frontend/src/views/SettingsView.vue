@@ -15,6 +15,10 @@ import { ArrowDown } from '@element-plus/icons-vue'
 
 import MusicLoginPanel from '@/components/MusicLoginPanel.vue'
 
+import { useAppStore } from '@/stores/app'
+import { useNavigationStore } from '@/stores/navigation'
+import { useTabsStore } from '@/stores/tabs'
+
 import {
   getSettings,
   saveSettings,
@@ -27,6 +31,8 @@ import {
 import {
   AI_PROTOCOLS,
   TASKBAR_METRICS,
+  MODULE_ITEMS,
+  defaultModules,
   type AICandidate,
   type AIModelStatus,
   type AITestResult,
@@ -91,7 +97,12 @@ const form = reactive<AppSettings>({
   autoRefreshMinutes: 0,
   autoInterpretOnFetch: false,
   resourceBar: defaultResourceBar(),
+  modules: defaultModules(),
 })
+
+const appStore = useAppStore()
+const navStore = useNavigationStore()
+const tabsStore = useTabsStore()
 
 /** 各候选的限速冷却状态（后端进程内存，重启清空） */
 const aiStatuses = ref<AIModelStatus[]>([])
@@ -200,6 +211,7 @@ async function load(): Promise<void> {
     form.autoInterpretOnFetch = s.autoInterpretOnFetch ?? false
     // 旧版本没有该段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
     form.resourceBar = { ...defaultResourceBar(), ...(s.resourceBar ?? {}) }
+    form.modules = { ...defaultModules(), ...(s.modules ?? {}) }
     await refreshStatus()
   } catch (err) {
     ElMessage.error('读取设置失败：' + (err instanceof Error ? err.message : String(err)))
@@ -234,9 +246,26 @@ function moveCandidate(i: number, delta: number): void {
 async function onSave(): Promise<void> {
   saving.value = true
   try {
+    const beforeModules = { ...form.modules }
     await saveSettings(form)
     await refreshStatus()
-    ElMessage.success('设置已保存')
+
+    // 模块开关即时生效：重新拉取按新开关过滤后的导航树。
+    await appStore.refreshBootstrap()
+
+    // 已打开但现已隐藏的模块标签同步关闭，避免残留入口。
+    const visibleViewKeys = new Set<string>()
+    for (const node of navStore.flatNodes) {
+      if (node.viewKey) visibleViewKeys.add(node.viewKey)
+    }
+    tabsStore.closeWhere((tab) => !visibleViewKeys.has(tab.viewKey))
+
+    const modulesChanged = MODULE_ITEMS.some((item) => beforeModules[item.key] !== form.modules[item.key])
+    ElMessage.success(
+      modulesChanged
+        ? '设置已保存；导航已即时更新，后端服务将在重启应用后按新配置加载'
+        : '设置已保存',
+    )
   } catch (err) {
     ElMessage.error('保存失败：' + (err instanceof Error ? err.message : String(err)))
   } finally {
@@ -611,6 +640,35 @@ onMounted(load)
               </div>
             </div>
           </el-collapse-transition>
+        </section>
+
+        <!-- 模块插拔 -->
+        <section class="wb-card p-5">
+          <h2 class="text-sm font-semibold text-c-text">模块插拔</h2>
+          <p class="mt-1 text-xs text-c-placeholder">
+            关闭父项后，左侧导航与所有跳转入口立即隐藏；后端服务与后台任务将在下次启动应用时不再加载，实现彻底卸载。
+            「系统管理」包含本设置页，始终保留以确保可以随时恢复其他模块。
+          </p>
+
+          <div class="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+            <div
+              v-for="item in MODULE_ITEMS"
+              :key="item.key"
+              class="flex items-start justify-between gap-3"
+            >
+              <div class="min-w-0">
+                <div class="text-[13px] font-medium text-c-text">{{ item.label }}</div>
+                <div class="mt-0.5 text-[11px] leading-relaxed text-c-placeholder">
+                  {{ item.description }}
+                </div>
+              </div>
+              <el-switch v-model="form.modules[item.key]" size="small" />
+            </div>
+          </div>
+
+          <div class="mt-3 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
+            提示：关闭模块不会删除本机数据；重新开启后即可再次访问。后端能力的彻底卸载在重启应用后生效。
+          </div>
         </section>
 
         <!-- 榜单自动更新 -->

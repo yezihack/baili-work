@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
+import { useNavigationStore } from '@/stores/navigation'
 import type { TabItem } from '@/types/tab'
 import type { MenuNode } from '@/types/baili-work'
 
@@ -37,6 +38,12 @@ export const useTabsStore = defineStore('tabs', () => {
 
   /** 打开（或激活）一个选项卡 */
   function open(tab: Omit<TabItem, 'closable' | 'pinned'> & Partial<Pick<TabItem, 'closable' | 'pinned'>>): void {
+    // 模块插拔守卫：只放行当前导航树中存在的页面。
+    // 后端下发导航树时已按模块开关移除被禁用父项，因此任何硬编码入口也无法打开隐藏模块。
+    // 树尚未加载时（启动早期 / 单测）跳过校验，保持兼容。
+    const navStore = useNavigationStore()
+    if (navStore.tree.length > 0 && !navStore.findByViewKey(tab.viewKey)) return
+
     const pinned = tab.pinned ?? isPinnedView(tab.viewKey)
     const existing = tabs.value.find((t) => t.key === tab.key)
     if (existing) {
@@ -102,6 +109,17 @@ export const useTabsStore = defineStore('tabs', () => {
 
   function closeActive(): void {
     if (activeKey.value) close(activeKey.value)
+  }
+
+  /** 关闭所有符合谓词的标签（模块被禁用后清理已打开的页面；固定页保留） */
+  function closeWhere(predicate: (tab: TabItem) => boolean): void {
+    const removed = tabs.value.filter((t) => !t.pinned && predicate(t))
+    if (removed.length === 0) return
+    const removedKeys = new Set(removed.map((t) => t.key))
+    tabs.value = tabs.value.filter((t) => !removedKeys.has(t.key))
+    if (removedKeys.has(activeKey.value)) {
+      activeKey.value = tabs.value[0]?.key ?? ''
+    }
   }
 
   /** 关闭其他：保留固定选项卡与目标选项卡 */
@@ -193,6 +211,7 @@ export const useTabsStore = defineStore('tabs', () => {
     activate,
     close,
     closeActive,
+    closeWhere,
     closeOthers,
     closeAll,
     closeLeft,
