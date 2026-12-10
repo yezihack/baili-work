@@ -80,6 +80,39 @@ function handleNodeClick(data: MenuNode, node: TreeNodeCtx): void {
   }
   emit('select', data)
 }
+
+/**
+ * 全部展开 / 全部收起。
+ * 必须操作已挂载的树实例：default-expanded-keys 只在挂载时生效，
+ * 直接改 store 的 expandedKeys 不会实时影响当前树。
+ * expand()/collapse() 会触发 node-expand/node-collapse，由父组件同步回 store。
+ */
+function setAllExpanded(expanded: boolean): void {
+  const tree = treeRef.value
+  if (!tree) return
+  const walk = (nodes: MenuNode[]): void => {
+    nodes.forEach((node) => {
+      if (!node.children?.length) return
+      const ctx = tree.getNode(node.id)
+      if (ctx) {
+        if (expanded) ctx.expand()
+        else ctx.collapse()
+      }
+      walk(node.children)
+    })
+  }
+  walk(props.nodes)
+}
+
+function expandAll(): void {
+  setAllExpanded(true)
+}
+
+function collapseAll(): void {
+  setAllExpanded(false)
+}
+
+defineExpose({ expandAll, collapseAll })
 </script>
 
 <template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Search } from '@element-plus/icons-vue'
-import { computed, watch } from 'vue'
+import { Expand, Fold, Search } from '@element-plus/icons-vue'
+import { computed, ref, watch } from 'vue'
 
 import NavTree from '@/components/nav/NavTree.vue'
 import TodoFocusCard from '@/components/todo/TodoFocusCard.vue'
@@ -12,6 +12,7 @@ import type { MenuNode } from '@/types/baili-work'
 const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
+const navTreeRef = ref<InstanceType<typeof NavTree>>()
 
 const widthStyle = computed(() => ({
   width: appStore.sidebarCollapsed ? '56px' : `${appStore.preferences.sidebarWidth}px`,
@@ -45,19 +46,39 @@ watch(
     class="no-select flex shrink-0 flex-col border-r border-c-border-soft bg-c-surface transition-[width] duration-200"
     :style="widthStyle"
   >
-    <!-- 搜索 -->
-    <div v-if="!appStore.sidebarCollapsed" class="shrink-0 px-3 pb-2 pt-3">
+    <!-- 搜索 + 全部展开/收缩 -->
+    <div v-if="!appStore.sidebarCollapsed" class="flex shrink-0 items-center gap-1.5 px-3 pb-2 pt-3">
       <el-input
         v-model="navStore.keyword"
         size="small"
         placeholder="搜索功能"
         clearable
-        class="wb-nav-search"
+        class="wb-nav-search min-w-0 flex-1"
       >
         <template #prefix>
           <el-icon><Search /></el-icon>
         </template>
       </el-input>
+      <el-tooltip content="展开全部菜单" placement="bottom" :show-after="200">
+        <button
+          type="button"
+          aria-label="展开全部菜单"
+          class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
+          @click="navTreeRef?.expandAll()"
+        >
+          <el-icon :size="15"><Expand /></el-icon>
+        </button>
+      </el-tooltip>
+      <el-tooltip content="收起全部菜单" placement="bottom" :show-after="200">
+        <button
+          type="button"
+          aria-label="收起全部菜单"
+          class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
+          @click="navTreeRef?.collapseAll()"
+        >
+          <el-icon :size="15"><Fold /></el-icon>
+        </button>
+      </el-tooltip>
     </div>
     <div v-else class="shrink-0 pt-3" />
 
@@ -65,6 +86,7 @@ watch(
     <div class="wb-sidebar min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3">
       <NavTree
         v-if="!appStore.sidebarCollapsed"
+        ref="navTreeRef"
         :nodes="navStore.tree"
         :keyword="navStore.keyword"
         :current-id="navStore.currentId"
