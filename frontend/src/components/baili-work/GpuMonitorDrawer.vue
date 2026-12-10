@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * GPU 进程监控抽屉：仪表盘 + 多指标折线，针对「占用 GPU 的程序」里选中的那一个进程。
+ * GPU 进程监控抽屉：指标进度条 + 多指标折线，针对「占用 GPU 的程序」里选中的那一个进程。
  *
  * 数据链路与进程资源页的「监听」同构：Go 侧后台 goroutine 按 intervalMs 采样并
  * 保留 windowSec 的历史，前端每秒用 since 增量拉取，因此切走选项卡 / 隐藏窗口
@@ -189,111 +189,37 @@ function hasSignal(pick: (p: GpuMonitorPoint) => number): boolean {
   return list.some((p) => pick(p) > 0)
 }
 
-/** 仪表盘分母：优先用监控状态里的实时值，其次退回页面的设备信息 */
+/** 进度条分母：优先用监控状态里的实时值，其次退回页面的设备信息 */
 const dedicatedTotal = computed(() => state.value?.dedicatedTotalBytes || props.device?.dedicatedTotalBytes || 0)
 const sharedTotal = computed(() => state.value?.sharedTotalBytes || props.device?.sharedTotalBytes || 0)
 const memoryTotal = computed(() => state.value?.totalMemoryBytes || 0)
 const logicalCpus = computed(() => state.value?.logicalCpus || 0)
 
 // ---------------------------------------------------------------------------
-// 仪表盘（Simple Gauge）：细轨道 + 刻度 + 指针 + 中心大数字
+// 指标进度条：细轨道 + 彩色填充 + 右端占比读数，原始读数在卡片右上角
 // ---------------------------------------------------------------------------
 
-interface GaugeCard {
+interface MetricBar {
   key: string
   title: string
-  /** 仪表盘读数，统一 0-100（占比） */
+  /** 进度条占比，统一 0-100 */
   value: number
   color: string
   /** 卡片右上角的原始读数，如「3.03 / 15.73 GB」 */
   caption: string
-  option: EChartsCoreOption
 }
 
-/**
- * 单个仪表盘 option。
- *
- * 参考图是「细灰轨道 + 彩色进度 + 稀疏刻度 + 细指针 + 中心数值」的简约表盘，
- * 这里按同一结构实现；轨道底色随主题走，避免深色下出现一块浅灰。
- */
-function gaugeOption(g: { value: number; color: string; caption: string; title: string }): EChartsCoreOption {
-  const v = clampPct(g.value)
-  return opt({
-    animationDuration: 420,
-    animationDurationUpdate: 420,
-    textStyle: { fontFamily: 'inherit' },
-    tooltip: {
-      ...TOOLTIP.value,
-      trigger: 'item',
-      formatter: () => `${g.title}<br/><b style="color:${g.color}">${g.caption || fmtPct(v)}</b>`,
-    },
-    series: [
-      {
-        type: 'gauge',
-        min: 0,
-        max: 100,
-        startAngle: 210,
-        endAngle: -30,
-        radius: '92%',
-        center: ['50%', '54%'],
-        axisLine: {
-          lineStyle: {
-            width: 7,
-            color: [
-              [v / 100, g.color],
-              [1, colors.value.idle],
-            ],
-          },
-        },
-        // 刻度：每 10 一小格，每 25 一条长线并带数字
-        axisTick: {
-          show: true,
-          distance: -6,
-          length: 3,
-          splitNumber: 5,
-          lineStyle: { color: colors.value.splitStrong, width: 1 },
-        },
-        splitLine: {
-          show: true,
-          distance: -6,
-          length: 6,
-          lineStyle: { color: colors.value.splitStrong, width: 1 },
-        },
-        axisLabel: {
-          show: true,
-          distance: 8,
-          color: LABEL.value,
-          fontSize: 8,
-          formatter: (val: number) => (val % 25 === 0 ? String(Math.round(val)) : ''),
-        },
-        pointer: {
-          show: true,
-          length: '58%',
-          width: 2.5,
-          itemStyle: { color: g.color },
-        },
-        anchor: { show: true, size: 4, itemStyle: { color: g.color } },
-        title: { show: false },
-        detail: {
-          valueAnimation: true,
-          offsetCenter: [0, '48%'],
-          fontSize: 17,
-          fontWeight: 600,
-          color: g.color,
-          formatter: '{value}%',
-        },
-        data: [{ value: Number(v.toFixed(1)) }],
-      },
-    ],
-  })
+/** 进度条宽度：保留 0.5% 可见下限，避免极小占比完全看不见 */
+function barWidth(value: number): string {
+  return `${Math.max(0.5, clampPct(value)).toFixed(1)}%`
 }
 
-const gauges = computed<GaugeCard[]>(() => {
+const bars = computed<MetricBar[]>(() => {
   const c = latest.value
-  const list: GaugeCard[] = []
+  const list: MetricBar[] = []
 
-  const push = (g: { key: string; title: string; value: number; color: string; caption: string }): void => {
-    list.push({ ...g, option: gaugeOption(g) })
+  const push = (g: MetricBar): void => {
+    list.push({ ...g, value: clampPct(g.value) })
   }
 
   if (scope.value === 'proc') {
@@ -912,27 +838,32 @@ onBeforeUnmount(() => {
       <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <el-alert v-if="error" type="error" :closable="false" :title="error" class="mb-3" />
 
-        <!-- 仪表盘：占比 0-100，原始读数在卡片右上角 -->
-        <div
-          v-if="gauges.length && latest"
-          class="grid grid-cols-2 gap-3 lg:grid-cols-4"
-          :style="{ height: '186px' }"
-        >
+        <!-- 进度条：占比 0-100，原始读数在卡片右上角 -->
+        <div v-if="bars.length && latest" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <section
-            v-for="g in gauges"
-            :key="g.key"
-            class="wb-panel flex min-h-0 flex-col px-3 pb-1 pt-2.5"
+            v-for="bar in bars"
+            :key="bar.key"
+            class="wb-panel flex min-h-[92px] flex-col justify-center gap-3 px-3.5 py-3"
           >
             <div class="flex shrink-0 items-baseline justify-between gap-2">
-              <span class="truncate text-[11px] font-medium tracking-wide text-c-muted">{{ g.title }}</span>
-              <span class="truncate font-mono text-[10.5px]" :style="{ color: g.color }">{{ g.caption }}</span>
+              <span class="truncate text-[11px] font-medium tracking-wide text-c-muted">{{ bar.title }}</span>
+              <span class="truncate font-mono text-[10.5px]" :style="{ color: bar.color }">{{ bar.caption }}</span>
             </div>
-            <div class="min-h-0 flex-1">
-              <EChart :option="g.option" merge />
+            <div class="flex items-center gap-3">
+              <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-c-fill">
+                <div
+                  class="h-full rounded-full transition-[width] duration-500"
+                  :style="{ width: barWidth(bar.value), background: bar.color }"
+                />
+              </div>
+              <span
+                class="w-14 shrink-0 text-right font-mono text-[12px] font-semibold"
+                :style="{ color: bar.color }"
+              >{{ bar.value.toFixed(1) }}%</span>
             </div>
           </section>
         </div>
-        <div v-else class="wb-panel flex h-40 items-center justify-center text-sm text-c-placeholder">
+        <div v-else class="wb-panel flex h-24 items-center justify-center text-sm text-c-placeholder">
           正在等待第一帧 GPU 数据…
         </div>
 
