@@ -143,7 +143,7 @@ const configuredCount = computed(() =>
   form.ai.candidates.filter((c) => c.model.trim() || c.baseURL.trim() || c.apiKey.trim()).length,
 )
 
-/** 当前可用（未处于限速冷却）的已配置候选数 */
+/** 当前可用（未处于限速冷却 / 测试失败冻结）的已配置候选数 */
 const availableCount = computed(() => {
   let n = 0
   form.ai.candidates.forEach((c, i) => {
@@ -466,7 +466,7 @@ onMounted(load)
                     </div>
                   </div>
                   <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-                    「可用」按限速冷却状态实时统计（无需联网）；点右侧按钮可主动验证每个模型的真实连通性。
+                    「可用」按限速冷却与测试失败冻结状态实时统计（无需联网）；测试失败的候选按 2/4/8/16/32 分钟退避冻结，应用会自动改用其它可用模型。
                   </p>
                   <div class="mt-3">
                     <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">

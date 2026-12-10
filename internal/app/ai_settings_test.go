@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 
@@ -173,5 +174,78 @@ func TestEnsureAIRouterRebuildsWhenConfigChanges(t *testing.T) {
 	third, err := a.ensureAIRouter()
 	if err != nil || third == first {
 		t.Fatal("配置变化后应重建 Router")
+	}
+}
+
+// 测试失败的退避序列：2/4/8/16/32 分钟，之后封顶 32。
+func TestAITestBackoffMinutes(t *testing.T) {
+	cases := map[int]int{0: 0, 1: 2, 2: 4, 3: 8, 4: 16, 5: 32, 6: 32, 12: 32}
+	for failures, want := range cases {
+		if got := aiTestBackoffMinutes(failures); got != want {
+			t.Fatalf("第 %d 次失败应冻结 %d 分钟，实际 %d", failures, want, got)
+		}
+	}
+}
+
+// 连续失败逐次加长冻结；一旦测试成功立即清零解冻。
+func TestNoteAITestResultBackoffAndReset(t *testing.T) {
+	a, _ := newAITestApp(t)
+	want := []int{2, 4, 8, 16, 32}
+	for i, minutes := range want {
+		a.noteAITestResult(0, false, "TLS handshake timeout")
+		b, ok := a.aiTestBackoff[0]
+		if !ok || b.failures != i+1 {
+			t.Fatalf("第 %d 次失败后应记录连续失败次数 %d，实际: %+v", i+1, i+1, b)
+		}
+		d := time.Until(b.until)
+		if d <= time.Duration(minutes-1)*time.Minute || d > time.Duration(minutes)*time.Minute {
+			t.Fatalf("第 %d 次失败应冻结约 %d 分钟，实际 %v", i+1, minutes, d)
+		}
+	}
+	a.noteAITestResult(0, true, "连接正常")
+	if _, ok := a.aiTestBackoff[0]; ok {
+		t.Fatal("测试成功后应清零退避次数并解冻")
+	}
+}
+
+// 设置页「当前可用 X/N」必须反映测试失败冻结，且另一候选仍可用。
+func TestNoteAITestResultFreezesModelStatus(t *testing.T) {
+	a, _ := newAITestApp(t)
+	if err := a.saveAIToStore(AISettings{
+		Enabled: true, TimeoutSec: 60,
+		Candidates: []AICandidate{
+			{Protocol: "openai", BaseURL: "https://a/v1", APIKey: "k1", Model: "m1"},
+			{Protocol: "openai", BaseURL: "https://b/v1", APIKey: "k2", Model: "m2"},
+		},
+	}); err != nil {
+		t.Fatalf("保存配置失败: %v", err)
+	}
+
+	a.noteAITestResult(0, false, "boom")
+	status := a.GetAIModelStatus()
+	if len(status) != 2 || status[0].Available || !status[1].Available {
+		t.Fatalf("失败候选应冻结、另一候选应可用，实际: %+v", status)
+	}
+	if !strings.Contains(status[0].Reason, "测试连接失败") {
+		t.Fatalf("冻结原因应可见，实际: %q", status[0].Reason)
+	}
+
+	a.noteAITestResult(0, true, "ok")
+	status = a.GetAIModelStatus()
+	if !status[0].Available {
+		t.Fatalf("测试成功后应恢复可用，实际: %+v", status[0])
+	}
+}
+
+// 手动清除冷却必须同时解除测试失败冻结。
+func TestClearAICooldownsClearsTestBackoff(t *testing.T) {
+	a, _ := newAITestApp(t)
+	a.noteAITestResult(0, false, "boom")
+	if len(a.aiTestBackoff) != 1 {
+		t.Fatal("失败后应记录退避状态")
+	}
+	a.ClearAICooldowns()
+	if len(a.aiTestBackoff) != 0 {
+		t.Fatal("清除冷却后应清空测试退避状态")
 	}
 }

@@ -123,6 +123,12 @@ type App struct {
 	aiRouter   *ai.Router
 	aiRouterFP string
 
+	// aiTestBackoff 记录设置页「测试连接」失败后的指数退避冻结状态，
+	// 按候选下标统计连续失败次数；与限速冷却一起决定候选是否可用。
+	// 与限速冷却一样只在进程内存中保留，重启应用自动清空。
+	aiTestBackoffMu sync.Mutex
+	aiTestBackoff   map[int]candidateTestBackoff
+
 	// 状态栏 / 任务栏 / 托盘：一份 2 秒采样缓存供全局共用，避免多页面重复枚举进程。
 	resourceBarMu   sync.RWMutex
 	resourceBar     ResourceBarSettings
@@ -1042,6 +1048,93 @@ func aiFingerprint(s AISettings, eps []ai.Endpoint) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// candidateTestBackoff 是设置页「测试连接」失败后的退避冻结状态。
+type candidateTestBackoff struct {
+	failures int       // 连续失败次数
+	until    time.Time // 本次冻结截止时刻
+	reason   string    // 展示在设置页的冻结原因
+}
+
+// aiTestBackoffMinutes 返回第 failures 次连续失败后的冻结分钟数：
+// 1→2、2→4、3→8、4→16、5→32，之后保持 32 分钟。
+func aiTestBackoffMinutes(failures int) int {
+	if failures < 1 {
+		return 0
+	}
+	minutes := 2
+	for i := 1; i < failures && minutes < 32; i++ {
+		minutes *= 2
+	}
+	return minutes
+}
+
+func shortAITestMessage(s string) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) > 120 {
+		return string(r[:120]) + "…"
+	}
+	return s
+}
+
+// noteAITestResult 把一次单候选连通性测试结果记入退避状态：
+// 成功即清零解冻；失败按 2/4/8/16/32 分钟逐次加长冻结，并同步到 Router，
+// 使批量补全等实际调用立即跳过该候选、改用其它可用模型。
+// 所有异常（网络、超时、404、429、鉴权等）一视同仁。
+func (a *App) noteAITestResult(index int, ok bool, message string) {
+	if index < 0 {
+		return
+	}
+	var until time.Time
+	var reason string
+	a.aiTestBackoffMu.Lock()
+	if a.aiTestBackoff == nil {
+		a.aiTestBackoff = map[int]candidateTestBackoff{}
+	}
+	if ok {
+		delete(a.aiTestBackoff, index)
+	} else {
+		cur := a.aiTestBackoff[index]
+		cur.failures++
+		minutes := aiTestBackoffMinutes(cur.failures)
+		cur.until = time.Now().Add(time.Duration(minutes) * time.Minute)
+		cur.reason = fmt.Sprintf("测试连接失败（连续 %d 次），冻结 %d 分钟：%s",
+			cur.failures, minutes, shortAITestMessage(message))
+		a.aiTestBackoff[index] = cur
+		until, reason = cur.until, cur.reason
+	}
+	a.aiTestBackoffMu.Unlock()
+
+	a.aiRouterMu.Lock()
+	r := a.aiRouter
+	a.aiRouterMu.Unlock()
+	if r == nil {
+		return // Router 尚未构建时由 ensureAIRouter 兜底注入
+	}
+	if ok {
+		r.Unfreeze(index)
+	} else {
+		r.Freeze(index, until, reason)
+	}
+}
+
+// applyAITestBackoffLocked 把仍有效的测试冻结重新注入新建的 Router。
+// 调用方需持有 aiRouterMu；本函数自行读取退避表，不与之交叉持锁。
+func (a *App) applyAITestBackoffLocked(r *ai.Router) {
+	a.aiTestBackoffMu.Lock()
+	snapshot := make(map[int]candidateTestBackoff, len(a.aiTestBackoff))
+	for k, v := range a.aiTestBackoff {
+		snapshot[k] = v
+	}
+	a.aiTestBackoffMu.Unlock()
+	now := time.Now()
+	for index, v := range snapshot {
+		if v.until.After(now) {
+			r.Freeze(index, v.until, v.reason)
+		}
+	}
+}
+
 // ensureAIRouter 返回按当前配置构建的多模型轮询客户端。
 // 配置不变时复用同一实例，使限速冷却状态在多次请求之间保留。
 func (a *App) ensureAIRouter() (*ai.Router, error) {
@@ -1062,6 +1155,7 @@ func (a *App) ensureAIRouter() (*ai.Router, error) {
 		return nil, err
 	}
 	a.aiRouter, a.aiRouterFP = r, fp
+	a.applyAITestBackoffLocked(r)
 	return r, nil
 }
 
@@ -1260,8 +1354,9 @@ func (a *App) fillProfiles(pending []trendstore.PendingProfile) (FillInterpretRe
 //
 // 与 AIChat / aiClient 不同，本方法不读取已保存配置、也不写回文件，
 // 因此用户可以在「保存设置」之前直接用当前表单验证连通性。
-// 它按候选顺序走同一套限速失败转移，但使用临时 Router（不写入主 Router 的
-// 冷却表，测试连接不应把生产模型临时下线），返回值里带上实际使用的模型名。
+// 它按候选顺序走同一套限速失败转移，但使用临时 Router，不写入主 Router 的
+// 冷却表（整体连通性测试不针对单个候选冻结；逐候选测试由 TestAICandidate /
+// TestAllAICandidates 通过 noteAITestResult 处理），返回值里带上实际使用的模型名。
 func (a *App) TestAISettings(s AppSettings) (string, error) {
 	eps := a.aiEndpoints(s.AI)
 	if len(eps) == 0 {
@@ -1329,7 +1424,9 @@ func (a *App) TestAICandidate(index int, s AppSettings) (AITestResult, error) {
 			TimeoutSec: s.AI.TimeoutSec,
 		},
 	}
-	return a.testSingleEndpoint(ep, s.AI.TimeoutSec), nil
+	res = a.testSingleEndpoint(ep, s.AI.TimeoutSec)
+	a.noteAITestResult(index, res.OK, res.Message)
+	return res, nil
 }
 
 // TestAllAICandidates 并行测试所有已配置候选的连通性，逐条返回结果。
@@ -1348,6 +1445,7 @@ func (a *App) TestAllAICandidates(s AppSettings) ([]AITestResult, error) {
 		go func(pos int, ep ai.Endpoint) {
 			defer wg.Done()
 			results[pos] = a.testSingleEndpoint(ep, s.AI.TimeoutSec)
+			a.noteAITestResult(ep.Index, results[pos].OK, results[pos].Message)
 		}(pos, ep)
 	}
 	wg.Wait()
@@ -1379,7 +1477,8 @@ type AITestResult struct {
 
 // testSingleEndpoint 用临时客户端测试单个端点连通性。
 //
-// 不写入主 Router 的冷却表——测试连接不应把生产模型临时下线；
+// 自身不碰主 Router 的冷却表；冻结由调用方通过 noteAITestResult 统一处理
+// （一键测试会并行调用，集中记录避免重复计数）。
 // 返回结构里带上候选名，便于前端逐条回显。
 func (a *App) testSingleEndpoint(ep ai.Endpoint, timeoutSec int) AITestResult {
 	res := AITestResult{Index: ep.Index, Name: ep.Name, Model: ep.Config.Model}
@@ -1408,8 +1507,9 @@ func (a *App) testSingleEndpoint(ep ai.Endpoint, timeoutSec int) AITestResult {
 
 // GetAIModelStatus 返回每个候选当前的可用 / 冷却状态。
 //
-// 冷却是进程内存状态，重启应用后自动清空；配置尚未就绪时返回「全部可用」
-// 而不是报错，避免 AI 未启用时设置页整体加载失败。
+// 冷却包括限速与「测试连接失败」的退避冻结，均为进程内存状态，
+// 重启应用后自动清空；配置尚未就绪时返回「全部可用」而不是报错，
+// 避免 AI 未启用时设置页整体加载失败。
 func (a *App) GetAIModelStatus() []AIModelStatus {
 	s := a.getAISettings()
 	out := make([]AIModelStatus, len(s.Candidates))
@@ -1435,6 +1535,18 @@ func (a *App) GetAIModelStatus() []AIModelStatus {
 		out[st.Index].CooldownUntil = st.CooldownUntil
 		out[st.Index].Reason = st.Reason
 	}
+	// 测试失败冻结是最终真相源：Router 尚未初始化或重建失败时也能如实反映。
+	a.aiTestBackoffMu.Lock()
+	now := time.Now()
+	for index, b := range a.aiTestBackoff {
+		if index < 0 || index >= len(out) || !b.until.After(now) {
+			continue
+		}
+		out[index].Available = false
+		out[index].CooldownUntil = b.until.Format(time.RFC3339)
+		out[index].Reason = b.reason
+	}
+	a.aiTestBackoffMu.Unlock()
 	return out
 }
 
@@ -1442,6 +1554,9 @@ func (a *App) GetAIModelStatus() []AIModelStatus {
 func (a *App) ClearAICooldowns() {
 	a.aiRouterMu.Lock()
 	defer a.aiRouterMu.Unlock()
+	a.aiTestBackoffMu.Lock()
+	a.aiTestBackoff = map[int]candidateTestBackoff{}
+	a.aiTestBackoffMu.Unlock()
 	if a.aiRouter != nil {
 		a.aiRouter.Clear()
 	}

@@ -338,3 +338,40 @@ func TestClassifyErrorRecognizesModelUnavailable(t *testing.T) {
 		t.Fatalf("冷却时长应在 (0, %v] 内，实际 %v", modelUnavailableCooldown, d)
 	}
 }
+
+// 设置页「测试连接」失败会冻结候选：冻结必须像限速一样被 pick 跳过，
+// 且测试成功解冻后立即恢复使用。
+func TestRouterFreezeAndUnfreeze(t *testing.T) {
+	firstURL, firstCalls := newStubServer(t, 200, nil, okChatBody)
+	secondURL, secondCalls := newStubServer(t, 200, nil, okChatBody)
+	r, err := NewRouter([]Endpoint{
+		testEndpoint("一号", 0, firstURL, "k1", "m1"),
+		testEndpoint("二号", 1, secondURL, "k2", "m2"),
+	})
+	if err != nil {
+		t.Fatalf("构造轮询客户端失败: %v", err)
+	}
+
+	if !r.Freeze(0, time.Now().Add(time.Hour), "测试连接失败") {
+		t.Fatal("应找到下标 0 的候选")
+	}
+	_, used, err := chatOne(t, r)
+	if err != nil || used != "二号" {
+		t.Fatalf("应自动改用二号，used=%q err=%v", used, err)
+	}
+	if firstCalls.Load() != 0 || secondCalls.Load() != 1 {
+		t.Fatalf("被冻结候选不应再被调用，first=%d second=%d", firstCalls.Load(), secondCalls.Load())
+	}
+	st := r.Status()
+	if st[0].Available || !strings.Contains(st[0].Reason, "测试连接失败") {
+		t.Fatalf("冻结状态应如实反映在设置页，实际: %+v", st[0])
+	}
+
+	r.Unfreeze(0)
+	if !r.Status()[0].Available {
+		t.Fatal("解冻后应恢复可用")
+	}
+	if _, used, err := chatOne(t, r); err != nil || used != "一号" {
+		t.Fatalf("解冻后应重新使用一号，used=%q err=%v", used, err)
+	}
+}

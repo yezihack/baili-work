@@ -228,6 +228,40 @@ func (r *Router) Clear() {
 	r.cooldowns = map[string]cooldownState{}
 }
 
+// Freeze 按设置页候选下标把某个端点冻结至 until。
+//
+// 设置页「测试连接」失败时调用：冻结写入与限速相同的冷却表，因此 pick 会
+// 自动跳过它、Status 会如实反映。只冻结该候选自身（不牵连同 Key 的其它模型）。
+// 返回是否找到对应候选。
+func (r *Router) Freeze(index int, until time.Time, reason string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.entries {
+		if r.entries[i].index != index {
+			continue
+		}
+		key := r.entries[i].info.Key
+		if old, ok := r.cooldowns[key]; ok && old.until.After(until) {
+			until, reason = old.until, old.reason
+		}
+		r.cooldowns[key] = cooldownState{until: until, reason: reason}
+		return true
+	}
+	return false
+}
+
+// Unfreeze 解除指定候选的测试冻结（测试成功后调用）。
+func (r *Router) Unfreeze(index int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.entries {
+		if r.entries[i].index == index {
+			delete(r.cooldowns, r.entries[i].info.Key)
+			return
+		}
+	}
+}
+
 func (r *Router) timeNow() time.Time {
 	if r.now != nil {
 		return r.now()
