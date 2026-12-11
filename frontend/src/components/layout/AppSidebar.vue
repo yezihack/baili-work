@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Expand, Fold, Search } from '@element-plus/icons-vue'
+import { Search } from '@element-plus/icons-vue'
 import { computed, ref, watch } from 'vue'
 
 import NavTree from '@/components/nav/NavTree.vue'
@@ -46,7 +46,7 @@ watch(
     class="no-select flex shrink-0 flex-col border-r border-c-border-soft bg-c-surface transition-[width] duration-200"
     :style="widthStyle"
   >
-    <!-- 搜索 + 全部展开/收缩 -->
+    <!-- 搜索 + 一键收起 -->
     <div v-if="!appStore.sidebarCollapsed" class="flex shrink-0 items-center gap-1.5 px-3 pb-2 pt-3">
       <el-input
         v-model="navStore.keyword"
@@ -59,16 +59,6 @@ watch(
           <el-icon><Search /></el-icon>
         </template>
       </el-input>
-      <el-tooltip content="展开全部菜单" placement="bottom" :show-after="200">
-        <button
-          type="button"
-          aria-label="展开全部菜单"
-          class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
-          @click="navTreeRef?.expandAll()"
-        >
-          <el-icon :size="15"><Expand /></el-icon>
-        </button>
-      </el-tooltip>
       <el-tooltip content="收起全部菜单" placement="bottom" :show-after="200">
         <button
           type="button"
@@ -76,7 +66,12 @@ watch(
           class="grid h-8 w-8 shrink-0 place-items-center rounded-md text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
           @click="navTreeRef?.collapseAll()"
         >
-          <el-icon :size="15"><Fold /></el-icon>
+          <!-- 圆角方框 + 中间减号 + 右下层叠描边（对齐设计稿） -->
+          <svg viewBox="0 0 24 24" class="h-[17px] w-[17px]" fill="none" aria-hidden="true">
+            <rect x="6.5" y="3.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
+            <rect x="4.5" y="7.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
+            <line x1="8" y1="14" x2="14" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
         </button>
       </el-tooltip>
     </div>
