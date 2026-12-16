@@ -339,7 +339,8 @@ jobs:
           blocks = [b.strip() for b in text.strip().split("\n\n") if b.strip()]
           out = []
           for b in blocks:
-              if "Architectures:" not in b:
+              has_types = any(line.strip().startswith("Types:") for line in b.splitlines())
+              if has_types and "Architectures:" not in b:
                   b = b + "\nArchitectures: amd64"
               out.append(b)
           p.write_text("\n\n".join(out) + "\n")
