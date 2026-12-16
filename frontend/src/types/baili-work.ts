@@ -19,16 +19,6 @@ export interface MenuNode {
   children?: MenuNode[]
 }
 
-/** 页面描述（对应 internal/navigation.PageDescriptor） */
-export interface PageDescriptor {
-  id: string
-  label: string
-  icon?: string
-  viewKey: string
-  groupLabel?: string
-  description?: string
-}
-
 /** 应用运行信息（对应 internal/app.RuntimeInfo） */
 export interface RuntimeInfo {
   appName: string

@@ -203,8 +203,8 @@ func run(_ context.Context, f *flags) error {
 	// 业务模块挂载点
 	// ---------------------------------------------------------------------
 
-	// 工作台库：settings / secrets / journal / todos / favorites / 榜单
-	// 全部落在同一个 data/baili-work.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
+	// 工作台库：settings / secrets / journal / todos / favorites / 投资 / 榜单
+	// 全部落在同一个 ~/.bailiwork/baili-work.db，并由同一个 *sql.DB 连接服务，不再各自开独立文件。
 	// 打开失败不阻断启动，降级为 nil：AI 配置回退只读 config.yaml，榜单功能显示明确错误。
 	// 连接生命周期由 store 拥有，app.Shutdown 统一关闭。
 	dbPath := cfg.ResolveSQLitePath()

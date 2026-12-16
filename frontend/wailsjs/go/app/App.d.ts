@@ -6,7 +6,6 @@ import {favorites} from '../models';
 import {backup} from '../models';
 import {checkin} from '../models';
 import {context} from '../models';
-import {navigation} from '../models';
 import {badge} from '../models';
 import {game} from '../models';
 import {gpu} from '../models';
@@ -17,8 +16,6 @@ import {investledger} from '../models';
 import {ports} from '../models';
 import {note} from '../models';
 import {todo} from '../models';
-
-export function AIChat(arg1:string):Promise<string>;
 
 export function AIInterpretRepo(arg1:string,arg2:string,arg3:string,arg4:number):Promise<app.AIInterpretResult>;
 
@@ -72,10 +69,6 @@ export function ClearAICooldowns():Promise<void>;
 
 export function Ctx():Promise<context.Context>;
 
-export function DescribePage(arg1:string):Promise<navigation.PageDescriptor>;
-
-export function FillLatestSnapshotInterpretations():Promise<app.FillInterpretResult>;
-
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
 export function FillProcessNamesZh():Promise<app.ProcessNameStatus>;
@@ -117,8 +110,6 @@ export function GetGpuMonitor(arg1:number):Promise<gpu.MonitorData>;
 export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetHardwareSpec():Promise<hardware.Spec>;
-
-export function GetMenuTree():Promise<Array<navigation.Node>>;
 
 export function GetProcessMonitor(arg1:number):Promise<processes.MonitorData>;
 
@@ -220,8 +211,6 @@ export function MusicQRStart():Promise<app.MusicQRSession>;
 
 export function MusicSearch(arg1:string):Promise<app.MusicSearchResult>;
 
-export function NotImplemented(arg1:string):Promise<string>;
-
 export function NoteAssetURLPrefix():Promise<string>;
 
 export function NoteCreate(arg1:string):Promise<note.Note>;
@@ -264,8 +253,6 @@ export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<p
 
 export function SetTheme(arg1:string):Promise<void>;
 
-export function ShowMainWindow():Promise<void>;
-
 export function StockMarketDetail(arg1:string):Promise<investledger.StockRow>;
 
 export function StockMarketHoldingPrefill(arg1:string):Promise<investledger.StockHoldingPrefill>;
@@ -291,8 +278,6 @@ export function StopProcessMonitor():Promise<processes.MonitorState>;
 export function TerminateProcessApp(arg1:string):Promise<processes.TerminateResult>;
 
 export function TestAICandidate(arg1:number,arg2:app.AppSettings):Promise<app.AITestResult>;
-
-export function TestAISettings(arg1:app.AppSettings):Promise<string>;
 
 export function TestAllAICandidates(arg1:app.AppSettings):Promise<Array<app.AITestResult>>;
 

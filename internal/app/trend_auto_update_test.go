@@ -61,7 +61,7 @@ func TestAutoFillInterpretationsSkipsQuietly(t *testing.T) {
 	if got := a.autoFillInterpretations(); got != nil {
 		t.Fatalf("开关关闭时不应执行补全，实际 %+v", got)
 	}
-	// 开启但无 ts / 无 store 时 FillLatestSnapshotInterpretations 会报错，这里应被吞掉只记日志
+	// 开启但无 ts / 无 store 时 fillLatestSnapshotInterpretations 会报错，这里应被吞掉只记日志
 	a.cfg.TrendShift.AutoInterpretOnFetch = true
 	if got := a.autoFillInterpretations(); got != nil {
 		t.Fatalf("依赖缺失时应静默跳过，实际 %+v", got)

@@ -64,7 +64,7 @@ type App struct {
 	// names 进程中文标注解析器：内置字典 + 本地缓存 + 后台 AI 批量补全。
 	// 与 procs 解耦，AI 请求失败不会影响进程占用采集。
 	names *processNameResolver
-	// store 工作台库的拥有者（配置/密钥/日记本 + TODO + 收藏共用同一连接）。
+	// store 工作台库的拥有者（配置/密钥/笔记 + TODO + 收藏共用同一连接）。
 	// 为 nil 时 AI 配置降级为只读配置文件，TODO / 收藏同样不可用。
 	store *store.Store
 	// todo 个人 TODO 服务，复用 store 的共享连接。为 nil 时 TODO 功能不可用。
@@ -450,11 +450,6 @@ func (a *App) GetBootstrap() Bootstrap {
 	}
 }
 
-// GetMenuTree 返回当前可见的导航树（已按模块开关过滤）。
-func (a *App) GetMenuTree() []*navigation.Node {
-	return a.visibleTree()
-}
-
 // GetTheme 返回当前持久化的界面主题模式（"dark" / "light" / "auto"）。
 //
 // 优先读 SQLite settings 表；库未就绪或尚未设置时回退到配置文件默认值（auto）。
@@ -503,20 +498,6 @@ func (a *App) SetTheme(theme string) error {
 		a.log.Warn().Bool("dark", dark).Err(err).Msg("应用原生窗口主题失败")
 	}
 	return nil
-}
-
-// DescribePage 返回指定视图的页面描述，供前端创建选项卡使用。
-// 模块被禁用时即使调用方绕过导航树直接传 viewKey，也一律拒绝。
-func (a *App) DescribePage(viewKey string) (*navigation.PageDescriptor, error) {
-	if !a.currentModules().AllowsViewKey(a.visibleTree(), viewKey) {
-		return nil, fmt.Errorf("模块已禁用，视图 %q 不可访问", viewKey)
-	}
-	desc, err := a.nav.Describe(viewKey)
-	if err != nil {
-		a.log.Warn().Str("viewKey", viewKey).Msg("查询页面描述失败")
-		return nil, err
-	}
-	return desc, nil
 }
 
 // LogMessage 接收前端日志并写入统一日志流，便于排查问题。
@@ -793,11 +774,6 @@ type AISettings struct {
 }
 
 // AppSettings 设置页所需的全部配置。
-//
-// 原有的 scriptPath / pythonBin（Python 采集脚本相关）已随 P3 的 Go 采集器落地而移除——
-// 采集不再依赖外部 Python 进程。config.yaml 中对应的 trendshift.runScript /
-// trendshift.pythonBin 字段仍保留（不再被读取），以便旧配置文件继续可用；
-// P5 统一清理 config.yaml 时再一并移除。
 type AppSettings struct {
 	AI                   AISettings           `json:"ai"`
 	AutoRefreshMinutes   int                  `json:"autoRefreshMinutes"`
@@ -1257,8 +1233,8 @@ func (a *App) ensureAIRouter() (*ai.Router, error) {
 
 // aiClient 按当前配置构造 AI 客户端（多模型轮询 + 限速冷却）。
 //
-// 返回的是缓存的 *ai.Router（实现 ai.Client），因此 AIInterpretRepo / AIChat /
-// FillPendingInterpretations 无需任何改动即可获得失败转移能力。
+// 返回的是缓存的 *ai.Router（实现 ai.Client），因此 AIInterpretRepo /
+// FillPendingInterpretations 等业务入口无需任何改动即可获得失败转移能力。
 func (a *App) aiClient() (ai.Client, error) {
 	s := a.getAISettings()
 	if !s.Enabled {
@@ -1327,19 +1303,6 @@ func (a *App) AIInterpretRepo(repo, language, description string, stars int64) (
 	}, nil
 }
 
-// AIChat 通用对话入口（保留扩展：未来可做 AI 助手面板）。
-func (a *App) AIChat(prompt string) (string, error) {
-	client, err := a.aiClient()
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), a.aiTimeout())
-	defer cancel()
-	return client.Chat(ctx, []ai.Message{
-		{Role: "user", Content: prompt},
-	})
-}
-
 // FillInterpretResult 批量补全中文解读的结果。
 type FillInterpretResult struct {
 	// Total 本次处理的仓库数。
@@ -1377,11 +1340,11 @@ func (a *App) FillPendingInterpretations(limit int) (FillInterpretResult, error)
 	return a.fillProfiles(pending)
 }
 
-// FillLatestSnapshotInterpretations 一次补完本次抓取快照中所有缺中文解读的仓库。
+// fillLatestSnapshotInterpretations 一次补完本次抓取快照中所有缺中文解读的仓库。
 //
 // 与手动批量补全的区别：没有条数上限，且范围严格限定在最新快照日期的仓库，
 // 不扫全库历史队列，避免用户刚设置的「一次补全」被更早的无关仓库占满额度。
-func (a *App) FillLatestSnapshotInterpretations() (FillInterpretResult, error) {
+func (a *App) fillLatestSnapshotInterpretations() (FillInterpretResult, error) {
 	res := FillInterpretResult{Errors: map[string]string{}}
 	if a.ts == nil || !a.ts.ProfileZHReady() {
 		return res, fmt.Errorf("榜单数据不可用，中文解读无法保存（请检查工作台库路径是否可写）")
@@ -1446,54 +1409,10 @@ func (a *App) fillProfiles(pending []trendstore.PendingProfile) (FillInterpretRe
 	return res, nil
 }
 
-// TestAISettings 使用传入的表单配置做一次连通性测试。
-//
-// 与 AIChat / aiClient 不同，本方法不读取已保存配置、也不写回文件，
-// 因此用户可以在「保存设置」之前直接用当前表单验证连通性。
-// 它按候选顺序走同一套限速失败转移，但使用临时 Router，不写入主 Router 的
-// 冷却表（整体连通性测试不针对单个候选冻结；逐候选测试由 TestAICandidate /
-// TestAllAICandidates 通过 noteAITestResult 处理），返回值里带上实际使用的模型名。
-func (a *App) TestAISettings(s AppSettings) (string, error) {
-	eps := a.aiEndpoints(s.AI)
-	if len(eps) == 0 {
-		return "", fmt.Errorf("请至少配置一个模型")
-	}
-	hasKey := false
-	for _, e := range eps {
-		if strings.TrimSpace(e.Config.APIKey) != "" {
-			hasKey = true
-			break
-		}
-	}
-	if !hasKey {
-		return "", fmt.Errorf("未填写 API Key，无法测试连接")
-	}
-	r, err := ai.NewRouter(eps)
-	if err != nil {
-		return "", err
-	}
-	sec := s.AI.TimeoutSec
-	if sec <= 0 {
-		sec = 60 // 与 ai.timeout() 默认值一致，避免 0 秒超时
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sec)*time.Second)
-	defer cancel()
-	reply, used, err := r.ChatWithMeta(ctx, []ai.Message{
-		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},
-	})
-	if err != nil {
-		return "", err
-	}
-	if used != "" {
-		return fmt.Sprintf("[%s] %s", used, reply), nil
-	}
-	return reply, nil
-}
-
 // TestAICandidate 用当前表单的候选配置测试单个模型连通性（不依赖是否已保存）。
 //
-// index 为候选在表单列表中的下标；这样用户可以在「保存设置」之前，单独验证某一档
-// 密钥与地址是否正确，而不必像 TestAISettings 那样按列表顺序只测到第一个可用模型。
+// index 为候选在表单列表中的下标；用户可在「保存设置」之前单独验证某一档
+// 密钥与地址是否正确，测试结果通过 noteAITestResult 同步到候选健康状态。
 func (a *App) TestAICandidate(index int, s AppSettings) (AITestResult, error) {
 	res := AITestResult{Index: index}
 	if index < 0 || index >= len(s.AI.Candidates) {
@@ -1823,13 +1742,4 @@ func (a *App) gpuMonitorDeps() gpu.MonitorDeps {
 		return gpu.MonitorProc{}
 	}
 	return deps
-}
-
-// ---------------------------------------------------------------------------
-// 扩展占位：后续业务接口按同样的方式在此追加即可
-// ---------------------------------------------------------------------------
-
-// NotImplemented 统一返回未实现提示，方便前端在骨架阶段占位。
-func (a *App) NotImplemented(feature string) (string, error) {
-	return "", fmt.Errorf("功能 %q 尚未实现", feature)
 }

@@ -334,7 +334,7 @@ export function previewTrendMeta(): TrendMeta {
     has_history: true,
   }))
   return {
-    snapshot_path: 'data/baili-work.db',
+    snapshot_path: '~/.bailiwork/baili-work.db',
     generated_at: `${shift(0)} 08:12:40`,
     latest_date: shift(0),
     oldest_date: shift(-45),

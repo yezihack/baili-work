@@ -122,7 +122,7 @@ func TestSaveSettingsPersistsAllCandidateKeysEncrypted(t *testing.T) {
 	}
 }
 
-// 回归：业务入口（单条解读 / AIChat / 批量补全）拿到的应是轮询客户端，
+// 回归：业务入口（单条解读 / 批量补全等）拿到的应是轮询客户端，
 // 无需各自改动即可获得限速失败转移能力。
 func TestAIClientReturnsRouter(t *testing.T) {
 	a, _ := newAITestApp(t)

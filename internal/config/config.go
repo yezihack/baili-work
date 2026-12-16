@@ -61,15 +61,11 @@ type UI struct {
 // TrendShift 榜单配置。
 //
 // 数据由应用内置的 Go 采集器（internal/collector）抓取，写入工作台库
-// （baili-work.db）的 snapshots / repo_profiles 表，桌面应用直读同一个库；
-// 不再有 JSON 快照文件与兜底读取路径，也不再单独维护一个工作台库文件。
+// （~/.bailiwork/baili-work.db）的 snapshots / repo_profiles 表，桌面应用直读同一个库。
+// 旧配置文件里不再使用的历史键会被 viper 静默忽略，不影响加载。
 //
-// 原有的 pythonBin / runScript（外部 Python 采集脚本）与 snapshotPath
-// （JSON 兜底快照）均已移除。旧配置文件里的这些键会被静默忽略
-// （viper 未启用 ErrorUnused），不影响加载。
-//
-// 数据与配置统一位于用户目录 ~/.bailiwork：baili-work.db（本库）、
-// config.yaml、process-names.zh.json、logs/。
+// 数据与配置统一位于用户目录 ~/.bailiwork：baili-work.db（工作台库）、
+// config.yaml、process-names.zh.json、notes/assets/、backups/、logs/。
 type TrendShift struct {
 	// AutoRefreshMinutes 启动后延迟采集的分钟数；<=0 关闭；当天成功更新过则跳过（含手动更新）
 	AutoRefreshMinutes int `mapstructure:"autoRefreshMinutes"`
@@ -81,7 +77,7 @@ type TrendShift struct {
 // DB 本地数据库配置（工作台库层）。
 //
 // 工作台库（纯 Go，modernc.org/sqlite，无 CGO）承载全部业务表：
-// 配置 / 密钥 / 日记本 / TODO / 收藏，以及榜单 snapshots / repo_profiles
+// 配置 / 密钥 / 笔记 / TODO / 收藏 / 投资管理，以及榜单 snapshots / repo_profiles
 // （采集与中文解读数据也落在这个库）。库文件统一为 ~/.bailiwork/baili-work.db。
 type DB struct {
 	// SQLitePath 工作台库路径；为空用默认 ~/.bailiwork/baili-work.db

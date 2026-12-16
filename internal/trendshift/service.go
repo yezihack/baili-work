@@ -1,6 +1,6 @@
 // Package trendshift 提供 TrendShift 榜单数据的读取与展示能力。
 //
-// 数据链路（P5 清理后，工作台库是唯一数据源）：
+// 数据链路（工作台库是唯一数据源）：
 //
 //	采集           → internal/collector 抓 trendshift.io，写入工作台库的 snapshots
 //	中文解读       → internal/ai 生成，存工作台库的 repo_profiles（repo 为主键，

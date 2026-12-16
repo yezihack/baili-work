@@ -7,7 +7,7 @@
 //     唯一例外是中文解读两列，允许在解读生成后由 FillInterpretation 补空（不覆盖、不回查榜单）；
 //   - 可附加用户自由备注 note，单独提供 SetNote 编辑，避免改备注时覆盖展示快照。
 //
-// 工作台库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（data/baili-work.db），
+// 工作台库模式下由 cli 通过 NewWithDB 传入 store 的共享 *sql.DB（~/.bailiwork/baili-work.db），
 // 本包只建 favorites 表，不再单独打开 baili-work-favorites.db。
 package favorites
 
@@ -103,7 +103,7 @@ func New(path string) (*Service, error) {
 	return s, nil
 }
 
-// NewWithDB 复用已有的共享连接（工作台库 data/baili-work.db），只初始化收藏表结构，
+// NewWithDB 复用已有的共享连接（工作台库 ~/.bailiwork/baili-work.db），只初始化收藏表结构，
 // 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
 func NewWithDB(db *sql.DB) (*Service, error) {
 	if db == nil {

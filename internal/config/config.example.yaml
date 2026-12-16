@@ -11,8 +11,10 @@
 # 例如 BAILI_WORK_APP_WIDTH=1600 等价于 app.width: 1600。
 #
 # 数据文件统一放在用户数据目录 ~/.bailiwork（首次启动自动创建，旧数据自动迁移）：
-#   ~/.bailiwork/baili-work.db             工作台库（设置/密钥/TODO/收藏/榜单快照/中文解读）
+#   ~/.bailiwork/baili-work.db             工作台库（设置/密钥/笔记/TODO/投资/收藏/榜单快照/中文解读）
 #   ~/.bailiwork/process-names.zh.json    进程中文名缓存
+#   ~/.bailiwork/notes/assets/            笔记图片资源
+#   ~/.bailiwork/backups/                 工作台数据备份与待恢复暂存
 #   ~/.bailiwork/logs/                    运行日志与崩溃日志
 # Windows 下 ~ 即 %USERPROFILE%。此处 db.sqlitePath 留空即用上述默认路径；
 # 显式配置绝对路径可覆盖（环境变量 BAILI_WORK_DB_SQLITEPATH 同理）。
@@ -39,9 +41,9 @@ log:
   level: info
   # console：开发期可读输出；json：生产环境便于采集
   format: console
-  # 日志文件路径。留空则写入默认位置：
-  #   %LOCALAPPDATA%\baili-work\logs\baili-work.log     常规日志
-  #   %LOCALAPPDATA%\baili-work\logs\crash.log         启动阶段致命错误
+  # 日志文件路径。留空则写入用户数据目录默认位置：
+  #   ~/.bailiwork/logs/baili-work.log     常规日志
+  #   ~/.bailiwork/logs/crash.log          启动阶段致命错误
   #
   # 之所以默认落盘而不是只输出到控制台：构建产物是 GUI 子系统程序，
   # 双击启动时没有控制台，仅输出到标准输出等于「日志全部丢失」，
@@ -57,6 +59,8 @@ ui:
   sidebarCollapsed: false
   # 首页对应的 viewKey（该选项卡固定不可关闭）
   homeViewKey: home
+  # 界面主题模式：dark / light / auto（按当地日出日落自动切换），实际偏好优先存于工作台库
+  theme: auto
 
 trendshift:
   # 榜单 / 画像数据统一存放在工作台库（见 db.sqlitePath），是唯一真相源；
@@ -73,7 +77,7 @@ trendshift:
 
 # 本地数据库配置（工作台库）。
 #
-# 所有数据（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）统一存放在
+# 所有数据（配置 / 密钥 / 笔记 / TODO / 投资管理 / 收藏 / 榜单快照 / 中文解读）统一存放在
 # 同一个 SQLite 库文件中，默认位于用户数据目录：
 #   ~/.bailiwork/baili-work.db   —— settings / secrets / journal / todos / favorites / 榜单
 #
@@ -84,7 +88,7 @@ trendshift:
 # data/baili-work.db、config.yaml、进程名缓存与日志迁移到 ~/.bailiwork，
 # 旧文件原地保留作为备份，不会删除。
 db:
-  # 工作台库路径（配置 / 密钥 / 日记本 / TODO / 收藏 / 榜单快照 / 中文解读）。
+  # 工作台库路径（配置 / 密钥 / 笔记 / TODO / 投资管理 / 收藏 / 榜单快照 / 中文解读）。
   # 留空 ⇒ 默认 ~/.bailiwork/baili-work.db（用户目录，安装包下也可写）。
   # 只接受绝对路径：相对路径（如 ./data/baili-work.db）会被忽略并回退到默认，
   # 因为双击启动时 cwd 不可控，相对路径会在下载/安装目录里建出空库。

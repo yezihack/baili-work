@@ -4818,28 +4818,6 @@ export namespace navigation {
 		    return a;
 		}
 	}
-	export class PageDescriptor {
-	    id: string;
-	    label: string;
-	    icon?: string;
-	    viewKey: string;
-	    groupLabel?: string;
-	    description?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new PageDescriptor(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.label = source["label"];
-	        this.icon = source["icon"];
-	        this.viewKey = source["viewKey"];
-	        this.groupLabel = source["groupLabel"];
-	        this.description = source["description"];
-	    }
-	}
 
 }
 

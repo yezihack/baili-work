@@ -8,10 +8,8 @@
  *   wails generate module
  */
 import {
-  DescribePage,
   GetAppInfo,
   GetBootstrap,
-  GetMenuTree,
   GetProcessMonitor,
   GetProcessSnapshot,
   GetTrendAtlas,
@@ -27,7 +25,6 @@ import {
   RefreshTrendData,
   UpdateTrendData,
   AIInterpretRepo,
-  AIChat,
   FillPendingInterpretations,
   FillProcessNamesZh,
   GetProcessNameStatus,
@@ -39,7 +36,6 @@ import {
   SetProcessMonitor,
   StopProcessMonitor,
   TerminateProcessApp,
-  TestAISettings,
   TestAICandidate,
   TestAllAICandidates,
   GetDashboard,
@@ -53,13 +49,7 @@ import {
   GetResourceOverview,
   MinimizeToTray,
   Quit as QuitApp,
-  ShowMainWindow,
   KillGpuProcess,
-  TodoAdd,
-  TodoDelete,
-  TodoList,
-  TodoStats as GoTodoStats,
-  TodoToggleDone,
   ListFavorites,
   AddFavorite,
   AddFavoriteByRef,
@@ -130,7 +120,6 @@ import type {
   AppPathKey,
   Bootstrap,
   MenuNode,
-  PageDescriptor,
   RuntimeInfo,
   UIPreferences,
 } from '@/types/baili-work'
@@ -163,8 +152,6 @@ import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, Res
 
 import type { Dashboard, DashboardPoem } from '@/types/dashboard'
 
-import type { TodoTask, TodoStats } from '@/types/todo'
-
 import type { AIInterpretResult } from '@/types/trendshift'
 
 import type { AddFavoriteByRefResult, Favorite, FavoriteInput } from '@/types/favorites'
@@ -184,20 +171,8 @@ export async function fetchBootstrap(): Promise<Bootstrap> {
   return raw as unknown as Bootstrap
 }
 
-/** 读取导航树 */
-export async function fetchMenuTree(): Promise<MenuNode[]> {
-  const raw = await GetMenuTree()
-  return raw as unknown as MenuNode[]
-}
-
-/** 读取页面描述 */
-export async function fetchPageDescriptor(viewKey: string): Promise<PageDescriptor> {
-  const raw = await DescribePage(viewKey)
-  return raw as unknown as PageDescriptor
-}
-
 /** 将前端日志转发到 Go 侧统一日志流 */
-export function logToBackend(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
+function logToBackend(level: 'debug' | 'info' | 'warn' | 'error', message: string): void {
   try {
     void LogMessage(level, message)
   } catch {
@@ -220,7 +195,7 @@ function emit(level: 'debug' | 'info' | 'warn' | 'error', msg: string, args: unk
   logToBackend(level, text)
 }
 
-export type { Bootstrap, MenuNode, PageDescriptor, RuntimeInfo, UIPreferences }
+export type { Bootstrap, MenuNode, RuntimeInfo, UIPreferences }
 
 // ---------------------------------------------------------------------------
 // TrendShift 榜单
@@ -325,26 +300,11 @@ export async function aiInterpretRepo(
   return raw as unknown as AIInterpretResult
 }
 
-/** 通用 AI 对话入口（保留扩展） */
-export async function aiChat(prompt: string): Promise<string> {
-  return await AIChat(prompt)
-}
-
-/**
- * 用设置表单的当前值测试 AI 连通性（不依赖是否已保存、也不写回文件）。
- *
- * 这样用户可以在「保存设置」之前先验证密钥与地址；传整个 AppSettings，
- * 由后端 TestAISettings 读取其中的 ai 段。
- */
-export async function testAISettings(s: AppSettings): Promise<string> {
-  return await TestAISettings(s as never)
-}
-
 /**
  * 测试单个候选的连通性（按当前表单值，不依赖是否已保存）。
  *
- * 与 testAISettings 不同，本方法只测 index 指定的那一档，便于在「保存设置」之前
- * 单独验证某一档密钥与地址；返回的 AITestResult 里带 ok 与 message（失败原因）。
+ * 只测 index 指定的那一档，便于在「保存设置」之前单独验证某一档密钥与地址；
+ * 返回的 AITestResult 里带 ok 与 message（失败原因）。
  */
 export async function testAICandidate(index: number, s: AppSettings): Promise<AITestResult> {
   return (await TestAICandidate(index, s as never)) as unknown as AITestResult
@@ -765,43 +725,9 @@ export async function minimizeToTray(): Promise<void> {
   await MinimizeToTray()
 }
 
-/** 从托盘恢复主窗口 */
-export async function showMainWindow(): Promise<void> {
-  await ShowMainWindow()
-}
-
 /** 完全退出应用（标记强制退出后关闭进程，触发正常 Shutdown 清理） */
 export async function quitApp(): Promise<void> {
   await QuitApp()
-}
-
-// ---------------------------------------------------------------------------
-// TODO（新增 / 统计 两个页面共用）
-// ---------------------------------------------------------------------------
-
-/** 新增任务（parentId<=0 为根任务），返回新建的任务 */
-export async function todoAdd(title: string, parentId: number, dueAt = 0): Promise<TodoTask> {
-  return (await TodoAdd(title, parentId, dueAt)) as unknown as TodoTask
-}
-
-/** 拉取全部任务（扁平列表） */
-export async function todoList(): Promise<TodoTask[]> {
-  return (await TodoList()) as unknown as TodoTask[]
-}
-
-/** 切换任务完成状态（后端级联子孙） */
-export async function todoToggleDone(id: number): Promise<void> {
-  await TodoToggleDone(id)
-}
-
-/** 删除任务及其子孙 */
-export async function todoDelete(id: number): Promise<void> {
-  await TodoDelete(id)
-}
-
-/** 拉取 TODO 统计 */
-export async function todoStats(): Promise<TodoStats> {
-  return (await GoTodoStats()) as unknown as TodoStats
 }
 
 // ---------------------------------------------------------------------------

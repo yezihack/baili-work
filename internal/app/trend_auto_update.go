@@ -98,7 +98,7 @@ func (a *App) autoFillInterpretations() *AutoInterpretSummary {
 	if a.cfg == nil || !a.cfg.TrendShift.AutoInterpretOnFetch {
 		return nil
 	}
-	res, err := a.FillLatestSnapshotInterpretations()
+	res, err := a.fillLatestSnapshotInterpretations()
 	if err != nil {
 		a.log.Warn().Err(err).Msg("自动补全中文解读已跳过")
 		return nil

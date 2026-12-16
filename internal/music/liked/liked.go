@@ -70,7 +70,7 @@ func New(path string) (*Service, error) {
 	return s, nil
 }
 
-// NewWithDB 复用已有的共享连接（工作台库 data/baili-work.db），只初始化红心表结构，
+// NewWithDB 复用已有的共享连接（工作台库 ~/.bailiwork/baili-work.db），只初始化红心表结构，
 // 不接管连接生命周期；关闭由 store.Store.Close 统一负责。
 func NewWithDB(db *sql.DB) (*Service, error) {
 	if db == nil {

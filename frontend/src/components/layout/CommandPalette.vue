@@ -411,13 +411,6 @@ function close(): void {
 }
 
 watch(
-  () => handoff.paletteRequestSeq,
-  (seq) => {
-    if (seq > 0) appStore.openCommandPalette()
-  },
-)
-
-watch(
   () => appStore.commandPaletteOpen,
   async (shouldOpen) => {
     const dialog = dialogRef.value
