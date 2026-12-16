@@ -109,6 +109,8 @@ type App struct {
 	autoRefreshTimer *time.Timer
 	// trendUpdateMu 串行化手动「更新数据」与后台自动采集，避免两个采集同时写工作台库。
 	trendUpdateMu sync.Mutex
+	// afterShutdown 在工作台库关闭后执行的可选收尾回调（如提前释放单实例互斥锁）。
+	afterShutdown func()
 
 	// TODO 到点提醒调度：stop/done 控制后台 goroutine 生命周期，
 	// reminded 记录本进程已提醒过的任务 ID，避免 30 秒一轮重复弹通知；
@@ -369,11 +371,19 @@ func (a *App) Shutdown(ctx context.Context) {
 			a.log.Warn().Err(err).Msg("关闭收藏服务失败")
 		}
 	}
-	// 停止音频转发端点：它持有曲库服务引用并按需读取凭证，须在 store 关闭前停掉。
+	// 停止音频转发端点：它持有曲库服务引用并按需读取凭证，须在曲库与 store 关闭前停掉。
 	if a.musicStreamProxy != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		if err := a.musicStreamProxy.Close(ctx); err != nil {
 			a.log.Warn().Err(err).Msg("关闭音频转发端点失败")
+		}
+		cancel()
+	}
+	// 关闭曲库客户端：须在 store.Close 之前执行，以便把已登录会话加密落库并清理临时文件。
+	if closer, ok := a.musicCatalog.(interface{ Close(context.Context) error }); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := closer.Close(ctx); err != nil {
+			a.log.Warn().Err(err).Msg("关闭曲库服务失败")
 		}
 		cancel()
 	}
@@ -395,6 +405,17 @@ func (a *App) Shutdown(ctx context.Context) {
 		}
 	}
 	a.log.Info().Msg("工作台正在退出")
+	if a.afterShutdown != nil {
+		a.afterShutdown()
+	}
+}
+
+// SetAfterShutdown 注册在 Shutdown 关闭工作台库之后立即执行的收尾回调。
+// 定义为包级函数而非 *App 方法，避免被 Wails 导出到前端 JS 绑定。
+func SetAfterShutdown(a *App, fn func()) {
+	if a != nil {
+		a.afterShutdown = fn
+	}
 }
 
 // ---------------------------------------------------------------------------

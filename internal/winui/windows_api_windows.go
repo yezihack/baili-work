@@ -34,6 +34,7 @@ var (
 	procSetWindowLongPtrW        = modUser32.NewProc("SetWindowLongPtrW")
 	procCallWindowProcW          = modUser32.NewProc("CallWindowProcW")
 	procDefWindowProc            = modUser32.NewProc("DefWindowProcW")
+	procMessageBoxW              = modUser32.NewProc("MessageBoxW")
 
 	procGetCurrentThreadId = modKernel32.NewProc("GetCurrentThreadId")
 
@@ -161,6 +162,26 @@ func bringWindowToFront(hwnd uintptr) {
 // 无意义，而缺失的 ID 会让 AttachThreadInput 失败并留下不一致状态。
 func shouldAttachThreadInput(fgHwnd, fgThread, curThread uintptr) bool {
 	return fgHwnd != 0 && fgThread != 0 && curThread != 0 && fgThread != curThread
+}
+
+// ShowWarningBox 弹出原生 Windows 警告对话框。
+// 仅用于启动早期尚未创建 WebView 窗口却无法继续的极端场景，避免 GUI 子系统双击时无声退出。
+func ShowWarningBox(title, message string) {
+	tPtr, err := windows.UTF16PtrFromString(title)
+	if err != nil {
+		return
+	}
+	mPtr, err := windows.UTF16PtrFromString(message)
+	if err != nil {
+		return
+	}
+	const (
+		mbOK            = 0x00000000
+		mbIconWarning   = 0x00000030
+		mbSetForeground = 0x00010000
+		mbTopmost       = 0x00040000
+	)
+	_, _, _ = procMessageBoxW.Call(0, uintptr(unsafe.Pointer(mPtr)), uintptr(unsafe.Pointer(tPtr)), mbOK|mbIconWarning|mbSetForeground|mbTopmost)
 }
 
 // ---------------------------------------------------------------------------

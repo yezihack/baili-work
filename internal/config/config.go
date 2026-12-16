@@ -117,6 +117,10 @@ type Config struct {
 	AI         AI         `mapstructure:"ai"`
 	// ConfigFilePath 本次加载所用的配置文件路径（用于 Save 写回）；不来自配置文件本身
 	ConfigFilePath string `mapstructure:"-"`
+	// ConfigAutoCreated 为 true 表示本次启动由内嵌模板首次自动生成了 ~/.bailiwork/config.yaml
+	ConfigAutoCreated bool `mapstructure:"-"`
+	// ConfigInitErr 记录自动生成默认配置文件失败时的非致命原因，供启动日志告警
+	ConfigInitErr string `mapstructure:"-"`
 }
 
 // configExample 是首次运行时写入用户数据目录的默认配置模板。
@@ -218,34 +222,49 @@ func resolveDBPath(v, def string) string {
 	return def
 }
 
-// EnsureUserConfig 在用户数据目录配置缺失或为空时，用内嵌示例模板创建 config.yaml。
+// EnsureUserConfigReport 在用户数据目录配置缺失或为空时，用内嵌示例模板创建 config.yaml，
+// 返回 (created, path, err) 供上层准确记录启动日志。
 //
 // 仅在默认查找路径（未显式传 --config）时调用；用户已有非空配置一律不覆盖。
-// 返回错误供调用方按需记录，Load 内部会忽略：即使目录不可写也应能以默认值启动。
-func EnsureUserConfig() error {
+func EnsureUserConfigReport() (bool, string, error) {
 	p := userdir.ConfigPath()
 	info, err := os.Stat(p)
 	switch {
 	case err == nil && info.Size() > 0:
-		return nil
+		return false, p, nil
 	case err != nil && !errors.Is(err, os.ErrNotExist):
-		return fmt.Errorf("检查用户配置失败: %w", err)
+		return false, p, fmt.Errorf("检查用户配置失败: %w", err)
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return fmt.Errorf("创建用户配置目录失败: %w", err)
+		return false, p, fmt.Errorf("创建用户配置目录失败: %w", err)
 	}
 	if err := os.WriteFile(p, []byte(configExample), 0o644); err != nil {
-		return fmt.Errorf("写入默认配置失败: %w", err)
+		return false, p, fmt.Errorf("写入默认配置失败: %w", err)
 	}
-	return nil
+	return true, p, nil
+}
+
+// EnsureUserConfig 在用户数据目录配置缺失或为空时，用内嵌示例模板创建 config.yaml。
+//
+// 仅在默认查找路径（未显式传 --config）时调用；用户已有非空配置一律不覆盖。
+// 返回错误供调用方按需记录，Load 内部会降级为非致命告警：即使目录不可写也应能以默认值启动。
+func EnsureUserConfig() error {
+	_, _, err := EnsureUserConfigReport()
+	return err
 }
 
 // Load 加载配置。path 为空时按默认查找顺序搜索配置文件；文件不存在不算错误。
 // 默认模式下若用户数据目录配置缺失或为空，会先用内嵌模板生成一份再加载。
 func Load(path string) (*Config, error) {
+	var autoCreated bool
+	var initErr string
 	if path == "" {
 		// 非致命：写不进去时继续按现有配置/默认值运行，不阻断启动。
-		_ = EnsureUserConfig()
+		created, _, err := EnsureUserConfigReport()
+		autoCreated = created
+		if err != nil {
+			initErr = err.Error()
+		}
 	}
 	v := viper.New()
 	v.SetConfigType("yaml")
@@ -322,6 +341,8 @@ func Load(path string) (*Config, error) {
 		cfg.ConfigFilePath = userdir.ConfigPath()
 	}
 
+	cfg.ConfigAutoCreated = autoCreated
+	cfg.ConfigInitErr = initErr
 	cfg.normalize()
 	return &cfg, nil
 }

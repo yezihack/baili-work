@@ -51,6 +51,7 @@ import (
 	"github.com/yezihack/baili-work/internal/userdir"
 	"github.com/yezihack/baili-work/internal/version"
 	"github.com/yezihack/baili-work/internal/web"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // flags 命令行参数。
@@ -59,8 +60,17 @@ type flags struct {
 	debug      bool
 }
 
+func init() {
+	// 桌面 GUI 应用必须关闭 cobra 默认的 Windows mousetrap。
+	// 否则从资源管理器双击、右键打开或桌面快捷方式启动时（父进程为 explorer.exe），
+	// cobra 会误判为纯命令行工具，向无效的 GUI stdout 打印提示、静默等待 5 秒后直接 os.Exit(1)，
+	// 表现为「命令行能运行、双击毫无反应且无任何错误日志」。
+	cobra.MousetrapHelpText = ""
+}
+
 // Main 程序入口。
 func Main() {
+	cobra.MousetrapHelpText = ""
 	// 第一件事：落一行启动打点。双击启动失败时最常见的形态是「只有进程，没有任何
 	// 日志」，有了这条记录才能区分「代码跑了但写不了日志」和「进程压根没进 Go 运行时」。
 	logging.MarkStartup()
@@ -136,16 +146,31 @@ func run(_ context.Context, f *flags) error {
 	// Wails 绑定生成模式（-tags bindings）下，临时 exe 只反射 App 的方法集，
 	// 不参与单实例检测：桌面应用正在运行时也会执行 wails generate module，
 	// 一旦被判为「第二实例」就会提前返回，绑定文件永远停留在旧版本。
+	var instanceGuard *singleinstance.Guard
 	if !bindingMode {
-		guard, isFirst, siErr := singleinstance.Acquire()
+		guard, res, siErr := singleinstance.Acquire()
 		if siErr != nil {
 			// 系统级失败应降级为「允许多开」，绝不能因此阻断启动。
+			logging.MarkStartupNote(fmt.Sprintf("singleinstance_unavailable err=%v", siErr))
 			fmt.Fprintf(os.Stderr, "单实例检测不可用，已跳过: %v\n", siErr)
-		} else if !isFirst {
-			return nil // 已有实例，窗口已被唤醒
+		} else if !res.IsFirst {
+			if res.Activated {
+				logging.MarkStartupNote(fmt.Sprintf("singleinstance_activated_existing waited=%s", res.Waited.Round(time.Millisecond)))
+				return nil // 已有实例，窗口已被唤醒
+			}
+			// 互斥锁被占但系统中未发现任何工作台窗口（常见于旧进程异常僵死）：
+			// 明确落日志并弹窗提示，避免表现为「双击毫无反应」。
+			msg := fmt.Sprintf("检测到后台仍有残留的 bailiwork 进程占用单实例锁（等待 %s 仍未释放且未找到主窗口），请稍候重试或在任务管理器中结束残留进程后再启动。", res.Waited.Round(time.Millisecond))
+			logging.MarkStartupNote("singleinstance_stuck_without_window " + msg)
+			_, _ = logging.WriteCrashLog(fmt.Errorf("%s", msg))
+			winui.ShowWarningBox("百里觅码工作台", msg)
+			return nil
+		} else if res.Waited > 0 {
+			logging.MarkStartupNote(fmt.Sprintf("singleinstance_acquired_after_wait waited=%s", res.Waited.Round(time.Millisecond)))
 		}
 		if guard != nil {
-			defer guard.Close()
+			instanceGuard = guard
+			defer instanceGuard.Close()
 		}
 	}
 
@@ -178,7 +203,12 @@ func run(_ context.Context, f *flags) error {
 	}
 	defer closeLog()
 
-	// 记录旧数据迁移结果：复制了哪些、跳过了哪些、哪些失败。
+	// 记录旧数据迁移与内嵌默认配置初始化结果。
+	if cfg.ConfigAutoCreated {
+		logger.Info().Str("path", cfg.ConfigFilePath).Msg("已从内嵌模板自动生成默认配置文件")
+	} else if cfg.ConfigInitErr != "" {
+		logger.Warn().Str("error", cfg.ConfigInitErr).Msg("自动生成默认配置文件失败，已降级使用内置默认值")
+	}
 	if len(migReport.Copied) > 0 {
 		logger.Info().Strs("files", migReport.Copied).Msg("旧数据已迁移到用户数据目录")
 	}
@@ -444,7 +474,11 @@ func run(_ context.Context, f *flags) error {
 	// 音乐模块被禁用时完全不初始化曲库，也不启动音频转发端点。
 	var musicCatalog music.Catalog
 	if mods.Enabled(modules.Music) {
-		musicAdapter, musicErr := netease.New(filepath.Dir(dbPath))
+		var secretStore netease.SecretStore
+		if st != nil {
+			secretStore = st
+		}
+		musicAdapter, musicErr := netease.New(filepath.Dir(dbPath), secretStore)
 		if musicErr != nil {
 			logger.Warn().Err(musicErr).Msg("曲库服务初始化失败，音乐模块暂不可用")
 		} else {
@@ -460,6 +494,11 @@ func run(_ context.Context, f *flags) error {
 	}
 
 	application := app.New(cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
+	if instanceGuard != nil {
+		// 工作台库在 Shutdown 内关闭后立即释放单实例互斥锁，避免退出尾部清理
+		// （托盘注销 / 音频客户端关闭）阻塞用户紧接着再次双击启动。
+		app.SetAfterShutdown(application, instanceGuard.Close)
+	}
 
 	logger.Info().
 		Str("app", cfg.App.Name).

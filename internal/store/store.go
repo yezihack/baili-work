@@ -86,6 +86,9 @@ const (
 	// SecretMusicCredential 存放音乐凭证（扫码登录所得）的 secrets 主键。
 	// 与 AI 密钥使用不同键位，互不通用：任一凭证失效或清除都不牵连另一方。
 	SecretMusicCredential = "music.credential"
+	// SecretMusicSessionJar 存放曲库客户端已登录会话的 Cookie 罐快照（AES-GCM 密文），
+	// 取代第三方库默认的明文 cookie.json 落盘，未登录或登出时不保留。
+	SecretMusicSessionJar = "music.session_jar"
 )
 
 // Open 打开（必要时创建）位于 path 的 SQLite 库，并初始化表结构。

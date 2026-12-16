@@ -174,6 +174,28 @@ func MarkStartup() string {
 	return path
 }
 
+// MarkStartupNote 在 startup.log 追加一条启动阶段诊断附注（如单实例唤醒、等待重试或超时），
+// 避免早期返回时只留一行启动打点、无从判断原因。
+func MarkStartupNote(note string) {
+	if strings.TrimSpace(note) == "" {
+		return
+	}
+	dir := DefaultLogDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	path := filepath.Join(dir, startupName)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	line := fmt.Sprintf("%s\tpid=%d\tnote=%s\n",
+		time.Now().Format("2006-01-02 15:04:05"), os.Getpid(), note)
+	_, _ = f.WriteString(line)
+}
+
 // WriteCrashLog 把启动阶段的致命错误追加写入崩溃日志，返回写入路径。
 //
 // 存在的意义：日志系统本身可能尚未初始化（例如配置文件解析失败），此时

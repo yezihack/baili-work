@@ -12,49 +12,148 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chaunsin/netease-cloud-music/api"
 	"github.com/chaunsin/netease-cloud-music/api/types"
 	"github.com/chaunsin/netease-cloud-music/api/weapi"
+	"github.com/chaunsin/netease-cloud-music/pkg/cookie"
 
 	"github.com/yezihack/baili-work/internal/music"
+	"github.com/yezihack/baili-work/internal/store"
 )
 
-const musicDomain = "https://music.163.com"
+const (
+	musicDomain = "https://music.163.com"
+	// cookieSyncDisabled 用超长周期让第三方库的 cookie.Cookie 处于 async 模式且运行期永不自动落盘，
+	// 避免 SetCookies 与 3 秒定时任务在磁盘写出明文 cookie.json；仅在 Close 时借临时目录导出并加密入库。
+	cookieSyncDisabled = 365 * 24 * time.Hour
+)
+
+// SecretStore 抽象加密密钥持久化（由 internal/store.Store 满足）。
+// 仅在用户已登录音乐模块时加密保存会话 Cookie 快照；未登录或退出登录时绝不落盘。
+type SecretStore interface {
+	GetSecret(name string) (string, bool, error)
+	PutSecret(name, plaintext string) error
+	DeleteSecret(name string) error
+}
 
 // Adapter 是第三方曲库服务的适配器，实现 music.Catalog。
 type Adapter struct {
-	client *api.Client
-	weapi  *weapi.Api
+	client         *api.Client
+	weapi          *weapi.Api
+	secrets        SecretStore
+	tempDir        string
+	tempCookiePath string
+	closeOnce      sync.Once
+	closeErr       error
 }
 
 var _ music.Catalog = (*Adapter)(nil)
 
-// New 创建适配器。homeDir 供第三方库存放协议身份文件，传空则使用其默认目录。
-func New(homeDir string) (*Adapter, error) {
+// New 创建适配器。homeDir 供第三方库存放协议身份文件；secrets 用于以 AES-GCM 密文
+// 持久化已登录会话 Cookie（不再在工作目录或用户目录留下明文 cookie.json）。
+func New(homeDir string, secrets SecretStore) (*Adapter, error) {
+	// 清理历史版本遗留的明文 cookie.json（凭证本身已加密存在工作台库 secrets 表中）。
+	if homeDir != "" {
+		_ = os.Remove(filepath.Join(homeDir, ".ncmctl", "cookie.json"))
+	}
+
+	tempDir, err := os.MkdirTemp("", "bailiwork-ncm-*")
+	if err != nil {
+		return nil, fmt.Errorf("初始化曲库临时会话目录失败：%w", err)
+	}
+	tempCookiePath := filepath.Join(tempDir, "cookie.json")
+	// 无论初始化成功与否，启动完成后立即删除临时目录，确保运行期间磁盘上不存在明文 cookie.json。
+	defer func() { _ = os.RemoveAll(tempDir) }()
+
+	// 仅在用户已登录（music.credential 存在）且存在加密会话快照时，短暂解密喂给客户端初始化内存罐。
+	if secrets != nil {
+		if _, loggedIn, credErr := secrets.GetSecret(store.SecretMusicCredential); credErr == nil && loggedIn {
+			if rawJar, ok, jarErr := secrets.GetSecret(store.SecretMusicSessionJar); jarErr == nil && ok && strings.TrimSpace(rawJar) != "" {
+				_ = os.WriteFile(tempCookiePath, []byte(rawJar), 0o600)
+			}
+		}
+	}
+
 	cfg := &api.Config{
 		Timeout: 15 * time.Second,
 		Retry:   0,
 		HomeDir: homeDir,
+		Cookie: cookie.Config{
+			Filepath: tempCookiePath,
+			Interval: cookieSyncDisabled,
+		},
 	}
 	client, err := api.NewClient(cfg, nil)
 	if err != nil {
 		return nil, fmt.Errorf("初始化曲库服务客户端失败：%w", err)
 	}
-	return &Adapter{client: client, weapi: weapi.New(client)}, nil
+	return &Adapter{
+		client:         client,
+		weapi:          weapi.New(client),
+		secrets:        secrets,
+		tempDir:        tempDir,
+		tempCookiePath: tempCookiePath,
+	}, nil
 }
 
-// Close 释放第三方客户端的后台资源，由装配层在应用退出时调用。
+// ClearSession 清除内存中的网易云登录 Cookie（用户主动退出音乐账号时调用）。
+func (a *Adapter) ClearSession() {
+	if a == nil || a.client == nil {
+		return
+	}
+	u, err := url.Parse(musicDomain)
+	if err != nil {
+		return
+	}
+	a.client.SetCookies(u, []*http.Cookie{
+		{Name: "MUSIC_U", Value: "", MaxAge: -1},
+		{Name: "MUSIC_R_U", Value: "", MaxAge: -1},
+	})
+}
+
+// Close 释放第三方客户端的后台资源；仅在已登录音乐账号时将内存会话加密存入工作台库，
+// 并立即删除临时文件，保证磁盘上永不残留明文 cookie.json。幂等可重复调用。
 func (a *Adapter) Close(ctx context.Context) error {
 	if a == nil || a.client == nil {
 		return nil
 	}
-	return a.client.Close(ctx)
+	a.closeOnce.Do(func() {
+		defer func() {
+			if a.tempDir != "" {
+				_ = os.RemoveAll(a.tempDir)
+			}
+		}()
+
+		a.closeErr = a.client.Close(ctx)
+		if a.secrets == nil {
+			return
+		}
+
+		// 仅当用户当前仍处于音乐登录态时，才把本次会话快照加密写入工作台库 secrets 表；
+		// 未登录或已登出时彻底清空该加密键位。
+		_, loggedIn, err := a.secrets.GetSecret(store.SecretMusicCredential)
+		if err != nil || !loggedIn {
+			_ = a.secrets.DeleteSecret(store.SecretMusicSessionJar)
+			return
+		}
+		raw, readErr := os.ReadFile(a.tempCookiePath)
+		if readErr != nil || len(strings.TrimSpace(string(raw))) == 0 {
+			return
+		}
+		if err := a.secrets.PutSecret(store.SecretMusicSessionJar, string(raw)); err != nil && a.closeErr == nil {
+			a.closeErr = fmt.Errorf("加密保存曲库会话失败：%w", err)
+		}
+	})
+	return a.closeErr
 }
 
 // CreateQRCode 发起扫码登录会话，生成二维码 PNG 的 data URL 供前端直接显示。

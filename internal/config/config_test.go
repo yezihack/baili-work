@@ -194,8 +194,23 @@ func TestLoadCreatesUserConfigFromEmbed(t *testing.T) {
 	if cfg.ConfigFilePath != wantPath {
 		t.Errorf("生效配置路径期望 %q，实际 %q", wantPath, cfg.ConfigFilePath)
 	}
+	if !cfg.ConfigAutoCreated {
+		t.Errorf("首次由内嵌模板生成配置时 ConfigAutoCreated 应为 true")
+	}
+	if cfg.ConfigInitErr != "" {
+		t.Errorf("正常生成时 ConfigInitErr 应为空，实际 %q", cfg.ConfigInitErr)
+	}
 	if cfg.App.Name != "baili-work" || cfg.App.Width != 1360 {
 		t.Errorf("内嵌模板值未生效：name=%q width=%d", cfg.App.Name, cfg.App.Width)
+	}
+
+	// 二次加载已有配置：不再标记为首次生成
+	cfg2, err := Load("")
+	if err != nil {
+		t.Fatalf("二次 Load 失败: %v", err)
+	}
+	if cfg2.ConfigAutoCreated {
+		t.Errorf("已有非空配置时 ConfigAutoCreated 应为 false")
 	}
 }
 

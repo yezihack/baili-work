@@ -11,7 +11,7 @@ package singleinstance
 type Guard struct{}
 
 // Acquire 永远认为本进程是唯一实例。
-func Acquire() (*Guard, bool, error) { return &Guard{}, true, nil }
+func Acquire() (*Guard, Result, error) { return &Guard{}, Result{IsFirst: true}, nil }
 
 // Close 空实现。
 func (g *Guard) Close() {}

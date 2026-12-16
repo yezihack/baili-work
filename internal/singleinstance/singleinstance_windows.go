@@ -7,13 +7,16 @@
 // 多个进程争抢 SQLite 写锁，日志出现大量 SQLITE_BUSY，新实例的窗口初始化被
 // 拖慢甚至失败——用户看到的正是「双击没反应、没有窗口」。
 //
-// 实现：命名 Mutex 做跨进程互斥。第一个实例持有 Mutex 并正常启动；后续实例
-// 检测到 Mutex 已存在，就把第一个实例的窗口恢复显示并置顶，然后自行退出。
-// Mutex 由进程持有，进程退出（含崩溃）时系统自动释放，无需手动清理，也不会
-// 像锁文件那样在强杀后留下「幽灵锁」。
+// 同样来自实际事故（2026-12-11 / 2026-12-16）：前一个实例刚刚点「退出」、主窗口
+// 已销毁但尾部资源清理尚未完全结束时，用户紧接着双击新版 exe。此时互斥锁仍在，
+// 若不判断「是否真有存活窗口」就直接静默退出，用户看到的同样是「双击无法运行」。
+// 因此本包在发现互斥锁存在但未找到任何存活窗口时，会短时轮询等待旧实例释放锁；
+// 一旦释放即接管启动，若超时仍无窗口则明确返回 StuckWithoutWindow 由上层提示用户。
 package singleinstance
 
 import (
+	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -27,55 +30,116 @@ import (
 // 且对所有权限级别都可靠。后缀固定，避免版本间拼写漂移。
 const mutexName = `Local\bailiwork-single-instance`
 
-const mutexAllAccess = uintptr(0x1F0001) // MUTEX_ALL_ACCESS
+const (
+	mutexAllAccess      = uintptr(0x1F0001) // MUTEX_ALL_ACCESS
+	defaultWaitLimit    = 6 * time.Second
+	defaultPollInterval = 200 * time.Millisecond
+)
 
 var (
 	modKernel32      = windows.NewLazySystemDLL("kernel32.dll")
 	procOpenMutexW   = modKernel32.NewProc("OpenMutexW")
 	procCreateMutexW = modKernel32.NewProc("CreateMutexW")
+	procReleaseMutex = modKernel32.NewProc("ReleaseMutex")
 )
 
 // Guard 持有单实例 Mutex 的句柄；只要它不被 Close，本进程就是唯一实例。
-// 调用 Release 会在进程退出前主动释放（通常无需调用，进程退出自动释放）。
+// Close 幂等且并发安全，可在 OnShutdown 关闭数据库后提前释放，避免退出尾部清理阻塞下次启动。
 type Guard struct {
+	mu     sync.Mutex
 	handle windows.Handle
 }
 
 // Acquire 尝试成为唯一实例。
 //
-// 返回 (guard, isFirst, err)：
-//   - isFirst=true：本进程是唯一实例，调用方正常启动，退出前可 guard.Close()；
-//   - isFirst=false：已有实例在运行，本函数已尝试唤醒它的窗口，调用方应立即退出；
-//   - err：仅系统级失败（如无法创建 Mutex），调用方应降级为「允许多开」而非阻断启动。
-func Acquire() (*Guard, bool, error) {
-	name, err := windows.UTF16PtrFromString(mutexName)
-	if err != nil {
-		return nil, false, err
-	}
-
-	// CreateMutexW: bInitialOwner=1。若此前不存在则创建并获得所有权；若已存在，
-	// 返回已存在对象的句柄，GetLastError 为 ERROR_ALREADY_EXISTS（x/sys 的 Call
-	// 把它作为 error 返回，即使 h 非零也需检查）。
-	h, _, callErr := procCreateMutexW.Call(0, 1, uintptr(unsafe.Pointer(name)))
-	if h == 0 {
-		return nil, false, callErr
-	}
-	if callErr == windows.ERROR_ALREADY_EXISTS {
-		// 已有实例：句柄属于已存在对象，关掉自己的引用，转去唤醒对方窗口。
-		_ = windows.CloseHandle(windows.Handle(h))
-		winui.ActivateExistingWindow()
-		return nil, false, nil
-	}
-	return &Guard{handle: windows.Handle(h)}, true, nil
+// 行为约定：
+//   - Mutex 不存在：立即获取并返回 Result{IsFirst: true}；
+//   - Mutex 已存在且找到存活的 wailsWindow：唤醒该窗口并返回 Result{IsFirst: false, Activated: true}；
+//   - Mutex 已存在但未找到窗口（常见于前序实例正在退出或尚未建窗）：最多轮询等待 6 秒，
+//     若前序实例释放锁则接管启动；若期间窗口出现则唤醒退出；超时仍无窗口则返回 StuckWithoutWindow=true；
+//   - err 非空仅代表系统级调用失败，调用方应降级放行而非阻断启动。
+func Acquire() (*Guard, Result, error) {
+	return acquireWith(mutexName, winui.ActivateExistingWindow, defaultWaitLimit, defaultPollInterval)
 }
 
-// Close 释放本进程持有的 Mutex。幂等。
+func acquireWith(name string, activate func() bool, waitLimit, interval time.Duration) (*Guard, Result, error) {
+	namePtr, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, Result{}, err
+	}
+
+	tryCreate := func() (windows.Handle, bool, error) {
+		h, _, callErr := procCreateMutexW.Call(0, 1, uintptr(unsafe.Pointer(namePtr)))
+		if h == 0 {
+			return 0, false, callErr
+		}
+		if callErr == windows.ERROR_ALREADY_EXISTS {
+			_ = windows.CloseHandle(windows.Handle(h))
+			return 0, false, nil
+		}
+		return windows.Handle(h), true, nil
+	}
+
+	h, acquired, err := tryCreate()
+	if err != nil {
+		return nil, Result{}, err
+	}
+	if acquired {
+		return &Guard{handle: h}, Result{IsFirst: true}, nil
+	}
+
+	// 已有实例持有互斥锁：先尝试唤醒对方窗口；若对方是正常在托盘/后台运行的实例，直接置前并退出。
+	if activate != nil && activate() {
+		return nil, Result{IsFirst: false, Activated: true}, nil
+	}
+
+	// 互斥锁存在但未找到任何工作台窗口：大概率是前序实例刚点退出（窗口已毁、清理收尾中）或刚启动尚未建窗。
+	// 短时轮询等待对方释放锁或完成建窗，避免用户退出后立刻双击却遇到「无声退出」。
+	if waitLimit <= 0 {
+		return nil, Result{IsFirst: false, StuckWithoutWindow: true}, nil
+	}
+	if interval <= 0 {
+		interval = 50 * time.Millisecond
+	}
+
+	start := time.Now()
+	deadline := start.Add(waitLimit)
+	for time.Now().Before(deadline) {
+		time.Sleep(interval)
+		h, acquired, err = tryCreate()
+		if err != nil {
+			return nil, Result{}, err
+		}
+		if acquired {
+			return &Guard{handle: h}, Result{IsFirst: true, Waited: time.Since(start)}, nil
+		}
+		if activate != nil && activate() {
+			return nil, Result{IsFirst: false, Activated: true, Waited: time.Since(start)}, nil
+		}
+	}
+
+	return nil, Result{
+		IsFirst:            false,
+		Activated:          false,
+		Waited:             time.Since(start),
+		StuckWithoutWindow: true,
+	}, nil
+}
+
+// Close 释放本进程持有的 Mutex。幂等且并发安全。
 func (g *Guard) Close() {
-	if g == nil || g.handle == 0 {
+	if g == nil {
 		return
 	}
-	_ = windows.CloseHandle(g.handle)
+	g.mu.Lock()
+	h := g.handle
 	g.handle = 0
+	g.mu.Unlock()
+	if h == 0 {
+		return
+	}
+	_, _, _ = procReleaseMutex.Call(uintptr(h))
+	_ = windows.CloseHandle(h)
 }
 
 // IsRunning 只查询是否已有实例在运行，不改变任何状态。

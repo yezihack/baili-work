@@ -175,14 +175,20 @@ func (a *App) MusicLoginState() MusicCredentialState {
 	}
 }
 
-// MusicClearCredential 清除本机音乐凭证（重新登录入口），幂等。
-// 只删除音乐凭证的独立键位，不动 AI 密钥或其它模块数据。
+// MusicClearCredential 清除本机音乐凭证与加密会话（重新登录入口），幂等。
+// 只删除音乐模块独立键位，不动 AI 密钥或其它模块数据。
 func (a *App) MusicClearCredential() error {
+	if clearable, ok := a.musicCatalog.(interface{ ClearSession() }); ok {
+		clearable.ClearSession()
+	}
 	if a.store == nil {
 		return nil
 	}
 	if err := a.store.DeleteSecret(store.SecretMusicCredential); err != nil {
 		return fmt.Errorf("清除音乐凭证失败：%w", err)
+	}
+	if err := a.store.DeleteSecret(store.SecretMusicSessionJar); err != nil {
+		return fmt.Errorf("清除音乐会话缓存失败：%w", err)
 	}
 	return nil
 }
