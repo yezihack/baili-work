@@ -8,7 +8,7 @@ import "runtime"
 //	go build -ldflags "-X github.com/yezihack/baili-work/internal/version.Version=1.0.0"
 var (
 	// Version 语义化版本号
-	Version = "0.3.0"
+	Version = "1.0.0"
 	// Commit 构建对应的 Git 提交
 	Commit = "dev"
 	// BuildTime 构建时间
