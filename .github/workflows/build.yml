@@ -114,13 +114,18 @@ jobs:
           Compress-Archive -Path "$stage\*" -DestinationPath "${{ matrix.output_name }}.zip" -Force
           Remove-Item -LiteralPath $stage -Recurse -Force
 
-      - name: Download Inno Setup Chinese language file
+      - name: Ensure Inno Setup Chinese language file
         shell: pwsh
         run: |
           $issDir = "C:\Program Files (x86)\Inno Setup 6\Languages"
           if (-not (Test-Path $issDir)) { $issDir = "C:\Program Files\Inno Setup 6\Languages" }
           if (-not (Test-Path $issDir)) { throw "Inno Setup 6 not found on runner" }
-          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile "$issDir\ChineseSimplified.isl"
+          $target = Join-Path $issDir "ChineseSimplified.isl"
+          if (Test-Path $target) {
+            Write-Host "Using bundled $target"
+          } else {
+            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" -OutFile $target
+          }
 
       - name: Build Installer with Inno Setup
         shell: pwsh
