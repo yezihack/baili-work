@@ -183,23 +183,27 @@ onMounted(load)
   gap: 12px;
   padding: 10px 14px;
   margin-bottom: 10px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  background: var(--el-bg-color);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
 }
-.trash-count { font-size: 12px; color: var(--c-muted); }
+.trash-count { font-size: 12px; color: var(--c-muted); font-variant-numeric: tabular-nums; }
 .trash-toolbar-actions { display: flex; gap: 8px; margin-left: auto; }
-.trash-list { display: flex; flex-direction: column; gap: 10px; }
+.trash-list { display: flex; flex-direction: column; gap: 8px; }
 .trash-item {
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 14px 16px;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  background: var(--el-bg-color);
+  padding: 13px 16px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
   box-sizing: border-box;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 76px;
 }
 .trash-select { flex-shrink: 0; }
 .trash-item-main { min-width: 0; flex: 1; }

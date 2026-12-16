@@ -18,6 +18,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
+import { useTabActive } from '@/composables/useTabActive'
+
 import {
   fetchTrendCalendar,
   fetchTrendList,
@@ -332,8 +334,10 @@ function backToLatest(): void {
 // ---------------------------------------------------------------------------
 
 /** 当前榜单有快照的日期（升序）；后端已按日期升序下发，这里再兜一层 */
+const tabActive = useTabActive()
+
 const snapshotDates = computed(() =>
-  calendarDays.value.map((d) => d.date).slice().sort(),
+  calendarDays.value.map((d) => d.date).toSorted(),
 )
 
 /** 当前查看日期在快照序列里的下标；不在序列中（元信息刚刷新、日历没加载完）时为 -1 */
@@ -385,6 +389,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * ② 日历/更新弹窗打开时不响应，避免背景列表跟着翻。
  */
 function onHotkey(e: KeyboardEvent): void {
+  if (!tabActive.value) return
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   if (calendarOpen.value || updateDialog.value) return
@@ -946,11 +951,12 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- 列表模式：名次 / 简介 / 涨星读数带 + 完整操作 -->
+      <!-- 列表模式：名次 / 简介 / 涨星读数带 + 完整操作（首屏以下启用 content-visibility: auto） -->
       <div v-else-if="trendViewMode === 'list'" class="space-y-1.5">
         <TrendRow
           v-for="(item, i) in items"
           :key="`${item.repo}-${item.rank}`"
+          :class="i >= 4 ? 'wb-cv-auto' : ''"
           :item="item"
           :index="i"
           :max-gain="maxGain"
@@ -966,6 +972,7 @@ onUnmounted(() => {
         <TrendCard
           v-for="(item, i) in items"
           :key="`${item.repo}-${item.rank}`"
+          :class="i >= 6 ? 'wb-cv-auto' : ''"
           :item="item"
           :index="i"
           :max-gain="maxGain"

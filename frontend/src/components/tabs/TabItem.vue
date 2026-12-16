@@ -26,7 +26,6 @@ function onContextMenu(event: MouseEvent): void {
   emit('menu', { key: props.tab.key, x: event.clientX, y: event.clientY })
 }
 
-/** 鼠标中键关闭，与浏览器一致 */
 function onMouseDown(event: MouseEvent): void {
   if (event.button === 1) {
     event.preventDefault()
@@ -65,7 +64,7 @@ function onClose(event: MouseEvent): void {
 
     <span class="wb-tab__title">{{ tab.title }}</span>
 
-    <el-icon v-if="tab.pinned" :size="12" class="wb-tab__pin">
+    <el-icon v-if="tab.pinned" :size="11" class="wb-tab__pin">
       <Lock />
     </el-icon>
 
@@ -74,11 +73,12 @@ function onClose(event: MouseEvent): void {
       type="button"
       class="wb-tab__close"
       :class="{ 'is-visible': active }"
-      title="关闭"
+      title="关闭 (Ctrl+W)"
+      aria-label="关闭选项卡"
       @click="onClose"
       @mousedown.stop
     >
-      <el-icon :size="12"><Close /></el-icon>
+      <el-icon :size="11"><Close /></el-icon>
     </button>
   </div>
 </template>
@@ -87,33 +87,40 @@ function onClose(event: MouseEvent): void {
 .wb-tab {
   position: relative;
   display: inline-flex;
-  height: 32px;
-  max-width: 220px;
-  min-width: 96px;
+  height: 100%;
+  max-width: 210px;
+  min-width: 92px;
   flex: 0 0 auto;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 12px;
+  padding: 0 8px 0 11px;
   border-right: 1px solid var(--c-border-soft);
-  border-top: 2px solid transparent;
-  background: var(--c-surface);
+  background: transparent;
   color: var(--c-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: default;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .wb-tab:hover {
-  background: var(--c-fill-faint);
+  background: var(--c-hover);
+  color: var(--c-text);
 }
 
 .wb-tab.is-active {
-  background: var(--c-surface-2);
-  border-top-color: rgb(var(--ac-brand-500));
+  background: var(--c-bg);
   color: var(--c-strong);
-  font-weight: 600;
+  font-weight: 500;
+}
+
+.wb-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: rgb(var(--ac-brand-500));
 }
 
 .wb-tab.is-dragging {
@@ -121,7 +128,7 @@ function onClose(event: MouseEvent): void {
 }
 
 .wb-tab.is-drag-over {
-  box-shadow: inset 2px 0 0 0 rgba(245, 165, 36, 0.7);
+  box-shadow: inset 2px 0 0 0 rgb(var(--ac-brand-500));
 }
 
 .wb-tab__icon {
@@ -144,6 +151,7 @@ function onClose(event: MouseEvent): void {
 .wb-tab__pin {
   flex: 0 0 auto;
   color: var(--c-placeholder);
+  opacity: 0.7;
 }
 
 .wb-tab__close {
@@ -155,9 +163,7 @@ function onClose(event: MouseEvent): void {
   border-radius: 4px;
   color: var(--c-placeholder);
   opacity: 0;
-  transition:
-    opacity 0.15s ease,
-    background-color 0.15s ease;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 
 .wb-tab:hover .wb-tab__close,

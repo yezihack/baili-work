@@ -18,6 +18,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useTabActive } from '@/composables/useTabActive'
 import EChart from '@/components/baili-work/EChart.vue'
 import HardwareSpecPanel from '@/components/baili-work/HardwareSpecPanel.vue'
 import ProcessMonitorDrawer from '@/components/baili-work/ProcessMonitorDrawer.vue'
@@ -157,7 +158,7 @@ const filteredApps = computed<ProcessApp[]>(() => {
 
 /** 把 Top N 之后的条目合并成「其它软件」，避免图例被几十个小扇区淹没 */
 function collapse(items: ShareItem[], limit: number): ShareItem[] {
-  const sorted = [...items].sort((a, b) => b.value - a.value).filter((i) => i.value > 0)
+  const sorted = items.toSorted((a, b) => b.value - a.value).filter((i) => i.value > 0)
   const head = sorted.slice(0, limit)
   const rest = sorted.slice(limit).reduce((sum, i) => sum + i.value, 0)
   if (rest > 0) head.push({ name: '其它软件', value: rest })
@@ -486,17 +487,38 @@ async function fillNames(): Promise<void> {
 
 const rootRef = ref<HTMLElement | null>(null)
 
-/** 内容区用 v-show 切换选项卡，display:none 时 offsetParent 为 null */
+const tabActive = useTabActive((active) => {
+  if (disposed) return
+  if (active) {
+    startPolling()
+  } else if (timer) {
+    window.clearTimeout(timer)
+    timer = undefined
+  }
+})
+
+/** 内容区切离时由 KeepAlive onDeactivated 暂停轮询 */
 function isVisible(): boolean {
+  if (!tabActive.value) return false
   if (document.visibilityState === 'hidden') return false
   return rootRef.value !== null && rootRef.value.offsetParent !== null
 }
 
-/** setTimeout 链：上一次请求未回来时不叠加新请求 */
+function startPolling(): void {
+  if (disposed || timer) return
+  if (isWailsRuntime()) {
+    void loop()
+  } else if (import.meta.env.DEV) {
+    startPreviewLoop()
+  }
+}
+
+/** setTimeout 链：上一次请求未回来时不叠加新请求，标签失活自动暂停 */
 async function loop(): Promise<void> {
-  if (disposed) return
+  timer = undefined
+  if (disposed || !tabActive.value) return
   if (!paused.value && isVisible()) await tick()
-  if (disposed) return
+  if (disposed || !tabActive.value) return
   timer = window.setTimeout(loop, POLL_MS)
 }
 
@@ -515,11 +537,13 @@ async function refreshNow(): Promise<void> {
 /** 浏览器预览：用伪造数据驱动界面，生产构建时整块被摇树移除 */
 function startPreviewLoop(): void {
   const run = async (): Promise<void> => {
-    if (disposed) return
+    timer = undefined
+    if (disposed || !tabActive.value) return
     if (isVisible()) {
       const { previewProcessSnapshot } = await import('@/api/preview-processes')
       snapshot.value = previewProcessSnapshot()
     }
+    if (disposed || !tabActive.value) return
     timer = window.setTimeout(() => void run(), POLL_MS)
   }
   void run()
@@ -529,10 +553,19 @@ function startPreviewLoop(): void {
 const tableWrapRef = ref<HTMLElement | null>(null)
 const tableHeight = ref(260)
 let observer: ResizeObserver | null = null
+let heightRaf: number | null = null
 
 function syncHeight(): void {
   if (!tableWrapRef.value) return
   tableHeight.value = Math.max(180, tableWrapRef.value.clientHeight)
+}
+
+function scheduleSyncHeight(): void {
+  if (heightRaf !== null) return
+  heightRaf = window.requestAnimationFrame(() => {
+    heightRaf = null
+    syncHeight()
+  })
 }
 
 onMounted(() => {
@@ -561,17 +594,13 @@ onMounted(() => {
 
   syncHeight()
   if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
-    observer = new ResizeObserver(syncHeight)
+    observer = new ResizeObserver(scheduleSyncHeight)
     observer.observe(tableWrapRef.value)
   }
-  window.addEventListener('resize', syncHeight)
+  window.addEventListener('resize', scheduleSyncHeight)
 
-  if (isWailsRuntime()) {
-    void loop()
-    return
-  }
-  if (import.meta.env.DEV) {
-    startPreviewLoop()
+  if (isWailsRuntime() || import.meta.env.DEV) {
+    startPolling()
     return
   }
   error.value = '当前处于浏览器预览模式，进程采集需要运行桌面应用。'
@@ -580,9 +609,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   if (timer) window.clearTimeout(timer)
+  if (heightRaf !== null) window.cancelAnimationFrame(heightRaf)
+  heightRaf = null
   observer?.disconnect()
   observer = null
-  window.removeEventListener('resize', syncHeight)
+  window.removeEventListener('resize', scheduleSyncHeight)
 })
 </script>
 

@@ -23,6 +23,7 @@ import {
   undoCheckinRecord,
 } from '@/api/checkin'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
+import { isPlainEnter } from '@/utils/ime'
 import { CHECKIN_STAGES, checkinRewardText } from '@/utils/game-rules'
 import type { CheckinGoalDetail, CheckinHeatmap, CheckinRecord } from '@/types/checkin'
 
@@ -113,6 +114,13 @@ function backfillMax(goal: CheckinGoalDetail): string {
 
 function canBackfill(goal: CheckinGoalDetail): boolean {
   return !goal.goal.archivedAt && backfillMax(goal) >= goal.goal.startDay
+}
+
+function onAddKeydown(event: KeyboardEvent): void {
+  if (isPlainEnter(event)) {
+    event.preventDefault()
+    void onAdd()
+  }
 }
 
 async function onAdd(): Promise<void> {
@@ -270,7 +278,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="flex shrink-0 items-center justify-between gap-3 border-b border-c-border-soft px-6 py-3">
+    <header class="flex shrink-0 items-center justify-between gap-3 border-b border-c-border-soft bg-c-surface px-6 py-3">
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
           <h1 class="font-display text-[15px] font-semibold text-c-strong">打卡</h1>
@@ -305,7 +313,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
               class="checkin-input"
               placeholder="打卡名称，例如：每天读书 30 分钟"
               maxlength="80"
-              @keydown.enter="onAdd"
+              @keydown="onAddKeydown"
             />
             <select v-model="preset" class="checkin-select" title="时限">
               <option :value="3">3 天</option>

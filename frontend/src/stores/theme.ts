@@ -21,7 +21,11 @@ function normalizeMode(v: string | null | undefined): ThemeMode {
 
 /** 把解析后的明暗结果落到 <html> 的 dark 类（Tailwind darkMode:'class' + Element Plus 暗色变量均依赖它） */
 function applyDOM(resolved: 'dark' | 'light'): void {
-  document.documentElement.classList.toggle('dark', resolved === 'dark')
+  const el = document.documentElement
+  el.classList.toggle('dark', resolved === 'dark')
+  el.style.colorScheme = resolved
+  el.style.background = resolved === 'dark' ? '#0c0d10' : '#f7f7f8'
+  el.style.color = resolved === 'dark' ? '#e4e6eb' : '#1f2329'
 }
 
 /** 预览/无后端时的本地兜底：6:00–18:00 为白昼 */
@@ -215,8 +219,8 @@ export const useThemeStore = defineStore('theme', () => {
     document.addEventListener('visibilitychange', onVisibility)
     startTimer()
 
-    // 窗口创建后确保原生标题栏主题生效（前端比 Go Startup 更晚，作为兜底）
-    await syncNativeWindow()
+    // 窗口原生标题栏主题同步不阻塞首屏挂载
+    void syncNativeWindow()
   }
 
   function dispose(): void {

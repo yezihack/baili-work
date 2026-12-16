@@ -227,7 +227,7 @@ export const previewGameService = {
 
   ledgerList(limit = 100): GameLedgerEntry[] {
     syncFromTodos()
-    const sorted = [...ledger].sort((a, b) => b.at - a.at || b.id - a.id)
+    const sorted = ledger.toSorted((a, b) => b.at - a.at || b.id - a.id)
     return sorted.slice(0, limit > 0 ? limit : 100)
   },
 
@@ -308,8 +308,8 @@ export const previewGameService = {
   },
 
   redemptions(): GameRedemption[] {
-    return [...redemptions]
-      .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id)
+    return redemptions
+      .toSorted((a, b) => b.createdAt - a.createdAt || b.id - a.id)
       .map((r) => ({ ...r }))
   },
 

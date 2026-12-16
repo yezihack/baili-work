@@ -9,8 +9,7 @@
 export function pendingTodos(tasks) {
   return tasks
     .filter((task) => task.status === 'todo')
-    .slice()
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       if (a.priority !== b.priority) return b.priority - a.priority
       const ad = a.dueAt || Number.MAX_SAFE_INTEGER
       const bd = b.dueAt || Number.MAX_SAFE_INTEGER
@@ -23,8 +22,7 @@ export function pendingTodos(tasks) {
 export function pendingCheckins(goals) {
   return goals
     .filter((goal) => !goal.goal.archivedAt && goal.remainingDays > 0 && !goal.checkedToday)
-    .slice()
-    .sort(
+    .toSorted(
       (a, b) =>
         a.remainingDays - b.remainingDays ||
         a.goal.title.localeCompare(b.goal.title, 'zh-CN') ||

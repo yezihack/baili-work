@@ -157,11 +157,10 @@ onMounted(loadLiked)
 }
 .page-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 29px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 .page-sub {
   max-width: 640px;
@@ -182,14 +181,8 @@ onMounted(loadLiked)
 }
 .liked-hero::before {
   position: absolute;
-  top: -120px;
-  left: -60px;
-  width: 380px;
-  height: 380px;
-  border-radius: 50%;
-  background: var(--music-accent);
-  opacity: 0.16;
-  filter: blur(52px);
+  inset: 0;
+  background: radial-gradient(420px 200px at 0% 0%, var(--music-accent-wash), transparent 70%);
   content: '';
   pointer-events: none;
 }
@@ -214,8 +207,7 @@ onMounted(loadLiked)
   position: relative;
   margin-top: 4px;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }

@@ -109,26 +109,37 @@ async function load(): Promise<void> {
 const wrapRef = ref<HTMLElement | null>(null)
 const tableHeight = ref(420)
 let observer: ResizeObserver | null = null
+let heightRaf: number | null = null
 
 function syncHeight(): void {
   if (!wrapRef.value) return
   tableHeight.value = Math.max(240, wrapRef.value.clientHeight)
 }
 
+function scheduleSyncHeight(): void {
+  if (heightRaf !== null) return
+  heightRaf = window.requestAnimationFrame(() => {
+    heightRaf = null
+    syncHeight()
+  })
+}
+
 onMounted(() => {
   void load()
   syncHeight()
   if (typeof ResizeObserver !== 'undefined' && wrapRef.value) {
-    observer = new ResizeObserver(syncHeight)
+    observer = new ResizeObserver(scheduleSyncHeight)
     observer.observe(wrapRef.value)
   }
-  window.addEventListener('resize', syncHeight)
+  window.addEventListener('resize', scheduleSyncHeight)
 })
 
 onBeforeUnmount(() => {
+  if (heightRaf !== null) window.cancelAnimationFrame(heightRaf)
+  heightRaf = null
   observer?.disconnect()
   observer = null
-  window.removeEventListener('resize', syncHeight)
+  window.removeEventListener('resize', scheduleSyncHeight)
 })
 </script>
 

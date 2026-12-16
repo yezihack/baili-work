@@ -25,6 +25,8 @@ import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusRemainText, focusSpanText } from '@/utils/todo-focus'
 
+const props = defineProps<{ hidden?: boolean }>()
+
 const store = useTodoFocusStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
@@ -100,8 +102,8 @@ onBeforeUnmount(() => store.detach())
 </script>
 
 <template>
-  <!-- 无进行中任务时整块不渲染；弹窗宿主置于外层保持常驻 -->
-  <section v-if="sessions.length" class="focus-dock" aria-label="进行中的任务">
+  <!-- 无进行中任务或侧栏折叠时隐藏卡片；弹窗宿主置于外层保持常驻 -->
+  <section v-if="sessions.length && !props.hidden" class="focus-dock" aria-label="进行中的任务">
     <header
       class="focus-dock__head"
       :class="{ 'is-toggleable': sessions.length }"

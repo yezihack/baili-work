@@ -7,21 +7,24 @@ import TabStripItem from '@/components/tabs/TabItem.vue'
 import { useTabsStore } from '@/stores/tabs'
 import type { ContextMenuItem } from '@/types/contextMenu'
 
-/**
- * 多选项卡栏，行为对齐浏览器：
- *   - 单击切换、中键/关闭按钮关闭；
- *   - 右键弹出菜单：关闭当前 / 关闭其他 / 关闭所有 / 关闭左侧 / 关闭右侧；
- *   - 拖拽调整顺序；
- *   - 标签过多时两端出现滚动箭头，右侧下拉按钮可列出全部标签。
- */
 const tabsStore = useTabsStore()
 
 const listRef = ref<HTMLElement | null>(null)
+const allTabsPopoverRef = ref<HTMLElement | null>(null)
 const draggingKey = ref('')
 const dragOverKey = ref('')
 const canScrollLeft = ref(false)
 const canScrollRight = ref(false)
 let resizeObserver: ResizeObserver | null = null
+let resizeRaf: number | null = null
+
+function scheduleScrollState(): void {
+  if (resizeRaf !== null) return
+  resizeRaf = window.requestAnimationFrame(() => {
+    resizeRaf = null
+    updateScrollState()
+  })
+}
 
 const menu = ref({
   visible: false,
@@ -52,6 +55,7 @@ const menuItems = computed<ContextMenuItem[]>(() => {
       label: '关闭所有',
       icon: 'Delete',
       disabled: !tabsStore.canCloseAll(),
+      danger: true,
     },
     {
       key: 'close-left',
@@ -83,7 +87,6 @@ function scrollTabs(direction: -1 | 1): void {
   el.scrollBy({ left: direction * step, behavior: 'smooth' })
 }
 
-// 激活的选项卡始终可见，并在标签数量/容器尺寸变化后刷新箭头状态
 watch(
   () => [tabsStore.activeKey, tabsStore.tabs.length],
   async () => {
@@ -99,32 +102,47 @@ watch(
 
 onMounted(() => {
   updateScrollState()
-  window.addEventListener('resize', updateScrollState)
+  window.addEventListener('resize', scheduleScrollState)
   if (typeof ResizeObserver !== 'undefined' && listRef.value) {
-    resizeObserver = new ResizeObserver(updateScrollState)
+    resizeObserver = new ResizeObserver(scheduleScrollState)
     resizeObserver.observe(listRef.value)
   }
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', updateScrollState)
+  if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf)
+  resizeRaf = null
+  window.removeEventListener('resize', scheduleScrollState)
   resizeObserver?.disconnect()
 })
 
-function onDropdownCommand(key: string): void {
+function pickFromAllTabs(key: string): void {
   tabsStore.activate(key)
+  try {
+    allTabsPopoverRef.value?.hidePopover()
+  } catch {
+    /* ignore */
+  }
+}
+
+function positionAllTabsFallback(event: MouseEvent): void {
+  const pop = allTabsPopoverRef.value
+  if (!pop || (typeof CSS !== 'undefined' && CSS.supports('position-area: block-end'))) return
+  const btn = event.currentTarget as HTMLElement | null
+  if (!btn) return
+  const r = btn.getBoundingClientRect()
+  pop.style.top = `${Math.round(r.bottom + 6)}px`
+  pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`
 }
 
 function openMenu(event: MouseEvent, key: string): void {
   menu.value = { visible: true, x: event.clientX, y: event.clientY, targetKey: key }
 }
 
-/** 子组件右键事件：坐标为视口坐标 */
 function onItemMenu(payload: { key: string; x: number; y: number }): void {
   menu.value = { visible: true, x: payload.x, y: payload.y, targetKey: payload.key }
 }
 
-/** 在选项卡栏空白区域右键：以当前激活选项卡为操作目标 */
 function onBarContextMenu(event: MouseEvent): void {
   event.preventDefault()
   const fallback = tabsStore.activeKey || tabsStore.tabs[0]?.key || ''
@@ -172,7 +190,6 @@ function onDragEnd(): void {
   dragOverKey.value = ''
 }
 
-// 拖拽经过时高亮落点
 function onDragOver(key: string): void {
   dragOverKey.value = key
 }
@@ -185,9 +202,10 @@ function onDragOver(key: string): void {
       type="button"
       class="wb-tabbar__scroll"
       title="向左滚动标签"
+      aria-label="向左滚动标签"
       @click="scrollTabs(-1)"
     >
-      <el-icon :size="14"><ArrowLeft /></el-icon>
+      <el-icon :size="13"><ArrowLeft /></el-icon>
     </button>
 
     <div
@@ -218,43 +236,52 @@ function onDragOver(key: string): void {
       type="button"
       class="wb-tabbar__scroll"
       title="向右滚动标签"
+      aria-label="向右滚动标签"
       @click="scrollTabs(1)"
     >
-      <el-icon :size="14"><ArrowRight /></el-icon>
+      <el-icon :size="13"><ArrowRight /></el-icon>
     </button>
 
     <div class="wb-tabbar__actions">
-      <el-dropdown trigger="click" placement="bottom-end" @command="onDropdownCommand">
-        <button type="button" class="wb-tabbar__action" title="全部标签">
-          <el-icon :size="15"><ArrowDown /></el-icon>
-        </button>
-        <template #dropdown>
-          <el-dropdown-menu class="wb-tabbar__menu">
-            <el-dropdown-item
-              v-for="tab in tabsStore.tabs"
-              :key="tab.key"
-              :command="tab.key"
-            >
-              <span
-                class="wb-tabbar__menu-item"
-                :class="{ 'is-active': tab.key === tabsStore.activeKey }"
-              >
-                <el-icon v-if="tab.icon" :size="13"><component :is="tab.icon" /></el-icon>
-                <span class="wb-tabbar__menu-title">{{ tab.title }}</span>
-              </span>
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
+      <button
+        type="button"
+        class="wb-tabbar__action"
+        popovertarget="wb-all-tabs-popover"
+        title="已打开的全部选项卡"
+        aria-label="已打开的全部选项卡"
+        @click="positionAllTabsFallback"
+      >
+        <el-icon :size="14"><ArrowDown /></el-icon>
+      </button>
 
-      <el-tooltip content="关闭所有选项卡" placement="bottom" :show-after="300">
+      <div
+        id="wb-all-tabs-popover"
+        ref="allTabsPopoverRef"
+        popover="auto"
+        class="wb-native-popover wb-all-tabs-pop"
+      >
+        <button
+          v-for="tab in tabsStore.tabs"
+          :key="tab.key"
+          type="button"
+          class="wb-all-tabs-item"
+          :class="{ 'is-active': tab.key === tabsStore.activeKey }"
+          @click="pickFromAllTabs(tab.key)"
+        >
+          <el-icon v-if="tab.icon" :size="13"><component :is="tab.icon" /></el-icon>
+          <span class="min-w-0 flex-1 truncate">{{ tab.title }}</span>
+        </button>
+      </div>
+
+      <el-tooltip content="关闭所有选项卡" placement="bottom" :show-after="280">
         <button
           type="button"
-          class="wb-tabbar__action"
+          class="wb-tabbar__action wb-tabbar__action--danger"
+          aria-label="关闭所有选项卡"
           :disabled="!tabsStore.canCloseAll()"
           @click="tabsStore.closeAll()"
         >
-          <el-icon :size="15"><Delete /></el-icon>
+          <el-icon :size="14"><Delete /></el-icon>
         </button>
       </el-tooltip>
     </div>
@@ -287,9 +314,7 @@ function onDragOver(key: string): void {
   place-items: center;
   border-right: 1px solid var(--c-border-soft);
   color: var(--c-muted);
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .wb-tabbar__scroll:hover {
@@ -307,16 +332,12 @@ function onDragOver(key: string): void {
   scrollbar-width: none;
 }
 
-.wb-tabbar__list::-webkit-scrollbar {
-  height: 0;
-}
-
 .wb-tabbar__actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-left: 1px solid var(--c-border-soft);
 }
 
@@ -327,13 +348,15 @@ function onDragOver(key: string): void {
   place-items: center;
   border-radius: 5px;
   color: var(--c-muted);
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .wb-tabbar__action:hover:not(:disabled) {
   background: var(--c-hover);
+  color: var(--c-strong);
+}
+
+.wb-tabbar__action--danger:hover:not(:disabled) {
   color: var(--c-danger);
 }
 
@@ -342,32 +365,42 @@ function onDragOver(key: string): void {
   cursor: not-allowed;
 }
 
-.wb-tabbar__menu-item {
+.wb-all-tabs-pop {
+  min-width: 200px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+@supports (position-area: block-end) {
+  .wb-all-tabs-pop {
+    inset: auto;
+    position-area: block-end span-inline-start;
+    margin-block-start: 6px;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+}
+
+.wb-all-tabs-item {
   display: flex;
   width: 100%;
   align-items: center;
   gap: 8px;
+  border-radius: 6px;
+  padding: 6px 8px;
   color: var(--c-text);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background-color 110ms ease;
 }
 
-.wb-tabbar__menu-item.is-active {
-  color: rgb(var(--ac-brand-500));
-  font-weight: 600;
+.wb-all-tabs-item:hover {
+  background: var(--c-hover);
+  color: var(--c-strong);
 }
 
-.wb-tabbar__menu-title {
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-</style>
-
-<style>
-/* 下拉菜单被 Teleport 到 body，需用非 scoped 样式限制高度 */
-.wb-tabbar__menu.el-dropdown-menu {
-  max-height: 320px;
-  overflow-y: auto;
+.wb-all-tabs-item.is-active {
+  background: rgb(var(--ac-brand-500) / 0.14);
+  color: var(--c-strong);
+  font-weight: 500;
 }
 </style>

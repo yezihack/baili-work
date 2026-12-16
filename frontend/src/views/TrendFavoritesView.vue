@@ -69,7 +69,7 @@ const filtered = computed<Favorite[]>(() => {
     )
   }
   const by = sortBy.value
-  return [...list].sort((a, b) => {
+  return list.toSorted((a, b) => {
     if (by === 'stars') return b.stars - a.stars
     if (by === 'name') return a.repo.localeCompare(b.repo)
     return b.created_at - a.created_at

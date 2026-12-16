@@ -3,22 +3,17 @@
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="color-scheme" content="light dark"/>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg"/>
     <link rel="alternate icon" type="image/x-icon" href="./favicon.ico"/>
     <title>百里觅码工作台</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-        rel="stylesheet"
-    >
     <script>
         // 首屏防闪烁：在 body 绘制前按「已缓存主题 → 自动(缓存昼夜/本地时段)」决定明暗，
-        // 提前给 <html> 加/去 dark 类并铺好底色，避免浅色主题下先白后暗的跳变。
+        // 提前给 <html> 落 dark 类、colorScheme 与精准中性底色，消除白/暗跳变。
         (function () {
             try {
                 var m = localStorage.getItem('wb-theme');
-                if (m === 'system') m = 'auto'; // 旧值兼容
+                if (m === 'system') m = 'auto';
                 if (m !== 'dark' && m !== 'light' && m !== 'auto') m = 'auto';
                 var dark;
                 if (m === 'auto') {
@@ -31,18 +26,18 @@
                 }
                 var el = document.documentElement;
                 el.classList.toggle('dark', dark);
-                el.style.background = dark ? '#0a0d13' : '#eef1f6';
-                el.style.color = dark ? '#e2e8f0' : '#1e293b';
+                el.style.colorScheme = dark ? 'dark' : 'light';
+                el.style.background = dark ? '#0c0d10' : '#f7f7f8';
+                el.style.color = dark ? '#e4e6eb' : '#1f2329';
             } catch (e) {}
         })();
     </script>
     <style>
-        /* 兜底底色：仅在 JS 未执行时启用；内联脚本会以更高优先级的行内样式覆盖它 */
         html, body { height: 100%; margin: 0; }
-        html { background: #0a0d13; }
+        html { background: #0c0d10; color-scheme: dark light; }
         #app { height: 100%; }
         body {
-            font-family: 'Manrope', system-ui, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+            font-family: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', system-ui, -apple-system, sans-serif;
         }
     </style>
 </head>

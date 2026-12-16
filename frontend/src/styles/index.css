@@ -1,272 +1,286 @@
-@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 /* ---------------------------------------------------------------------------
- * 主题语义令牌（明暗双调色板）
- *  :root        = 亮色（默认，无 .dark 类时生效）
- *  html.dark    = 暗色（由主题 store 在 <html> 上切换 .dark 类触发）
- * 全部界面颜色都引用这些变量，配合 tailwind.config.js 的 c-* 颜色映射，
- * 实现「暗 / 白 / 自动（按日出日落）」三态切换，且亮色值与原暗色值一一对应、互不串色。
+ * 精密现代工坊风语义令牌（Linear / Raycast 气质 · 中性炭灰 / 纯白纸感 + 克制琥珀金）
+ *  :root     = 亮色（干净中性纸感，WCAG AA 对比度）
+ *  html.dark = 暗色（中性炭黑与石墨灰层级，去冷蓝偏色）
  * ------------------------------------------------------------------------- */
 :root {
-  --c-bg: #f4f6f9;
-  --c-surface: #ffffff;
-  --c-surface-2: #f8fafc;
-  --c-surface-3: #eef1f6;
+  color-scheme: light;
+  --c-bg: #f7f7f8;
+  --c-surface: #fbfbfc;
+  --c-surface-2: #ffffff;
+  --c-surface-3: #f1f2f5;
   --c-elevated: #ffffff;
-  --c-border: rgba(15, 23, 42, 0.14);
-  --c-border-soft: rgba(15, 23, 42, 0.09);
-  --c-border-strong: rgba(15, 23, 42, 0.24);
-  --c-text: #1e293b;
-  --c-strong: #0f172a;
-  --c-secondary: #334155;
-  --c-text-secondary: #334155;
+  --c-border: rgba(17, 24, 39, 0.10);
+  --c-border-soft: rgba(17, 24, 39, 0.065);
+  --c-border-strong: rgba(17, 24, 39, 0.18);
+  --c-text: #1f2329;
+  --c-strong: #0d1015;
+  --c-secondary: #47505e;
+  --c-text-secondary: #47505e;
   --c-danger: #dc2626;
-  --c-success: #16a34a;
-  --c-warning: #d97706;
-  --c-muted: #5b6b7e;
-  --c-placeholder: #94a3b8;
-  --c-divider: rgba(15, 23, 42, 0.12);
-  --c-fill: rgba(15, 23, 42, 0.06);
-  --c-fill-faint: rgba(15, 23, 42, 0.04);
-  --c-hover: rgba(15, 23, 42, 0.06);
-  --c-app-grid: rgba(15, 23, 42, 0.05);
-  --c-app-glow-warm: rgba(245, 165, 36, 0.06);
-  --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+  --c-success: #15803d;
+  --c-warning: #c27803;
+  --c-muted: #697385;
+  --c-placeholder: #97a0b0;
+  --c-divider: rgba(17, 24, 39, 0.08);
+  --c-fill: rgba(17, 24, 39, 0.055);
+  --c-fill-faint: rgba(17, 24, 39, 0.03);
+  --c-hover: rgba(17, 24, 39, 0.045);
 
-  /* 强调色（RGB 三元组，供 tailwind accentScale 使用）：
-     亮色取深一档，保证白底上的文字/描边对比度 */
-  --ac-brand-50: 124 45 18;
+  --c-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px -6px rgba(15, 23, 42, 0.07);
+  --c-shadow-panel: 0 4px 12px rgba(15, 23, 42, 0.06), 0 20px 44px -16px rgba(15, 23, 42, 0.14);
+  --c-shadow-glow: 0 0 0 1px rgba(217, 119, 6, 0.30), 0 6px 18px -8px rgba(217, 119, 6, 0.28);
+
+  --scrollbar-thumb: rgba(17, 24, 39, 0.20);
+  --scrollbar-thumb-hover: rgba(17, 24, 39, 0.34);
+  --scrollbar-track: transparent;
+
+  /* 强调色 RGB 三元组（亮底取深一档，确保白底可读性） */
+  --ac-brand-50: 120 53 15;
   --ac-brand-100: 146 64 14;
   --ac-brand-200: 161 98 7;
   --ac-brand-300: 180 83 9;
-  --ac-brand-400: 217 119 6;
-  --ac-brand-500: 245 165 36;
+  --ac-brand-400: 194 120 3;
+  --ac-brand-500: 217 119 6;
   --ac-amber-300: 180 83 9;
-  --ac-amber-400: 217 119 6;
-  --ac-amber-500: 245 158 11;
+  --ac-amber-400: 194 120 3;
+  --ac-amber-500: 217 119 6;
   --ac-rose-300: 190 18 60;
   --ac-rose-400: 225 29 72;
-  --ac-rose-500: 244 63 94;
+  --ac-rose-500: 225 29 72;
   --ac-emerald-300: 4 120 87;
   --ac-emerald-400: 5 150 105;
-  --ac-emerald-500: 16 185 129;
+  --ac-emerald-500: 21 128 61;
   --ac-sky-300: 3 105 161;
   --ac-violet-300: 109 40 217;
 
-  /* 音乐模块视觉令牌：Apple 风格媒体体验的 Web 近似，不依赖任何官方前端包 */
+  /* 音乐模块对齐全站精密工坊令牌（去重度 blur(24px) 毛玻璃，保留轻度封面点缀） */
   --music-accent: rgb(var(--ac-brand-500));
-  --music-radius-panel: 24px;
-  --music-radius-card: 22px;
-  --music-radius-cover: 16px;
-  --music-radius-inner: 12px;
+  --music-radius-panel: 12px;
+  --music-radius-card: 10px;
+  --music-radius-cover: 8px;
+  --music-radius-inner: 8px;
   --music-radius-control: 999px;
   --music-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --music-ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
-  --music-motion: 280ms;
-  --music-glass: var(--c-surface);
-  --music-glass-strong: var(--c-elevated);
-  --music-glass-border: var(--c-border-soft);
+  --music-motion: 200ms;
+  --music-glass: var(--c-surface-2);
+  --music-glass-strong: var(--c-surface);
+  --music-glass-border: var(--c-border);
   --music-accent-wash: var(--c-fill-faint);
-  --music-accent-tint: var(--c-surface-2);
-  --music-shadow: 0 22px 60px -32px rgb(30 41 59 / 0.34);
+  --music-accent-tint: var(--c-surface-3);
+  --music-shadow: var(--c-shadow-card);
+
+  accent-color: #d97706;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 @supports (color: color-mix(in srgb, red 50%, transparent)) {
   :root {
-    --music-glass: color-mix(in srgb, var(--c-surface) 88%, transparent);
-    --music-glass-strong: color-mix(in srgb, var(--c-elevated) 94%, transparent);
-    --music-glass-border: color-mix(in srgb, var(--music-accent) 14%, var(--c-border-soft));
-    --music-accent-wash: color-mix(in srgb, var(--music-accent) 12%, transparent);
-    --music-accent-tint: color-mix(in srgb, var(--music-accent) 7%, var(--c-surface));
+    --music-glass-border: color-mix(in srgb, var(--music-accent) 16%, var(--c-border));
+    --music-accent-wash: color-mix(in srgb, var(--music-accent) 10%, transparent);
+    --music-accent-tint: color-mix(in srgb, var(--music-accent) 6%, var(--c-surface-2));
   }
 }
 
 html.dark {
-  --c-bg: #0a0d13;
-  --c-surface: #0c1018;
-  --c-surface-2: #111722;
-  --c-surface-3: #161e2b;
-  --c-elevated: #1c2533;
-  --c-border: rgba(255, 255, 255, 0.1);
-  --c-border-soft: rgba(255, 255, 255, 0.07);
-  --c-border-strong: rgba(255, 255, 255, 0.18);
-  --c-text: #e2e8f0;
-  --c-strong: #f1f5f9;
-  --c-secondary: #cbd5e1;
-  --c-text-secondary: #c2ccd9;
+  color-scheme: dark;
+  --c-bg: #0c0d10;
+  --c-surface: #111216;
+  --c-surface-2: #16181d;
+  --c-surface-3: #1c1f26;
+  --c-elevated: #21252e;
+  --c-border: rgba(255, 255, 255, 0.09);
+  --c-border-soft: rgba(255, 255, 255, 0.06);
+  --c-border-strong: rgba(255, 255, 255, 0.16);
+  --c-text: #e4e6eb;
+  --c-strong: #f5f6f8;
+  --c-secondary: #b6bcc8;
+  --c-text-secondary: #b6bcc8;
   --c-danger: #f0556b;
   --c-success: #22c55e;
-  --c-warning: #f59e0b;
-  --c-muted: #94a3b8;
-  --c-placeholder: #64748b;
-  --c-divider: rgba(255, 255, 255, 0.12);
-  --c-fill: rgba(255, 255, 255, 0.1);
-  --c-fill-faint: rgba(255, 255, 255, 0.05);
-  --c-hover: rgba(255, 255, 255, 0.1);
-  --c-app-grid: rgba(255, 255, 255, 0.022);
-  --c-app-glow-warm: rgba(245, 165, 36, 0.06);
-  --c-app-glow-cool: rgba(86, 160, 232, 0.05);
+  --c-warning: #f0a32a;
+  --c-muted: #828a99;
+  --c-placeholder: #5c6370;
+  --c-divider: rgba(255, 255, 255, 0.08);
+  --c-fill: rgba(255, 255, 255, 0.07);
+  --c-fill-faint: rgba(255, 255, 255, 0.035);
+  --c-hover: rgba(255, 255, 255, 0.055);
 
-  /* 强调色：暗色还原原始亮彩值（为暗底优化的浅色调） */
+  --c-shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.65);
+  --c-shadow-panel: 0 1px 0 0 rgba(255, 255, 255, 0.05) inset, 0 20px 48px -20px rgba(0, 0, 0, 0.78);
+  --c-shadow-glow: 0 0 0 1px rgba(240, 163, 42, 0.32), 0 8px 24px -10px rgba(240, 163, 42, 0.35);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
   --ac-brand-50: 254 243 226;
   --ac-brand-100: 253 227 191;
   --ac-brand-200: 251 206 142;
-  --ac-brand-300: 249 183 92;
-  --ac-brand-400: 247 168 58;
-  --ac-brand-500: 245 165 36;
+  --ac-brand-300: 247 185 92;
+  --ac-brand-400: 242 171 58;
+  --ac-brand-500: 240 163 42;
   --ac-amber-300: 252 211 77;
-  --ac-amber-400: 251 191 36;
-  --ac-amber-500: 245 158 11;
+  --ac-amber-400: 245 184 54;
+  --ac-amber-500: 240 163 42;
   --ac-rose-300: 253 164 175;
   --ac-rose-400: 251 113 133;
-  --ac-rose-500: 244 63 94;
+  --ac-rose-500: 240 85 107;
   --ac-emerald-300: 110 231 183;
   --ac-emerald-400: 52 211 153;
-  --ac-emerald-500: 16 185 129;
+  --ac-emerald-500: 34 197 94;
   --ac-sky-300: 125 211 252;
   --ac-violet-300: 196 181 253;
 
-  --music-glass: var(--c-surface);
-  --music-glass-strong: var(--c-elevated);
-  --music-accent-wash: var(--c-surface-2);
+  --music-glass: var(--c-surface-2);
+  --music-glass-strong: var(--c-surface);
+  --music-accent-wash: var(--c-surface-3);
   --music-accent-tint: var(--c-surface-2);
-  --music-shadow: 0 24px 70px -36px rgb(5 7 11 / 0.72);
+  --music-shadow: var(--c-shadow-card);
+
+  accent-color: #f0a32a;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 @supports (color: color-mix(in srgb, red 50%, transparent)) {
   html.dark {
-    --music-glass: color-mix(in srgb, var(--c-surface) 84%, transparent);
-    --music-glass-strong: color-mix(in srgb, var(--c-elevated) 92%, transparent);
-    --music-accent-wash: color-mix(in srgb, var(--music-accent) 16%, transparent);
-    --music-accent-tint: color-mix(in srgb, var(--music-accent) 9%, var(--c-surface));
+    --music-glass-border: color-mix(in srgb, var(--music-accent) 18%, var(--c-border));
+    --music-accent-wash: color-mix(in srgb, var(--music-accent) 13%, transparent);
+    --music-accent-tint: color-mix(in srgb, var(--music-accent) 8%, var(--c-surface-2));
   }
 }
 
-@layer base {
-  html,
-  body,
-  #app {
-    height: 100%;
-  }
+html,
+body,
+#app {
+  height: 100%;
+}
 
-  body {
-    @apply overflow-hidden bg-c-bg font-sans text-c-text antialiased;
-    -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
-  }
+body {
+  overflow: hidden;
+  background-color: var(--c-bg);
+  color: var(--c-text);
+  font-family: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
 
-  ::selection {
-    background: rgba(245, 165, 36, 0.28);
-    color: #fff;
-  }
+::selection {
+  background: rgba(240, 163, 42, 0.26);
+  color: var(--c-strong);
 }
 
 /* ---------------------------------------------------------------------------
- * Element Plus 主题对齐
- * 启用官方 dark 变体（html.dark）后，把主色与表面/边框/文字变量收敛到本项目
- * 的「冷调表面 + 琥珀信号」调色板；亮色（:root）同样收敛，使 el-* 组件在全
- * 主题下都与自定义界面浑然一体。
+ * Element Plus 主题对齐（按需组件全量收敛到精密工坊调色板）
  * ------------------------------------------------------------------------- */
 :root {
-  --el-color-primary: #f5a524;
-  --el-color-primary-light-3: #f7b13f;
-  --el-color-primary-light-5: #fab955;
-  --el-color-primary-light-7: #fccb80;
-  --el-color-primary-light-8: #fddca0;
-  --el-color-primary-light-9: #fdf3e3;
-  --el-color-primary-dark-2: #d98c12;
+  --el-color-primary: #d97706;
+  --el-color-primary-light-3: #e39030;
+  --el-color-primary-light-5: #eba95b;
+  --el-color-primary-light-7: #f2c58d;
+  --el-color-primary-light-8: #f6d7b0;
+  --el-color-primary-light-9: #fdf4e7;
+  --el-color-primary-dark-2: #b45309;
 
   --el-bg-color: #ffffff;
-  --el-bg-color-page: #eef1f6;
+  --el-bg-color-page: #f7f7f8;
   --el-bg-color-overlay: #ffffff;
   --el-fill-color-blank: #ffffff;
-  --el-fill-color: #f0f2f7;
-  --el-fill-color-light: #f4f6fa;
-  --el-fill-color-lighter: #f8fafc;
-  --el-fill-color-extra-light: #fbfcfe;
+  --el-fill-color: #f1f2f5;
+  --el-fill-color-light: #f5f6f8;
+  --el-fill-color-lighter: #f9fafb;
+  --el-fill-color-extra-light: #fbfbfc;
 
-  --el-border-color: rgba(15, 23, 42, 0.12);
-  --el-border-color-light: rgba(15, 23, 42, 0.1);
-  --el-border-color-lighter: rgba(15, 23, 42, 0.08);
-  --el-border-color-extra-light: rgba(15, 23, 42, 0.06);
+  --el-border-color: rgba(17, 24, 39, 0.11);
+  --el-border-color-light: rgba(17, 24, 39, 0.08);
+  --el-border-color-lighter: rgba(17, 24, 39, 0.06);
+  --el-border-color-extra-light: rgba(17, 24, 39, 0.045);
 
-  --el-text-color-primary: #1e293b;
-  --el-text-color-regular: #334155;
-  --el-text-color-secondary: #64748b;
-  --el-text-color-placeholder: #94a3b8;
-  --el-text-color-disabled: #cbd5e1;
+  --el-text-color-primary: #1f2329;
+  --el-text-color-regular: #47505e;
+  --el-text-color-secondary: #697385;
+  --el-text-color-placeholder: #97a0b0;
+  --el-text-color-disabled: #c0c6d0;
 
-  --el-mask-color: rgba(255, 255, 255, 0.8);
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-mask-color: rgba(247, 247, 248, 0.78);
 }
 
 html.dark {
-  --el-color-primary: #f5a524;
-  --el-color-primary-light-3: #f7b13f;
-  --el-color-primary-light-5: #fab955;
-  --el-color-primary-light-7: #fccb80;
-  --el-color-primary-light-8: #fddca0;
-  --el-color-primary-light-9: #2a2113;
-  --el-color-primary-dark-2: #d98c12;
+  --el-color-primary: #f0a32a;
+  --el-color-primary-light-3: #f3b24c;
+  --el-color-primary-light-5: #f6c373;
+  --el-color-primary-light-7: #f9d59c;
+  --el-color-primary-light-8: #fbe0b6;
+  --el-color-primary-light-9: #261e12;
+  --el-color-primary-dark-2: #d68b18;
 
-  --el-bg-color: #111722;
-  --el-bg-color-page: #0a0d13;
-  --el-bg-color-overlay: #161e2b;
-  --el-fill-color-blank: #111722;
-  --el-fill-color: #1c2533;
-  --el-fill-color-light: #18202d;
-  --el-fill-color-lighter: #141b26;
-  --el-fill-color-extra-light: #121925;
+  --el-bg-color: #16181d;
+  --el-bg-color-page: #0c0d10;
+  --el-bg-color-overlay: #1c1f26;
+  --el-fill-color-blank: #16181d;
+  --el-fill-color: #21252e;
+  --el-fill-color-light: #1c1f26;
+  --el-fill-color-lighter: #181b21;
+  --el-fill-color-extra-light: #14161b;
 
-  --el-border-color: rgba(255, 255, 255, 0.1);
-  --el-border-color-light: rgba(255, 255, 255, 0.08);
-  --el-border-color-lighter: rgba(255, 255, 255, 0.06);
+  --el-border-color: rgba(255, 255, 255, 0.10);
+  --el-border-color-light: rgba(255, 255, 255, 0.075);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.055);
   --el-border-color-extra-light: rgba(255, 255, 255, 0.04);
 
-  --el-text-color-primary: #e8edf4;
-  --el-text-color-regular: #c2ccd9;
-  --el-text-color-secondary: #9aa6b8;
-  --el-text-color-placeholder: #5f6b7e;
-  --el-text-color-disabled: #4a5568;
+  --el-text-color-primary: #e4e6eb;
+  --el-text-color-regular: #b6bcc8;
+  --el-text-color-secondary: #828a99;
+  --el-text-color-placeholder: #5c6370;
+  --el-text-color-disabled: #434956;
 
-  --el-mask-color: rgba(0, 0, 0, 0.6);
+  --el-mask-color: rgba(12, 13, 16, 0.65);
 }
 
 /* ---------------------------------------------------------------------------
- * 滚动条：随主题切换（亮色深灰 / 暗色浅白），细、悬浮加亮
+ * 标准滚动条（Modern Web Guidance: scrollbar-width / scrollbar-color）
+ * 仅在不支持标准属性的旧内核启用 ::-webkit-scrollbar 回退。
  * ------------------------------------------------------------------------- */
-::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.18);
-  border: 2px solid transparent;
-  background-clip: padding-box;
-  border-radius: 9999px;
-}
+@supports not (scrollbar-color: auto) {
+  * {
+    scrollbar-width: auto;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.3);
-  background-clip: padding-box;
-}
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 9999px;
+  }
 
-html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
-}
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    background-clip: padding-box;
+  }
 
-html.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 }
 
 /* ---------------------------------------------------------------------------
- * 组件级工具类
+ * 组件级精密工坊工具类与跨模块交互范式
  * ------------------------------------------------------------------------- */
 @layer components {
   .wb-card {
@@ -277,19 +291,45 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     @apply rounded-xl border border-c-border-soft bg-c-surface;
   }
 
+  .wb-page-header {
+    @apply flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-c-border-soft bg-c-surface px-6 py-3;
+  }
+
+  .wb-filter-bar {
+    @apply flex flex-wrap items-center gap-2 border-b border-c-border-soft bg-c-bg px-6 py-2.5;
+  }
+
   .wb-section-title {
-    @apply font-display text-[13px] font-semibold tracking-wide text-c-strong;
+    @apply font-display text-[13px] font-semibold tracking-tight text-c-strong;
   }
 
   .wb-label {
-    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-c-muted;
+    @apply text-[11px] font-medium uppercase tracking-[0.06em] text-c-muted;
   }
 
   .wb-eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-400/90;
+    @apply text-[10.5px] font-semibold uppercase tracking-[0.12em] text-brand-400;
   }
 
-  /* 可折叠区块的头部：整行可点，hover 用主题 hover 令牌而非硬编码底色 */
+  .wb-kbd {
+    @apply inline-flex items-center rounded border border-c-border bg-c-surface-3 px-1.5 py-0.5 font-mono text-[10px] leading-none text-c-muted;
+  }
+
+  .wb-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 长列表/卡片离线渲染延迟（必须配 contain-intrinsic-size 防滚动条跳动） */
+  .wb-cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 120px;
+  }
+
+  .wb-cv-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 56px;
+  }
+
   .wb-collapse-head {
     @apply flex cursor-pointer select-none items-start gap-3 transition-colors;
   }
@@ -304,93 +344,170 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   }
 }
 
-/* 音乐模块通用面板：Web 毛玻璃近似，reduced-transparency 时退化为实色 */
+/* ---------------------------------------------------------------------------
+ * 现代原生 Top-Layer 浮层（<dialog> 与 [popover]）动画与滚动约束
+ * ------------------------------------------------------------------------- */
+dialog.wb-native-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.wb-native-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 160ms;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.wb-native-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.wb-native-dialog {
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+
+dialog.wb-native-dialog[open] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.wb-native-dialog[open] {
+    transform: translateY(0) scale(1);
+  }
+}
+
+dialog.wb-native-dialog[open]::backdrop {
+  background-color: rgba(0, 0, 0, 0.48);
+}
+
+@starting-style {
+  dialog.wb-native-dialog[open] {
+    opacity: 0;
+  }
+
+  dialog.wb-native-dialog[open]::backdrop {
+    background-color: rgba(0, 0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    dialog.wb-native-dialog[open] {
+      transform: translateY(-6px) scale(0.985);
+    }
+  }
+}
+
+[popover].wb-native-popover {
+  margin: 0;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--c-border-strong);
+  background: var(--c-elevated);
+  color: var(--c-text);
+  box-shadow: var(--c-shadow-panel);
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-behavior: allow-discrete;
+}
+
+[popover].wb-native-popover:popover-open {
+  opacity: 1;
+}
+
+@starting-style {
+  [popover].wb-native-popover:popover-open {
+    opacity: 0;
+  }
+}
+
+/* 音乐模块共用面板与控件：与精密工坊令牌统一，去掉高耗能大面积 blur(24px) */
 .music-glass {
   background: var(--music-glass);
   border: 1px solid var(--music-glass-border);
-  box-shadow: var(--music-shadow), inset 0 1px 0 rgb(255 255 255 / 0.08);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  box-shadow: var(--music-shadow);
 }
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .music-glass {
-    background: var(--c-surface);
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .music-glass {
-    background: var(--c-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-/* 音乐模块共用控件：一套形状、一套强调色，避免各页面重复造轮子 */
 .music-section-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 21px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
 }
+
 .music-section-sub {
   color: var(--c-muted);
   font-size: 12px;
 }
+
 .music-card {
   position: relative;
   display: block;
   width: 100%;
-  padding: 12px 12px 15px;
+  padding: 10px 10px 12px;
   border: 1px solid var(--music-glass-border);
   border-radius: var(--music-radius-card);
   background: var(--music-glass);
-  box-shadow: 0 10px 30px -22px rgb(15 23 42 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  box-shadow: var(--c-shadow-card);
   text-align: left;
   cursor: pointer;
   transition:
     transform var(--music-motion) var(--music-ease-soft),
-    box-shadow var(--music-motion) var(--music-ease-soft),
-    border-color var(--music-motion) var(--music-ease);
+    border-color var(--music-motion) var(--music-ease),
+    background-color var(--music-motion) var(--music-ease);
 }
+
 .music-card:hover {
-  transform: translateY(-5px);
-  border-color: var(--music-glass-border);
-  box-shadow: 0 26px 52px -26px rgb(15 23 42 / 0.55), 0 0 0 1px var(--music-accent-wash);
+  transform: translateY(-2px);
+  border-color: var(--c-border-strong);
 }
+
 .music-card:focus-visible,
 .music-icon-btn:focus-visible,
 .music-primary-btn:focus-visible,
 .music-segment-btn:focus-visible {
   outline: 2px solid var(--music-accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
+
 .music-cover {
   position: relative;
   overflow: hidden;
   border-radius: var(--music-radius-cover);
-  background: linear-gradient(140deg, var(--c-surface-3), var(--c-surface-2));
-  box-shadow: 0 14px 34px -24px rgb(15 23 42 / 0.5);
+  background: var(--c-surface-3);
+  border: 1px solid var(--c-border-soft);
 }
+
 .music-cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 520ms var(--music-ease-soft);
+  transition: transform 320ms var(--music-ease-soft);
 }
+
 .music-card:hover .music-cover img {
-  transform: scale(1.06);
+  transform: scale(1.03);
 }
+
 .music-play-fab {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
+  right: 8px;
+  bottom: 8px;
   display: inline-flex;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   align-items: center;
   justify-content: center;
   border: 0;
@@ -399,13 +516,13 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   color: var(--c-bg);
   cursor: pointer;
   opacity: 0;
-  transform: translateY(6px) scale(0.92);
-  box-shadow: 0 10px 24px -10px rgb(15 23 42 / 0.6);
+  transform: translateY(4px) scale(0.94);
+  box-shadow: var(--c-shadow-panel);
   transition:
-    opacity 240ms var(--music-ease-soft),
-    transform 320ms var(--music-ease-soft),
-    filter 200ms ease;
+    opacity 180ms var(--music-ease-soft),
+    transform 220ms var(--music-ease-soft);
 }
+
 .music-card:hover .music-play-fab,
 .music-card:focus-visible .music-play-fab,
 .music-card:focus-within .music-play-fab,
@@ -413,166 +530,180 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
-.music-play-fab:hover {
-  filter: brightness(1.12);
-  transform: translateY(0) scale(1.08);
-}
+
 @media (hover: none) {
   .music-play-fab {
     opacity: 1;
     transform: none;
   }
 }
+
 .music-icon-btn {
   display: inline-flex;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border: 1px solid transparent;
-  border-radius: var(--music-radius-control);
+  border-radius: 7px;
   background: transparent;
   color: var(--c-secondary);
   cursor: pointer;
-  transition: background 160ms var(--music-ease), color 160ms var(--music-ease), transform 160ms var(--music-ease);
+  transition: background 140ms var(--music-ease), color 140ms var(--music-ease);
 }
+
 .music-icon-btn:hover:not(:disabled) {
-  background: var(--c-fill);
+  background: var(--c-hover);
   color: var(--c-strong);
 }
-.music-icon-btn:active:not(:disabled) {
-  transform: scale(0.94);
-}
+
 .music-icon-btn:disabled {
   opacity: 0.36;
   cursor: not-allowed;
 }
+
 .music-icon-btn.is-active {
   background: var(--music-accent-tint);
   color: var(--music-accent);
 }
+
 .music-primary-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 9px 20px;
+  gap: 7px;
+  padding: 7px 16px;
   border: 0;
-  border-radius: var(--music-radius-control);
+  border-radius: 8px;
   background: var(--c-strong);
   color: var(--c-bg);
   cursor: pointer;
-  font-family: Manrope, sans-serif;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition: transform 180ms var(--music-ease), filter 180ms ease;
+  transition: opacity 150ms ease;
 }
+
 .music-primary-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
+  opacity: 0.9;
 }
-.music-primary-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
+
 .music-primary-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
 .music-segment {
   display: inline-flex;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--c-border-soft);
-  border-radius: var(--music-radius-control);
-  background: var(--c-surface-2);
+  border-radius: 8px;
+  background: var(--c-surface-3);
 }
+
 .music-segment-btn {
-  padding: 6px 15px;
+  padding: 5px 12px;
   border: 0;
-  border-radius: var(--music-radius-control);
+  border-radius: 6px;
   background: transparent;
   color: var(--c-muted);
   cursor: pointer;
   font-size: 12px;
-  font-weight: 600;
-  transition: background 160ms var(--music-ease), color 160ms var(--music-ease);
+  font-weight: 500;
+  transition: background 140ms var(--music-ease), color 140ms var(--music-ease);
 }
+
 .music-segment-btn:hover {
   color: var(--c-strong);
 }
+
 .music-segment-btn.is-active {
   background: var(--c-elevated);
   color: var(--c-strong);
-  box-shadow: 0 2px 10px -6px rgb(15 23 42 / 0.5);
+  font-weight: 600;
+  box-shadow: var(--c-shadow-card);
 }
+
 .music-track-list {
   overflow: hidden;
   border-radius: var(--music-radius-card);
 }
+
 .music-track-row {
   position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 14px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--c-border-soft);
   border-radius: var(--music-radius-inner);
   cursor: pointer;
-  transition: background 160ms var(--music-ease);
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 52px;
+  transition: background 140ms var(--music-ease);
 }
+
 .music-track-row:last-child {
   border-bottom: 0;
 }
+
 .music-track-row:hover {
-  background: var(--c-fill-faint);
+  background: var(--c-hover);
 }
+
 .music-track-row:focus-visible {
   outline: 2px solid var(--music-accent);
   outline-offset: -2px;
 }
+
 .music-track-row.is-current {
   background: var(--music-accent-tint);
 }
+
+.music-track-index,
+.music-duration {
+  color: var(--c-muted);
+  font-family: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 .music-track-index {
   width: 24px;
   flex-shrink: 0;
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.music-duration {
-  color: var(--c-muted);
-  font-family: 'JetBrains Mono', Consolas, monospace;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
+
 .music-slider {
   --el-slider-main-bg-color: var(--music-accent);
-  --el-slider-button-size: 11px;
+  --el-slider-button-size: 10px;
 }
+
 .music-slider .el-slider__runway,
 .music-slider .el-slider__bar {
   height: 3px;
 }
+
 .music-slider .el-slider__runway {
   background: var(--c-fill);
 }
+
 .music-slider .el-slider__button {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border: 0;
   background: var(--c-strong);
-  box-shadow: 0 1px 6px rgb(15 23 42 / 0.28);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
 }
+
 .music-slider .el-slider__button-wrapper:focus-visible {
   outline: 2px solid var(--music-accent);
   outline-offset: 2px;
 }
 
-/* 折叠箭头：展开朝下，收起转 -90°（与侧栏 / 进行中卡片同一套动效曲线） */
+/* 折叠箭头 */
 .wb-fold-chev {
   display: inline-flex;
   flex-shrink: 0;
@@ -581,7 +712,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   color: var(--c-placeholder);
   transform: rotate(0deg);
   transition:
-    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
     color 140ms ease;
 }
 
@@ -593,33 +724,18 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   color: var(--c-secondary);
 }
 
-/* ---------------------------------------------------------------------------
- * 氛围背景：极淡栅格 + 暖/冷两束辉光，制造仪表台纵深感（用于内容区）
- * 颜色全部取自主题变量，明暗自动适配。
- * ------------------------------------------------------------------------- */
+/* 纯净工作台内容底色：移除旧版 30px 网格与大面积装饰辉光，保留类名为兼容壳 */
 .wb-app-bg {
   background-color: var(--c-bg);
-  background-image:
-    radial-gradient(1100px 560px at 10% -10%, var(--c-app-glow-warm), transparent 60%),
-    radial-gradient(900px 520px at 102% -4%, var(--c-app-glow-cool), transparent 55%),
-    linear-gradient(var(--c-app-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--c-app-grid) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 30px 30px, 30px 30px;
 }
 
-/* 工作台外壳区域禁止选中文本，避免拖拽时出现选区 */
 .no-select {
   user-select: none;
   -webkit-user-select: none;
 }
 
 /* ---------------------------------------------------------------------------
- * 主题切换「斜扫」过渡（配合 utils/theme-wipe.ts）
- *   old = 切换前的整页快照，new = 切换后的整页快照。
- *   关掉浏览器默认的交叉淡入，改为让 new 用一个三角形从页面角以 45° 斜边
- *   铺满全屏——被裁掉的部分露出底下旧主题的快照。
- *   几何参数由 JS 注入到 :root 的 --wipe-* 变量；不支持 View Transitions
- *   或用户开启「减弱动态效果」时，下面整段规则不参与渲染，主题瞬切。
+ * 主题切换 View Transitions「斜扫」过渡（配合 utils/theme-wipe.ts）
  * ------------------------------------------------------------------------- */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -633,12 +749,11 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
 ::view-transition-new(root) {
   z-index: 1;
-  animation: theme-wipe var(--wipe-ms, 620ms) cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation: theme-wipe var(--wipe-ms, 520ms) cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 @keyframes theme-wipe {
   from {
-    /* 三点重合在起点角：零面积，旧主题完整可见 */
     clip-path: polygon(
       var(--wipe-x, 0px) var(--wipe-y, 0px),
       var(--wipe-x, 0px) var(--wipe-y, 0px),
@@ -647,7 +762,6 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   }
 
   to {
-    /* 两条腿各展开 W+H，斜边正好越过对角顶点 */
     clip-path: polygon(
       var(--wipe-x, 0px) var(--wipe-y, 0px),
       calc(var(--wipe-x, 0px) + var(--wipe-ax, 100vmax))
@@ -663,8 +777,11 @@ html.dark ::-webkit-scrollbar-thumb:hover {
     animation: none;
   }
 
-  /* 全局兜底：系统开启「减弱动态效果」时，微交互动画与过渡统一压到瞬时，
-     只保留状态变化本身，不做位移/缩放/漂移。 */
+  dialog.wb-native-dialog,
+  [popover].wb-native-popover {
+    transition-duration: 0.01ms !important;
+  }
+
   *,
   *::before,
   *::after {

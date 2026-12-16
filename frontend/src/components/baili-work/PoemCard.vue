@@ -106,12 +106,13 @@ onBeforeUnmount(() => {
 .poem-card {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
   padding: 13px 18px 14px 20px;
-  animation: poem-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 42ms);
+  animation: poem-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
 }
 
 .poem-card::before {
@@ -120,9 +121,9 @@ onBeforeUnmount(() => {
   top: 14px;
   bottom: 14px;
   left: 0;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--c-strong);
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: rgb(var(--ac-brand-500));
 }
 
 .poem-head {

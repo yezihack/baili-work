@@ -269,7 +269,6 @@ watch(activeLineIndex, () => {
   color: var(--c-muted);
   color: color-mix(in srgb, var(--c-muted) 74%, transparent);
   cursor: pointer;
-  font-family: Manrope, Sora, sans-serif;
   font-size: 15px;
   line-height: 1.65;
   transition: color 240ms var(--music-ease), font-size 240ms var(--music-ease), transform 240ms var(--music-ease);
@@ -283,8 +282,7 @@ watch(activeLineIndex, () => {
 }
 .lyric-line.is-active {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 23px;
+  font-size: 21px;
   font-weight: 600;
   letter-spacing: -0.02em;
   transform: translateX(2px);

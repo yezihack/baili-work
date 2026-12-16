@@ -45,6 +45,7 @@ import type {
   TodoTaskNode,
 } from '@/types/todo'
 import { dueCountdown, formatDueAt, relativeTime } from '@/utils/time'
+import { isPlainEnter } from '@/utils/ime'
 import {
   focusElapsedSec,
   formatDuration,
@@ -603,8 +604,7 @@ function onDragEnd(): void {
             type="text"
             maxlength="500"
             class="todo-title-input"
-            @keydown.enter.prevent="submitTitle"
-            @keydown.esc="cancelTitle"
+            @keydown="(e) => { if (isPlainEnter(e)) { e.preventDefault(); submitTitle() } else if (e.key === 'Escape') { cancelTitle() } }"
             @blur="submitTitle"
           />
           <span
@@ -911,8 +911,7 @@ function onDragEnd(): void {
             type="text"
             placeholder="子任务标题，回车添加"
             class="todo-inline-input"
-            @keydown.enter.prevent="submitSub"
-            @keydown.esc="cancelSub"
+            @keydown="(e) => { if (isPlainEnter(e)) { e.preventDefault(); submitSub() } else if (e.key === 'Escape') { cancelSub() } }"
           />
           <button type="button" class="todo-btn is-primary" @click="submitSub">添加</button>
         </div>

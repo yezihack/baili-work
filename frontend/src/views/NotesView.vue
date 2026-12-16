@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import MarkdownIt from 'markdown-it'
 import {
   ArrowLeft,
@@ -25,7 +25,9 @@ import {
   noteUpdate,
   openExternal,
 } from '@/api/backend'
+import { useDraftsStore } from '@/stores/drafts'
 import type { Note, NoteSummary } from '@/types/notes'
+import { isImeComposing } from '@/utils/ime'
 import {
   continueMarkdownList,
   extractAssetRefs,
@@ -46,14 +48,15 @@ function readSidebarOpen(): boolean {
   }
 }
 
+const drafts = useDraftsStore()
 const list = ref<NoteSummary[]>([])
-const selectedId = ref<number>(0)
+const selectedId = ref<number>(drafts.noteDraft?.selectedId ?? 0)
 const note = ref<Note | null>(null)
-const title = ref('')
-const body = ref('')
-const tagsText = ref('')
-const keyword = ref('')
-const activeTag = ref('')
+const title = ref(drafts.noteDraft?.title ?? '')
+const body = ref(drafts.noteDraft?.body ?? '')
+const tagsText = ref(drafts.noteDraft?.tagsText ?? '')
+const keyword = ref(drafts.noteDraft?.keyword ?? '')
+const activeTag = ref(drafts.noteDraft?.activeTag ?? '')
 const assetPrefix = ref('/__notes_assets/')
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
 const loading = ref(false)
@@ -255,7 +258,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
     event.ctrlKey ||
     event.altKey ||
     event.metaKey ||
-    event.isComposing
+    isImeComposing(event)
   ) {
     return
   }
@@ -332,10 +335,34 @@ function exportMarkdown(): void {
   URL.revokeObjectURL(url)
 }
 
-watch(body, () => scheduleSave())
-watch(title, () => scheduleSave())
-watch(tagsText, () => scheduleSave())
-watch([keyword, activeTag], () => void loadList())
+function syncDraftStore(): void {
+  drafts.saveNoteDraft({
+    selectedId: selectedId.value,
+    title: title.value,
+    body: body.value,
+    tagsText: tagsText.value,
+    keyword: keyword.value,
+    activeTag: activeTag.value,
+    dirty: saveState.value === 'saving' || saveState.value === 'error',
+  })
+}
+
+watch(body, () => {
+  scheduleSave()
+  syncDraftStore()
+})
+watch(title, () => {
+  scheduleSave()
+  syncDraftStore()
+})
+watch(tagsText, () => {
+  scheduleSave()
+  syncDraftStore()
+})
+watch([keyword, activeTag], () => {
+  syncDraftStore()
+  void loadList()
+})
 watch(sidebarOpen, (v) => {
   try {
     localStorage.setItem(SIDEBAR_OPEN_KEY, v ? '1' : '0')
@@ -347,9 +374,36 @@ watch(sidebarOpen, (v) => {
 onMounted(async () => {
   assetPrefix.value = await noteAssetURLPrefix()
   await loadList()
+  const saved = drafts.noteDraft
+  if (saved && saved.selectedId > 0) {
+    const restoreId = saved.selectedId
+    const restoreDirty = saved.dirty
+    const restoreTitle = saved.title
+    const restoreBody = saved.body
+    const restoreTags = saved.tagsText
+    selectedId.value = 0
+    await selectNote(restoreId)
+    if (restoreDirty && note.value) {
+      loadingNote = true
+      title.value = restoreTitle
+      body.value = restoreBody
+      tagsText.value = restoreTags
+      await nextTick()
+      loadingNote = false
+      scheduleSave()
+    }
+  }
 })
 
-onBeforeUnmount(() => flushSave())
+onDeactivated(() => {
+  syncDraftStore()
+  flushSave()
+})
+
+onBeforeUnmount(() => {
+  syncDraftStore()
+  flushSave()
+})
 </script>
 
 <template>
@@ -513,9 +567,10 @@ onBeforeUnmount(() => flushSave())
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 12px;
-  background: var(--el-bg-color);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
   overflow: hidden;
 }
 .notes-sidebar-head {
@@ -556,11 +611,13 @@ onBeforeUnmount(() => flushSave())
   width: 100%;
   padding: 10px 12px;
   border: 0;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--c-border-soft);
   background: transparent;
   color: var(--c-text);
   text-align: left;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 74px;
 }
 .notes-list-item:hover { background: var(--el-fill-color-light); }
 .notes-list-item.active { background: var(--el-fill-color); border-left: 3px solid var(--el-color-primary); }

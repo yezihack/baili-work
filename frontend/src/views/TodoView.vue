@@ -43,7 +43,10 @@ import {
 } from '@/api/todo'
 import { TODO_ADD_SUB_KEY, type TodoAddSubRequest } from '@/utils/todo-shortcuts'
 import { useCountUp } from '@/utils/animate'
+import { useTabActive } from '@/composables/useTabActive'
+import { useDraftsStore } from '@/stores/drafts'
 import { useTodoFocusStore } from '@/stores/todo-focus'
+import { isImeComposing } from '@/utils/ime'
 import { focusSpanText } from '@/utils/todo-focus'
 import { hasTag, splitTags } from '@/utils/todo-tags'
 import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
@@ -92,10 +95,23 @@ watch(viewMode, (v) => {
 const boardDraggingId = ref<number | null>(null)
 const boardDragOver = ref<TodoPriority | null>(null)
 
-const keyword = ref('')
-const bucket = ref<TodoBucket>('all')
+const drafts = useDraftsStore()
+const tabActive = useTabActive()
+
+const keyword = ref(drafts.todoFilter?.keyword ?? '')
+const bucket = ref<TodoBucket>((drafts.todoFilter?.statusTab as TodoBucket) || 'all')
 const sortBy = ref<TodoSort>('manual')
-const tagFilter = ref<string | null>(null)
+const tagFilter = ref<string | null>(drafts.todoFilter?.selectedTag || null)
+
+watch([viewMode, bucket, keyword, tagFilter], ([vm, b, kw, tag]) => {
+  drafts.saveTodoFilter({
+    viewMode: vm,
+    statusTab: b,
+    keyword: kw,
+    selectedTag: tag ?? '',
+    composerDraft: drafts.todoFilter?.composerDraft ?? '',
+  })
+}, { immediate: true })
 const matchedIds = ref<Set<number> | null>(null)
 const reminder = ref<TodoReminder | null>(null)
 
@@ -721,6 +737,7 @@ function onTaskHover(e: MouseEvent): void {
  *   - Enter：悬停任务行 → 给该任务加子任务；悬停页面其它处 → 聚焦顶部录入框。
  */
 function onHotkey(e: KeyboardEvent): void {
+  if (!tabActive.value || isImeComposing(e)) return
   if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
   if (e.key === '/') {
     e.preventDefault()
@@ -763,7 +780,7 @@ onBeforeUnmount(() => {
   <div class="flex h-full min-h-0 flex-col" @mouseover="onTaskHover" @mouseleave="hoveredTodoId = null">
     <!-- 状态条 -->
     <header
-      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft px-6 py-2.5"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft bg-c-surface px-6 py-2.5"
     >
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
@@ -973,6 +990,7 @@ onBeforeUnmount(() => {
                 <TodoNode
                   v-for="(node, i) in activeTasks"
                   :key="node.id"
+                  class="wb-cv-row"
                   :node="node"
                   :index="i"
                   :depth="0"

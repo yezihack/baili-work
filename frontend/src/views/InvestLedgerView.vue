@@ -114,7 +114,7 @@ const kpis = computed<KpiItem[]>(() => {
     {
       key: 'daily', label: '昨日收益', value: signed(o.totals.dailyProfit),
       valueClass: profitClass(o.totals.dailyProfit),
-      foot: [...o.daily].reverse().find((d) => d.profit !== 0)?.date || o.daily.at(-1)?.date || '暂无快照',
+      foot: o.daily.findLast((d) => d.profit !== 0)?.date || o.daily.at(-1)?.date || '暂无快照',
       footClass: '', primary: false, action: 'daily',
     },
   ]
@@ -1087,16 +1087,25 @@ const size = 'small' as ComponentSize
 /* 详情抽屉 */
 .detail-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 .detail-kpis > div {
+  --stagger-step: 45ms;
   display: flex; flex-direction: column; gap: 4px; padding: 10px;
-  border: 1px solid var(--el-border-color-lighter); border-radius: 8px;
-  animation: ledger-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  border: 1px solid var(--c-border); border-radius: 8px;
+  background: var(--c-surface-2);
+  animation: ledger-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
-.detail-kpis > div:nth-child(1) { animation-delay: 40ms; }
-.detail-kpis > div:nth-child(2) { animation-delay: 90ms; }
-.detail-kpis > div:nth-child(3) { animation-delay: 140ms; }
-.detail-kpis > div:nth-child(4) { animation-delay: 190ms; }
-.detail-kpis > div:nth-child(5) { animation-delay: 240ms; }
-.detail-kpis > div:nth-child(6) { animation-delay: 290ms; }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  .detail-kpis > div {
+    animation-delay: calc(sibling-index() * var(--stagger-step));
+  }
+}
+@supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+  .detail-kpis > div:nth-child(1) { animation-delay: 40ms; }
+  .detail-kpis > div:nth-child(2) { animation-delay: 85ms; }
+  .detail-kpis > div:nth-child(3) { animation-delay: 130ms; }
+  .detail-kpis > div:nth-child(4) { animation-delay: 175ms; }
+  .detail-kpis > div:nth-child(5) { animation-delay: 220ms; }
+  .detail-kpis > div:nth-child(6) { animation-delay: 265ms; }
+}
 .detail-kpis span, .analysis-grid span { color: var(--el-text-color-secondary); font-size: 11px; }
 .detail-kpis strong, .analysis-grid strong { font-size: 15px; font-variant-numeric: tabular-nums; }
 .basis-tag {

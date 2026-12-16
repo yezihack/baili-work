@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>百里觅码工作台 — Step 0 精密工坊风交互原型</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --font-sans: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+      --font-mono: 'Cascadia Mono', 'JetBrains Mono', 'SFMono-Regular', Consolas, ui-monospace, monospace;
+
+      --c-bg: #f7f7f8;
+      --c-surface: #fbfbfc;
+      --c-surface-2: #ffffff;
+      --c-surface-3: #f1f2f5;
+      --c-elevated: #ffffff;
+      --c-border: rgba(17, 24, 39, 0.10);
+      --c-border-soft: rgba(17, 24, 39, 0.065);
+      --c-border-strong: rgba(17, 24, 39, 0.18);
+      --c-text: #1f2329;
+      --c-strong: #0d1015;
+      --c-secondary: #47505e;
+      --c-muted: #697385;
+      --c-placeholder: #97a0b0;
+      --c-fill: rgba(17, 24, 39, 0.055);
+      --c-fill-faint: rgba(17, 24, 39, 0.03);
+      --c-hover: rgba(17, 24, 39, 0.045);
+
+      --c-brand: #c27803;
+      --c-brand-solid: #d97706;
+      --c-brand-soft: rgba(217, 119, 6, 0.11);
+      --c-brand-border: rgba(217, 119, 6, 0.28);
+      --c-success: #15803d;
+      --c-danger: #dc2626;
+      --c-warning: #d97706;
+      --c-info: #0369a1;
+      --c-music-accent: #c27803;
+
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 14px -6px rgba(15, 23, 42, 0.07);
+      --shadow-panel: 0 4px 12px rgba(15, 23, 42, 0.06), 0 20px 44px -16px rgba(15, 23, 42, 0.14);
+
+      --r-sm: 6px;
+      --r-md: 8px;
+      --r-lg: 10px;
+      --r-xl: 12px;
+      --sidebar-w: 224px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(17, 24, 39, 0.22) transparent;
+    }
+
+    html.dark {
+      color-scheme: dark;
+      --c-bg: #0c0d10;
+      --c-surface: #111216;
+      --c-surface-2: #16181d;
+      --c-surface-3: #1c1f26;
+      --c-elevated: #21252e;
+      --c-border: rgba(255, 255, 255, 0.09);
+      --c-border-soft: rgba(255, 255, 255, 0.06);
+      --c-border-strong: rgba(255, 255, 255, 0.16);
+      --c-text: #e4e6eb;
+      --c-strong: #f5f6f8;
+      --c-secondary: #b6bcc8;
+      --c-muted: #828a99;
+      --c-placeholder: #5c6370;
+      --c-fill: rgba(255, 255, 255, 0.07);
+      --c-fill-faint: rgba(255, 255, 255, 0.035);
+      --c-hover: rgba(255, 255, 255, 0.055);
+
+      --c-brand: #f0a32a;
+      --c-brand-solid: #e89b1e;
+      --c-brand-soft: rgba(240, 163, 42, 0.13);
+      --c-brand-border: rgba(240, 163, 42, 0.30);
+      --c-success: #22c55e;
+      --c-danger: #f0556b;
+      --c-warning: #f59e0b;
+      --c-info: #38bdf8;
+      --c-music-accent: #f0a32a;
+
+      --shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -16px rgba(0, 0, 0, 0.65);
+      --shadow-panel: 0 1px 0 0 rgba(255, 255, 255, 0.05) inset, 0 20px 48px -20px rgba(0, 0, 0, 0.78);
+      scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; overflow: hidden; background: var(--c-bg); color: var(--c-text); font-family: var(--font-sans); font-size: 13px; -webkit-font-smoothing: antialiased; }
+    button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    .app { display: flex; flex-direction: column; height: 100%; width: 100%; }
+    .workspace { display: flex; flex: 1; min-height: 0; }
+
+    /* Sidebar (replaces redundant 48px AppHeader + el-tree) */
+    .sidebar {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--c-surface);
+      border-right: 1px solid var(--c-border-soft);
+      transition: width 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      user-select: none;
+    }
+    .sidebar.is-collapsed { width: 56px; }
+    .sidebar-top {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 36px; padding: 0 10px;
+      border-bottom: 1px solid var(--c-border-soft);
+    }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .brand-mark {
+      width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0;
+      display: grid; place-items: center;
+      background: var(--c-brand-soft); border: 1px solid var(--c-brand-border);
+      color: var(--c-brand); font-weight: 700; font-size: 11px;
+    }
+    .brand-name { font-weight: 600; color: var(--c-strong); font-size: 12.5px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn {
+      width: 26px; height: 26px; border-radius: var(--r-sm);
+      display: grid; place-items: center; color: var(--c-muted);
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .icon-btn:hover { background: var(--c-hover); color: var(--c-strong); }
+
+    .cmd-trigger {
+      display: flex; align-items: center; justify-content: space-between;
+      margin: 10px 10px 8px; padding: 6px 8px;
+      border-radius: var(--r-md); border: 1px solid var(--c-border-soft);
+      background: var(--c-surface-2); color: var(--c-muted); font-size: 12px;
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+    .cmd-trigger:hover { border-color: var(--c-border-strong); color: var(--c-text); }
+    .kbd {
+      font-family: var(--font-mono); font-size: 10px; padding: 1px 5px;
+      border-radius: 4px; border: 1px solid var(--c-border); background: var(--c-surface-3); color: var(--c-muted);
+    }
+
+    .nav-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 10px; }
+    .nav-group { margin-bottom: 4px; }
+    .nav-group-head {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 5px 8px; border-radius: var(--r-sm);
+      font-size: 11px; font-weight: 600; color: var(--c-muted); letter-spacing: 0.03em;
+    }
+    .nav-group-head:hover { background: var(--c-hover); color: var(--c-secondary); }
+    .nav-item {
+      position: relative; width: 100%; display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: var(--r-sm);
+      color: var(--c-secondary); font-size: 12.5px; text-align: left;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .nav-item:hover { background: var(--c-hover); color: var(--c-strong); }
+    .nav-item.is-active {
+      background: var(--c-brand-soft); color: var(--c-strong); font-weight: 500;
+    }
+    .nav-item.is-active::before {
+      content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px;
+      border-radius: 99px; background: var(--c-brand);
+    }
+    .sidebar.is-collapsed .brand-name,
+    .sidebar.is-collapsed .cmd-label,
+    .sidebar.is-collapsed .kbd,
+    .sidebar.is-collapsed .nav-full,
+    .sidebar.is-collapsed .focus-card,
+    .sidebar.is-collapsed .theme-label { display: none; }
+    .sidebar.is-collapsed .cmd-trigger { justify-content: center; margin: 10px 8px; padding: 6px; }
+    .nav-rail { display: none; flex-direction: column; align-items: center; gap: 4px; padding-top: 4px; }
+    .sidebar.is-collapsed .nav-rail { display: flex; }
+    .rail-btn {
+      width: 36px; height: 34px; border-radius: var(--r-md);
+      display: grid; place-items: center; color: var(--c-secondary);
+    }
+    .rail-btn:hover, .rail-btn.is-active { background: var(--c-hover); color: var(--c-strong); }
+    .rail-btn.is-active { background: var(--c-brand-soft); color: var(--c-brand); }
+
+    .focus-card {
+      margin: 0 10px 8px; padding: 8px 10px; border-radius: var(--r-md);
+      border: 1px solid var(--c-brand-border); background: var(--c-brand-soft);
+    }
+    .focus-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--c-brand); font-weight: 600; }
+    .focus-title { margin-top: 3px; font-size: 12px; color: var(--c-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .sidebar-foot {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-top: 1px solid var(--c-border-soft); gap: 6px;
+    }
+    .theme-seg {
+      display: flex; flex: 1; padding: 2px; gap: 2px;
+      border-radius: var(--r-md); border: 1px solid var(--c-border-soft); background: var(--c-surface-2);
+    }
+    .sidebar.is-collapsed .theme-seg { flex-direction: column; }
+    .theme-seg button {
+      flex: 1; height: 24px; border-radius: 5px; font-size: 11px; color: var(--c-muted);
+      display: flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .theme-seg button.is-active { background: var(--c-fill); color: var(--c-strong); font-weight: 600; }
+
+    .resize-handle {
+      position: absolute; top: 0; right: -2px; bottom: 0; width: 5px; cursor: col-resize;
+    }
+    .resize-handle:hover { background: var(--c-brand-border); }
+
+    /* Native Popover Submenu (collapsed rail) */
+    [popover].rail-popover {
+      margin: 0; padding: 6px; min-width: 176px;
+      border-radius: var(--r-lg); border: 1px solid var(--c-border-strong);
+      background: var(--c-elevated); color: var(--c-text); box-shadow: var(--shadow-panel);
+      opacity: 0; transition-property: opacity, transform, display, overlay;
+      transition-duration: 150ms; transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+    [popover].rail-popover:popover-open {
+      opacity: 1;
+      @starting-style { opacity: 0; }
+    }
+    @supports (position-area: inline-end) {
+      [popover].rail-popover {
+        inset: auto;
+        position-area: inline-end span-block-end;
+        margin-inline-start: 8px;
+        position-try-fallbacks: flip-block;
+      }
+    }
+    .pop-title { padding: 4px 8px 6px; font-size: 11px; font-weight: 600; color: var(--c-muted); border-bottom: 1px solid var(--c-border-soft); margin-bottom: 4px; }
+
+    /* Right Content Pane */
+    .main-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .tabbar {
+      height: 36px; flex-shrink: 0; display: flex; align-items: stretch;
+      background: var(--c-surface); border-bottom: 1px solid var(--c-border-soft);
+      padding: 0 8px; gap: 2px; overflow-x: auto; scrollbar-width: none;
+    }
+    .tab {
+      position: relative; display: inline-flex; align-items: center; gap: 7px;
+      padding: 0 12px; font-size: 12px; color: var(--c-muted);
+      border-right: 1px solid var(--c-border-soft); white-space: nowrap;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .tab:hover { background: var(--c-hover); color: var(--c-text); }
+    .tab.is-active { background: var(--c-bg); color: var(--c-strong); font-weight: 500; }
+    .tab.is-active::after {
+      content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--c-brand);
+    }
+    .tab-close { font-size: 11px; opacity: 0.45; padding: 1px 3px; border-radius: 4px; }
+    .tab-close:hover { opacity: 1; background: var(--c-fill); color: var(--c-danger); }
+
+    .view { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 28px; background: var(--c-bg); }
+    .view-inner { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* Redesigned Precision Dashboard */
+    .page-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--c-border-soft); }
+    .page-title { font-size: 18px; font-weight: 600; color: var(--c-strong); letter-spacing: -0.015em; margin: 0; }
+    .page-meta { display: flex; align-items: center; gap: 12px; color: var(--c-muted); font-size: 12px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
+      border-radius: 99px; border: 1px solid var(--c-border); background: var(--c-surface-2);
+      font-size: 11.5px; color: var(--c-secondary);
+    }
+    .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--c-success); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .card {
+      background: var(--c-surface-2); border: 1px solid var(--c-border);
+      border-radius: var(--r-xl); padding: 14px 16px; box-shadow: var(--shadow-card);
+    }
+    .kpi-label { font-size: 11px; color: var(--c-muted); font-weight: 500; letter-spacing: 0.03em; }
+    .kpi-val { margin-top: 6px; font-size: 22px; font-weight: 600; color: var(--c-strong); letter-spacing: -0.02em; }
+    .kpi-sub { margin-top: 4px; font-size: 11.5px; color: var(--c-muted); display: flex; justify-content: space-between; }
+
+    .bento { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .card-title { font-size: 13px; font-weight: 600; color: var(--c-strong); margin: 0; }
+    .row-list { display: flex; flex-direction: column; gap: 6px; }
+    .row-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--c-border-soft);
+      background: var(--c-surface); transition: border-color 120ms ease;
+    }
+    .row-item:hover { border-color: var(--c-border-strong); }
+    .tag { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: var(--c-brand-soft); color: var(--c-brand); font-weight: 600; }
+    .tag-ok { background: rgba(34, 197, 94, 0.12); color: var(--c-success); }
+
+    /* Lightweight Stable Player Bar (48px, zero blur(24px), zero 3s collapse jank) */
+    .player-bar {
+      height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 0 16px; background: var(--c-surface); border-top: 1px solid var(--c-border-soft);
+    }
+    .player-bar.is-hidden { display: none; }
+    .player-track { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+    .cover {
+      width: 32px; height: 32px; border-radius: var(--r-sm);
+      background: linear-gradient(135deg, var(--c-brand), #92400e);
+      border: 1px solid var(--c-border); flex-shrink: 0;
+    }
+    .player-controls { display: flex; align-items: center; gap: 8px; flex: 1; max-width: 520px; }
+    .progress { flex: 1; height: 4px; border-radius: 99px; background: var(--c-fill); overflow: hidden; }
+    .progress > i { display: block; width: 42%; height: 100%; background: var(--c-music-accent); }
+
+    /* Compact 26px Status Bar */
+    .statusbar {
+      height: 26px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px; font-size: 11px; color: var(--c-muted);
+      background: var(--c-surface); border-top: 1px solid var(--c-border-soft);
+    }
+    .sb-group { display: flex; align-items: center; gap: 10px; }
+
+    /* Native <dialog> Command Palette (Ctrl+K) */
+    dialog.cmd-dialog {
+      padding: 0; width: min(560px, calc(100vw - 32px));
+      border-radius: var(--r-xl); border: 1px solid var(--c-border-strong);
+      background: var(--c-elevated); color: var(--c-text); box-shadow: var(--shadow-panel);
+      margin-top: 12vh;
+      opacity: 0;
+      transition-property: opacity, transform, display, overlay;
+      transition-duration: 160ms; transition-timing-function: ease-out;
+      transition-behavior: allow-discrete;
+    }
+    dialog.cmd-dialog:modal { overscroll-behavior: contain; }
+    dialog.cmd-dialog::backdrop {
+      background: rgba(0, 0, 0, 0);
+      overflow: hidden; overscroll-behavior: contain;
+      transition-property: background-color, display, overlay;
+      transition-duration: 160ms; transition-behavior: allow-discrete;
+    }
+    dialog.cmd-dialog[open] {
+      opacity: 1;
+      @starting-style { opacity: 0; }
+    }
+    dialog.cmd-dialog[open]::backdrop {
+      background: rgba(0, 0, 0, 0.45);
+      @starting-style { background: rgba(0, 0, 0, 0); }
+    }
+    .cmd-input-wrap { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--c-border-soft); }
+    .cmd-input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--c-strong); font-size: 13.5px; font-family: inherit; }
+    .cmd-list { max-height: 320px; overflow-y: auto; padding: 6px; }
+    .cmd-row {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: var(--r-md); font-size: 12.5px; color: var(--c-text); text-align: left;
+    }
+    .cmd-row:hover, .cmd-row.is-selected { background: var(--c-brand-soft); color: var(--c-strong); }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .bento { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="workspace">
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-top">
+          <div class="brand">
+            <span class="brand-mark">BL</span>
+            <span class="brand-name">百里觅码工作台</span>
+          </div>
+          <button type="button" class="icon-btn" id="toggleSidebar" title="折叠侧栏 (Ctrl+B)">⇄</button>
+        </div>
+
+        <button type="button" class="cmd-trigger" id="openCmd">
+          <span class="cmd-label">搜索页面或命令…</span>
+          <span>⌘</span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+
+        <div class="nav-scroll">
+          <div class="nav-full">
+            <button type="button" class="nav-item is-active" data-tab="仪表盘">仪表盘</button>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>TODO</span><span>5</span></div>
+              <button type="button" class="nav-item" data-tab="任务">任务</button>
+              <button type="button" class="nav-item" data-tab="打卡">打卡</button>
+              <button type="button" class="nav-item" data-tab="日历">日历</button>
+              <button type="button" class="nav-item" data-tab="统计">统计</button>
+              <button type="button" class="nav-item" data-tab="修行">修行</button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>笔记</span><span>2</span></div>
+              <button type="button" class="nav-item" data-tab="全部笔记">全部笔记</button>
+              <button type="button" class="nav-item" data-tab="回收站">回收站</button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>投资管理</span><span>2</span></div>
+              <button type="button" class="nav-item" data-tab="持仓管理">持仓管理</button>
+              <button type="button" class="nav-item" data-tab="股票市场">股票市场</button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>GitHub 榜单</span><span>8</span></div>
+              <button type="button" class="nav-item" data-tab="今日榜">今日榜</button>
+              <button type="button" class="nav-item" data-tab="仓库星图">仓库星图</button>
+              <button type="button" class="nav-item" data-tab="收藏">收藏</button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>音乐</span><span>5</span></div>
+              <button type="button" class="nav-item" data-tab="发现音乐">发现音乐</button>
+              <button type="button" class="nav-item" data-tab="播放">播放</button>
+            </div>
+            <div class="nav-group">
+              <div class="nav-group-head"><span>系统工具</span><span>3</span></div>
+              <button type="button" class="nav-item" data-tab="GPU 监控">GPU 监控</button>
+              <button type="button" class="nav-item" data-tab="进程占用">进程占用</button>
+              <button type="button" class="nav-item" data-tab="端口监听">端口监听</button>
+            </div>
+          </div>
+
+          <div class="nav-rail">
+            <button type="button" class="rail-btn is-active" data-tab="仪表盘" title="仪表盘">◎</button>
+            <button type="button" class="rail-btn" popovertarget="pop-todo" title="TODO">✓</button>
+            <div id="pop-todo" popover="auto" class="rail-popover">
+              <div class="pop-title">TODO</div>
+              <button type="button" class="nav-item" data-tab="任务">任务</button>
+              <button type="button" class="nav-item" data-tab="打卡">打卡</button>
+              <button type="button" class="nav-item" data-tab="日历">日历</button>
+              <button type="button" class="nav-item" data-tab="统计">统计</button>
+              <button type="button" class="nav-item" data-tab="修行">修行</button>
+            </div>
+            <button type="button" class="rail-btn" popovertarget="pop-invest" title="投资管理">¥</button>
+            <div id="pop-invest" popover="auto" class="rail-popover">
+              <div class="pop-title">投资管理</div>
+              <button type="button" class="nav-item" data-tab="持仓管理">持仓管理</button>
+              <button type="button" class="nav-item" data-tab="股票市场">股票市场</button>
+            </div>
+            <button type="button" class="rail-btn" data-tab="全部笔记" title="笔记">✎</button>
+            <button type="button" class="rail-btn" data-tab="发现音乐" title="音乐">♫</button>
+          </div>
+        </div>
+
+        <div class="focus-card">
+          <div class="focus-head"><span>专注计时</span><span class="mono">24:18</span></div>
+          <div class="focus-title">完成 Phase 1 桌面外壳与设计系统</div>
+        </div>
+
+        <div class="sidebar-foot">
+          <div class="theme-seg" role="group" aria-label="主题切换">
+            <button type="button" data-theme="dark" class="is-active">暗</button>
+            <button type="button" data-theme="light">亮</button>
+            <button type="button" data-theme="auto">自动</button>
+          </div>
+        </div>
+        <div class="resize-handle" id="resizeHandle" title="拖拽调整侧栏宽度"></div>
+      </aside>
+
+      <main class="main-col">
+        <div class="tabbar" id="tabbar">
+          <button type="button" class="tab is-active" data-tab="仪表盘"><span>仪表盘</span></button>
+          <button type="button" class="tab" data-tab="任务"><span>任务</span><span class="tab-close">×</span></button>
+          <button type="button" class="tab" data-tab="持仓管理"><span>持仓管理</span><span class="tab-close">×</span></button>
+          <button type="button" class="tab" data-tab="全部笔记"><span>全部笔记</span><span class="tab-close">×</span></button>
+        </div>
+
+        <section class="view">
+          <div class="view-inner">
+            <header class="page-head">
+              <div>
+                <h1 class="page-title" id="activeViewTitle">系统仪表盘</h1>
+              </div>
+              <div class="page-meta">
+                <span class="pill"><span class="dot"></span>工作台库已连接</span>
+                <span class="mono">2026-12-15 · 丙午年冬月初七</span>
+                <span class="kbd">LRU KeepAlive ≤ 6</span>
+              </div>
+            </header>
+
+            <div class="kpi-grid">
+              <div class="card">
+                <div class="kpi-label">待办任务</div>
+                <div class="kpi-val mono">7</div>
+                <div class="kpi-sub"><span>今日已完成 4 项</span><span style="color:var(--c-brand)">连续 12 天</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label">今日打卡</div>
+                <div class="kpi-val mono">3 / 4</div>
+                <div class="kpi-sub"><span>剩余 1 项待签</span><span style="color:var(--c-success)">筑基 · 640 修为</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label">工作台工作集</div>
+                <div class="kpi-val mono">118 MB</div>
+                <div class="kpi-sub"><span>整机 CPU 9.4%</span><span>显存 1.8 / 16 GB</span></div>
+              </div>
+              <div class="card">
+                <div class="kpi-label">榜单快照</div>
+                <div class="kpi-val mono">1,284</div>
+                <div class="kpi-sub"><span>今日已更新</span><span>收藏 46 仓</span></div>
+              </div>
+            </div>
+
+            <div class="bento">
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title">今日待办与专注队列</h2>
+                  <span class="kbd">Enter IME 安全</span>
+                </div>
+                <div class="row-list">
+                  <div class="row-item"><span>收敛设计令牌与移除 Google Fonts 外链</span><span class="tag">重要</span></div>
+                  <div class="row-item"><span>实现 Ctrl+K 原生 &lt;dialog&gt; 全局命令面板</span><span class="tag">重要</span></div>
+                  <div class="row-item"><span>核对投资管理昨日净值口径与快照审计</span><span class="tag tag-ok">一般</span></div>
+                  <div class="row-item"><span>整理 GitHub 今日榜 Top 10 中文解读</span><span class="tag tag-ok">一般</span></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h2 class="card-title">习惯打卡 &amp; 正在播放</h2>
+                  <span class="mono" style="font-size:11px;color:var(--c-muted)">零 blur(24px)</span>
+                </div>
+                <div class="row-list">
+                  <div class="row-item"><span>晨间代码架构阅读 30 分钟</span><span class="tag tag-ok">已打卡</span></div>
+                  <div class="row-item"><span>复盘当日持仓与风险暴露</span><span class="tag">待打卡</span></div>
+                  <div class="row-item"><span>♫ 正在播放 · Midnight Craft (Lo-Fi)</span><span class="mono" style="color:var(--c-muted)">01:48 / 04:12</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="player-bar" id="playerBar">
+      <div class="player-track">
+        <div class="cover"></div>
+        <div>
+          <div style="font-weight:600;color:var(--c-strong);font-size:12.5px">Midnight Craft</div>
+          <div style="font-size:11px;color:var(--c-muted)">Ambient Studio</div>
+        </div>
+      </div>
+      <div class="player-controls">
+        <button type="button" class="icon-btn" title="上一首">⏮</button>
+        <button type="button" class="icon-btn" title="播放/暂停" style="background:var(--c-brand-soft);color:var(--c-brand)">⏸</button>
+        <button type="button" class="icon-btn" title="下一首">⏭</button>
+        <span class="mono" style="font-size:11px;color:var(--c-muted)">01:48</span>
+        <div class="progress"><i></i></div>
+        <span class="mono" style="font-size:11px;color:var(--c-muted)">04:12</span>
+      </div>
+      <div class="sb-group">
+        <button type="button" class="icon-btn" id="hidePlayer" title="隐藏播放器条（播放不中断）">▾</button>
+      </div>
+    </div>
+
+    <footer class="statusbar">
+      <div class="sb-group">
+        <span><span class="dot" style="display:inline-block;margin-right:6px"></span>Go 后端已连接</span>
+        <span>|</span>
+        <span id="sbActive">当前视图：仪表盘</span>
+        <span>|</span>
+        <span style="color:var(--c-brand)">● 进行中 1 · <span class="mono">24:18</span></span>
+      </div>
+      <div class="sb-group mono">
+        <span>CPU 9.4%</span>
+        <span>内存 14.2 / 64 GB</span>
+        <span>显存 1.8 / 16 GB</span>
+        <button type="button" id="togglePlayer" class="icon-btn" style="width:20px;height:20px" title="显示/隐藏播放器条">♫</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog id="cmdDialog" class="cmd-dialog" closedby="any" aria-label="全局命令面板">
+    <div class="cmd-input-wrap">
+      <span style="color:var(--c-muted)">⌘</span>
+      <input id="cmdInput" class="cmd-input" type="search" placeholder="输入页面名称、模块或操作（支持暗/亮主题、折叠侧栏）…" autofocus />
+      <span class="kbd">Esc</span>
+    </div>
+    <div class="cmd-list" id="cmdList"></div>
+  </dialog>
+
+  <script>
+    const sidebar = document.getElementById('sidebar');
+    const cmdDialog = document.getElementById('cmdDialog');
+    const cmdInput = document.getElementById('cmdInput');
+    const cmdList = document.getElementById('cmdList');
+    const playerBar = document.getElementById('playerBar');
+    const activeTitle = document.getElementById('activeViewTitle');
+    const sbActive = document.getElementById('sbActive');
+
+    const commands = [
+      { label: '跳转到 仪表盘', kind: '页面', run: () => activateTab('仪表盘') },
+      { label: '跳转到 TODO · 任务', kind: '页面', run: () => activateTab('任务') },
+      { label: '跳转到 投资管理 · 持仓管理', kind: '页面', run: () => activateTab('持仓管理') },
+      { label: '跳转到 笔记 · 全部笔记', kind: '页面', run: () => activateTab('全部笔记') },
+      { label: '切换 暗色主题', kind: '主题', run: () => setTheme('dark') },
+      { label: '切换 亮色主题', kind: '主题', run: () => setTheme('light') },
+      { label: '折叠 / 展开左侧栏', kind: '工作区', run: () => sidebar.classList.toggle('is-collapsed') },
+      { label: '显示 / 隐藏底部播放器条', kind: '音乐', run: () => playerBar.classList.toggle('is-hidden') },
+    ];
+
+    function setTheme(mode) {
+      const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+      document.querySelectorAll('.theme-seg button').forEach((b) => b.classList.toggle('is-active', b.dataset.theme === mode));
+    }
+
+    function activateTab(name) {
+      activeTitle.textContent = name === '仪表盘' ? '系统仪表盘' : name;
+      sbActive.textContent = `当前视图：${name}`;
+      document.querySelectorAll('[data-tab]').forEach((el) => el.classList.toggle('is-active', el.dataset.tab === name));
+      document.querySelectorAll('[popover]').forEach((p) => { try { p.hidePopover(); } catch {} });
+    }
+
+    function renderCommands(q = '') {
+      const term = q.trim().toLowerCase();
+      const filtered = commands.filter((c) => !term || c.label.toLowerCase().includes(term) || c.kind.toLowerCase().includes(term));
+      cmdList.replaceChildren(...filtered.map((c, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cmd-row' + (idx === 0 ? ' is-selected' : '');
+        btn.innerHTML = `<span>${c.label}</span><span class="kbd">${c.kind}</span>`;
+        btn.onclick = () => { c.run(); cmdDialog.close(); };
+        return btn;
+      }));
+    }
+
+    document.getElementById('toggleSidebar').onclick = () => sidebar.classList.toggle('is-collapsed');
+    document.getElementById('openCmd').onclick = () => { renderCommands(''); cmdDialog.showModal(); cmdInput.value = ''; cmdInput.focus(); };
+    document.getElementById('hidePlayer').onclick = () => playerBar.classList.add('is-hidden');
+    document.getElementById('togglePlayer').onclick = () => playerBar.classList.toggle('is-hidden');
+    document.querySelectorAll('.theme-seg button').forEach((b) => b.onclick = () => setTheme(b.dataset.theme));
+    document.querySelectorAll('[data-tab]').forEach((el) => el.onclick = () => activateTab(el.dataset.tab));
+
+    cmdInput.addEventListener('input', () => renderCommands(cmdInput.value));
+    cmdInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        cmdList.querySelector('.cmd-row')?.click();
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (cmdDialog.open) cmdDialog.close();
+        else { renderCommands(''); cmdDialog.showModal(); cmdInput.value = ''; cmdInput.focus(); }
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        sidebar.classList.toggle('is-collapsed');
+      }
+    });
+
+    // Drag resize sidebar
+    const handle = document.getElementById('resizeHandle');
+    handle.addEventListener('pointerdown', (ev) => {
+      if (sidebar.classList.contains('is-collapsed')) return;
+      ev.preventDefault();
+      const move = (e) => {
+        const w = Math.min(320, Math.max(180, e.clientX));
+        document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
+      };
+      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+  </script>
+</body>
+</html>

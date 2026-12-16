@@ -144,7 +144,7 @@ function shortfall(cost: number): number {
 
 /** 待兑现排在前面，同状态按兑换时间倒序 */
 const sortedRedemptions = computed(() =>
-  [...redemptions.value].sort((a, b) => {
+  redemptions.value.toSorted((a, b) => {
     if (a.status !== b.status) return a.status === 'pending' ? -1 : 1
     return b.createdAt - a.createdAt || b.id - a.id
   }),

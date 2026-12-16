@@ -21,6 +21,7 @@ import {
   refreshStocks,
   setWatch,
 } from '@/api/stockMarket'
+import { useDraftsStore } from '@/stores/drafts'
 import { useInvestHandoffStore } from '@/stores/investHandoff'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
@@ -43,6 +44,7 @@ import {
   type StockRow,
 } from '@/types/stockMarket'
 
+const drafts = useDraftsStore()
 const handoff = useInvestHandoffStore()
 const navigation = useNavigationStore()
 const tabs = useTabsStore()
@@ -56,14 +58,18 @@ const industries = ref<StockIndustryGroup[]>([])
 const atlasRows = ref<StockRow[]>([])
 const drillIndustry = ref('')
 const total = ref(0)
-const exchange = ref('all')
-const board = ref('all')
-const industry = ref('all')
+const exchange = ref(drafts.stockMarketFilter?.exchange ?? 'all')
+const board = ref(drafts.stockMarketFilter?.board ?? 'all')
+const industry = ref(drafts.stockMarketFilter?.industry ?? 'all')
 const capTier = ref('all')
 const moveTier = ref('all')
-const keyword = ref('')
+const keyword = ref(drafts.stockMarketFilter?.keyword ?? '')
 const sortBy = ref('code')
-const onlyWatched = ref(false)
+const onlyWatched = ref(drafts.stockMarketFilter?.onlyWatched ?? false)
+
+watch([exchange, board, industry, keyword, onlyWatched], ([ex, bd, ind, kw, ow]) => {
+  drafts.saveStockMarketFilter({ exchange: ex, board: bd, industry: ind, keyword: kw, onlyWatched: ow })
+})
 const page = ref(1)
 const pageSize = ref(50)
 const loading = ref(false)
@@ -664,19 +670,19 @@ onMounted(async () => {
 .exchange-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .exchange-card {
   display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
-  padding: 14px 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 14px;
-  background: var(--el-bg-color); color: var(--el-text-color-primary); cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  padding: 13px 15px; border: 1px solid var(--c-border); border-radius: 10px;
+  background: var(--c-surface-2); box-shadow: var(--c-shadow-card); color: var(--c-text); cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
-.exchange-card:hover { transform: translateY(-2px); border-color: var(--el-color-primary-light-5); }
-.exchange-card.is-active { border-color: var(--el-color-primary); background: var(--el-fill-color-light); }
-.exchange-name { font-size: 12px; color: var(--el-text-color-secondary); }
-.exchange-card strong { font-size: 24px; font-variant-numeric: tabular-nums; color: var(--c-strong); }
-.exchange-unit { font-size: 11px; color: var(--el-text-color-secondary); }
+.exchange-card:hover { border-color: var(--c-border-strong); }
+.exchange-card.is-active { border-color: var(--el-color-primary); background: var(--c-surface-3); }
+.exchange-name { font-size: 12px; color: var(--c-muted); }
+.exchange-card strong { font-size: 22px; font-variant-numeric: tabular-nums; color: var(--c-strong); }
+.exchange-unit { font-size: 11px; color: var(--c-muted); }
 
-.cache-line { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--el-text-color-secondary); }
-.cache-hint { color: var(--el-text-color-placeholder); }
-.filter-card { border-radius: 14px; }
+.cache-line { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--c-muted); }
+.cache-hint { color: var(--c-placeholder); }
+.filter-card { border-radius: 10px; }
 /* Element Plus 默认给 .el-card__body 设了 overflow:auto，窄窗口下会出现横向滚动条；
    筛选条改为换行平铺，不需要滚动容器。 */
 .filter-card :deep(.el-card__body) { overflow: visible; }
@@ -697,9 +703,9 @@ onMounted(async () => {
 }
 .chip:hover { border-color: var(--el-color-primary-light-5); }
 .chip.active { color: var(--el-color-primary); border-color: var(--el-color-primary); background: var(--el-fill-color-light); }
-.watch-chip.active { color: #d48806; border-color: #d48806; }
+.watch-chip.active { color: rgb(var(--ac-brand-400)); border-color: rgb(var(--ac-brand-500)); }
 
-.list-card, .atlas-card { border-radius: 14px; }
+.list-card, .atlas-card { border-radius: 10px; }
 .list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .result-count { font-size: 12px; color: var(--el-text-color-secondary); }
 .list-hint { font-size: 12px; color: var(--el-text-color-placeholder); }

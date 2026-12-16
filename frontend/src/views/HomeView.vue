@@ -13,6 +13,8 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { useTabActive } from '@/composables/useTabActive'
+
 import EChart from '@/components/baili-work/EChart.vue'
 import PoemCard from '@/components/baili-work/PoemCard.vue'
 import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
@@ -87,8 +89,11 @@ function shiftDate(dateStr: string, days: number): string {
 
 function base(): EChartsCoreOption {
   return opt({
-    animationDuration: 480,
-    textStyle: { fontFamily: 'Manrope, system-ui, sans-serif', color: TEXT.value },
+    animationDuration: 360,
+    textStyle: {
+      fontFamily: "'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+      color: TEXT.value,
+    },
     tooltip: {
       ...TOOLTIP.value,
       trigger: 'axis',
@@ -142,7 +147,7 @@ function barGradient(c: string) {
 
 /** 横向条形：数值从大到小自上而下 */
 function hBarOption(items: DashboardCount[]): EChartsCoreOption {
-  const list = [...items].reverse()
+  const list = items.toReversed()
   const valueText = (v: number): string => fmtNum(v)
   return opt({
     ...(base() as unknown as RawOption),
@@ -297,9 +302,43 @@ const uptimeBase = ref<{ sec: number; at: number } | null>(null)
 let clockTimer: number | undefined
 
 function isVisible(): boolean {
+  if (!tabActive.value) return false
   if (document.visibilityState === 'hidden') return false
   return rootRef.value !== null && rootRef.value.offsetParent !== null
 }
+
+function startTimers(): void {
+  if (!clockTimer) {
+    nowMs.value = Date.now()
+    clockTimer = window.setInterval(() => {
+      nowMs.value = Date.now()
+    }, 1000)
+  }
+  if (!timer) {
+    timer = window.setTimeout(loop, POLL_MS)
+  }
+}
+
+function stopTimers(): void {
+  if (timer) {
+    window.clearTimeout(timer)
+    timer = undefined
+  }
+  if (clockTimer) {
+    window.clearInterval(clockTimer)
+    clockTimer = undefined
+  }
+}
+
+const tabActive = useTabActive((active) => {
+  if (disposed) return
+  if (active) {
+    startTimers()
+    if (autoRefresh.value) void tick()
+  } else {
+    stopTimers()
+  }
+})
 
 async function tick(): Promise<void> {
   if (inFlight) return
@@ -333,24 +372,21 @@ async function tick(): Promise<void> {
 }
 
 async function loop(): Promise<void> {
-  if (disposed) return
+  timer = undefined
+  if (disposed || !tabActive.value) return
   if (autoRefresh.value && isVisible()) await tick()
-  if (disposed) return
+  if (disposed || !tabActive.value) return
   timer = window.setTimeout(loop, POLL_MS)
 }
 
 onMounted(() => {
-  clockTimer = window.setInterval(() => {
-    nowMs.value = Date.now()
-  }, 1000)
+  startTimers()
   void tick()
-  void loop()
 })
 
 onBeforeUnmount(() => {
   disposed = true
-  if (timer) window.clearTimeout(timer)
-  if (clockTimer) window.clearInterval(clockTimer)
+  stopTimers()
 })
 
 // 页脚只需要自身 PID；CPU / 内存 / 显存读数由底部状态栏独立采集展示。
@@ -646,8 +682,8 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 六、榜单图表：日历全宽，趋势与语言并列 -->
-        <div v-for="(group, gi) in chartGroups" :key="group.key" class="mt-4">
+        <!-- 六、榜单图表：日历全宽，趋势与语言并列（低于首屏启用 content-visibility: auto） -->
+        <div v-for="group in chartGroups" :key="group.key" class="wb-cv-auto mt-4">
           <div class="mb-2 flex items-baseline justify-between gap-2 border-b border-c-border-soft pb-1.5">
             <h2 class="wb-section-title">{{ group.title }}</h2>
             <span class="text-[10px] text-c-placeholder">{{ group.caption }}</span>
@@ -763,9 +799,10 @@ const chartGroups = computed<ChartGroup[]>(() => {
 .status-strip,
 .metric-tile,
 .runtime-tile {
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
   padding: 12px 14px;
 }
 
@@ -821,26 +858,21 @@ const chartGroups = computed<ChartGroup[]>(() => {
   background: var(--c-secondary);
 }
 
-/* 图表卡：悬停只抬 1px、边框亮一档 */
+/* 图表卡：统一精密工坊卡片阴影与轻量悬停反馈 */
 .chart-card {
-  animation: rise-in 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 48ms);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  transition:
-    border-color 200ms ease,
-    box-shadow 280ms ease,
-    transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: rise-in 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+  background: var(--c-surface-2);
+  border-color: var(--c-border);
+  box-shadow: var(--c-shadow-card);
+  transition: border-color 160ms ease, box-shadow 200ms ease;
 }
 
 .chart-card:hover {
-  border-color: var(--c-border);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 20px 44px -34px rgba(0, 0, 0, 0.85);
-  transform: translateY(-1px);
+  border-color: var(--c-border-strong);
 }
 
 .wb-panel {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  box-shadow: var(--c-shadow-card);
 }
 </style>
