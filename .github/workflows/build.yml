@@ -319,6 +319,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev
 
+      - name: Set up QEMU for Linux arm64 sysroot extraction
+        if: matrix.arch == 'arm64'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install Linux arm64 cross-compiler on host
+        if: matrix.arch == 'arm64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config
+
       - name: Install Wails (amd64)
         if: matrix.arch == 'amd64'
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
@@ -351,56 +364,49 @@ jobs:
           pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
           wails build -skipbindings -tags webkit2_41 -platform linux/amd64 -ldflags "$LDFLAGS"
 
-      - name: Build Linux arm64 application (native x86_64 cross-compile in Debian Bookworm)
+      - name: Build Linux arm64 application (arm64 sysroot + native x86_64 cross-compile)
         if: matrix.arch == 'arm64'
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
         run: |
-          # 在原生 x86_64 容器（debian:bookworm-slim，无 QEMU 模拟、glibc 2.36 高兼容）中
-          # 使用 aarch64-linux-gnu-gcc + arm64 GTK3/WebKit2GTK 4.1 开发库交叉编译，
-          # 避免 ubuntu-24.04 宿主 libglib2.0-dev-bin 多架构冲突且保持 1-2 分钟极速构建。
+          # 用纯净 linux/arm64 ubuntu:24.04 容器只安装 GTK3 + WebKit2GTK 4.1 导出 sysroot，
+          # 再回到原生 x86_64 宿主机用 Go + aarch64-linux-gnu-gcc 交叉编译：
+          # 既彻底规避宿主 multiarch 依赖冲突，又免去 QEMU 下编译 Go/SQLite 的 12 分钟开销。
           npm --prefix frontend run build
-          go mod download
           mkdir -p build/bin
 
-          GOROOT_DIR="$(go env GOROOT)"
-          GOMODCACHE_DIR="$(go env GOMODCACHE)"
-          HOST_UID="$(id -u)"
-          HOST_GID="$(id -g)"
-
-          docker run --rm \
-            -v "${PWD}:/src" \
-            -v "${GOROOT_DIR}:/usr/local/go:ro" \
-            -v "${GOMODCACHE_DIR}:/go/pkg/mod:ro" \
-            -w /src \
+          SYSROOT="/tmp/arm64-sysroot"
+          rm -rf "$SYSROOT"
+          mkdir -p "$SYSROOT"
+          docker rm -f arm64-sysroot-builder 2>/dev/null || true
+          docker run --name arm64-sysroot-builder --platform linux/arm64 \
             -e DEBIAN_FRONTEND=noninteractive \
-            -e LDFLAGS="${LDFLAGS}" \
-            -e HOST_UID="${HOST_UID}" \
-            -e HOST_GID="${HOST_GID}" \
-            debian:bookworm-slim bash -euxo pipefail -c '
-              dpkg --add-architecture arm64
+            ubuntu:24.04 bash -euxo pipefail -c '
               apt-get update
               apt-get install -y --no-install-recommends \
-                gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config \
-                libgtk-3-dev:arm64 libwebkit2gtk-4.1-dev:arm64
-              export PATH="/usr/local/go/bin:$PATH"
-              export GOMODCACHE=/go/pkg/mod
-              export GOTOOLCHAIN=local
-              export GOOS=linux
-              export GOARCH=arm64
-              export CGO_ENABLED=1
-              export CC=aarch64-linux-gnu-gcc
-              export CXX=aarch64-linux-gnu-g++
-              export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-              export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-              go version
-              pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
-              go build -buildvcs=false -tags desktop,production,webkit2_41 \
-                -ldflags "-w -s ${LDFLAGS}" \
-                -o build/bin/bailiwork .
-              chown -R "${HOST_UID}:${HOST_GID}" build/bin
+                libc6-dev libgtk-3-dev libwebkit2gtk-4.1-dev
             '
+          docker export arm64-sysroot-builder | tar --no-same-owner --exclude='dev/*' --exclude='proc/*' --exclude='sys/*' -C "$SYSROOT" -xf -
+          docker rm -f arm64-sysroot-builder
+
+          export GOOS=linux
+          export GOARCH=arm64
+          export CGO_ENABLED=1
+          export CC=aarch64-linux-gnu-gcc
+          export CXX=aarch64-linux-gnu-g++
+          export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
+          export PKG_CONFIG_LIBDIR="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+          export PKG_CONFIG_PATH="${PKG_CONFIG_LIBDIR}"
+          export CGO_CFLAGS="--sysroot=${SYSROOT}"
+          export CGO_CXXFLAGS="--sysroot=${SYSROOT}"
+          export CGO_LDFLAGS="--sysroot=${SYSROOT} -Wl,-rpath-link=${SYSROOT}/usr/lib/aarch64-linux-gnu -Wl,-rpath-link=${SYSROOT}/lib/aarch64-linux-gnu"
+
+          pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
+          go build -buildvcs=false -tags desktop,production,webkit2_41 \
+            -ldflags "-w -s ${LDFLAGS}" \
+            -o build/bin/bailiwork .
+          rm -rf "$SYSROOT"
 
       - name: Verify Linux ELF architecture
         shell: bash
