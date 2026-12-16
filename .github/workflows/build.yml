@@ -319,49 +319,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev
 
-      - name: Install Linux arm64 cross-compile toolchain and GTK/WebKit dependencies
+      - name: Set up QEMU for Linux arm64 container build
         if: matrix.arch == 'arm64'
-        run: |
-          # Ubuntu 24.04 (noble) 使用 DEB822 ubuntu.sources；
-          # 为避免第三方 apt 源缺少 arm64 索引导致 apt-get update 失败，先移出第三方源，
-          # 将官方源限定为 amd64，再补充 ports.ubuntu.com 的 arm64 源。
-          sudo mkdir -p /tmp/apt-sources-backup
-          for f in /etc/apt/sources.list.d/*; do
-            if [[ "$f" != "/etc/apt/sources.list.d/ubuntu.sources" ]]; then
-              sudo mv "$f" /tmp/apt-sources-backup/ || true
-            fi
-          done
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
 
-          sudo python3 - <<'PY'
-          from pathlib import Path
-          p = Path("/etc/apt/sources.list.d/ubuntu.sources")
-          text = p.read_text()
-          blocks = [b.strip() for b in text.strip().split("\n\n") if b.strip()]
-          out = []
-          for b in blocks:
-              has_types = any(line.strip().startswith("Types:") for line in b.splitlines())
-              if has_types and "Architectures:" not in b:
-                  b = b + "\nArchitectures: amd64"
-              out.append(b)
-          p.write_text("\n\n".join(out) + "\n")
-          PY
-
-          sudo tee /etc/apt/sources.list.d/ubuntu-arm64.sources > /dev/null <<'EOF'
-          Types: deb
-          URIs: http://ports.ubuntu.com/ubuntu-ports/
-          Suites: noble noble-updates noble-security
-          Components: main restricted universe multiverse
-          Architectures: arm64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          EOF
-
-          sudo dpkg --add-architecture arm64
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config \
-            libgtk-3-dev:arm64 libwebkit2gtk-4.1-dev:arm64
-
-      - name: Install Wails
+      - name: Install Wails (amd64)
+        if: matrix.arch == 'amd64'
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
 
       - name: Install frontend dependencies
@@ -383,20 +348,62 @@ jobs:
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
 
-      - name: Build Linux application
+      - name: Build Linux amd64 application
+        if: matrix.arch == 'amd64'
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
         run: |
-          if [[ "${{ matrix.arch }}" == "arm64" ]]; then
-            export CC=aarch64-linux-gnu-gcc
-            export CXX=aarch64-linux-gnu-g++
-            export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-            export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-          fi
           pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
-          wails build -skipbindings -tags webkit2_41 -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
+          wails build -skipbindings -tags webkit2_41 -platform linux/amd64 -ldflags "$LDFLAGS"
 
+      - name: Build Linux arm64 application (in clean arm64 Ubuntu 24.04 container)
+        if: matrix.arch == 'arm64'
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          # 在原生 x86_64 宿主机完成前端构建与 Go 模块预下载，仅将 CGO 编译放进纯净 arm64 容器，
+          # 避免 ubuntu-24.04 宿主预装 amd64 libglib2.0-dev-bin 与 arm64 multiarch 冲突。
+          npm --prefix frontend run build
+          go mod download
+          mkdir -p build/bin
+
+          GOVERSION="$(go env GOVERSION)"
+          GOMODCACHE_DIR="$(go env GOMODCACHE)"
+          HOST_UID="$(id -u)"
+          HOST_GID="$(id -g)"
+
+          docker run --rm --platform linux/arm64 \
+            -v "${PWD}:/src" \
+            -v "${GOMODCACHE_DIR}:/go/pkg/mod:ro" \
+            -w /src \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e GOVERSION="${GOVERSION}" \
+            -e LDFLAGS="${LDFLAGS}" \
+            -e HOST_UID="${HOST_UID}" \
+            -e HOST_GID="${HOST_GID}" \
+            ubuntu:24.04 bash -euxo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                ca-certificates curl gcc g++ pkg-config \
+                libgtk-3-dev libwebkit2gtk-4.1-dev
+              curl -fsSL "https://go.dev/dl/${GOVERSION}.linux-arm64.tar.gz" | tar -C /usr/local -xz
+              export PATH="/usr/local/go/bin:$PATH"
+              export GOMODCACHE=/go/pkg/mod
+              export CGO_ENABLED=1
+              export GOTOOLCHAIN=local
+              go version
+              pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
+              go build -buildvcs=false -tags desktop,production,webkit2_41 \
+                -ldflags "-w -s ${LDFLAGS}" \
+                -o build/bin/bailiwork .
+              chown -R "${HOST_UID}:${HOST_GID}" build/bin
+            '
+
+      - name: Verify Linux ELF architecture
+        shell: bash
+        run: |
           BIN_PATH="build/bin/bailiwork"
           test -x "$BIN_PATH"
           echo "Verifying ELF architecture:"
