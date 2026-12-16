@@ -319,12 +319,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev
 
-      - name: Set up QEMU for Linux arm64 container build
-        if: matrix.arch == 'arm64'
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
-
       - name: Install Wails (amd64)
         if: matrix.arch == 'amd64'
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
@@ -357,42 +351,49 @@ jobs:
           pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
           wails build -skipbindings -tags webkit2_41 -platform linux/amd64 -ldflags "$LDFLAGS"
 
-      - name: Build Linux arm64 application (in clean arm64 Ubuntu 24.04 container)
+      - name: Build Linux arm64 application (native x86_64 cross-compile in Debian Bookworm)
         if: matrix.arch == 'arm64'
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
         run: |
-          # 在原生 x86_64 宿主机完成前端构建与 Go 模块预下载，仅将 CGO 编译放进纯净 arm64 容器，
-          # 避免 ubuntu-24.04 宿主预装 amd64 libglib2.0-dev-bin 与 arm64 multiarch 冲突。
+          # 在原生 x86_64 容器（debian:bookworm-slim，无 QEMU 模拟、glibc 2.36 高兼容）中
+          # 使用 aarch64-linux-gnu-gcc + arm64 GTK3/WebKit2GTK 4.1 开发库交叉编译，
+          # 避免 ubuntu-24.04 宿主 libglib2.0-dev-bin 多架构冲突且保持 1-2 分钟极速构建。
           npm --prefix frontend run build
           go mod download
           mkdir -p build/bin
 
-          GOVERSION="$(go env GOVERSION)"
+          GOROOT_DIR="$(go env GOROOT)"
           GOMODCACHE_DIR="$(go env GOMODCACHE)"
           HOST_UID="$(id -u)"
           HOST_GID="$(id -g)"
 
-          docker run --rm --platform linux/arm64 \
+          docker run --rm \
             -v "${PWD}:/src" \
+            -v "${GOROOT_DIR}:/usr/local/go:ro" \
             -v "${GOMODCACHE_DIR}:/go/pkg/mod:ro" \
             -w /src \
             -e DEBIAN_FRONTEND=noninteractive \
-            -e GOVERSION="${GOVERSION}" \
             -e LDFLAGS="${LDFLAGS}" \
             -e HOST_UID="${HOST_UID}" \
             -e HOST_GID="${HOST_GID}" \
-            ubuntu:24.04 bash -euxo pipefail -c '
+            debian:bookworm-slim bash -euxo pipefail -c '
+              dpkg --add-architecture arm64
               apt-get update
               apt-get install -y --no-install-recommends \
-                ca-certificates curl gcc g++ pkg-config \
-                libgtk-3-dev libwebkit2gtk-4.1-dev
-              curl -fsSL "https://go.dev/dl/${GOVERSION}.linux-arm64.tar.gz" | tar -C /usr/local -xz
+                gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config \
+                libgtk-3-dev:arm64 libwebkit2gtk-4.1-dev:arm64
               export PATH="/usr/local/go/bin:$PATH"
               export GOMODCACHE=/go/pkg/mod
-              export CGO_ENABLED=1
               export GOTOOLCHAIN=local
+              export GOOS=linux
+              export GOARCH=arm64
+              export CGO_ENABLED=1
+              export CC=aarch64-linux-gnu-gcc
+              export CXX=aarch64-linux-gnu-g++
+              export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+              export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
               go version
               pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
               go build -buildvcs=false -tags desktop,production,webkit2_41 \
