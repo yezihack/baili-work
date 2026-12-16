@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"runtime"
 	"strings"
 	"time"
 
@@ -381,16 +380,21 @@ func (a *App) GetResourceOverview() ResourceOverview {
 		Resources:        r,
 		Settings:         a.getResourceBarSettings(),
 		TaskbarAvailable: tbOK,
-		TrayAvailable:    runtime.GOOS == "windows",
+		TrayAvailable:    tray.Supported(),
 	}
 }
 
-// MinimizeToTray 隐藏主窗口到系统托盘；托盘菜单「显示主窗口」或左键菜单可恢复。
+// MinimizeToTray 隐藏主窗口到系统托盘；在未启用系统托盘的平台（macOS / Linux）回退为
+// 常规窗口最小化，避免窗口隐藏后无托盘入口可唤回。
 func (a *App) MinimizeToTray() {
 	if a.ctx == nil {
 		return
 	}
-	wailsruntime.WindowHide(a.ctx)
+	if tray.Supported() {
+		wailsruntime.WindowHide(a.ctx)
+		return
+	}
+	wailsruntime.WindowMinimise(a.ctx)
 }
 
 // Quit 完全退出应用（状态栏「退出」按钮入口）。

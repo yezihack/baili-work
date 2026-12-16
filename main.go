@@ -4,8 +4,16 @@
 // 因此根目录必须存在 main 包；命令实现统一放在 internal/cli。
 package main
 
-import "github.com/yezihack/baili-work/internal/cli"
+import (
+	_ "embed"
+
+	"github.com/yezihack/baili-work/internal/cli"
+)
+
+//go:embed build/appicon.png
+var appIcon []byte
 
 func main() {
+	cli.SetAppIcon(appIcon)
 	cli.Main()
 }

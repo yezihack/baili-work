@@ -13,13 +13,17 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/menu"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -53,6 +57,36 @@ import (
 	"github.com/yezihack/baili-work/internal/web"
 	"github.com/yezihack/baili-work/internal/winui"
 )
+
+// appIcon 由根目录 main.go 通过 go:embed build/appicon.png 注入，
+// 供 macOS 关于对话框与 Linux 窗口图标使用；未注入时安全降级为 nil。
+var appIcon []byte
+
+// SetAppIcon 注入桌面端图标 PNG 字节。
+func SetAppIcon(icon []byte) {
+	appIcon = icon
+}
+
+// shouldPreventClose 决定 OnBeforeClose 是否应拦截窗口关闭并改为隐藏到系统托盘。
+// 仅在当前平台存在系统托盘（Windows）且用户未触发主动退出时拦截；
+// macOS / Linux 无常驻托盘，点击关闭必须直接放行，否则窗口消失后无法唤回。
+func shouldPreventClose(traySupported, forceQuit bool) bool {
+	return traySupported && !forceQuit
+}
+
+// buildAppMenu 构建平台原生菜单栏。
+// macOS 下 WKWebView 依赖原生 EditMenu 才能响应 Cmd+C / Cmd+V / Cmd+X / Cmd+A / Cmd+Z；
+// Windows 与 Linux 不展示顶部原生菜单栏，返回 nil。
+func buildAppMenu() *menu.Menu {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	m := menu.NewMenu()
+	m.Append(menu.AppMenu())
+	m.Append(menu.EditMenu())
+	m.Append(menu.WindowMenu())
+	return m
+}
 
 // flags 命令行参数。
 type flags struct {
@@ -536,6 +570,7 @@ func run(_ context.Context, f *flags) error {
 		Height:    cfg.App.Height,
 		MinWidth:  cfg.App.MinWidth,
 		MinHeight: cfg.App.MinHeight,
+		Menu:      buildAppMenu(),
 		AssetServer: &assetserver.Options{
 			Assets:     web.Assets,
 			Middleware: assetMiddleware,
@@ -545,8 +580,9 @@ func run(_ context.Context, f *flags) error {
 		OnStartup:                application.Startup,
 		OnShutdown:               application.Shutdown,
 		OnBeforeClose: func(ctx context.Context) bool {
-			// 托盘菜单「退出」放行；用户点窗口 X 则隐藏到托盘，后台提醒继续跑。
-			if tray.IsForceQuit() {
+			// 有系统托盘（Windows）且非主动退出时隐藏到托盘，后台提醒继续跑；
+			// macOS / Linux 无托盘时放行关闭，正常退出应用。
+			if !shouldPreventClose(tray.Supported(), tray.IsForceQuit()) {
 				return false
 			}
 			wailsruntime.WindowHide(ctx)
@@ -559,6 +595,23 @@ func run(_ context.Context, f *flags) error {
 			WebviewIsTransparent:              false,
 			WindowIsTranslucent:               false,
 			DisableFramelessWindowDecorations: false,
+		},
+		Mac: &mac.Options{
+			TitleBar:                     mac.TitleBarDefault(),
+			WebviewIsTransparent:         false,
+			WindowIsTranslucent:          false,
+			DisableEscapeExitsFullscreen: true,
+			About: &mac.AboutInfo{
+				Title:   cfg.App.Title,
+				Message: fmt.Sprintf("版本 %s\n本地优先桌面工作台", version.Get().Version),
+				Icon:    appIcon,
+			},
+		},
+		Linux: &linux.Options{
+			Icon:                appIcon,
+			ProgramName:         "bailiwork",
+			WindowIsTranslucent: false,
+			WebviewGpuPolicy:    linux.WebviewGpuPolicyOnDemand,
 		},
 	})
 }

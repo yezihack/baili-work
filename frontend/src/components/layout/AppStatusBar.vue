@@ -57,6 +57,7 @@ const DEFAULT_SETTINGS: ResourceBarSettings = {
 
 const activeTitle = computed(() => tabsStore.activeTab?.title ?? '未打开任何页面')
 const settings = computed<ResourceBarSettings>(() => overview.value?.settings ?? DEFAULT_SETTINGS)
+const minimizeLabel = computed(() => (overview.value?.trayAvailable ? '最小化到系统托盘' : '最小化窗口'))
 const res = computed<DashboardResources | null>(() => overview.value?.resources ?? null)
 const hasValues = computed(
   () => settings.value.showCpu || settings.value.showMemory || settings.value.showVram,
@@ -326,14 +327,14 @@ onBeforeUnmount(() => {
 
       <el-tooltip
         v-if="settings.showMinimize"
-        content="最小化到系统托盘"
+        :content="minimizeLabel"
         placement="top"
         :show-after="300"
       >
         <button
           type="button"
           class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-          aria-label="最小化到系统托盘"
+          :aria-label="minimizeLabel"
           @click="onMinimize"
         >
           <el-icon :size="12"><Minus /></el-icon>

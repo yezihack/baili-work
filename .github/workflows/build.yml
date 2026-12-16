@@ -1,10 +1,11 @@
 name: Build and Release
 
-# 参考 WinCleaner 的 Windows 双架构打包流程：
-#   - push main / v* 标签 / 手动触发 → windows/amd64 + windows/arm64
-#   - wails build → ZIP（免安装版）+ Inno Setup 安装包
-#   - 手动触发与 main 推送只上传 Actions 工件；v* 标签额外创建 GitHub Release
-# 版本注入沿用本项目 internal/version.Version / Commit / BuildTime。
+# 全平台多架构自动化构建与发布：
+#   - Windows (windows-latest): windows/amd64 (x64) + windows/arm64 -> Inno Setup 安装包 + 便携 ZIP
+#   - macOS   (macos-latest):   darwin/arm64 (Apple Silicon) + darwin/amd64 (Intel) -> DMG + ZIP
+#   - Linux   (ubuntu-24.04):   linux/amd64 (x86_64) + linux/arm64 (aarch64 交叉编译) -> tar.gz（含 .desktop 与图标）
+#   - push main / 手动触发：验证全 6 目标构建并上传 Actions 工件
+#   - push v* 标签：额外创建 GitHub Release 并附带全平台 10 份产物
 
 on:
   push:
@@ -32,7 +33,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows/amd64, windows/arm64]
         include:
           - platform: windows/amd64
             arch: amd64
@@ -86,13 +86,12 @@ jobs:
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
 
-      # 多目标构建不能传 -o；本矩阵每次只构建一个平台，wails 默认输出到 build/bin/bailiwork.exe
       - name: Build Windows application
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
         run: |
-          wails build -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
+          wails build -skipbindings -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
           ls -lh build/bin
 
       - name: Create Windows ZIP
@@ -102,12 +101,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "build\bin\bailiwork.exe" -Destination "$stage\bailiwork.exe" -Force
           $lines = @(
-            "百里觅码（bailiwork）${{ steps.meta.outputs.version }} 使用说明",
+            "百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - Windows (${{ matrix.arch }})",
             "========================================",
             "",
-            "1. 双击 bailiwork.exe 启动，无需安装；系统需 WebView2 Runtime。",
+            "1. 双击 bailiwork.exe 启动，无需安装；系统需 WebView2 Runtime（Win11 自带）。",
             "2. 数据保存在 %USERPROFILE%\.bailiwork，与安装版共用。",
-            "3. 自定义配置：程序已通过 embed 内嵌默认配置模板，首次启动会自动写入 %USERPROFILE%\.bailiwork\config.yaml（无需手动复制），直接编辑该文件即可。"
+            "3. 自定义配置：程序内嵌默认配置模板，首次启动会自动写入 %USERPROFILE%\.bailiwork\config.yaml，直接编辑即可。"
           )
           [System.IO.File]::WriteAllText((Join-Path $stage "README.txt"), ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
           Compress-Archive -Path "$stage\*" -DestinationPath "${{ matrix.output_name }}.zip" -Force
@@ -146,9 +145,315 @@ jobs:
             ${{ matrix.output_name }}-Setup.exe
           retention-days: 5
 
+  build-macos:
+    name: macOS ${{ matrix.arch_label }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin/arm64
+            arch: arm64
+            arch_label: Apple Silicon (arm64)
+            expected_file: arm64
+            output_name: bailiwork-macos-arm64
+          - platform: darwin/amd64
+            arch: amd64
+            arch_label: Intel (amd64)
+            expected_file: x86_64
+            output_name: bailiwork-macos-amd64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Verify macOS build assets
+        run: |
+          test -f build/appicon.png
+          test -f build/darwin/Info.plist
+
+      - name: Get version metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="dev"
+          fi
+          COMMIT="${GITHUB_SHA::7}"
+          BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
+          echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+
+      - name: Build macOS application
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          if [[ "${{ matrix.arch }}" == "amd64" ]]; then
+            export CGO_CFLAGS="-arch x86_64"
+            export CGO_LDFLAGS="-arch x86_64"
+          fi
+          wails build -skipbindings -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
+
+          APP_BUNDLE="build/bin/bailiwork.app"
+          BIN_PATH="${APP_BUNDLE}/Contents/MacOS/bailiwork"
+          test -d "$APP_BUNDLE"
+          test -x "$BIN_PATH"
+
+          echo "Verifying Mach-O architecture:"
+          file "$BIN_PATH"
+          file "$BIN_PATH" | grep -q "${{ matrix.expected_file }}"
+
+          if [[ "${{ steps.meta.outputs.version }}" != "dev" ]]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.meta.outputs.version }}" "${APP_BUNDLE}/Contents/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ steps.meta.outputs.version }}" "${APP_BUNDLE}/Contents/Info.plist"
+          fi
+
+          xattr -cr "$APP_BUNDLE"
+          codesign --force --deep --sign - "$APP_BUNDLE"
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+      - name: Package macOS DMG and ZIP
+        shell: bash
+        run: |
+          APP_BUNDLE="build/bin/bailiwork.app"
+          STAGE="stage-macos-${{ matrix.arch }}"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp -R "$APP_BUNDLE" "${STAGE}/bailiwork.app"
+          ln -s /Applications "${STAGE}/Applications"
+
+          cat > "${STAGE}/README.txt" <<'EOF'
+          百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - macOS (${{ matrix.arch_label }})
+          ========================================
+
+          1. 将 bailiwork.app 拖入 Applications（应用程序）文件夹即可使用。
+          2. 首次打开若 macOS 提示“无法验证开发者”或“已损坏”，请在终端执行一次：
+             xattr -cr /Applications/bailiwork.app
+             或右键 bailiwork.app -> 打开。
+          3. 数据与配置统一保存在 ~/.bailiwork/，首次启动会自动生成默认 config.yaml。
+          EOF
+
+          hdiutil create \
+            -volname "百里觅码工作台" \
+            -srcfolder "$STAGE" \
+            -ov \
+            -format UDZO \
+            "${{ matrix.output_name }}.dmg"
+
+          # ditto 保留 macOS .app bundle 的权限、资源与代码签名
+          ditto -c -k --sequesterRsrc --keepParent "$APP_BUNDLE" "${{ matrix.output_name }}.zip"
+
+          rm -rf "$STAGE"
+          ls -lh "${{ matrix.output_name }}.dmg" "${{ matrix.output_name }}.zip"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-build-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            ${{ matrix.output_name }}.dmg
+            ${{ matrix.output_name }}.zip
+          retention-days: 5
+
+  build-linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            expected_file: x86-64
+            output_name: bailiwork-linux-amd64
+          - platform: linux/arm64
+            arch: arm64
+            expected_file: ARM aarch64
+            output_name: bailiwork-linux-arm64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux amd64 GTK/WebKit dependencies
+        if: matrix.arch == 'amd64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install Linux arm64 cross-compile toolchain and GTK/WebKit dependencies
+        if: matrix.arch == 'arm64'
+        run: |
+          # Ubuntu 24.04 (noble) 使用 DEB822 ubuntu.sources；
+          # 为避免第三方 apt 源缺少 arm64 索引导致 apt-get update 失败，先移出第三方源，
+          # 将官方源限定为 amd64，再补充 ports.ubuntu.com 的 arm64 源。
+          sudo mkdir -p /tmp/apt-sources-backup
+          for f in /etc/apt/sources.list.d/*; do
+            if [[ "$f" != "/etc/apt/sources.list.d/ubuntu.sources" ]]; then
+              sudo mv "$f" /tmp/apt-sources-backup/ || true
+            fi
+          done
+
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          p = Path("/etc/apt/sources.list.d/ubuntu.sources")
+          text = p.read_text()
+          blocks = [b.strip() for b in text.strip().split("\n\n") if b.strip()]
+          out = []
+          for b in blocks:
+              if "Architectures:" not in b:
+                  b = b + "\nArchitectures: amd64"
+              out.append(b)
+          p.write_text("\n\n".join(out) + "\n")
+          PY
+
+          sudo tee /etc/apt/sources.list.d/ubuntu-arm64.sources > /dev/null <<'EOF'
+          Types: deb
+          URIs: http://ports.ubuntu.com/ubuntu-ports/
+          Suites: noble noble-updates noble-security
+          Components: main restricted universe multiverse
+          Architectures: arm64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          EOF
+
+          sudo dpkg --add-architecture arm64
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu pkg-config \
+            libgtk-3-dev:arm64 libwebkit2gtk-4.1-dev:arm64
+
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Get version metadata
+        id: meta
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="dev"
+          fi
+          COMMIT="${GITHUB_SHA::7}"
+          BUILDTIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
+          echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+
+      - name: Build Linux application
+        shell: bash
+        env:
+          LDFLAGS: ${{ steps.meta.outputs.ldflags }}
+        run: |
+          if [[ "${{ matrix.arch }}" == "arm64" ]]; then
+            export CC=aarch64-linux-gnu-gcc
+            export CXX=aarch64-linux-gnu-g++
+            export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+            export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+          fi
+          pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
+          wails build -skipbindings -tags webkit2_41 -platform ${{ matrix.platform }} -ldflags "$LDFLAGS"
+
+          BIN_PATH="build/bin/bailiwork"
+          test -x "$BIN_PATH"
+          echo "Verifying ELF architecture:"
+          file "$BIN_PATH"
+          file "$BIN_PATH" | grep -q "${{ matrix.expected_file }}"
+
+      - name: Package Linux tar.gz
+        shell: bash
+        run: |
+          STAGE="${{ matrix.output_name }}"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          cp build/bin/bailiwork "${STAGE}/bailiwork"
+          chmod +x "${STAGE}/bailiwork"
+          cp build/appicon.png "${STAGE}/bailiwork.png"
+
+          cat > "${STAGE}/bailiwork.desktop" <<'EOF'
+          [Desktop Entry]
+          Name=百里觅码工作台
+          GenericName=Bailiwork
+          Comment=本地优先桌面工作台
+          Exec=bailiwork
+          Icon=bailiwork
+          Terminal=false
+          Type=Application
+          Categories=Utility;Development;
+          StartupWMClass=bailiwork
+          EOF
+
+          cat > "${STAGE}/README.txt" <<EOF
+          百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - Linux (${{ matrix.arch }})
+          ========================================
+
+          1. 直接运行 ./bailiwork 启动；系统需安装 GTK3 与 WebKit2GTK 4.1 运行库：
+             Ubuntu / Debian: sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0
+             Fedora:          sudo dnf install gtk3 webkit2gtk4.1
+             Arch Linux:      sudo pacman -S gtk3 webkit2gtk-4.1
+          2. 可选桌面快捷方式安装：
+             cp bailiwork ~/.local/bin/
+             cp bailiwork.png ~/.local/share/icons/bailiwork.png
+             cp bailiwork.desktop ~/.local/share/applications/
+          3. 数据与配置统一保存在 ~/.bailiwork/，首次启动会自动生成默认 config.yaml。
+          EOF
+
+          tar -czf "${{ matrix.output_name }}.tar.gz" "$STAGE"
+          rm -rf "$STAGE"
+          ls -lh "${{ matrix.output_name }}.tar.gz"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-build-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ matrix.output_name }}.tar.gz
+          retention-days: 5
+
   release:
     name: Create Release
-    needs: build-windows
+    needs: [build-windows, build-macos, build-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -157,10 +462,10 @@ jobs:
         shell: bash
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Download Windows artifacts
+      - name: Download all platform artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: windows-build-*
+          pattern: '*-build-*'
           path: artifacts
           merge-multiple: true
 
@@ -172,17 +477,26 @@ jobs:
         with:
           name: bailiwork v${{ steps.meta.outputs.version }}
           body: |
-            ## 百里觅码（bailiwork）v${{ steps.meta.outputs.version }}
+            ## 百里觅码工作台（bailiwork）v${{ steps.meta.outputs.version }}
 
-            Windows 桌面工作台：AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、笔记、投资管理、音乐（含 DLNA 投屏）、系统监控、全局命令面板与数据备份恢复。
+            本地优先跨平台桌面工作台：AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、笔记、投资管理、音乐（含 DLNA 投屏）、系统监控、全局命令面板与数据备份恢复。
 
-            ### 下载
-            - x64：`bailiwork-windows-amd64-Setup.exe`（推荐） / `bailiwork-windows-amd64.zip`（免安装）
-            - ARM64：`bailiwork-windows-arm64-Setup.exe`（推荐） / `bailiwork-windows-arm64.zip`（免安装）
+            ### 下载矩阵
 
-            ### 运行要求
-            - Windows 10 / 11，依赖 WebView2 Runtime（Win11 自带）
-            - 数据统一保存在 `%USERPROFILE%\.bailiwork`，与安装版共用
+            | 平台 | 架构 | 推荐安装包 | 免安装 / 压缩包 |
+            | --- | --- | --- | --- |
+            | **Windows** | x64 (`amd64`) | `bailiwork-windows-amd64-Setup.exe` | `bailiwork-windows-amd64.zip` |
+            | **Windows** | ARM64 (`arm64`) | `bailiwork-windows-arm64-Setup.exe` | `bailiwork-windows-arm64.zip` |
+            | **macOS** | Apple Silicon M1–M4 (`arm64`) | `bailiwork-macos-arm64.dmg` | `bailiwork-macos-arm64.zip` |
+            | **macOS** | Intel (`amd64`) | `bailiwork-macos-amd64.dmg` | `bailiwork-macos-amd64.zip` |
+            | **Linux** | x86_64 (`amd64`) | — | `bailiwork-linux-amd64.tar.gz` |
+            | **Linux** | ARM64 / aarch64 (`arm64`) | — | `bailiwork-linux-arm64.tar.gz` |
+
+            ### 运行说明
+            - **Windows**：Windows 10 / 11，依赖 WebView2 Runtime（Win11 自带）；数据保存在 `%USERPROFILE%\.bailiwork`。
+            - **macOS**：支持 Apple Silicon（M 系列芯片）与 Intel 芯片。未公证签名应用首次打开若提示“无法验证开发者”或“已损坏”，在终端执行 `xattr -cr /Applications/bailiwork.app` 后打开；数据保存在 `~/.bailiwork`。
+            - **Linux**：依赖 GTK3 与 WebKit2GTK 4.1（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-0`）；数据保存在 `~/.bailiwork`。
+            - **自动配置初始化**：所有平台均内嵌默认配置模板，首次启动自动生成 `~/.bailiwork/config.yaml`，无需手动复制。
           files: artifacts/*
           fail_on_unmatched_files: true
           generate_release_notes: true

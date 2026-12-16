@@ -38,10 +38,19 @@ jobs:
         run: npm run build
 
       # Prose rules that used to live in AGENTS.md / skills are enforced here.
-      - name: Go static checks
+      - name: Go static checks and unit tests
         run: |
           go vet ./...
           go test ./...
+
+      - name: Cross-platform Go vet (Windows / macOS / Linux x amd64 / arm64)
+        run: |
+          for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            echo "==> go vet ${os}/${arch}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go vet ./...
+          done
 
       - name: Frontend checks
         working-directory: frontend

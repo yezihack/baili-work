@@ -104,6 +104,10 @@ work-platform/
   ```bash
   go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
   ```
+- **平台系统依赖**：
+  - **Windows**：WebView2 Runtime（Win11 自带）
+  - **macOS**：Xcode Command Line Tools（`xcode-select --install`），支持 Apple Silicon（`arm64`）与 Intel（`amd64`）
+  - **Linux**：GTK3 与 WebKit2GTK 4.1 开发库（Ubuntu 24.04 / Debian：`sudo apt install pkg-config build-essential libgtk-3-dev libwebkit2gtk-4.1-dev`），编译时附带 `-tags webkit2_41`
 
 ### 开发与构建
 
@@ -111,8 +115,14 @@ work-platform/
 # 开发模式（热重载；Windows 也可直接双击 dev.cmd）
 wails dev
 
-# 构建生产程序（产物：build/bin/bailiwork.exe；Windows 可双击 build.cmd）
+# 构建生产程序（Windows 可双击 build.cmd）
+# Windows / macOS:
 wails build
+# macOS 指定 Apple Silicon / Intel 架构：
+wails build -platform darwin/arm64
+CGO_CFLAGS="-arch x86_64" CGO_LDFLAGS="-arch x86_64" wails build -platform darwin/amd64
+# Linux（WebKit2GTK 4.1）：
+wails build -tags webkit2_41
 
 # 全量本地自检（规范门禁 + go vet/test + vue-tsc + vitest + vite build）
 ./scripts/check.ps1
@@ -131,15 +141,19 @@ npm run dev        # 纯浏览器预览模式（自动启用 api/preview-*.ts �
 
 ### 打包与发布
 
-正式打包由 GitHub Actions（[.github/workflows/build.yml](./.github/workflows/build.yml)）自动执行，支持 Windows `amd64` / `arm64` 双架构：
+正式打包由 GitHub Actions（[.github/workflows/build.yml](./.github/workflows/build.yml)）自动执行，覆盖 **Windows / macOS / Linux 三大平台 × 双架构（共 6 个目标、10 份产物）**：
 
 | 平台 | 架构 | 产物 |
 | --- | --- | --- |
-| Windows | amd64 / arm64 | Inno Setup 安装包 `*-Setup.exe` + 免安装版 `*.zip` |
+| **Windows** | `amd64` (x64) / `arm64` | Inno Setup 安装包 `bailiwork-windows-<arch>-Setup.exe` + 便携版 `bailiwork-windows-<arch>.zip` |
+| **macOS** | `arm64` (Apple Silicon M 系列) / `amd64` (Intel) | 磁盘镜像 `bailiwork-macos-<arch>.dmg` + 应用包 `bailiwork-macos-<arch>.zip` |
+| **Linux** | `amd64` (x86_64) / `arm64` (aarch64) | 压缩包 `bailiwork-linux-<arch>.tar.gz`（含可执行文件、`bailiwork.desktop` 与图标） |
 
-- **打标签发布**：`git tag v0.2.0 && git push origin v0.2.0`，自动创建 GitHub Release 并上传资产。
-- **本机生成安装包**：执行 `dev.cmd build installer`（或 `make package`），需安装 Inno Setup 6（`iscc`），脚本位于 `build/installer.iss`。
-- **数据目录**：安装版与免安装版共用 `%USERPROFILE%\.bailiwork`，卸载保留用户数据。
+- **打标签发布**：`git tag v1.1.0 && git push origin v1.1.0`，自动构建全部 6 个目标并创建 GitHub Release 上传 10 份资产。
+- **macOS 首次启动提示**：未公证签名应用若触发 Gatekeeper 拦截，在终端执行一次 `xattr -cr /Applications/bailiwork.app` 或右键「打开」即可。
+- **Linux 运行依赖**：需系统安装 `libgtk-3` 与 `libwebkit2gtk-4.1`（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-0`）。
+- **本机生成 Windows 安装包**：执行 `dev.cmd build installer`（或 `make package`），需安装 Inno Setup 6（`iscc`），脚本位于 `build/installer.iss`。
+- **数据目录**：三端所有分发形态统一读写 `~/.bailiwork/`（Windows 为 `%USERPROFILE%\.bailiwork\`），卸载保留用户数据。
 
 ### 命令行参数
 
@@ -172,10 +186,10 @@ bailiwork version                # 打印版本信息
 
 | 操作 / 快捷键 | 行为 |
 | --- | --- |
-| `Ctrl + K` | 打开全局命令面板（跳转页面、新建笔记/待办、跨模块搜索） |
-| `Ctrl + B` | 折叠 / 展开左侧导航栏（折叠后支持原生 Popover 悬停子菜单） |
-| `Ctrl + W` / 鼠标中键 | 关闭当前或指定选项卡（首页固定不可关闭） |
-| `Ctrl + ,` | 快速打开「系统管理 → 设置」 |
+| `Ctrl + K` / `⌘K` | 打开全局命令面板（跳转页面、新建笔记/待办、跨模块搜索） |
+| `Ctrl + B` / `⌘B` | 折叠 / 展开左侧导航栏（折叠后支持原生 Popover 悬停子菜单） |
+| `Ctrl + W` / `⌘W` / 鼠标中键 | 关闭当前或指定选项卡（首页固定不可关闭） |
+| `Ctrl + ,` / `⌘,` | 快速打开「系统管理 → 设置」 |
 | `Ctrl + Tab` / `Ctrl + 1..9` | 切换上一个/下一个或指定序号选项卡 |
 | 右键选项卡 / 拖拽 | 关闭当前/其他/所有/左侧/右侧；拖拽调整顺序 |
 | 状态保留 | 使用 `<KeepAlive :max="6">` 按 LRU 缓存最近 6 个视图，配合 `useTabActive` 在切走时暂停轮询，未保存草稿由 `stores/drafts.ts` 保护 |

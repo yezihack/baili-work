@@ -2,6 +2,9 @@
 
 package tray
 
+// Supported 返回当前平台是否启用系统托盘；非 Windows 平台暂未启用，关闭窗口时直接退出。
+func Supported() bool { return false }
+
 // Start 非 Windows 平台不启用托盘（关闭窗口仍是直接退出）。
 func Start(_ func(), _ func()) {}
 

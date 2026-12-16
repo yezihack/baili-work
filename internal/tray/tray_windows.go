@@ -28,6 +28,9 @@ var (
 	pendingTip string
 )
 
+// Supported 返回当前平台是否启用系统托盘。
+func Supported() bool { return true }
+
 // Start 启动系统托盘。必须在 wails.Run 之前调用。
 //
 // systray 与 Wails 各自需要一个消息循环并会 LockOSThread；把 systray.Run 放进

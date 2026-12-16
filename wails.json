@@ -9,5 +9,12 @@
   "author": {
     "name": "yezihack",
     "email": ""
+  },
+  "info": {
+    "companyName": "yezihack",
+    "productName": "百里觅码工作台",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © yezihack",
+    "comments": "本地优先桌面工作台（Windows / macOS / Linux）"
   }
 }

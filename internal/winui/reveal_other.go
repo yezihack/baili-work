@@ -1,7 +1,5 @@
 //go:build !windows
 
-// 非 Windows 平台的「打开所在位置」实现：保证 internal/app 的编排层无需
-// //go:build 分支，同时让交叉编译与 go vet 通过。项目实际只在 Windows 发布。
 package winui
 
 import (
@@ -13,7 +11,10 @@ import (
 	"strings"
 )
 
-// RevealInExplorer 在系统文件管理器中打开 path 所在目录。
+// RevealInExplorer 在 macOS Finder 或 Linux 系统文件管理器中定位 path。
+//
+// macOS 对已存在的文件调用 `open -R <file>` 直接高亮选中（与 Windows explorer /select 一致），
+// 对目录直接 `open <dir>`；目标缺失时退回打开其父目录。Linux 通过 xdg-open 打开所在目录。
 func RevealInExplorer(path string) error {
 	path = strings.TrimSpace(path)
 	if path == "" {
@@ -26,17 +27,36 @@ func RevealInExplorer(path string) error {
 	}
 	path = filepath.Clean(path)
 
-	dir := path
-	if st, err := os.Stat(path); err == nil && !st.IsDir() {
-		dir = filepath.Dir(path)
+	st, statErr := os.Stat(path)
+	target := path
+	selectFile := false
+	if statErr != nil {
+		parent := filepath.Dir(path)
+		if _, perr := os.Stat(parent); perr != nil {
+			return fmt.Errorf("路径不存在: %s", path)
+		}
+		target = parent
+	} else if !st.IsDir() {
+		if runtime.GOOS == "darwin" {
+			selectFile = true
+		} else {
+			target = filepath.Dir(path)
+		}
 	}
 
-	name, args := "xdg-open", []string{dir}
+	var cmd *exec.Cmd
 	if runtime.GOOS == "darwin" {
-		name, args = "open", []string{dir}
+		if selectFile {
+			cmd = exec.Command("open", "-R", target)
+		} else {
+			cmd = exec.Command("open", target)
+		}
+	} else {
+		cmd = exec.Command("xdg-open", target)
 	}
-	if err := exec.Command(name, args...).Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("无法打开文件管理器: %w", err)
 	}
+	_ = cmd.Process.Release()
 	return nil
 }
