@@ -255,11 +255,10 @@ function openSettings(): void {
 }
 .page-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 29px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 .page-sub {
   margin-top: 7px;

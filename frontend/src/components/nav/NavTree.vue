@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ElTree } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { ArrowDown } from '@element-plus/icons-vue'
+import { computed, ref } from 'vue'
 
 import type { MenuNode } from '@/types/baili-work'
 
 /**
- * 左侧树形导航。
- * 最多两级：一级为分组（仅展开/收起），二级为页面（点击打开选项卡）。
+ * 轻量自研语义化导航（替代 Element Plus el-tree）：
+ * 零多余 DOM 嵌套，支持键盘上下导航、分组折叠/展开、2px 琥珀左指示条与搜索过滤。
  */
 const props = defineProps<{
   nodes: MenuNode[]
@@ -21,121 +21,256 @@ const emit = defineEmits<{
   (e: 'collapse', id: string): void
 }>()
 
-type TreeInstance = InstanceType<typeof ElTree>
-const treeRef = ref<TreeInstance>()
+const listRef = ref<HTMLElement | null>(null)
 
-const treeProps = { label: 'label', children: 'children' } as const
+const normalizedKeyword = computed(() => props.keyword.trim().toLowerCase())
 
-/** 初始展开的分组（组件重新挂载时由 store 恢复） */
-const defaultExpandedKeys = computed(() => props.expandedKeys)
-
-watch(
-  () => props.keyword,
-  (value) => {
-    treeRef.value?.filter(value)
-  },
-)
-
-watch(
-  () => props.currentId,
-  (id) => {
-    if (!treeRef.value) return
-    treeRef.value.setCurrentKey(id || null)
-    if (id) {
-      // 当前节点若在折叠的分组内，自动展开其父级
-      const node = treeRef.value.getNode(id)
-      if (node?.parent && !node.parent.expanded) {
-        node.parent.expand()
+const visibleNodes = computed<MenuNode[]>(() => {
+  const kw = normalizedKeyword.value
+  if (!kw) return props.nodes
+  const out: MenuNode[] = []
+  for (const node of props.nodes) {
+    if (node.kind === 'page') {
+      if (node.label.toLowerCase().includes(kw) || (node.viewKey ?? '').toLowerCase().includes(kw)) {
+        out.push(node)
       }
+      continue
     }
-  },
-  { immediate: true },
-)
-
-/** 搜索过滤：命中自身或任意子节点即保留 */
-function filterNode(value: string, data: unknown): boolean {
-  if (!value) return true
-  const kw = value.trim().toLowerCase()
-  if (!kw) return true
-  const node = data as MenuNode
-  if (node.label?.toLowerCase().includes(kw)) return true
-  return (node.children ?? []).some((child) => child.label.toLowerCase().includes(kw))
-}
-
-interface TreeNodeCtx {
-  expanded: boolean
-  expand: (cb?: () => void) => void
-  collapse: () => void
-}
-
-function handleNodeClick(data: MenuNode, node: TreeNodeCtx): void {
-  if (data.disabled) return
-  if (data.kind === 'group') {
-    if (node.expanded) {
-      node.collapse()
-    } else {
-      node.expand()
+    const groupHit = node.label.toLowerCase().includes(kw)
+    const matchedChildren = (node.children ?? []).filter(
+      (c) =>
+        groupHit ||
+        c.label.toLowerCase().includes(kw) ||
+        (c.viewKey ?? '').toLowerCase().includes(kw),
+    )
+    if (matchedChildren.length > 0) {
+      out.push({ ...node, children: matchedChildren })
     }
-    return
   }
-  emit('select', data)
+  return out
+})
+
+function isExpanded(id: string): boolean {
+  if (normalizedKeyword.value) return true
+  return props.expandedKeys.includes(id)
 }
 
-/**
- * 全部收起。
- * 必须操作已挂载的树实例：default-expanded-keys 只在挂载时生效，
- * 直接改 store 的 expandedKeys 不会实时影响当前树。
- * collapse() 会触发 node-collapse，由父组件同步回 store。
- */
+function toggleGroup(node: MenuNode): void {
+  if (isExpanded(node.id)) {
+    emit('collapse', node.id)
+  } else {
+    emit('expand', node.id)
+  }
+}
+
+function onSelect(node: MenuNode): void {
+  if (node.disabled) return
+  emit('select', node)
+}
+
 function collapseAll(): void {
-  const tree = treeRef.value
-  if (!tree) return
-  const walk = (nodes: MenuNode[]): void => {
-    nodes.forEach((node) => {
-      if (!node.children?.length) return
-      tree.getNode(node.id)?.collapse()
-      walk(node.children)
-    })
+  for (const node of props.nodes) {
+    if (node.kind === 'group') {
+      emit('collapse', node.id)
+    }
   }
-  walk(props.nodes)
+}
+
+function onListKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const root = listRef.value
+  if (!root) return
+  const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('button[data-nav-btn="true"]:not(:disabled)'))
+  if (buttons.length === 0) return
+  const idx = buttons.indexOf(document.activeElement as HTMLButtonElement)
+  if (idx < 0) return
+  event.preventDefault()
+  const nextIdx =
+    event.key === 'ArrowDown'
+      ? (idx + 1) % buttons.length
+      : (idx - 1 + buttons.length) % buttons.length
+  buttons[nextIdx]?.focus()
 }
 
 defineExpose({ collapseAll })
 </script>
 
 <template>
-  <el-tree
-    ref="treeRef"
-    class="wb-nav-tree"
-    :data="nodes"
-    node-key="id"
-    :props="treeProps"
-    :default-expanded-keys="defaultExpandedKeys"
-    :expand-on-click-node="false"
-    :filter-node-method="filterNode"
-    highlight-current
-    empty-text="暂无导航项"
-    @node-click="handleNodeClick"
-    @node-expand="(data: MenuNode) => emit('expand', data.id)"
-    @node-collapse="(data: MenuNode) => emit('collapse', data.id)"
+  <nav
+    ref="listRef"
+    aria-label="主导航"
+    class="flex flex-col gap-0.5 px-2 py-1"
+    @keydown="onListKeydown"
   >
-    <template #default="{ data }">
-      <div class="flex min-w-0 flex-1 items-center gap-2 pr-1">
-        <el-icon :size="15" class="shrink-0 opacity-90">
-          <component :is="data.icon || (data.kind === 'group' ? 'Folder' : 'Document')" />
+    <template v-for="node in visibleNodes" :key="node.id">
+      <!-- 根级直达页面（如仪表盘） -->
+      <button
+        v-if="node.kind === 'page'"
+        type="button"
+        data-nav-btn="true"
+        class="wb-nav-item"
+        :class="{ 'is-active': currentId === node.id }"
+        :aria-current="currentId === node.id ? 'page' : undefined"
+        :title="node.description || node.label"
+        @click="onSelect(node)"
+      >
+        <el-icon :size="14" class="wb-nav-icon">
+          <component :is="node.icon || 'Document'" />
         </el-icon>
-        <span class="min-w-0 flex-1 truncate text-[13px]">{{ data.label }}</span>
-        <span
-          v-if="data.badge"
-          class="shrink-0 rounded bg-brand-500/20 px-1.5 py-0.5 text-[10px] leading-none text-brand-200"
+        <span class="min-w-0 flex-1 truncate">{{ node.label }}</span>
+        <span v-if="node.badge" class="wb-nav-badge">{{ node.badge }}</span>
+      </button>
+
+      <!-- 二级分组 -->
+      <div v-else class="wb-nav-group">
+        <button
+          type="button"
+          data-nav-btn="true"
+          class="wb-nav-group-head"
+          :aria-expanded="isExpanded(node.id)"
+          @click="toggleGroup(node)"
         >
-          {{ data.badge }}
-        </span>
-        <span
-          v-if="data.kind === 'page'"
-          class="h-1.5 w-1.5 shrink-0 rounded-full bg-c-fill"
-        />
+          <el-icon :size="13" class="shrink-0 opacity-75">
+            <component :is="node.icon || 'Folder'" />
+          </el-icon>
+          <span class="min-w-0 flex-1 truncate text-left">{{ node.label }}</span>
+          <span class="wb-fold-chev" :class="{ 'is-folded': !isExpanded(node.id) }">
+            <el-icon :size="11"><ArrowDown /></el-icon>
+          </span>
+        </button>
+
+        <div v-show="isExpanded(node.id)" class="wb-nav-children">
+          <button
+            v-for="child in node.children ?? []"
+            :key="child.id"
+            type="button"
+            data-nav-btn="true"
+            class="wb-nav-item wb-nav-item--child"
+            :class="{ 'is-active': currentId === child.id }"
+            :aria-current="currentId === child.id ? 'page' : undefined"
+            :disabled="child.disabled"
+            :title="child.description || child.label"
+            @click="onSelect(child)"
+          >
+            <el-icon :size="13.5" class="wb-nav-icon">
+              <component :is="child.icon || 'Document'" />
+            </el-icon>
+            <span class="min-w-0 flex-1 truncate">{{ child.label }}</span>
+            <span v-if="child.badge" class="wb-nav-badge">{{ child.badge }}</span>
+          </button>
+        </div>
       </div>
     </template>
-  </el-tree>
+
+    <div
+      v-if="visibleNodes.length === 0"
+      class="px-3 py-6 text-center text-[11.5px] text-c-placeholder"
+    >
+      未找到匹配导航项
+    </div>
+  </nav>
 </template>
+
+<style scoped>
+.wb-nav-group {
+  margin-top: 4px;
+}
+
+.wb-nav-group-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--c-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wb-nav-group-head:hover {
+  background: var(--c-hover);
+  color: var(--c-secondary);
+}
+
+.wb-nav-group-head:focus-visible,
+.wb-nav-item:focus-visible {
+  outline: 2px solid rgb(var(--ac-brand-500));
+  outline-offset: -2px;
+}
+
+.wb-nav-children {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 2px;
+}
+
+.wb-nav-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  border-radius: 6px;
+  padding: 0 9px;
+  color: var(--c-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wb-nav-item--child {
+  padding-left: 20px;
+}
+
+.wb-nav-item:hover:not(:disabled) {
+  background: var(--c-hover);
+  color: var(--c-strong);
+}
+
+.wb-nav-item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.wb-nav-item.is-active {
+  background: rgb(var(--ac-brand-500) / 0.12);
+  color: var(--c-strong);
+  font-weight: 500;
+}
+
+.wb-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 9999px;
+  background: rgb(var(--ac-brand-500));
+}
+
+.wb-nav-icon {
+  flex-shrink: 0;
+  color: var(--c-muted);
+}
+
+.wb-nav-item.is-active .wb-nav-icon {
+  color: rgb(var(--ac-brand-400));
+}
+
+.wb-nav-badge {
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: rgb(var(--ac-brand-500) / 0.16);
+  padding: 1px 5px;
+  color: rgb(var(--ac-brand-300));
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+</style>

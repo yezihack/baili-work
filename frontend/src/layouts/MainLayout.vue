@@ -3,59 +3,75 @@ import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
 import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
-import AppHeader from '@/components/layout/AppHeader.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/baili-work/ViewContainer.vue'
+import { useAppStore } from '@/stores/app'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
+import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
-import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
+import { resolveGlobalShortcut } from '@/utils/shortcuts'
 
 /**
- * 工作台整体布局：
+ * 精密现代工坊主布局（取消独立 48px 顶部栏）：
  *
- *   ┌──────────────────────────────────────────┐
- *   │ AppHeader（顶部栏）                       │
- *   ├──────────┬───────────────────────────────┤
- *   │          │ TabBar（多选项卡）             │
- *   │ Sidebar  ├───────────────────────────────┤
- *   │ 树形导航  │ ViewContainer（内容区）        │
- *   ├──────────┴───────────────────────────────┤
- *   │ PlayerBar（全局播放器条，跨 tab 常驻）     │
- *   ├──────────────────────────────────────────┤
- *   │ AppStatusBar（状态栏，含播放器条显示开关）  │
- *   └──────────────────────────────────────────┘
+ *   ┌───────────┬────────────────────────────────┐
+ *   │           │ TabBar（36px 精炼多标签栏）     │
+ *   │ Sidebar   ├────────────────────────────────┤
+ *   │ 品牌/搜索  │ ViewContainer（LRU KeepAlive） │
+ *   │ 分组导航   │                                │
+ *   │ 专注/主题  │                                │
+ *   ├───────────┴────────────────────────────────┤
+ *   │ PlayerBar（48px 稳定紧凑播放器条，v-show）  │
+ *   ├────────────────────────────────────────────┤
+ *   │ AppStatusBar（26px 精密状态栏）             │
+ *   └────────────────────────────────────────────┘
  */
+const appStore = useAppStore()
+const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
-const handoff = useWorkbenchHandoffStore()
 
 let offResetAlert: (() => void) | null = null
 
-/** 浏览器风格全局快捷键：Ctrl/Cmd + K 命令面板、Ctrl/Cmd + W 关标签、Ctrl/Cmd + 1~9 切标签 */
 function onKeydown(event: KeyboardEvent): void {
-  const mod = event.ctrlKey || event.metaKey
-  if (!mod || event.altKey) return
-  const key = event.key.toLowerCase()
-  if (key === 'k') {
-    event.preventDefault()
-    handoff.requestOpenPalette()
-    return
-  }
-  if (key === 'w') {
-    event.preventDefault()
-    tabsStore.closeActive()
-    return
-  }
-  if (/^[1-9]$/.test(key)) {
-    const idx = Number(key) - 1
-    const target = tabsStore.tabs[idx]
-    if (target) {
-      event.preventDefault()
-      tabsStore.activate(target.key)
+  const action = resolveGlobalShortcut(event)
+  if (!action) return
+  event.preventDefault()
+
+  switch (action.type) {
+    case 'command-palette':
+      if (appStore.commandPaletteOpen) appStore.closeCommandPalette()
+      else appStore.openCommandPalette()
+      break
+    case 'close-tab':
+      tabsStore.closeActive()
+      break
+    case 'toggle-sidebar':
+      appStore.toggleSidebar()
+      break
+    case 'open-settings': {
+      const node = navStore.findByViewKey('settings')
+      if (node) tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
+      break
+    }
+    case 'next-tab':
+    case 'prev-tab': {
+      const list = tabsStore.tabs
+      if (list.length <= 1) break
+      const cur = Math.max(0, tabsStore.activeIndex)
+      const delta = action.type === 'next-tab' ? 1 : -1
+      const next = list[(cur + delta + list.length) % list.length]
+      if (next) tabsStore.activate(next.key)
+      break
+    }
+    case 'goto-tab': {
+      const target = tabsStore.tabs[action.index]
+      if (target) tabsStore.activate(target.key)
+      break
     }
   }
 }
@@ -91,8 +107,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full w-full flex-col overflow-hidden bg-c-bg">
-    <AppHeader />
-
     <div class="flex min-h-0 flex-1">
       <AppSidebar />
 

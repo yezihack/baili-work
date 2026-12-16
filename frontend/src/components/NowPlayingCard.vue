@@ -259,29 +259,26 @@ onBeforeUnmount(() => {
 .np-card {
   position: relative;
   overflow: hidden;
-  padding: 16px;
-  border-radius: 18px;
-  transition: border-color 200ms var(--music-ease), box-shadow 200ms var(--music-ease), transform 200ms var(--music-ease);
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--c-border);
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
+  transition: border-color 160ms var(--music-ease);
 }
 .np-card:hover {
-  border-color: var(--music-glass-border);
-  box-shadow: var(--music-shadow);
-  transform: translateY(-2px);
+  border-color: var(--c-border-strong);
 }
 
-/* 辉光：取色随曲目与主题切换做 300ms 过渡，与播放器条共用 --music-accent */
+/* 克制的封面点缀线：取代旧版 blur(48px) 径向大辉光，兼顾氛围与零重绘开销 */
 .np-card__glow {
   position: absolute;
-  left: -40px;
-  top: -60px;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
+  inset: 0 auto 0 0;
+  width: 2px;
   background: var(--music-accent);
-  opacity: 0.12;
-  filter: blur(48px);
+  opacity: 0.72;
   pointer-events: none;
-  transition: background 300ms ease, opacity 200ms ease;
+  transition: background 240ms ease;
 }
 
 .np-card__head {
@@ -349,13 +346,13 @@ onBeforeUnmount(() => {
 }
 .np-cover {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
-  background: linear-gradient(135deg, var(--c-surface-3, var(--c-surface-2)), var(--c-surface-2));
-  box-shadow: 0 10px 26px -18px var(--music-accent), 0 0 0 1px var(--music-glass-border);
+  background: var(--c-surface-3);
+  border: 1px solid var(--c-border-soft);
 }
 .np-cover img {
   width: 100%;
@@ -369,8 +366,7 @@ onBeforeUnmount(() => {
 .np-title {
   overflow: hidden;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -485,7 +481,6 @@ onBeforeUnmount(() => {
 }
 .np-empty__title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
   font-size: 12.5px;
   font-weight: 600;
 }

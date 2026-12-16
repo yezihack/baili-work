@@ -180,15 +180,8 @@ function openSearch(): void {
 }
 .stage-aura {
   position: absolute;
-  top: -170px;
-  left: 50%;
-  width: 480px;
-  height: 480px;
-  border-radius: 50%;
-  background: var(--music-accent);
-  opacity: 0.16;
-  filter: blur(72px);
-  transform: translateX(-50%);
+  inset: 0;
+  background: radial-gradient(460px 260px at 50% 0%, var(--music-accent-wash), transparent 72%);
   pointer-events: none;
 }
 .stage-head {
@@ -206,14 +199,15 @@ function openSearch(): void {
 .stage-cover {
   display: flex;
   width: 100%;
-  max-width: 310px;
+  max-width: 280px;
   aspect-ratio: 1;
   align-items: center;
   justify-content: center;
   overflow: hidden;
   border-radius: var(--music-radius-card);
-  background: linear-gradient(140deg, var(--c-surface-3), var(--c-surface-2));
-  box-shadow: 0 34px 70px -34px var(--music-accent), 0 0 0 1px var(--music-glass-border);
+  background: var(--c-surface-3);
+  border: 1px solid var(--music-glass-border);
+  box-shadow: var(--c-shadow-panel);
 }
 .stage-cover img {
   width: 100%;
@@ -228,8 +222,7 @@ function openSearch(): void {
 .stage-title {
   overflow: hidden;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
   text-overflow: ellipsis;
@@ -325,10 +318,9 @@ function openSearch(): void {
   color: var(--music-accent);
 }
 .empty-title {
-  margin-top: 18px;
+  margin-top: 16px;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
 }
 .empty-desc {

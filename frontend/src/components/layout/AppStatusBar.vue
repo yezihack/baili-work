@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
 
 <template>
   <footer
-    class="no-select flex h-6 shrink-0 items-center justify-between border-t border-c-border-soft bg-c-surface px-3 text-[11px] text-c-muted"
+    class="no-select flex h-[26px] shrink-0 items-center justify-between border-t border-c-border-soft bg-c-surface px-3 text-[11px] text-c-muted"
   >
     <div class="flex min-w-0 items-center gap-3">
       <span class="flex shrink-0 items-center gap-1.5">
@@ -262,17 +262,17 @@ onBeforeUnmount(() => {
 
     <div class="flex shrink-0 items-center gap-2.5">
       <template v-if="overview">
-        <span v-if="settings.showCpu" class="whitespace-nowrap font-mono">
+        <span v-if="settings.showCpu" class="whitespace-nowrap font-mono tabular-nums">
           <span class="text-c-placeholder">CPU</span>
-          <span class="ml-1 font-semibold text-amber-400">{{ cpuText }}</span>
+          <span class="ml-1 font-medium text-brand-400">{{ cpuText }}</span>
         </span>
-        <span v-if="settings.showMemory" class="whitespace-nowrap font-mono">
+        <span v-if="settings.showMemory" class="whitespace-nowrap font-mono tabular-nums">
           <span class="text-c-placeholder">内存</span>
-          <span class="ml-1 font-semibold text-sky-300">{{ memText }}</span>
+          <span class="ml-1 font-medium text-sky-300">{{ memText }}</span>
         </span>
-        <span v-if="settings.showVram" class="whitespace-nowrap font-mono">
+        <span v-if="settings.showVram" class="whitespace-nowrap font-mono tabular-nums">
           <span class="text-c-placeholder">显存</span>
-          <span class="ml-1 font-semibold text-violet-300">{{ vramText }}</span>
+          <span class="ml-1 font-medium text-violet-300">{{ vramText }}</span>
         </span>
         <span v-if="hasValues" class="text-c-divider">|</span>
       </template>

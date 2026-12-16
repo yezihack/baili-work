@@ -413,11 +413,10 @@ void load()
 }
 .page-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 29px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 .page-sub {
   max-width: 680px;
@@ -526,15 +525,14 @@ void load()
   font-weight: 600;
 }
 .daily-date strong {
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 .daily-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 .daily-desc {
@@ -703,14 +701,8 @@ void load()
 }
 .detail-hero::before {
   position: absolute;
-  top: -130px;
-  left: -60px;
-  width: 380px;
-  height: 380px;
-  border-radius: 50%;
-  background: var(--music-accent);
-  opacity: 0.12;
-  filter: blur(54px);
+  inset: 0;
+  background: radial-gradient(420px 220px at 0% 0%, var(--music-accent-wash), transparent 70%);
   content: '';
   pointer-events: none;
 }
@@ -731,11 +723,10 @@ void load()
 .detail-title {
   margin-top: 6px;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 27px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 .detail-count {
   margin-top: 8px;

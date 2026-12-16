@@ -10,6 +10,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
+import { useTabActive } from '@/composables/useTabActive'
 import GpuChart from '@/components/baili-work/GpuChart.vue'
 import GpuMonitorDrawer from '@/components/baili-work/GpuMonitorDrawer.vue'
 import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
@@ -186,21 +187,42 @@ const rootRef = ref<HTMLElement | null>(null)
  * 切到别的选项卡后必须停掉轮询，否则 GPU 采集会在后台一直跑。
  * v-show 走 display:none，此时 offsetParent 为 null。
  */
+const tabActive = useTabActive((active) => {
+  if (disposed) return
+  if (active) {
+    startPolling()
+  } else if (timer) {
+    window.clearTimeout(timer)
+    timer = undefined
+  }
+})
+
 function isVisible(): boolean {
+  if (!tabActive.value) return false
   if (document.visibilityState === 'hidden') return false
   return rootRef.value !== null && rootRef.value.offsetParent !== null
+}
+
+function startPolling(): void {
+  if (disposed || timer) return
+  if (isWailsRuntime()) {
+    void loop()
+  } else if (import.meta.env.DEV) {
+    void startPreviewLoop()
+  }
 }
 
 /**
  * 轮询主循环。
  *
  * 用 setTimeout 链而不是 setInterval：上一次请求还没回来时不会叠加新的请求，
- * 采样本身要 100-180 ms，抖动也不会堆积。
+ * 采样本身要 100-180 ms，抖动也不会堆积；标签失活时自动暂停。
  */
 async function loop(): Promise<void> {
-  if (disposed) return
+  timer = undefined
+  if (disposed || !tabActive.value) return
   if (!paused.value && isVisible()) await tick()
-  if (disposed) return
+  if (disposed || !tabActive.value) return
   timer = window.setTimeout(loop, POLL_MS)
 }
 
@@ -271,8 +293,10 @@ function openMonitor(row: GpuProcess): void {
 async function startPreviewLoop(): Promise<void> {
   const { previewGpuSnapshot } = await import('@/api/preview-gpu')
   const run = (): void => {
-    if (disposed) return
+    timer = undefined
+    if (disposed || !tabActive.value) return
     if (isVisible()) snapshot.value = previewGpuSnapshot()
+    if (disposed || !tabActive.value) return
     timer = window.setTimeout(run, POLL_MS)
   }
   run()
@@ -282,10 +306,19 @@ async function startPreviewLoop(): Promise<void> {
 const tableWrapRef = ref<HTMLElement | null>(null)
 const tableHeight = ref(240)
 let observer: ResizeObserver | null = null
+let heightRaf: number | null = null
 
 function syncHeight(): void {
   if (!tableWrapRef.value) return
   tableHeight.value = Math.max(140, tableWrapRef.value.clientHeight)
+}
+
+function scheduleSyncHeight(): void {
+  if (heightRaf !== null) return
+  heightRaf = window.requestAnimationFrame(() => {
+    heightRaf = null
+    syncHeight()
+  })
 }
 
 onMounted(() => {
@@ -302,19 +335,13 @@ onMounted(() => {
 
   syncHeight()
   if (typeof ResizeObserver !== 'undefined' && tableWrapRef.value) {
-    observer = new ResizeObserver(syncHeight)
+    observer = new ResizeObserver(scheduleSyncHeight)
     observer.observe(tableWrapRef.value)
   }
-  window.addEventListener('resize', syncHeight)
+  window.addEventListener('resize', scheduleSyncHeight)
 
-  if (isWailsRuntime()) {
-    void loop()
-    return
-  }
-  // 浏览器预览（npm run dev）：用伪造数据渲染界面。
-  // 生产构建时 import.meta.env.DEV 为 false，这段连同 preview-gpu 一起被摇树移除。
-  if (import.meta.env.DEV) {
-    void startPreviewLoop()
+  if (isWailsRuntime() || import.meta.env.DEV) {
+    startPolling()
     return
   }
   error.value = '当前处于浏览器预览模式，GPU 采集需要运行桌面应用。'
@@ -323,9 +350,11 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   if (timer) window.clearTimeout(timer)
+  if (heightRaf !== null) window.cancelAnimationFrame(heightRaf)
+  heightRaf = null
   observer?.disconnect()
   observer = null
-  window.removeEventListener('resize', syncHeight)
+  window.removeEventListener('resize', scheduleSyncHeight)
 })
 </script>
 

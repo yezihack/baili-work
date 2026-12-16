@@ -121,6 +121,40 @@ for (const p of ['docs/dev-scripts.md', 'docs/agents/issue-tracker.md', 'docs/ag
   if (existsSync(join(ROOT, p))) note(`dupe: ${p} still exists (duplicated or orphaned; AGENTS.md no longer points to it)`)
 }
 
+// 8. Frontend performance & UI architecture guardrails (Poteto L2 permanent gates).
+const indexHtml = read('frontend/index.html')
+if (/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(indexHtml)) {
+  note('perf: frontend/index.html must not load external Google Fonts CDN')
+}
+const mainTs = read('frontend/src/main.ts')
+if (/import\s+ElementPlus\s+from\s+['"]element-plus['"]/.test(mainTs)) {
+  note('perf: frontend/src/main.ts must not globally import full ElementPlus; register on-demand in plugins/element-plus.ts')
+}
+if (/import\s+\*\s+as\s+ElementPlusIconsVue/.test(mainTs)) {
+  note('perf: frontend/src/main.ts must not wildcard-import all ElementPlus icons')
+}
+if (/element-plus\/dist\/index\.css/.test(mainTs)) {
+  note('perf: frontend/src/main.ts must not import full element-plus/dist/index.css')
+}
+const registryTs = read('frontend/src/views/registry.ts')
+for (const m of registryTs.matchAll(/^import\s+(\w+)\s+from\s+['"]\.\/(\w+)\.vue['"]/gm)) {
+  if (m[2] !== 'PlaceholderView') {
+    note(`perf: frontend/src/views/registry.ts must lazy-load ${m[2]}.vue via defineAsyncComponent`)
+  }
+}
+const indexCss = read('frontend/src/styles/index.css')
+if (/backdrop-filter:\s*blur\(/i.test(indexCss)) {
+  note('ui: frontend/src/styles/index.css must not reintroduce heavy backdrop-filter blur panels')
+}
+const agentsMd = read('AGENTS.md')
+if (!/\*\*Browser Support:\*\*/.test(agentsMd)) {
+  note('policy: AGENTS.md must retain the Browser Support policy')
+}
+const sidebarVue = read('frontend/src/components/layout/AppSidebar.vue')
+if (/<TodoFocusCard[^>]*v-show=/.test(sidebarVue)) {
+  note('ui: AppSidebar.vue must hide TodoFocusCard via :hidden prop (multi-root fragment ignores v-show)')
+}
+
 if (errors.length) {
   console.error(`check-conventions: ${errors.length} violation(s)`)
   for (const e of errors) console.error(`  - ${e}`)

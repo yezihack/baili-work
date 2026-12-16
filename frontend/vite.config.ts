@@ -5,7 +5,6 @@ import { defineConfig } from 'vite'
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  // 使用相对路径引用资源：Wails AssetServer 与本地直接打开 index.html 均可正常加载
   base: './',
   plugins: [vue()],
   resolve: {
@@ -14,17 +13,29 @@ export default defineConfig({
     },
   },
   build: {
-    // 产物直接输出到 Go 侧 internal/web 包内，供 go:embed 内置
-    // （go:embed 不支持 ../ 路径，因此把产物放到 internal/web/dist 下）
+    target: 'esnext',
     outDir: '../internal/web/dist',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 900,
     rollupOptions: {
       output: {
-        // ECharts（含 zrender）单独成块，避免主包被图表库撑到近 2MB。
-        // Wails 的 go:embed all:dist 会一并内置，相对路径引用不受影响。
-        manualChunks: {
-          echarts: ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers'],
+        manualChunks(id) {
+          if (id.includes('node_modules/echarts') || id.includes('node_modules/zrender')) {
+            return 'echarts'
+          }
+          if (id.includes('node_modules/lunar-javascript')) {
+            return 'lunar'
+          }
+          if (id.includes('node_modules/markdown-it')) {
+            return 'markdown'
+          }
+          if (id.includes('node_modules/element-plus') || id.includes('node_modules/@element-plus')) {
+            return 'element-plus'
+          }
+          if (id.includes('node_modules/vue') || id.includes('node_modules/pinia')) {
+            return 'vue-vendor'
+          }
+          return undefined
         },
       },
     },

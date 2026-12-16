@@ -366,7 +366,7 @@ export function previewTrendList(opt: TrendListOptions): TrendListResult {
 
   const sortBy = opt.sortBy || 'rank'
   const dir = opt.order === 'desc' ? -1 : 1
-  items = [...items].sort((a, b) => {
+  items = items.toSorted((a, b) => {
     const av = a[sortBy as keyof TrendItem]
     const bv = b[sortBy as keyof TrendItem]
     if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir

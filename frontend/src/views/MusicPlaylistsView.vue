@@ -304,11 +304,10 @@ void loadPlaylists()
 }
 .page-title {
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 29px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 .page-sub {
   max-width: 620px;
@@ -397,14 +396,8 @@ void loadPlaylists()
 }
 .detail-hero::before {
   position: absolute;
-  top: -140px;
-  left: -70px;
-  width: 420px;
-  height: 420px;
-  border-radius: 50%;
-  background: var(--card-accent, var(--music-accent));
-  opacity: 0.14;
-  filter: blur(56px);
+  inset: 0;
+  background: radial-gradient(420px 220px at 0% 0%, var(--music-accent-wash), transparent 70%);
   content: '';
   pointer-events: none;
 }
@@ -425,11 +418,10 @@ void loadPlaylists()
 .detail-title {
   margin-top: 6px;
   color: var(--c-strong);
-  font-family: Sora, Manrope, sans-serif;
-  font-size: 28px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
 }
 .detail-count {
   margin-top: 8px;

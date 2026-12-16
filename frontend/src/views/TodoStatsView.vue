@@ -459,7 +459,7 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
   const c = colors.value
   // 1 次要 / 2 一般 / 3 重要：y 轴自下而上，重要排最上
   const names = ['次要', '一般', '重要']
-  const rows = [...s.byPriority].sort((a, b) => a.priority - b.priority)
+  const rows = s.byPriority.toSorted((a, b) => a.priority - b.priority)
   return {
     backgroundColor: 'transparent',
     grid: { left: 4, right: 30, top: 30, bottom: 2, containLabel: true },

@@ -176,7 +176,7 @@ function detailOf(goal: CheckinGoal): CheckinGoalDetail {
   const progress = Math.min(1, Math.max(0, elapsed / Math.max(1, goal.durationDays)))
   return {
     goal: { ...goal },
-    records: all.slice().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id)).slice(0, 60),
+    records: all.toSorted((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.id - a.id)).slice(0, 60),
     currentStreak: s.current,
     bestStreak: s.best,
     checkedToday: days.has(today),
@@ -209,8 +209,7 @@ export const previewCheckinService = {
   list(includeArchived = false): CheckinGoalDetail[] {
     return goals
       .filter((g) => includeArchived || !g.archivedAt)
-      .slice()
-      .sort((a, b) => a.archivedAt - b.archivedAt || b.id - a.id)
+      .toSorted((a, b) => a.archivedAt - b.archivedAt || b.id - a.id)
       .map(detailOf)
   },
   renew(id: number): void {

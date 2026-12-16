@@ -1,16 +1,18 @@
 <script setup lang="ts">
 /**
- * 全局命令面板（Ctrl/Cmd + K）。
+ * 全局命令与跨模块检索面板（Ctrl/Cmd + K）。
  *
- * 采用原生 <dialog> + showModal()：
- *   - 浏览器原生提供顶层渲染、焦点回退、背景惰性与 Esc 关闭；
- *   - 配合 closedby="any" 与外部点击回退（兼容不支持 closedby 的内核）；
- *   - 支持页面跳转、高频快捷动作、跨模块本地检索与 AI 新闻直达搜索。
+ * 采用原生 <dialog closedby="any"> + showModal()（附 <=16 行外部点击回退）：
+ *   - 支持拼音/中英文别名秒搜已启用页面（遵守 ADR-0009 模块插拔）与已开标签标注；
+ *   - 支持跨模块本地内容检索（笔记/待办/收藏/持仓，via Go WorkbenchSearch）；
+ *   - 支持 `todo <任务名>` 秒建待办、AI 新闻直达搜索、新建空白笔记、备份导出、音乐控制与主题切换；
+ *   - 全程 IME 组合态守卫，中文输入确认选词不会误触执行。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { noteCreate, openExternal } from '@/api/backend'
 import {
   exportWorkbenchBackup,
   notifyActionError,
@@ -18,40 +20,34 @@ import {
   saveDraftAsTodo,
   searchWorkbench,
 } from '@/api/workbench'
-import { noteCreate, openExternal } from '@/api/backend'
+import { useAppStore } from '@/stores/app'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
+import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
 import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 import type { WorkbenchSearchHit } from '@/types/workbench'
+import { aliasesForView, rankCommandItems, type CommandPaletteItem } from '@/utils/command-palette'
+import { isImeComposing } from '@/utils/ime'
 import { parseQuickTodoCommand } from '@/utils/workbench-handoff'
 
-interface PaletteItem {
-  id: string
-  group: string
-  title: string
-  subtitle?: string
-  badge?: string
-  icon?: string
-  run: () => void | Promise<void>
-}
-
+const appStore = useAppStore()
 const navStore = useNavigationStore()
+const tabsStore = useTabsStore()
 const themeStore = useThemeStore()
 const player = useMusicPlayerStore()
 const handoff = useWorkbenchHandoffStore()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
+const listRef = ref<HTMLElement | null>(null)
 const query = ref('')
-const activeIdx = ref(0)
+const selectedIndex = ref(0)
 const searching = ref(false)
 const remoteHits = ref<WorkbenchSearchHit[]>([])
-const isOpen = ref(false)
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 let searchSeq = 0
-let pressedOutside = false
 
 const hasNotes = computed(() => !!navStore.findByViewKey('notes'))
 const hasTodo = computed(() => !!navStore.findByViewKey('todo'))
@@ -88,12 +84,208 @@ function hitIcon(kind: string): string {
   }
 }
 
-const items = computed<PaletteItem[]>(() => {
-  const q = query.value.trim()
-  const ql = q.toLowerCase()
-  const out: PaletteItem[] = []
+const staticItems = computed<CommandPaletteItem[]>(() => {
+  const openKeys = new Set(tabsStore.tabs.map((t) => t.key))
+  const list: CommandPaletteItem[] = []
 
-  // 1. 快速录入待办指令（如 "todo 买咖啡" / "待办 整理周报"）
+  // 1) 所有当前已启用模块的页面（遵守 ADR-0009 模块插拔过滤）
+  for (const node of navStore.flatNodes) {
+    if (node.kind !== 'page' || !node.viewKey) continue
+    const parent = navStore.parentOf(node.id)
+    list.push({
+      id: `page:${node.viewKey}`,
+      title: node.label,
+      subtitle: parent ? parent.label : '首页',
+      group: '页面跳转',
+      icon: node.icon || 'Document',
+      keywords: `${node.viewKey} ${node.description || ''} ${aliasesForView(node.viewKey)}`,
+      isOpen: openKeys.has(node.viewKey),
+      priority: 10,
+      run: () => tabsStore.openFromNode(node, parent?.label),
+    })
+  }
+
+  // 2) 高频快捷动作
+  if (hasNotes.value) {
+    list.push({
+      id: 'act-new-note',
+      title: '新建空白笔记',
+      subtitle: '创建一篇新 Markdown 笔记并立即打开编辑',
+      group: '快捷动作',
+      badge: '笔记',
+      icon: 'DocumentAdd',
+      keywords: 'new note markdown xinjian 新建 笔记 空白',
+      run: async () => {
+        try {
+          const created = await noteCreate('')
+          handoff.setPendingNoteId(created.id)
+          openWorkbenchView('notes')
+        } catch (err) {
+          notifyActionError('新建笔记失败', err)
+        }
+      },
+    })
+  }
+  if (hasTodo.value) {
+    list.push({
+      id: 'act-new-todo',
+      title: '新建待办任务',
+      subtitle: '前往 TODO 任务页录入（也可直接输入 todo 任务名）',
+      group: '快捷动作',
+      badge: '待办',
+      icon: 'Plus',
+      keywords: 'new todo task xinjian 新建 任务 待办',
+      run: () => {
+        openWorkbenchView('todo')
+      },
+    })
+  }
+
+  // 3) 音乐播放快捷控制
+  if (hasMusic.value || player.hasTrack) {
+    list.push(
+      {
+        id: 'music:toggle-play',
+        title: player.isPlaying ? '暂停当前音乐' : '继续播放音乐',
+        subtitle: player.currentTrack
+          ? `${player.currentTrack.title} · ${player.currentTrack.artist}`
+          : '全局播放器条',
+        group: '音乐控制',
+        badge: '音乐',
+        icon: player.isPlaying ? 'VideoPause' : 'VideoPlay',
+        keywords: 'music play pause bofang zanting 播放 暂停 音乐',
+        run: () => {
+          void player.togglePlay()
+        },
+      },
+      {
+        id: 'music:next',
+        title: '下一首曲目',
+        group: '音乐控制',
+        badge: '音乐',
+        icon: 'DArrowRight',
+        keywords: 'music next xiayishou 下一首 切歌',
+        run: () => {
+          void player.next()
+        },
+      },
+      {
+        id: 'music:toggle-bar',
+        title: player.barVisible ? '隐藏底部播放器条（播放不中断）' : '显示底部播放器条',
+        group: '音乐控制',
+        badge: '音乐',
+        icon: 'Headset',
+        keywords: 'player bar toggle 播放器条 隐藏 显示',
+        run: () => player.toggleBarVisibility(),
+      },
+    )
+  }
+
+  // 4) 外观、工作区与备份操作
+  list.push(
+    {
+      id: 'theme:dark',
+      title: '切换为暗色主题',
+      subtitle: themeStore.mode === 'dark' ? '当前生效' : '中性炭灰暗色',
+      group: '外观与工作区',
+      badge: '主题',
+      icon: 'Moon',
+      keywords: 'dark theme anse 暗色 深色 主题',
+      run: () => {
+        void themeStore.setMode('dark')
+      },
+    },
+    {
+      id: 'theme:light',
+      title: '切换为亮色主题',
+      subtitle: themeStore.mode === 'light' ? '当前生效' : '纯白纸感亮色',
+      group: '外观与工作区',
+      badge: '主题',
+      icon: 'Sunny',
+      keywords: 'light theme liangse 亮色 浅色 白色 主题',
+      run: () => {
+        void themeStore.setMode('light')
+      },
+    },
+    {
+      id: 'theme:auto',
+      title: '切换为自动主题（跟随日出日落）',
+      subtitle: themeStore.mode === 'auto' ? '当前生效' : '按当地日出日落自动切换',
+      group: '外观与工作区',
+      badge: '主题',
+      icon: 'Clock',
+      keywords: 'auto theme zidong 自动 日出 日落 主题',
+      run: () => {
+        void themeStore.setMode('auto')
+      },
+    },
+    {
+      id: 'shell:toggle-sidebar',
+      title: appStore.sidebarCollapsed ? '展开左侧导航栏' : '收起左侧导航栏',
+      group: '外观与工作区',
+      icon: appStore.sidebarCollapsed ? 'Expand' : 'Fold',
+      shortcut: 'Ctrl+B',
+      keywords: 'sidebar collapse expand celan 侧栏 折叠',
+      run: () => appStore.toggleSidebar(),
+    },
+    {
+      id: 'tabs:close-current',
+      title: '关闭当前选项卡',
+      group: '外观与工作区',
+      icon: 'Close',
+      shortcut: 'Ctrl+W',
+      keywords: 'close tab guanbi 关闭 标签',
+      run: () => tabsStore.closeActive(),
+    },
+    {
+      id: 'tabs:close-others',
+      title: '关闭其他选项卡',
+      group: '外观与工作区',
+      icon: 'CircleClose',
+      keywords: 'close others tab 关闭 其他 标签',
+      run: () => {
+        if (tabsStore.activeKey) tabsStore.closeOthers(tabsStore.activeKey)
+      },
+    },
+    {
+      id: 'act-backup-export',
+      title: '立即导出工作台备份（不含密钥）',
+      subtitle: '通过热快照打包工作台库、配置与笔记图片为 ZIP',
+      group: '快捷动作',
+      badge: '备份',
+      icon: 'Download',
+      keywords: 'backup export zip beifen 备份 导出 快照',
+      run: async () => {
+        try {
+          const res = await exportWorkbenchBackup(false)
+          if (res) ElMessage.success(`备份已导出：${res.zipPath}`)
+        } catch (err) {
+          notifyActionError('导出备份失败', err)
+        }
+      },
+    },
+    {
+      id: 'act-open-settings',
+      title: '打开基础设置',
+      subtitle: 'AI 模型、模块插拔、额度重置通知与备份恢复',
+      group: '外观与工作区',
+      shortcut: 'Ctrl+,',
+      icon: 'Setting',
+      keywords: 'settings config preferences shezhi 设置 密钥 模块 备份',
+      run: () => {
+        openWorkbenchView('settings')
+      },
+    },
+  )
+
+  return list
+})
+
+const results = computed<CommandPaletteItem[]>(() => {
+  const q = query.value.trim()
+  const out: CommandPaletteItem[] = []
+
+  // A) 快速录入待办指令（如 "todo 买咖啡" / "待办 整理周报"）
   const quickTodoTitle = hasTodo.value ? parseQuickTodoCommand(q) : ''
   if (quickTodoTitle) {
     out.push({
@@ -113,40 +305,14 @@ const items = computed<PaletteItem[]>(() => {
     })
   }
 
-  // 2. 页面导航（仅包含当前已启用模块）
-  const pageMatches = navStore.flatNodes
-    .filter((n) => n.kind === 'page' && n.viewKey)
-    .filter((n) => {
-      if (!ql) return true
-      const group = navStore.parentOf(n.id)?.label ?? ''
-      return (
-        n.label.toLowerCase().includes(ql) ||
-        group.toLowerCase().includes(ql) ||
-        (n.description ?? '').toLowerCase().includes(ql) ||
-        (n.viewKey ?? '').toLowerCase().includes(ql)
-      )
-    })
-    .slice(0, ql ? 8 : 6)
+  // B) 本地页面导航 + 动作排序命中
+  const rankedLocal = rankCommandItems(staticItems.value, q).slice(0, q ? 12 : 18)
+  out.push(...rankedLocal)
 
-  for (const node of pageMatches) {
-    const groupLabel = navStore.parentOf(node.id)?.label
-    out.push({
-      id: `page-${node.viewKey}`,
-      group: '页面跳转',
-      title: node.label,
-      subtitle: groupLabel ? `${groupLabel} · ${node.description || ''}` : node.description,
-      badge: groupLabel || '首页',
-      icon: node.icon || 'Document',
-      run: () => {
-        if (node.viewKey) openWorkbenchView(node.viewKey)
-      },
-    })
-  }
-
-  // 3. 跨模块本地内容检索命中（来自 Go WorkbenchSearch）
+  // C) 跨模块本地内容检索命中（来自 Go WorkbenchSearch）
   for (const hit of remoteHits.value) {
     out.push({
-      id: `hit-${hit.id}`,
+      id: `hit:${hit.id}`,
       group: '工作台内容',
       title: hit.title,
       subtitle: hit.subtitle,
@@ -166,7 +332,7 @@ const items = computed<PaletteItem[]>(() => {
     })
   }
 
-  // 4. 在 AI 新闻中直接搜索（关键词 ≥ 2 字且模块启用）
+  // D) AI 新闻直达搜索（关键词 >= 2 字且模块启用）
   if (hasAINews.value && Array.from(q).length >= 2) {
     out.push({
       id: 'cmd-search-ainews',
@@ -182,122 +348,13 @@ const items = computed<PaletteItem[]>(() => {
     })
   }
 
-  // 5. 高频快捷动作
-  const actions: PaletteItem[] = []
-  if (hasNotes.value) {
-    actions.push({
-      id: 'act-new-note',
-      group: '快捷动作',
-      title: '新建空白笔记',
-      subtitle: '创建一篇新 Markdown 笔记并立即打开编辑',
-      badge: '笔记',
-      icon: 'DocumentAdd',
-      run: async () => {
-        try {
-          const created = await noteCreate('')
-          handoff.setPendingNoteId(created.id)
-          openWorkbenchView('notes')
-        } catch (err) {
-          notifyActionError('新建笔记失败', err)
-        }
-      },
-    })
-  }
-  if (hasMusic.value && player.hasTrack) {
-    actions.push({
-      id: 'act-music-toggle',
-      group: '快捷动作',
-      title: player.isPlaying ? '暂停当前音乐' : '继续播放音乐',
-      subtitle: player.currentTrack
-        ? `${player.currentTrack.title} · ${player.currentTrack.artist}`
-        : undefined,
-      badge: '音乐',
-      icon: 'Headset',
-      run: () => {
-        void player.togglePlay()
-      },
-    })
-  }
-  actions.push(
-    {
-      id: 'act-theme-dark',
-      group: '快捷动作',
-      title: '切换为暗色主题',
-      subtitle: '深色工作台界面',
-      badge: '主题',
-      icon: 'Moon',
-      run: () => {
-        void themeStore.setMode('dark')
-      },
-    },
-    {
-      id: 'act-theme-light',
-      group: '快捷动作',
-      title: '切换为浅色主题',
-      subtitle: '浅色工作台界面',
-      badge: '主题',
-      icon: 'Sunny',
-      run: () => {
-        void themeStore.setMode('light')
-      },
-    },
-    {
-      id: 'act-theme-auto',
-      group: '快捷动作',
-      title: '切换为自动主题（跟随日出日落）',
-      subtitle: '按当地日出日落自动切换明暗',
-      badge: '主题',
-      icon: 'Clock',
-      run: () => {
-        void themeStore.setMode('auto')
-      },
-    },
-    {
-      id: 'act-backup-export',
-      group: '快捷动作',
-      title: '立即导出工作台备份（不含密钥）',
-      subtitle: '通过热快照打包工作台库、配置与笔记图片为 ZIP',
-      badge: '备份',
-      icon: 'Download',
-      run: async () => {
-        try {
-          const res = await exportWorkbenchBackup(false)
-          if (res) ElMessage.success(`备份已导出：${res.zipPath}`)
-        } catch (err) {
-          notifyActionError('导出备份失败', err)
-        }
-      },
-    },
-    {
-      id: 'act-open-settings',
-      group: '快捷动作',
-      title: '打开基础设置',
-      subtitle: 'AI 模型、模块插拔、额度重置通知与备份恢复',
-      badge: '系统',
-      icon: 'Setting',
-      run: () => {
-        openWorkbenchView('settings')
-      },
-    },
-  )
-
-  const filteredActions = actions.filter((a) => {
-    if (!ql) return true
-    return (
-      a.title.toLowerCase().includes(ql) ||
-      (a.subtitle ?? '').toLowerCase().includes(ql) ||
-      (a.badge ?? '').toLowerCase().includes(ql)
-    )
-  })
-  out.push(...filteredActions)
-
   return out
 })
 
-const groupedItems = computed(() => {
-  const groups: Array<{ name: string; entries: Array<{ item: PaletteItem; flatIndex: number }> }> = []
-  const byName = new Map<string, Array<{ item: PaletteItem; flatIndex: number }>>()
-  items.value.forEach((item, flatIndex) => {
+const groupedResults = computed(() => {
+  const groups: Array<{ name: string; entries: Array<{ item: CommandPaletteItem; flatIndex: number }> }> = []
+  const byName = new Map<string, Array<{ item: CommandPaletteItem; flatIndex: number }>>()
+  results.value.forEach((item, flatIndex) => {
     let arr = byName.get(item.group)
     if (!arr) {
       arr = []
@@ -309,76 +366,19 @@ const groupedItems = computed(() => {
   return groups
 })
 
-function open(): void {
-  const dlg = dialogRef.value
-  if (!dlg || dlg.open) return
-  query.value = ''
-  activeIdx.value = 0
-  remoteHits.value = []
-  isOpen.value = true
-  dlg.showModal()
+watch(results, () => {
+  selectedIndex.value = 0
+})
+
+watch(selectedIndex, (idx) => {
   void nextTick(() => {
-    inputRef.value?.focus()
+    const el = listRef.value?.querySelector<HTMLElement>(`[data-cmd-idx="${idx}"]`)
+    el?.scrollIntoView({ block: 'nearest' })
   })
-}
-
-function close(): void {
-  const dlg = dialogRef.value
-  if (dlg?.open) dlg.close()
-}
-
-function onDialogClose(): void {
-  const dlg = dialogRef.value
-  if (dlg) dlg.returnValue = ''
-  isOpen.value = false
-  if (searchTimer) {
-    clearTimeout(searchTimer)
-    searchTimer = null
-  }
-}
-
-function isPointerOutside(e: PointerEvent, dlg: HTMLDialogElement): boolean {
-  const r = dlg.getBoundingClientRect()
-  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
-}
-
-function onPointerDown(e: PointerEvent): void {
-  const dlg = dialogRef.value
-  if (!dlg || 'closedBy' in HTMLDialogElement.prototype) return
-  pressedOutside = isPointerOutside(e, dlg)
-}
-
-function onPointerUp(e: PointerEvent): void {
-  const dlg = dialogRef.value
-  if (!dlg || 'closedBy' in HTMLDialogElement.prototype) return
-  if (pressedOutside && isPointerOutside(e, dlg)) {
-    close()
-  }
-  pressedOutside = false
-}
-
-async function executeItem(item: PaletteItem): Promise<void> {
-  close()
-  await item.run()
-}
-
-function onInputKeydown(e: KeyboardEvent): void {
-  const total = items.value.length
-  if (e.key === 'ArrowDown') {
-    e.preventDefault()
-    if (total > 0) activeIdx.value = (activeIdx.value + 1) % total
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault()
-    if (total > 0) activeIdx.value = (activeIdx.value - 1 + total) % total
-  } else if (e.key === 'Enter') {
-    e.preventDefault()
-    const target = items.value[activeIdx.value]
-    if (target) void executeItem(target)
-  }
-}
+})
 
 watch(query, (val) => {
-  activeIdx.value = 0
+  selectedIndex.value = 0
   if (searchTimer) clearTimeout(searchTimer)
   const trimmed = val.trim()
   if (!trimmed) {
@@ -402,21 +402,98 @@ watch(query, (val) => {
   }, 150)
 })
 
+function open(): void {
+  appStore.openCommandPalette()
+}
+
+function close(): void {
+  appStore.closeCommandPalette()
+}
+
 watch(
   () => handoff.paletteRequestSeq,
   (seq) => {
-    if (seq > 0) open()
+    if (seq > 0) appStore.openCommandPalette()
   },
 )
 
-onMounted(() => {
-  const dlg = dialogRef.value
-  if (dlg) {
-    dlg.setAttribute('closedby', 'any')
-  }
-})
+watch(
+  () => appStore.commandPaletteOpen,
+  async (shouldOpen) => {
+    const dialog = dialogRef.value
+    if (!dialog) return
+    if (shouldOpen) {
+      query.value = ''
+      selectedIndex.value = 0
+      remoteHits.value = []
+      searching.value = false
+      if (!dialog.open) dialog.showModal()
+      await nextTick()
+      inputRef.value?.focus()
+    } else if (dialog.open) {
+      dialog.close()
+    }
+  },
+)
 
+async function execute(item: CommandPaletteItem): Promise<void> {
+  close()
+  await item.run()
+}
+
+function onInputKeydown(event: KeyboardEvent): void {
+  if (isImeComposing(event)) return
+  const total = results.value.length
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    if (total > 0) selectedIndex.value = (selectedIndex.value + 1) % total
+    return
+  }
+  if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    if (total > 0) selectedIndex.value = (selectedIndex.value - 1 + total) % total
+    return
+  }
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    const item = results.value[selectedIndex.value]
+    if (item) void execute(item)
+  }
+}
+
+function onDialogClose(): void {
+  const dlg = dialogRef.value
+  if (dlg) dlg.returnValue = ''
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  if (appStore.commandPaletteOpen) {
+    appStore.closeCommandPalette()
+  }
+}
+
+// 轻量原生降级：不支持 <dialog closedby="any"> 的环境通过坐标判断点击遮罩关闭（<= 16 行）
+let pressedOutside = false
+function isOutsideDialog(e: PointerEvent, dialog: HTMLDialogElement): boolean {
+  const r = dialog.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
+function onPointerDown(e: PointerEvent): void {
+  if ('closedBy' in HTMLDialogElement.prototype || !dialogRef.value) return
+  pressedOutside = isOutsideDialog(e, dialogRef.value)
+}
+function onPointerUp(e: PointerEvent): void {
+  if ('closedBy' in HTMLDialogElement.prototype || !dialogRef.value) return
+  if (pressedOutside && isOutsideDialog(e, dialogRef.value)) close()
+  pressedOutside = false
+}
+
+onMounted(() => {
+  dialogRef.value?.addEventListener('close', onDialogClose)
+})
 onBeforeUnmount(() => {
+  dialogRef.value?.removeEventListener('close', onDialogClose)
   if (searchTimer) clearTimeout(searchTimer)
 })
 
@@ -426,135 +503,171 @@ defineExpose({ open, close })
 <template>
   <dialog
     ref="dialogRef"
+    class="wb-native-dialog wb-cmd-dialog"
+    v-bind="{ closedby: 'any' }"
     aria-label="全局命令与检索面板"
-    class="wb-palette"
-    @close="onDialogClose"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
   >
-    <div class="flex max-h-[min(560px,76vh)] flex-col overflow-hidden">
-      <!-- 顶部输入区 -->
-      <div class="flex items-center gap-2.5 border-b border-c-border px-4 py-3">
-        <el-icon :size="16" class="shrink-0 text-c-muted" aria-hidden="true">
-          <Search />
-        </el-icon>
-        <input
-          ref="inputRef"
-          v-model="query"
-          type="search"
-          autofocus
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="搜索页面、笔记、待办、收藏、持仓，或输入 todo 新任务…"
-          aria-label="搜索命令或工作台内容"
-          class="min-w-0 flex-1 bg-transparent text-sm text-c-strong placeholder:text-c-placeholder focus:outline-none"
-          @keydown="onInputKeydown"
-        />
-        <span v-if="searching" class="shrink-0 text-[11px] text-c-placeholder">检索中…</span>
-        <kbd class="hidden shrink-0 rounded border border-c-border bg-c-bg px-1.5 py-0.5 font-mono text-[10px] text-c-placeholder sm:inline">
-          ESC
-        </kbd>
+    <div class="wb-cmd-head">
+      <el-icon :size="15" class="shrink-0 text-c-muted" aria-hidden="true"><Search /></el-icon>
+      <input
+        ref="inputRef"
+        v-model="query"
+        type="search"
+        autocomplete="off"
+        spellcheck="false"
+        class="wb-cmd-input"
+        placeholder="搜索页面、笔记、待办、收藏、持仓，或输入 todo 新任务…"
+        aria-label="搜索命令或工作台内容"
+        @keydown="onInputKeydown"
+      />
+      <span v-if="searching" class="shrink-0 text-[11px] text-c-placeholder">检索中…</span>
+      <span class="wb-kbd">Esc</span>
+    </div>
+
+    <div ref="listRef" class="wb-cmd-body" role="listbox" aria-label="命令与检索结果">
+      <div v-if="groupedResults.length === 0" class="py-8 text-center text-xs text-c-placeholder">
+        未找到匹配的页面、命令或本地内容
       </div>
 
-      <!-- 结果列表 -->
-      <div class="wb-palette-list min-h-0 flex-1 overflow-y-auto p-2">
-        <div
-          v-if="groupedItems.length === 0"
-          class="py-10 text-center text-xs text-c-placeholder"
-        >
-          未找到匹配的页面、命令或本地内容
+      <div v-for="grp in groupedResults" :key="grp.name" class="mb-1.5 last:mb-0">
+        <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-c-placeholder">
+          {{ grp.name }}
         </div>
-
-        <div
-          v-for="grp in groupedItems"
-          :key="grp.name"
-          class="mb-2 last:mb-0"
+        <button
+          v-for="{ item, flatIndex } in grp.entries"
+          :key="item.id"
+          type="button"
+          role="option"
+          :data-cmd-idx="flatIndex"
+          :aria-selected="flatIndex === selectedIndex"
+          class="wb-cmd-item"
+          :class="{ 'is-selected': flatIndex === selectedIndex }"
+          @mouseenter="selectedIndex = flatIndex"
+          @click="execute(item)"
         >
-          <div class="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-c-placeholder">
-            {{ grp.name }}
+          <el-icon :size="14" class="shrink-0 text-c-muted" aria-hidden="true">
+            <component :is="item.icon || 'Document'" />
+          </el-icon>
+          <div class="min-w-0 flex-1">
+            <div class="truncate font-medium text-c-strong">{{ item.title }}</div>
+            <div v-if="item.subtitle" class="truncate text-[11px] text-c-muted">{{ item.subtitle }}</div>
           </div>
-          <ul class="space-y-0.5">
-            <li v-for="{ item, flatIndex } in grp.entries" :key="item.id">
-              <button
-                type="button"
-                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors"
-                :class="
-                  flatIndex === activeIdx
-                    ? 'bg-brand-500/15 text-c-strong'
-                    : 'text-c-secondary hover:bg-c-fill-faint'
-                "
-                @mouseenter="activeIdx = flatIndex"
-                @click="executeItem(item)"
-              >
-                <el-icon :size="15" class="shrink-0 text-c-muted" aria-hidden="true">
-                  <component :is="item.icon || 'Document'" />
-                </el-icon>
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-[13px] font-medium">{{ item.title }}</div>
-                  <div v-if="item.subtitle" class="truncate text-[11px] text-c-placeholder">
-                    {{ item.subtitle }}
-                  </div>
-                </div>
-                <span
-                  v-if="item.badge"
-                  class="shrink-0 rounded border border-c-border-soft bg-c-bg px-1.5 py-0.5 text-[10px] text-c-muted"
-                >
-                  {{ item.badge }}
-                </span>
-              </button>
-            </li>
-          </ul>
-        </div>
+          <span v-if="item.isOpen" class="wb-cmd-open-pill">已打开</span>
+          <span v-if="item.shortcut" class="wb-kbd">{{ item.shortcut }}</span>
+          <span v-else-if="item.badge" class="wb-cmd-badge">{{ item.badge }}</span>
+        </button>
       </div>
+    </div>
 
-      <!-- 底部快捷键提示 -->
-      <footer class="flex flex-wrap items-center justify-between gap-2 border-t border-c-border-soft bg-c-surface-2/80 px-4 py-2 text-[11px] text-c-placeholder">
-        <div class="flex items-center gap-3">
-          <span><kbd class="wb-kbd">↑↓</kbd> 选择</span>
-          <span><kbd class="wb-kbd">↵</kbd> 执行</span>
-          <span><kbd class="wb-kbd">ESC</kbd> 关闭</span>
-        </div>
-        <span>输入 <code class="text-c-muted">todo 任务名</code> 可秒建待办</span>
-      </footer>
+    <div class="wb-cmd-foot">
+      <div class="flex flex-wrap items-center gap-3">
+        <span><kbd class="wb-kbd">↑↓</kbd> 选择</span>
+        <span><kbd class="wb-kbd">Enter</kbd> 执行</span>
+        <span><kbd class="wb-kbd">Ctrl+B</kbd> 侧栏</span>
+        <span><kbd class="wb-kbd">Ctrl+1~9</kbd> 切标签</span>
+      </div>
+      <span class="hidden text-c-placeholder sm:inline">
+        输入 <code class="font-mono text-c-muted">todo 任务名</code> 可秒建待办
+      </span>
     </div>
   </dialog>
 </template>
 
 <style scoped>
-.wb-palette {
-  width: min(640px, 92vw);
-  margin: min(12vh, 96px) auto auto;
+.wb-cmd-dialog {
+  width: min(620px, calc(100vw - 32px));
+  margin: min(11vh, 96px) auto auto;
   padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
   border: 1px solid var(--c-border-strong);
-  border-radius: 14px;
   background: var(--c-elevated);
   color: var(--c-text);
-  box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.55);
+  box-shadow: var(--c-shadow-panel);
 }
 
-.wb-palette:modal {
+.wb-cmd-dialog:modal {
   overscroll-behavior: contain;
 }
 
-.wb-palette::backdrop {
-  background: rgb(5 8 15 / 0.56);
-  backdrop-filter: blur(4px);
-  overflow: hidden;
-  overscroll-behavior: contain;
+.wb-cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--c-border-soft);
+  padding: 11px 14px;
 }
 
-.wb-palette-list {
+.wb-cmd-input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--c-strong);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.wb-cmd-input::placeholder {
+  color: var(--c-placeholder);
+}
+
+.wb-cmd-body {
+  max-height: min(400px, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  overscroll-behavior: contain;
+  padding: 6px;
 }
 
-.wb-kbd {
-  display: inline-block;
-  border: 1px solid var(--c-border);
-  border-radius: 4px;
-  background: var(--c-bg);
-  padding: 0 4px;
-  font-family: ui-monospace, monospace;
+.wb-cmd-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  text-align: left;
+  transition: background-color 100ms ease;
+}
+
+.wb-cmd-item.is-selected {
+  background: rgb(var(--ac-brand-500) / 0.14);
+}
+
+.wb-cmd-open-pill {
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: rgb(var(--ac-emerald-500) / 0.14);
+  padding: 1px 6px;
+  color: var(--c-success);
   font-size: 10px;
+  font-weight: 500;
+}
+
+.wb-cmd-badge {
+  flex-shrink: 0;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 5px;
+  background: var(--c-bg);
+  padding: 1px 5px;
+  color: var(--c-muted);
+  font-size: 10px;
+}
+
+.wb-cmd-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--c-border-soft);
+  background: var(--c-surface);
+  padding: 7px 14px;
+  color: var(--c-muted);
+  font-size: 11px;
 }
 </style>

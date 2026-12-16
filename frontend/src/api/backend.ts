@@ -361,6 +361,16 @@ export async function testAllAICandidates(s: AppSettings): Promise<AITestResult[
 
 /** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */
 export async function getSettings(): Promise<AppSettings> {
+  if (!isWailsRuntime()) {
+    return {
+      ai: { enabled: false, timeoutSec: 60, candidates: [] },
+      autoRefreshMinutes: 0,
+      autoInterpretOnFetch: false,
+      resourceBar: { showCpu: true, showMemory: true, showVram: true, showMinimize: true, taskbarMetric: '' },
+      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, tools: true },
+      aiNewsNotify: { enabled: false, intervalMinutes: 10, providers: ['codex', 'antigravity', 'claude'] },
+    }
+  }
   const raw = await GetSettings()
   return raw as unknown as AppSettings
 }
@@ -372,6 +382,7 @@ export async function saveSettings(s: AppSettings): Promise<void> {
 
 /** 读取各候选模型的限速冷却状态（设置页「可用 / 冷却至…」标注） */
 export async function getAIModelStatus(): Promise<AIModelStatus[]> {
+  if (!isWailsRuntime()) return []
   const raw = await GetAIModelStatus()
   return (raw ?? []) as unknown as AIModelStatus[]
 }
@@ -398,6 +409,15 @@ export async function musicQRCheck(key: string): Promise<MusicQRProgress> {
 
 /** 查询音乐凭证登录状态，凭证失效时给出可理解原因。 */
 export async function musicLoginState(): Promise<MusicCredentialState> {
+  if (!isWailsRuntime()) {
+    return {
+      logged_in: false,
+      reason: 'logged_out',
+      message: '浏览器预览模式未连接曲库服务',
+      nickname: '',
+      user_id: '',
+    }
+  }
   return (await MusicLoginState()) as unknown as MusicCredentialState
 }
 

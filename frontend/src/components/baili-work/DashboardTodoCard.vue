@@ -123,12 +123,13 @@ onBeforeUnmount(() => {
 <style scoped>
 .dash-card {
   min-width: 0;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
   padding: 12px 14px 13px;
-  animation: dash-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-  animation-delay: calc(var(--i, 0) * 42ms);
+  animation: dash-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
 }
 
 .dash-head {
@@ -199,15 +200,8 @@ onBeforeUnmount(() => {
   margin-top: 7px;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-
-.dash-list::-webkit-scrollbar {
-  width: 5px;
-}
-
-.dash-list::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
-  background: var(--c-border);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .dash-row {

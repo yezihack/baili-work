@@ -10,9 +10,11 @@
  *
  * 视觉：常驻 1px 细边，聚焦时只把边染成品牌色 + 极淡内发光，不加阴影。
  */
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElIcon } from 'element-plus'
 import { Clock } from '@element-plus/icons-vue'
+import { useDraftsStore } from '@/stores/drafts'
+import { isPlainEnter } from '@/utils/ime'
 import { parseQuickAdd } from '@/utils/todo-nlp'
 import { composeTitle } from '@/utils/todo-tags'
 import { DEFAULT_PRIORITY, TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
@@ -23,12 +25,30 @@ const emit = defineEmits<{
   (e: 'submit', payload: { title: string; dueAt: number; priority: TodoPriority }): void
 }>()
 
-const text = ref('')
+const drafts = useDraftsStore()
+const text = ref(drafts.todoFilter?.composerDraft ?? '')
 const inputEl = ref<HTMLInputElement | null>(null)
 const override = ref<TodoPriority | null>(null)
 /** 提交后 320ms 的确认反馈：录入条底边扫过一条品牌色细线 */
 const sending = ref(false)
 let sendTimer: number | undefined
+
+watch(text, (val) => {
+  if (drafts.todoFilter) {
+    drafts.todoFilter.composerDraft = val
+  }
+})
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    text.value = ''
+    return
+  }
+  if (isPlainEnter(event)) {
+    event.preventDefault()
+    submit()
+  }
+}
 
 const parsed = computed(() => parseQuickAdd(text.value))
 const priority = computed<TodoPriority>(() => override.value ?? parsed.value.priority ?? DEFAULT_PRIORITY)
@@ -79,15 +99,11 @@ defineExpose({ focus, focusWithPriority })
 
 <template>
   <div
-    class="todo-composer group/composer relative shrink-0 overflow-hidden rounded-xl border border-c-border-soft bg-c-surface-2 transition-[border-color,box-shadow] duration-150 focus-within:border-brand-400/45 focus-within:ring-1 focus-within:ring-brand-400/20"
+    class="todo-composer group/composer relative shrink-0 overflow-hidden rounded-xl border border-c-border bg-c-surface-2 shadow-card transition-[border-color,box-shadow] duration-150 focus-within:border-brand-400/55 focus-within:ring-1 focus-within:ring-brand-400/20"
     :class="sending ? 'is-sending' : ''"
   >
-    <div
-      class="pointer-events-none absolute -right-12 -top-16 h-32 w-32 rounded-full bg-brand-500/[0.12] blur-3xl opacity-0 transition-opacity duration-200 group-focus-within/composer:opacity-100"
-    />
-
     <div class="relative flex items-center gap-2.5 px-3.5 py-2.5">
-      <span class="select-none font-mono text-[13px] leading-none text-brand-400/70">▸</span>
+      <span class="select-none font-mono text-[13px] leading-none text-brand-400/75">▸</span>
       <input
         ref="inputEl"
         v-model="text"
@@ -95,8 +111,7 @@ defineExpose({ focus, focusWithPriority })
         spellcheck="false"
         placeholder="明天下午3点交周报 #工作 !重要，回车即可添加"
         class="min-w-0 flex-1 bg-transparent text-[13.5px] leading-normal text-c-strong outline-none placeholder:text-c-placeholder"
-        @keydown.enter.prevent="submit"
-        @keydown.esc="text = ''"
+        @keydown="onKeydown"
       />
       <span
         class="hidden shrink-0 items-center gap-1 font-mono text-[10px] text-c-placeholder sm:flex"
