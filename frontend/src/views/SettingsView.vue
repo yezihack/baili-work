@@ -27,11 +27,20 @@ import {
   fillPendingInterpretations,
   getAIModelStatus,
   clearAICooldowns,
+  quitApp,
 } from '@/api/backend'
+import {
+  cancelPendingRestore,
+  exportWorkbenchBackup,
+  fetchBackupOverview,
+  selectAndInspectBackup,
+  stageWorkbenchRestore,
+} from '@/api/workbench'
 import {
   AI_PROTOCOLS,
   TASKBAR_METRICS,
   MODULE_ITEMS,
+  defaultAINewsNotify,
   defaultModules,
   type AICandidate,
   type AIModelStatus,
@@ -39,6 +48,10 @@ import {
   type AppSettings,
   type ResourceBarSettings,
 } from '@/types/settings'
+import { AINEWS_RESET_PROVIDERS } from '@/types/ainews'
+import type { BackupInspectResult, BackupOverviewInfo } from '@/types/workbench'
+import { formatNewsDateTime } from '@/utils/ainews'
+import { formatBytesHuman } from '@/utils/workbench-handoff'
 
 function defaultResourceBar(): ResourceBarSettings {
   return {
@@ -98,7 +111,25 @@ const form = reactive<AppSettings>({
   autoInterpretOnFetch: false,
   resourceBar: defaultResourceBar(),
   modules: defaultModules(),
+  aiNewsNotify: defaultAINewsNotify(),
 })
+
+const aiNewsNotifyIntervals = [
+  { label: '每 5 分钟（最密集）', value: 5 },
+  { label: '每 10 分钟（推荐）', value: 10 },
+  { label: '每 15 分钟', value: 15 },
+  { label: '每 30 分钟', value: 30 },
+  { label: '每 60 分钟', value: 60 },
+]
+
+// 备份与恢复状态
+const backupOverview = ref<BackupOverviewInfo | null>(null)
+const backupIncludeSecrets = ref(false)
+const backupExporting = ref(false)
+const backupInspecting = ref(false)
+const backupStaging = ref(false)
+const restoreDialogVisible = ref(false)
+const inspectedBackup = ref<BackupInspectResult | null>(null)
 
 const appStore = useAppStore()
 const navStore = useNavigationStore()
@@ -212,7 +243,14 @@ async function load(): Promise<void> {
     // 旧版本没有该段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
     form.resourceBar = { ...defaultResourceBar(), ...(s.resourceBar ?? {}) }
     form.modules = { ...defaultModules(), ...(s.modules ?? {}) }
-    await refreshStatus()
+    form.aiNewsNotify = {
+      ...defaultAINewsNotify(),
+      ...(s.aiNewsNotify ?? {}),
+      providers: Array.isArray(s.aiNewsNotify?.providers)
+        ? [...s.aiNewsNotify.providers]
+        : defaultAINewsNotify().providers,
+    }
+    await Promise.all([refreshStatus(), refreshBackupOverview()])
   } catch (err) {
     ElMessage.error('读取设置失败：' + (err instanceof Error ? err.message : String(err)))
   } finally {
@@ -385,6 +423,78 @@ async function onFillInterpretations(): Promise<void> {
   } finally {
     filling.value = false
   }
+}
+
+// ---------------------------------------------------------------------------
+// 工作台数据备份与安全恢复
+// ---------------------------------------------------------------------------
+
+async function refreshBackupOverview(): Promise<void> {
+  try {
+    backupOverview.value = await fetchBackupOverview()
+  } catch {
+    backupOverview.value = null
+  }
+}
+
+async function onBackupExport(): Promise<void> {
+  backupExporting.value = true
+  try {
+    const res = await exportWorkbenchBackup(backupIncludeSecrets.value)
+    if (!res) return
+    ElMessage.success(
+      `备份已导出（${res.fileCount} 个文件，${formatBytesHuman(res.zipBytes)}）：${res.zipPath}`,
+    )
+    await refreshBackupOverview()
+  } catch (err) {
+    ElMessage.error('导出备份失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    backupExporting.value = false
+  }
+}
+
+async function onBackupSelectRestore(): Promise<void> {
+  backupInspecting.value = true
+  try {
+    const inspected = await selectAndInspectBackup()
+    if (!inspected) return
+    inspectedBackup.value = inspected
+    restoreDialogVisible.value = true
+  } catch (err) {
+    ElMessage.error('备份校验失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    backupInspecting.value = false
+  }
+}
+
+async function onBackupConfirmStage(): Promise<void> {
+  if (!inspectedBackup.value) return
+  backupStaging.value = true
+  try {
+    await stageWorkbenchRestore(inspectedBackup.value.zipPath)
+    restoreDialogVisible.value = false
+    inspectedBackup.value = null
+    await refreshBackupOverview()
+    ElMessage.success('备份已校验并暂存，重启应用后自动完成恢复（已自动留存恢复前安全快照）')
+  } catch (err) {
+    ElMessage.error('暂存恢复失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    backupStaging.value = false
+  }
+}
+
+async function onBackupCancelPending(): Promise<void> {
+  try {
+    await cancelPendingRestore()
+    await refreshBackupOverview()
+    ElMessage.success('已取消待生效的恢复任务')
+  } catch (err) {
+    ElMessage.error('取消失败：' + (err instanceof Error ? err.message : String(err)))
+  }
+}
+
+async function onQuitToApplyRestore(): Promise<void> {
+  await quitApp()
 }
 
 onMounted(load)
@@ -766,6 +876,136 @@ onMounted(load)
           </div>
         </section>
 
+        <!-- AI 新闻额度重置桌面通知 -->
+        <section class="wb-card p-5">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="text-sm font-semibold text-c-text">AI 新闻额度重置提醒</h2>
+              <p class="mt-1 text-xs text-c-placeholder">
+                后台按间隔以 ETag 条件请求检查所选产品的官方额度重置事件；仅对新增重置公告或首次确认推送桌面通知，首轮同步不会误弹历史记录。
+              </p>
+            </div>
+            <el-switch v-model="form.aiNewsNotify.enabled" />
+          </div>
+
+          <div class="mt-4 space-y-3">
+            <div>
+              <div class="mb-2 text-xs text-c-secondary">关注产品</div>
+              <el-checkbox-group v-model="form.aiNewsNotify.providers" class="flex flex-wrap gap-x-5 gap-y-2">
+                <el-checkbox
+                  v-for="p in AINEWS_RESET_PROVIDERS"
+                  :key="p.key"
+                  :value="p.key"
+                >
+                  {{ p.label }}（{{ p.accounts }}）
+                </el-checkbox>
+              </el-checkbox-group>
+            </div>
+
+            <el-form label-position="top">
+              <el-form-item label="检查频率">
+                <el-select v-model="form.aiNewsNotify.intervalMinutes" class="!w-64">
+                  <el-option
+                    v-for="opt in aiNewsNotifyIntervals"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </el-form-item>
+            </el-form>
+          </div>
+
+          <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
+            配额保护：默认每 10 分钟检查一次，4 个产品合计最多 24 次/小时（命中 304 不传正文），远低于 AIHOT 每小时 150 次访问上限。若关闭了「AI 新闻」模块，此轮询不会启动。
+          </div>
+        </section>
+
+        <!-- 数据备份与安全恢复 -->
+        <section class="wb-card p-5">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div class="min-w-0">
+              <h2 class="text-sm font-semibold text-c-text">工作台数据备份与恢复</h2>
+              <p class="mt-1 text-xs text-c-placeholder">
+                通过 SQLite 原生热快照将工作台库、配置与笔记图片打包为带 SHA-256 清单的 ZIP；恢复前自动留存安全快照，重启应用后原子替换，杜绝文件锁损坏。
+              </p>
+            </div>
+            <el-button size="small" text @click="refreshBackupOverview">刷新统计</el-button>
+          </div>
+
+          <div
+            v-if="backupOverview"
+            class="mt-4 grid grid-cols-1 gap-2.5 rounded-md border border-c-border bg-c-bg p-3 text-xs sm:grid-cols-3"
+          >
+            <div>
+              <div class="text-[11px] text-c-placeholder">工作台库</div>
+              <div class="mt-0.5 font-mono font-medium text-c-strong">
+                {{ formatBytesHuman(backupOverview.databaseBytes) }}
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-c-placeholder">笔记图片资源</div>
+              <div class="mt-0.5 font-mono font-medium text-c-strong">
+                {{ backupOverview.notesAssetCount }} 张 · {{ formatBytesHuman(backupOverview.notesAssetBytes) }}
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-c-placeholder">本地安全快照</div>
+              <div class="mt-0.5 font-mono font-medium text-c-strong">
+                {{ backupOverview.autoBackups.length }} 份
+              </div>
+            </div>
+          </div>
+
+          <!-- 待重启生效的恢复横幅 -->
+          <div
+            v-if="backupOverview?.pending"
+            role="status"
+            class="mt-3 space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300"
+          >
+            <div class="font-medium">已暂存备份恢复，重启应用后自动生效</div>
+            <div class="break-all text-[11px] text-c-secondary">
+              来源备份：{{ backupOverview.pending.sourceZip }}
+            </div>
+            <div v-if="backupOverview.pending.preRestoreBackup" class="break-all text-[11px] text-c-muted">
+              恢复前安全快照：{{ backupOverview.pending.preRestoreBackup }}
+            </div>
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <el-button size="small" type="warning" @click="onQuitToApplyRestore">
+                立即退出（重新打开即生效）
+              </el-button>
+              <el-button size="small" plain @click="onBackupCancelPending">
+                取消本次恢复
+              </el-button>
+            </div>
+          </div>
+
+          <div class="mt-4 space-y-3">
+            <el-checkbox v-model="backupIncludeSecrets">
+              导出时同时包含加密密钥（AI API Key 与音乐凭证；仅建议用于私密换机迁移，默认不勾选）
+            </el-checkbox>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <el-button
+                size="small"
+                type="primary"
+                plain
+                :loading="backupExporting"
+                @click="onBackupExport"
+              >
+                {{ backupExporting ? '导出中…' : '立即导出备份 (ZIP)' }}
+              </el-button>
+              <el-button
+                size="small"
+                :loading="backupInspecting"
+                @click="onBackupSelectRestore"
+              >
+                {{ backupInspecting ? '校验中…' : '从备份包恢复…' }}
+              </el-button>
+            </div>
+          </div>
+        </section>
+
         <!-- 音乐凭证（扫码登录与状态展示；播放页等由后续 ticket 提供） -->
         <MusicLoginPanel />
 
@@ -779,5 +1019,35 @@ onMounted(load)
         </div>
       </div>
     </div>
+
+    <!-- 恢复备份确认弹窗 -->
+    <el-dialog v-model="restoreDialogVisible" title="确认从备份包恢复工作台数据" width="480px">
+      <div v-if="inspectedBackup" class="space-y-2.5 text-xs leading-relaxed text-c-secondary">
+        <p class="text-c-text">
+          备份包已通过清单与 SHA-256 完整性校验。确认后会先自动为当前数据留存一份安全快照，然后暂存待恢复文件，<strong>下次启动应用时自动应用</strong>。
+        </p>
+        <div class="space-y-1 rounded-md border border-c-border bg-c-bg p-3">
+          <div>备份时间：<span class="font-mono text-c-strong">{{ formatNewsDateTime(inspectedBackup.manifest.createdAt) }}</span></div>
+          <div>来源版本：<span class="font-mono text-c-strong">{{ inspectedBackup.manifest.appVersion || '未知' }}</span></div>
+          <div>
+            文件数量：<span class="font-mono text-c-strong">{{ inspectedBackup.fileCount }}</span> 个（含笔记图片
+            <span class="font-mono text-c-strong">{{ inspectedBackup.notesAssetCount }}</span> 张，共
+            <span class="font-mono text-c-strong">{{ formatBytesHuman(inspectedBackup.totalBytes) }}</span>）
+          </div>
+          <div>
+            密钥状态：
+            <span :class="inspectedBackup.manifest.includesSecrets ? 'text-amber-400' : 'text-c-muted'">
+              {{ inspectedBackup.manifest.includesSecrets ? '包含 AI 密钥与音乐凭证' : '不含密钥（恢复后需按需重填 API Key）' }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="restoreDialogVisible = false">取消</el-button>
+        <el-button type="warning" :loading="backupStaging" @click="onBackupConfirmStage">
+          {{ backupStaging ? '校验并暂存中…' : '确认暂存恢复' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

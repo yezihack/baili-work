@@ -55,6 +55,18 @@ func NotesAssetsDir() string {
 	return filepath.Join(Dir(), "notes", "assets")
 }
 
+// BackupsDir 返回本地自动安全快照目录：~/.bailiwork/backups。
+// 执行恢复前会自动在此保存一份当前状态快照，避免误操作无法回退。
+func BackupsDir() string {
+	return filepath.Join(Dir(), "backups")
+}
+
+// RestoreStagingDir 返回恢复暂存目录：~/.bailiwork/.restore-staging。
+// 恢复包在运行期校验并解包至此，下次启动在打开工作台库前完成原子替换。
+func RestoreStagingDir() string {
+	return filepath.Join(Dir(), ".restore-staging")
+}
+
 // LogDir 返回日志目录：~/.bailiwork/logs。
 func LogDir() string {
 	return filepath.Join(Dir(), "logs")

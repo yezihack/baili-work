@@ -48,10 +48,36 @@ import TrendCard from '@/components/trend/TrendCard.vue'
 import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'
 import { trendViewMode } from '@/utils/trend-view-mode'
 import { burstPetals, petalOrigin } from '@/utils/petals'
+import { notifyActionError, saveDraftAsNote, saveDraftAsTodo } from '@/api/workbench'
+import { useNavigationStore } from '@/stores/navigation'
+import { buildNoteFromTrendRepo, buildTodoFromLink } from '@/utils/workbench-handoff'
 import type { TabItem } from '@/types/tab'
 import type { UpdateResult } from '@/types/settings'
 
 const props = defineProps<{ tab?: TabItem }>()
+
+const navStore = useNavigationStore()
+const canSaveNote = computed(() => !!navStore.findByViewKey('notes'))
+const canAddTodo = computed(() => !!navStore.findByViewKey('todo'))
+
+async function onRepoToNote(item: TrendItem): Promise<void> {
+  try {
+    await saveDraftAsNote(buildNoteFromTrendRepo(item))
+  } catch (err) {
+    notifyActionError('转存笔记失败', err)
+  }
+}
+
+async function onRepoToTodo(item: TrendItem): Promise<void> {
+  const url = item.repo_url || `https://github.com/${item.repo}`
+  try {
+    await saveDraftAsTodo(
+      buildTodoFromLink('调研项目：', item.repo, item.description_zh || item.description, url),
+    )
+  } catch (err) {
+    notifyActionError('加入待办失败', err)
+  }
+}
 
 /** 浏览器预览模式（脱离 Wails 单独调界面）：数据来自 api/preview-trend.ts */
 const previewMode = !isWailsRuntime()
@@ -955,9 +981,13 @@ onUnmounted(() => {
           :index="i"
           :max-gain="maxGain"
           :fav="isFav(item.repo)"
+          :can-note="canSaveNote"
+          :can-todo="canAddTodo"
           @open="onOpenRepo"
           @fav="toggleFav"
           @ai="onAIInterpret"
+          @to-note="onRepoToNote"
+          @to-todo="onRepoToTodo"
         />
       </div>
 

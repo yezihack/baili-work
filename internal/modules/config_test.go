@@ -26,6 +26,7 @@ func testTree() []*navigation.Node {
 		group("group.music", "music-discover"),
 		group("group.notes", "notes"),
 		group("group.trendshift", "trend-daily"),
+		group("group.ainews", "ainews-feed"),
 		group("group.tools", "system-ports"),
 		group("group.system", "settings"),
 	}
@@ -103,7 +104,27 @@ func TestLoadSaveRoundTrip(t *testing.T) {
 	if got.Invest || got.Tools {
 		t.Fatalf("读回的开关与保存值不一致: %+v", got)
 	}
-	if !got.Todo || !got.Music {
+	if !got.Todo || !got.Music || !got.AINews {
 		t.Fatalf("未被改动的模块应保持启用: %+v", got)
+	}
+}
+
+func TestLoadLegacyJSONDefaultsNewModulesEnabled(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "legacy-modules.db"), store.DefaultKeyProvider)
+	if err != nil {
+		t.Fatalf("打开测试库失败: %v", err)
+	}
+	defer st.Close()
+
+	// 模拟新增 ainews 模块前落库的旧版配置 JSON
+	if err := st.PutSetting(store.SettingModules, `{"todo":true,"invest":false,"music":true,"notes":true,"trendshift":true,"tools":true}`); err != nil {
+		t.Fatalf("写入旧版配置失败: %v", err)
+	}
+	got := Load(st)
+	if got.Invest {
+		t.Fatalf("旧配置中明确关闭的 invest 应保持关闭: %+v", got)
+	}
+	if !got.AINews {
+		t.Fatalf("旧配置缺少的 ainews 字段升级后应默认启用: %+v", got)
 	}
 }

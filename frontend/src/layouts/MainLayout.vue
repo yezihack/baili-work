@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { h, onBeforeUnmount, onMounted } from 'vue'
+import { ElNotification } from 'element-plus'
 
+import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
+import CommandPalette from '@/components/layout/CommandPalette.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/baili-work/ViewContainer.vue'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
+import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 
 /**
  * 工作台整体布局：
@@ -27,17 +31,62 @@ import { useTabsStore } from '@/stores/tabs'
  */
 const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
+const handoff = useWorkbenchHandoffStore()
 
-/** 浏览器风格快捷键：Ctrl/Cmd + W 关闭当前选项卡 */
+let offResetAlert: (() => void) | null = null
+
+/** 浏览器风格全局快捷键：Ctrl/Cmd + K 命令面板、Ctrl/Cmd + W 关标签、Ctrl/Cmd + 1~9 切标签 */
 function onKeydown(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'w') {
+  const mod = event.ctrlKey || event.metaKey
+  if (!mod || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (key === 'k') {
+    event.preventDefault()
+    handoff.requestOpenPalette()
+    return
+  }
+  if (key === 'w') {
     event.preventDefault()
     tabsStore.closeActive()
+    return
+  }
+  if (/^[1-9]$/.test(key)) {
+    const idx = Number(key) - 1
+    const target = tabsStore.tabs[idx]
+    if (target) {
+      event.preventDefault()
+      tabsStore.activate(target.key)
+    }
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  offResetAlert = subscribeAINewsResetAlert((alert) => {
+    ElNotification({
+      title: `${alert.providerName} ${alert.displayLabel}`,
+      type: 'info',
+      duration: 8000,
+      message: h('div', { class: 'space-y-1 text-xs' }, [
+        h('div', alert.title),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'font-medium text-brand-400 hover:underline',
+            onClick: () => openWorkbenchView('ainews-resets'),
+          },
+          '前往额度重置页查看',
+        ),
+      ]),
+    })
+  })
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  offResetAlert?.()
+  offResetAlert = null
+})
 </script>
 
 <template>
@@ -57,5 +106,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <PlayerBar v-show="player.barVisible" />
 
     <AppStatusBar />
+    <CommandPalette />
   </div>
 </template>

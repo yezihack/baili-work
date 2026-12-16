@@ -19,6 +19,7 @@ const (
 	Music      = "music"
 	Notes      = "notes"
 	TrendShift = "trendshift"
+	AINews     = "ainews"
 	Tools      = "tools"
 
 	// System 是设置页所在的父项（group.system），永不参与插拔：
@@ -33,12 +34,13 @@ var groupToModule = map[string]string{
 	"group.music":      Music,
 	"group.notes":      Notes,
 	"group.trendshift": TrendShift,
+	"group.ainews":     AINews,
 	"group.tools":      Tools,
 }
 
 // AllIDs 返回全部可插拔模块 ID（稳定顺序，供设置页展示与测试使用）。
 func AllIDs() []string {
-	return []string{Todo, Invest, Music, Notes, TrendShift, Tools}
+	return []string{Todo, Invest, Music, Notes, TrendShift, AINews, Tools}
 }
 
 // Config 是模块开关的持久化结构，JSON 字段与前端 AppSettings.modules 对齐。
@@ -48,12 +50,13 @@ type Config struct {
 	Music      bool `json:"music"`
 	Notes      bool `json:"notes"`
 	TrendShift bool `json:"trendshift"`
+	AINews     bool `json:"ainews"`
 	Tools      bool `json:"tools"`
 }
 
 // Default 返回全启用配置（首次安装及旧版本无该键时的行为）。
 func Default() Config {
-	return Config{Todo: true, Invest: true, Music: true, Notes: true, TrendShift: true, Tools: true}
+	return Config{Todo: true, Invest: true, Music: true, Notes: true, TrendShift: true, AINews: true, Tools: true}
 }
 
 // Normalize 把外部传入的开关收敛为完整配置；未知 ID 忽略。
@@ -74,6 +77,8 @@ func (c Config) Enabled(id string) bool {
 		return c.Notes
 	case TrendShift:
 		return c.TrendShift
+	case AINews:
+		return c.AINews
 	case Tools:
 		return c.Tools
 	case System:
@@ -94,7 +99,9 @@ func Load(st *store.Store) Config {
 	if err != nil || !ok || raw == "" {
 		return def
 	}
-	var c Config
+	// 从全启用默认值出发反序列化：旧版本已持久化的 JSON 缺少新增模块字段时，
+	// 新模块自动保持默认启用，而非被零值误关。
+	c := def
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return def
 	}

@@ -16,15 +16,35 @@ const (
 	todoRemindTick = 30 * time.Second
 )
 
+// ensureNotificationsInit 幂等初始化系统通知，供 TODO 提醒与 AI 额度重置通知共用。
+func (a *App) ensureNotificationsInit() {
+	if a.ctx == nil {
+		return
+	}
+	a.notifyInitOnce.Do(func() {
+		if err := wailsruntime.InitializeNotifications(a.ctx); err != nil {
+			a.log.Warn().Err(err).Msg("初始化系统通知失败，提醒将只走应用内横幅")
+			return
+		}
+		a.notifyInited = true
+	})
+}
+
+// cleanupNotifications 在应用退出且全部提醒 goroutine 停止后统一清理系统通知。
+func (a *App) cleanupNotifications() {
+	if a.notifyInited && a.ctx != nil {
+		wailsruntime.CleanupNotifications(a.ctx)
+		a.notifyInited = false
+	}
+}
+
 // startTodoReminder 启动到点提醒调度。窗口隐藏到托盘后 goroutine 仍在跑，
 // 系统通知由 Go 侧直接发（不依赖页面可见），同时广播 todo:remind 供页面显示横幅。
 func (a *App) startTodoReminder() {
 	if a.todo == nil || a.ctx == nil {
 		return
 	}
-	if err := wailsruntime.InitializeNotifications(a.ctx); err != nil {
-		a.log.Warn().Err(err).Msg("初始化系统通知失败，待办提醒将只走应用内横幅")
-	}
+	a.ensureNotificationsInit()
 
 	a.remindMu.Lock()
 	a.reminded = make(map[int64]bool)
@@ -59,9 +79,6 @@ func (a *App) stopTodoReminder() {
 		close(a.todoRemindStop)
 		<-a.todoRemindDone
 		a.todoRemindStop = nil
-	}
-	if a.ctx != nil {
-		wailsruntime.CleanupNotifications(a.ctx)
 	}
 }
 

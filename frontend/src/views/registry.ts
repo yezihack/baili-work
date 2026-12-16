@@ -11,6 +11,10 @@
 import type { Component } from 'vue'
 
 import AboutView from './AboutView.vue'
+import AINewsFeedView from './AINewsFeedView.vue'
+import AINewsHotView from './AINewsHotView.vue'
+import AINewsReportsView from './AINewsReportsView.vue'
+import AINewsResetsView from './AINewsResetsView.vue'
 import CheckinView from './CheckinView.vue'
 import GpuMonitorView from './GpuMonitorView.vue'
 import HomeView from './HomeView.vue'
@@ -83,6 +87,11 @@ const registry: Record<string, Component> = {
   // 笔记：Markdown 源码 + 预览 + 目录，图片本地落盘
   notes: NotesView,
   'notes-trash': NotesTrashView,
+  // AI 新闻：基于 AIHOT 公共 REST API 的最新资讯、热点事件、周期简报与额度重置监控
+  'ainews-feed': AINewsFeedView,
+  'ainews-hot': AINewsHotView,
+  'ainews-reports': AINewsReportsView,
+  'ainews-resets': AINewsResetsView,
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

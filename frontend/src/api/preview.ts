@@ -113,6 +113,22 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.ainews',
+    label: 'AI 新闻',
+    icon: 'Reading',
+    kind: 'group',
+    children: [
+      { id: 'page.ainews.feed', label: '最新资讯', icon: 'Postcard', kind: 'page', viewKey: 'ainews-feed',
+        description: 'AIHOT 编辑精选与全部公开 AI 动态，支持按分类、时间范围、排序与关键词筛选浏览。' },
+      { id: 'page.ainews.hot', label: '热点事件', icon: 'Lightning', kind: 'page', viewKey: 'ainews-hot',
+        description: '当前多信源交叉验证的 Top 10 AI 热点事件，点击可查看 AI 综述与事件报道脉络。' },
+      { id: 'page.ainews.reports', label: '周期简报', icon: 'Memo', kind: 'page', viewKey: 'ainews-reports',
+        description: 'AIHOT 日报、周报与月报中文简报，涵盖头条导读、今日看点、分类摘要与历史归档。' },
+      { id: 'page.ainews.resets', label: '额度重置', icon: 'Refresh', kind: 'page', viewKey: 'ainews-resets',
+        description: 'Codex、Antigravity、Claude 与 Grok Bot 的官方额度重置与重置卡事件监控。' },
+    ],
+  },
+  {
     id: 'group.tools',
     label: '系统工具',
     icon: 'Tools',

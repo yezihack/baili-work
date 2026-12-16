@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { Clock, Expand, Fold, Monitor, Moon, Sunny } from '@element-plus/icons-vue'
+import { Clock, Expand, Fold, Monitor, Moon, Search, Sunny } from '@element-plus/icons-vue'
 import { computed } from 'vue'
 
 import logoUrl from '@/assets/images/bl-work-mark.svg'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useThemeStore, type ThemeMode } from '@/stores/theme'
+import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 
 const appStore = useAppStore()
 const navStore = useNavigationStore()
 const themeStore = useThemeStore()
+const handoff = useWorkbenchHandoffStore()
 
 const collapseIcon = computed(() => (appStore.sidebarCollapsed ? Expand : Fold))
 
@@ -58,6 +60,19 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
     </div>
 
     <div class="flex items-center gap-2.5">
+      <button
+        type="button"
+        title="打开全局命令与检索面板 (Ctrl+K)"
+        class="inline-flex h-7 items-center gap-2 rounded-lg border border-c-border-soft bg-c-surface-2 px-2.5 text-[11.5px] text-c-muted transition-colors hover:border-c-border-strong hover:text-c-strong"
+        @click="handoff.requestOpenPalette()"
+      >
+        <el-icon :size="13" aria-hidden="true"><Search /></el-icon>
+        <span class="hidden md:inline">搜索或执行命令…</span>
+        <kbd class="rounded border border-c-border bg-c-bg px-1 py-0.5 font-mono text-[10px] leading-none text-c-placeholder">
+          Ctrl+K
+        </kbd>
+      </button>
+
       <span class="hidden items-center gap-1.5 text-[11px] text-c-muted sm:flex">
         <el-icon><Monitor /></el-icon>
         {{ navStore.groupCount }} 分组 / {{ navStore.pageCount }} 页面

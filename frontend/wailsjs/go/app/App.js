@@ -10,12 +10,64 @@ export function AIInterpretRepo(arg1, arg2, arg3, arg4) {
   return window['go']['app']['App']['AIInterpretRepo'](arg1, arg2, arg3, arg4);
 }
 
+export function AINewsGetDaily(arg1, arg2, arg3) {
+  return window['go']['app']['App']['AINewsGetDaily'](arg1, arg2, arg3);
+}
+
+export function AINewsGetPeriod(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['AINewsGetPeriod'](arg1, arg2, arg3, arg4);
+}
+
+export function AINewsGetResets(arg1, arg2, arg3) {
+  return window['go']['app']['App']['AINewsGetResets'](arg1, arg2, arg3);
+}
+
+export function AINewsGetStory(arg1, arg2, arg3) {
+  return window['go']['app']['App']['AINewsGetStory'](arg1, arg2, arg3);
+}
+
+export function AINewsHotTopics(arg1, arg2) {
+  return window['go']['app']['App']['AINewsHotTopics'](arg1, arg2);
+}
+
+export function AINewsListDailies(arg1, arg2, arg3) {
+  return window['go']['app']['App']['AINewsListDailies'](arg1, arg2, arg3);
+}
+
+export function AINewsListItems(arg1) {
+  return window['go']['app']['App']['AINewsListItems'](arg1);
+}
+
+export function AINewsListPeriods(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['AINewsListPeriods'](arg1, arg2, arg3, arg4);
+}
+
 export function AddFavorite(arg1) {
   return window['go']['app']['App']['AddFavorite'](arg1);
 }
 
 export function AddFavoriteByRef(arg1) {
   return window['go']['app']['App']['AddFavoriteByRef'](arg1);
+}
+
+export function BackupCancelPending() {
+  return window['go']['app']['App']['BackupCancelPending']();
+}
+
+export function BackupExport(arg1) {
+  return window['go']['app']['App']['BackupExport'](arg1);
+}
+
+export function BackupOverview() {
+  return window['go']['app']['App']['BackupOverview']();
+}
+
+export function BackupSelectAndInspect() {
+  return window['go']['app']['App']['BackupSelectAndInspect']();
+}
+
+export function BackupStageRestore(arg1) {
+  return window['go']['app']['App']['BackupStageRestore'](arg1);
 }
 
 export function CheckinDo(arg1, arg2) {
@@ -580,4 +632,8 @@ export function TodoToggleDone(arg1) {
 
 export function UpdateTrendData() {
   return window['go']['app']['App']['UpdateTrendData']();
+}
+
+export function WorkbenchSearch(arg1, arg2) {
+  return window['go']['app']['App']['WorkbenchSearch'](arg1, arg2);
 }

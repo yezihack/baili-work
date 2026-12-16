@@ -1,0 +1,175 @@
+/**
+ * 工作台粘合层与备份恢复 API 封装（统一走 Wails 自动生成的 Go 绑定）。
+ */
+import { h } from 'vue'
+import { ElMessage, ElNotification } from 'element-plus'
+
+import {
+  BackupCancelPending,
+  BackupExport,
+  BackupOverview,
+  BackupSelectAndInspect,
+  BackupStageRestore,
+  WorkbenchSearch,
+} from '../../wailsjs/go/app/App'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { isWailsRuntime, noteCreate, noteUpdate } from '@/api/backend'
+import { addTask, setTaskNote } from '@/api/todo'
+import { useNavigationStore } from '@/stores/navigation'
+import { useTabsStore } from '@/stores/tabs'
+import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
+import type {
+  AINewsResetAlert,
+  BackupExportResult,
+  BackupInspectResult,
+  BackupOverviewInfo,
+  BackupPendingInfo,
+  WorkbenchSearchResult,
+} from '@/types/workbench'
+import type { NoteDraftPayload, TodoDraftPayload } from '@/utils/workbench-handoff'
+
+export async function searchWorkbench(
+  query: string,
+  limitPerKind = 5,
+): Promise<WorkbenchSearchResult> {
+  const q = query.trim()
+  if (!q || !isWailsRuntime()) {
+    return { query: q, hits: [] }
+  }
+  const raw = await WorkbenchSearch(q, limitPerKind)
+  return raw as unknown as WorkbenchSearchResult
+}
+
+export async function fetchBackupOverview(): Promise<BackupOverviewInfo> {
+  if (!isWailsRuntime()) {
+    return {
+      userDir: '~/.bailiwork',
+      databaseBytes: 0,
+      notesAssetCount: 0,
+      notesAssetBytes: 0,
+      hasConfigFile: false,
+      pending: null,
+      autoBackups: [],
+    }
+  }
+  const raw = await BackupOverview()
+  return raw as unknown as BackupOverviewInfo
+}
+
+export async function exportWorkbenchBackup(
+  includeSecrets: boolean,
+): Promise<BackupExportResult | null> {
+  if (!isWailsRuntime()) {
+    throw new Error('浏览器预览模式下无法导出本地备份，请在桌面端使用')
+  }
+  const raw = await BackupExport(includeSecrets)
+  return (raw as unknown as BackupExportResult | null) ?? null
+}
+
+export async function selectAndInspectBackup(): Promise<BackupInspectResult | null> {
+  if (!isWailsRuntime()) {
+    throw new Error('浏览器预览模式下无法导入本地备份，请在桌面端使用')
+  }
+  const raw = await BackupSelectAndInspect()
+  return (raw as unknown as BackupInspectResult | null) ?? null
+}
+
+export async function stageWorkbenchRestore(zipPath: string): Promise<BackupPendingInfo> {
+  if (!isWailsRuntime()) {
+    throw new Error('浏览器预览模式下无法恢复本地备份，请在桌面端使用')
+  }
+  const raw = await BackupStageRestore(zipPath)
+  return raw as unknown as BackupPendingInfo
+}
+
+export async function cancelPendingRestore(): Promise<void> {
+  if (!isWailsRuntime()) return
+  await BackupCancelPending()
+}
+
+export function subscribeAINewsResetAlert(handler: (alert: AINewsResetAlert) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('ainews:reset:alert', (payload: unknown) => {
+    if (payload && typeof payload === 'object') {
+      handler(payload as AINewsResetAlert)
+    }
+  })
+}
+
+/** 按 viewKey 打开指定工作台页面（受导航树与模块插拔开关约束）。 */
+export function openWorkbenchView(viewKey: string): boolean {
+  const navStore = useNavigationStore()
+  const tabsStore = useTabsStore()
+  const node = navStore.findByViewKey(viewKey)
+  if (!node) return false
+  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
+  navStore.setCurrentByViewKey(viewKey)
+  return true
+}
+
+/**
+ * 静默将外部条目转存为笔记，并弹出带「立即查看」入口的通知，不打断当前阅读。
+ */
+export async function saveDraftAsNote(draft: NoteDraftPayload): Promise<number> {
+  const created = await noteCreate(draft.title)
+  await noteUpdate(created.id, draft.title, draft.body, draft.tags)
+
+  const handoff = useWorkbenchHandoffStore()
+  ElNotification({
+    title: '已转存为笔记',
+    type: 'success',
+    duration: 4500,
+    message: h('div', { class: 'flex items-center justify-between gap-3 text-xs' }, [
+      h('span', { class: 'truncate' }, draft.title),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'shrink-0 font-medium text-brand-400 hover:underline',
+          onClick: () => {
+            handoff.setPendingNoteId(created.id)
+            openWorkbenchView('notes')
+          },
+        },
+        '立即查看',
+      ),
+    ]),
+  })
+  return created.id
+}
+
+/**
+ * 静默将外部条目加入 TODO（并写入摘要/链接备注），弹出带「去待办」入口的通知。
+ */
+export async function saveDraftAsTodo(draft: TodoDraftPayload): Promise<number> {
+  const task = await addTask(draft.title, 0, 0)
+  if (draft.note) {
+    await setTaskNote(task.id, draft.note)
+  }
+
+  ElNotification({
+    title: '已加入待办',
+    type: 'success',
+    duration: 4500,
+    message: h('div', { class: 'flex items-center justify-between gap-3 text-xs' }, [
+      h('span', { class: 'truncate' }, draft.title),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'shrink-0 font-medium text-brand-400 hover:underline',
+          onClick: () => {
+            openWorkbenchView('todo')
+          },
+        },
+        '立即查看',
+      ),
+    ]),
+  })
+  return task.id
+}
+
+/** 快捷保存反馈（无跳转按钮的轻提示） */
+export function notifyActionError(prefix: string, err: unknown): void {
+  ElMessage.error(`${prefix}：${err instanceof Error ? err.message : String(err)}`)
+}

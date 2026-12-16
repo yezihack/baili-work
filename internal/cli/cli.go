@@ -23,7 +23,9 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/yezihack/baili-work/internal/ainews"
 	"github.com/yezihack/baili-work/internal/app"
+	"github.com/yezihack/baili-work/internal/backup"
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
 	"github.com/yezihack/baili-work/internal/config"
@@ -152,6 +154,16 @@ func run(_ context.Context, f *flags) error {
 	// 迁移内部「目标已存在即跳过」，重复启动无副作用；失败只记日志不阻断启动。
 	migReport := userdir.MigrateLegacy()
 
+	// 若用户在上一次运行期间触发了「从备份恢复」，在加载配置与打开 SQLite 库前完成原子替换，
+	// 避免 Windows 下文件锁冲突与旧 WAL 日志污染新库。
+	restoreRep, restoreErr := backup.ApplyPendingRestore(
+		userdir.RestoreStagingDir(),
+		userdir.DBPath(),
+		userdir.ConfigPath(),
+		userdir.ProcessNamesPath(),
+		userdir.NotesAssetsDir(),
+	)
+
 	cfg, err := config.Load(f.configPath)
 	if err != nil {
 		return err
@@ -172,6 +184,14 @@ func run(_ context.Context, f *flags) error {
 	}
 	if len(migReport.Errors) > 0 {
 		logger.Warn().Strs("errors", migReport.Errors).Msg("旧数据迁移存在失败项")
+	}
+	if restoreErr != nil {
+		logger.Error().Err(restoreErr).Msg("启动期应用待恢复备份失败")
+	} else if restoreRep != nil && restoreRep.Applied {
+		logger.Info().
+			Str("source", restoreRep.SourceZip).
+			Strs("files", restoreRep.RestoredFile).
+			Msg("已应用暂存备份并恢复工作台数据")
 	}
 
 	navSvc, err := navigation.New(navigation.DefaultTree())
@@ -241,6 +261,24 @@ func run(_ context.Context, f *flags) error {
 	// 导航节点始终挂载：运行时切换开关只过滤下发，不必重建整棵树。
 	if err := navSvc.Mount("", trendshift.Nodes()...); err != nil {
 		return fmt.Errorf("挂载 TrendShift 榜单模块失败: %w", err)
+	}
+
+	// AI 新闻模块：对接 AIHOT 公共 REST API，共享工作台库缓存响应。
+	var aiNewsSvc *ainews.Service
+	if mods.Enabled(modules.AINews) {
+		var aiNewsDB *sql.DB
+		if st != nil {
+			aiNewsDB = st.DB()
+		}
+		var aiNewsErr error
+		aiNewsSvc, aiNewsErr = ainews.New(aiNewsDB)
+		if aiNewsErr != nil {
+			logger.Warn().Err(aiNewsErr).Msg("初始化 AI 新闻模块失败，AI 新闻功能将不可用")
+			aiNewsSvc = nil
+		}
+	}
+	if err := navSvc.Mount("", ainews.Nodes()...); err != nil {
+		return fmt.Errorf("挂载 AI 新闻模块失败: %w", err)
 	}
 
 	// 系统工具模块：自带分组节点始终挂到根，服务只在模块启用时初始化。
@@ -421,7 +459,7 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
+	application := app.New(cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
 
 	logger.Info().
 		Str("app", cfg.App.Name).

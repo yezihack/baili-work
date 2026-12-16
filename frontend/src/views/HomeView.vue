@@ -17,8 +17,10 @@ import EChart from '@/components/baili-work/EChart.vue'
 import PoemCard from '@/components/baili-work/PoemCard.vue'
 import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
 import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
+import DashboardAINewsCard from '@/components/baili-work/DashboardAINewsCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
+import { useNavigationStore } from '@/stores/navigation'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { Dashboard, DashboardCount } from '@/types/dashboard'
 import type { TabItem } from '@/types/tab'
@@ -32,6 +34,9 @@ import {
 import { describeLunarDay } from '@/utils/lunar-calendar'
 
 defineProps<{ tab?: TabItem }>()
+
+const navStore = useNavigationStore()
+const showAINewsCard = computed(() => !!navStore.findByViewKey('ainews-feed'))
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -631,6 +636,11 @@ const chartGroups = computed<ChartGroup[]>(() => {
           <DashboardTodoCard />
           <DashboardCheckinCard />
         </section>
+
+        <!-- 四·续、AI 新闻速览：模块启用时展示，复用 SQLite 缓存不跟随 10 秒轮询 -->
+        <div v-if="showAINewsCard" class="mt-4">
+          <DashboardAINewsCard />
+        </div>
 
         <!-- 五、指标行：四项核心读数 -->
         <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">

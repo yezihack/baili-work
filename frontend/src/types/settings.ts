@@ -6,6 +6,8 @@
  * 保持与项目现有 trendshift.ts 同构（前端不直接依赖生成桶，避免耦合）。
  */
 
+import type { AINewsNotifySettings } from './workbench'
+
 /**
  * 单个 AI 模型候选：一档完整的接入配置。
  * 每项可指向不同账号 / 供应商，才能真正绕过 OpenRouter 免费额度的账号级日限。
@@ -95,6 +97,7 @@ export interface ModuleSettings {
   music: boolean
   notes: boolean
   trendshift: boolean
+  ainews: boolean
   tools: boolean
 }
 
@@ -109,6 +112,7 @@ export const MODULE_ITEMS: ReadonlyArray<{
   { key: 'music', label: '音乐', description: '发现、播放、搜索、歌单与红心' },
   { key: 'notes', label: '笔记', description: '全部笔记与回收站' },
   { key: 'trendshift', label: 'GitHub 榜单', description: '榜单浏览、收藏与中文解读' },
+  { key: 'ainews', label: 'AI 新闻', description: '最新资讯、热点事件、周期简报与额度重置' },
   { key: 'tools', label: '系统工具', description: '端口、GPU 与进程监控' },
 ]
 
@@ -119,7 +123,16 @@ export function defaultModules(): ModuleSettings {
     music: true,
     notes: true,
     trendshift: true,
+    ainews: true,
     tools: true,
+  }
+}
+
+export function defaultAINewsNotify(): AINewsNotifySettings {
+  return {
+    enabled: false,
+    intervalMinutes: 10,
+    providers: ['codex', 'antigravity', 'claude'],
   }
 }
 
@@ -134,6 +147,8 @@ export interface AppSettings {
   resourceBar: ResourceBarSettings
   /** 可插拔模块开关；关闭后导航即时隐藏，后端服务在重启时不再加载 */
   modules: ModuleSettings
+  /** AI 新闻额度重置桌面通知配置 */
+  aiNewsNotify: AINewsNotifySettings
 }
 
 /** 一次「更新数据」的结果（与 trendshift.UpdateResult 对应） */

@@ -28,12 +28,18 @@ const props = defineProps<{
   fav: boolean
   /** 入场错峰序号 */
   index: number
+  /** 笔记模块是否启用（控制「转笔记」入口） */
+  canNote?: boolean
+  /** TODO 模块是否启用（控制「转待办」入口） */
+  canTodo?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'open', item: TrendItem): void
   (e: 'fav', item: TrendItem, ev: MouseEvent): void
   (e: 'ai', item: TrendItem): void
+  (e: 'to-note', item: TrendItem): void
+  (e: 'to-todo', item: TrendItem): void
 }>()
 
 /** 实时提及榜看的是讨论热度，读数带换成点赞数 */
@@ -161,6 +167,32 @@ const metas = computed(() => {
                   d="M11.4 3.2 C11.4 7.3 12.6 9.2 16.6 10.6 C12.6 12 11.4 13.9 11.4 18 C11.4 13.9 10.2 12 6.2 10.6 C10.2 9.2 11.4 7.3 11.4 3.2 Z"
                 />
                 <path d="M18.5 3.1 L19.1 4.7 L20.7 5.3 L19.1 5.9 L18.5 7.5 L17.9 5.9 L16.3 5.3 L17.9 4.7 Z" />
+              </svg>
+            </button>
+            <button
+              v-if="canNote"
+              type="button"
+              class="act"
+              title="转存为笔记"
+              :aria-label="`转存为笔记：${item.repo}`"
+              @click="emit('to-note', item)"
+            >
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 3.5h8.5L19 8v12.5H6z" />
+                <path d="M14.5 3.5V8H19M9.5 13h5M12 10.5v5" />
+              </svg>
+            </button>
+            <button
+              v-if="canTodo"
+              type="button"
+              class="act"
+              title="加入待办"
+              :aria-label="`加入待办：${item.repo}`"
+              @click="emit('to-todo', item)"
+            >
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="3" />
+                <path d="M8.5 12.2l2.3 2.3 4.8-4.8" />
               </svg>
             </button>
             <button type="button" class="act" title="在浏览器打开仓库" @click="emit('open', item)">

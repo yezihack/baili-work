@@ -21,6 +21,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/yezihack/baili-work/internal/ai"
+	"github.com/yezihack/baili-work/internal/ainews"
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
 	"github.com/yezihack/baili-work/internal/config"
@@ -52,9 +53,10 @@ type App struct {
 	ctx   context.Context
 	cfg   *config.Config
 	log   zerolog.Logger
-	nav   *navigation.Service
-	ts    *trendshift.Service
-	ports *ports.Service
+	nav    *navigation.Service
+	ts     *trendshift.Service
+	aiNews *ainews.Service
+	ports  *ports.Service
 	gpu   *gpu.Service
 	// procs 进程资源采集服务：CPU / 内存由它自己采，显存来自 gpu 的按 PID 数据，
 	// 在 GetProcessSnapshot 里按 PID 合并成软件视图。
@@ -117,6 +119,15 @@ type App struct {
 	reminded       map[int64]bool
 	focusNotified  map[string]bool
 
+	// 系统通知统一初始化标记（TODO 提醒与 AI 额度重置通知共用，避免相互遗漏或重复清理）。
+	notifyInitOnce sync.Once
+	notifyInited   bool
+
+	// AI 新闻额度重置后台轮询生命周期。
+	aiNewsNotifyMu   sync.Mutex
+	aiNewsNotifyStop chan struct{}
+	aiNewsNotifyDone chan struct{}
+
 	// startedAt 记录 Wails 启动回调的时刻，供仪表盘计算运行时长。
 	// Startup 之前为零值，此时 GetDashboard 会把 uptime 留空而不是显示 0。
 	startedAt time.Time
@@ -162,6 +173,7 @@ func New(
 	log zerolog.Logger,
 	nav *navigation.Service,
 	ts *trendshift.Service,
+	aiNewsSvc *ainews.Service,
 	portSvc *ports.Service,
 	gpuSvc *gpu.Service,
 	procSvc *processes.Service,
@@ -182,6 +194,7 @@ func New(
 		log:          log,
 		nav:          nav,
 		ts:           ts,
+		aiNews:       aiNewsSvc,
 		ports:        portSvc,
 		gpu:          gpuSvc,
 		procs:        procSvc,
@@ -293,6 +306,11 @@ func (a *App) Startup(ctx context.Context) {
 		a.startTodoReminder()
 	}
 
+	// AI 额度重置桌面通知：按设置页开关与间隔温和轮询，默认关闭。
+	if mods.Enabled(modules.AINews) {
+		a.startAINewsNotify()
+	}
+
 	// 状态栏实时数值 + 任务栏进度条 + 托盘提示：统一由 Go 侧后台采样驱动，
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
 	a.startResourceBar()
@@ -314,6 +332,9 @@ func (a *App) Shutdown(ctx context.Context) {
 	}
 	// 到点提醒会查 SQLite 且会发系统通知，必须在 store.Close 之前停掉并等 goroutine 退出
 	a.stopTodoReminder()
+	// AI 额度重置通知轮询会读写 SQLite 去重基线与发系统通知，同样在 store.Close 之前停掉
+	a.stopAINewsNotify()
+	a.cleanupNotifications()
 	// 资源采样会读进程与 GPU 计数器，必须在 procs/gpu 释放之前停掉
 	a.stopResourceBar()
 	// 后台 AI 补全会读 SQLite 里的密钥，必须在 store.Close 之前先停掉
@@ -355,6 +376,11 @@ func (a *App) Shutdown(ctx context.Context) {
 			a.log.Warn().Err(err).Msg("关闭音频转发端点失败")
 		}
 		cancel()
+	}
+	if a.aiNews != nil {
+		if err := a.aiNews.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭 AI 新闻服务失败")
+		}
 	}
 	// 关闭工作台库（共享连接的唯一拥有者，必须最后关）
 	if a.store != nil {
@@ -773,11 +799,12 @@ type AISettings struct {
 // trendshift.pythonBin 字段仍保留（不再被读取），以便旧配置文件继续可用；
 // P5 统一清理 config.yaml 时再一并移除。
 type AppSettings struct {
-	AI                   AISettings          `json:"ai"`
-	AutoRefreshMinutes   int                 `json:"autoRefreshMinutes"`
-	AutoInterpretOnFetch bool                `json:"autoInterpretOnFetch"`
-	ResourceBar          ResourceBarSettings `json:"resourceBar"`
-	Modules              modules.Config      `json:"modules"`
+	AI                   AISettings           `json:"ai"`
+	AutoRefreshMinutes   int                  `json:"autoRefreshMinutes"`
+	AutoInterpretOnFetch bool                 `json:"autoInterpretOnFetch"`
+	ResourceBar          ResourceBarSettings  `json:"resourceBar"`
+	Modules              modules.Config       `json:"modules"`
+	AINewsNotify         AINewsNotifySettings `json:"aiNewsNotify"`
 }
 
 // GetSettings 返回当前设置（AI 配置 + 榜单自动更新 + 路径信息）。
@@ -791,6 +818,7 @@ func (a *App) GetSettings() AppSettings {
 		AutoInterpretOnFetch: a.cfg.TrendShift.AutoInterpretOnFetch,
 		ResourceBar:          a.getResourceBarSettings(),
 		Modules:              a.currentModules(),
+		AINewsNotify:         a.getAINewsNotifySettings(),
 	}
 }
 
@@ -833,6 +861,16 @@ func (a *App) SaveSettings(s AppSettings) error {
 	a.modulesMu.Unlock()
 	if err := modules.Save(a.store, snapshot); err != nil {
 		a.log.Warn().Err(err).Msg("保存模块开关失败（已跳过，不影响其他设置）")
+	}
+
+	// 5) AI 额度重置通知设置 → SQLite，并按新配置重启后台轮询（若 AI 新闻模块已加载）。
+	if err := a.saveAINewsNotifySettings(s.AINewsNotify); err != nil {
+		a.log.Warn().Err(err).Msg("保存 AI 新闻通知设置失败（已跳过，不影响其他设置）")
+	}
+	if snapshot.Enabled(modules.AINews) {
+		a.restartAINewsNotify()
+	} else {
+		a.stopAINewsNotify()
 	}
 
 	// 自动更新间隔变化：重启后台定时器

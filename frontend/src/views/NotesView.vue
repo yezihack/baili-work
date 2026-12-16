@@ -25,6 +25,7 @@ import {
   noteUpdate,
   openExternal,
 } from '@/api/backend'
+import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 import type { Note, NoteSummary } from '@/types/notes'
 import {
   continueMarkdownList,
@@ -46,6 +47,7 @@ function readSidebarOpen(): boolean {
   }
 }
 
+const handoff = useWorkbenchHandoffStore()
 const list = ref<NoteSummary[]>([])
 const selectedId = ref<number>(0)
 const note = ref<Note | null>(null)
@@ -344,9 +346,31 @@ watch(sidebarOpen, (v) => {
   }
 })
 
+async function applyPendingNoteJump(): Promise<void> {
+  const id = handoff.takePendingNoteId()
+  if (id <= 0) return
+  flushSave()
+  keyword.value = ''
+  activeTag.value = ''
+  await loadList()
+  selectedId.value = 0
+  await selectNote(id)
+}
+
+watch(
+  () => handoff.pendingNoteId,
+  (id) => {
+    if (id > 0) void applyPendingNoteJump()
+  },
+)
+
 onMounted(async () => {
   assetPrefix.value = await noteAssetURLPrefix()
-  await loadList()
+  if (handoff.pendingNoteId > 0) {
+    await applyPendingNoteJump()
+  } else {
+    await loadList()
+  }
 })
 
 onBeforeUnmount(() => flushSave())
