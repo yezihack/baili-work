@@ -170,7 +170,7 @@ jobs:
           body: |
             ## 百里觅码（bailiwork）v${{ steps.meta.outputs.version }}
 
-            Windows 桌面工作台：榜单、TODO / 修行、打卡、笔记、音乐与投资管理。
+            Windows 桌面工作台：AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、笔记、投资管理、音乐（含 DLNA 投屏）、系统监控、全局命令面板与数据备份恢复。
 
             ### 下载
             - x64：`bailiwork-windows-amd64-Setup.exe`（推荐） / `bailiwork-windows-amd64.zip`（免安装）

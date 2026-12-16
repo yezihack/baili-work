@@ -10,8 +10,8 @@ REM Usage:
 REM   dev.cmd                 dev mode (default)
 REM   dev.cmd dev             dev mode
 REM   dev.cmd build           build mode
-REM   dev.cmd build run       build, then run
-REM   dev.cmd build nsis      build + NSIS installer (needs makensis)
+REM   dev.cmd build run         build, then run
+REM   dev.cmd build installer   build + Inno Setup installer (needs iscc)
 REM
 REM Prefers pwsh (PowerShell 7, native UTF-8); falls back to powershell 5.1.
 
@@ -30,8 +30,8 @@ if /i "%EXTRA_ARG%"=="run" (
     "%PS_BIN%" -ExecutionPolicy Bypass -NoProfile -File "%~dp0dev.ps1" -Mode %MODE% -Run
     goto :result
 )
-if /i "%EXTRA_ARG%"=="nsis" (
-    "%PS_BIN%" -ExecutionPolicy Bypass -NoProfile -File "%~dp0dev.ps1" -Mode %MODE% -Nsis
+if /i "%EXTRA_ARG%"=="installer" (
+    "%PS_BIN%" -ExecutionPolicy Bypass -NoProfile -File "%~dp0dev.ps1" -Mode %MODE% -Installer
     goto :result
 )
 "%PS_BIN%" -ExecutionPolicy Bypass -NoProfile -File "%~dp0dev.ps1" -Mode %MODE%

@@ -1,11 +1,11 @@
 # 百里觅码工作台 —— 常用构建任务
 #
-# 依赖：Go 1.25+（wails v2.16 要求）、Node.js 18+、Wails CLI v2.16（需与 go.mod 版本一致）
-#   go install github.com/wailsapp/wails/v2/cmd/wails@latest
+# 依赖：Go 1.26+（与 go.mod 一致）、Node.js 18+、Wails CLI v2.16（需与 go.mod 版本一致）
+#   go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0
 #
 # 构建说明：
-#   - 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可。
-#   - 榜单 / 中文解读数据全部存放在工作台库 data/baili-work.db。
+#   - 纯 Go 构建，无 CGO 依赖，直接 `wails build` 即可。
+#   - 工作台库与本地数据统一存放在用户目录 ~/.bailiwork/baili-work.db。
 
 APP_NAME := bailiwork
 BUILD_DIR := build/bin
@@ -22,8 +22,9 @@ dev: ## 开发模式（前端热重载）
 build: ## 构建正式程序到 build/bin
 	wails build
 
-package: ## 生成 NSIS 安装包（需 makensis）
-	wails build -nsis
+package: ## 构建并生成 Inno Setup 安装包（需安装 Inno Setup / iscc）
+	wails build
+	iscc /DMyAppVersion=dev build/installer.iss
 
 frontend: ## 安装前端依赖
 	cd frontend && npm install
@@ -37,12 +38,11 @@ typecheck: ## 前端类型检查
 bindings: ## 重新生成 Wails TS 绑定（修改 Go 导出方法后执行）
 	wails generate module
 
-# 去 DuckDB 后项目已无 CGO 依赖，普通 go mod tidy 即可。
 tidy: ## 整理 Go 依赖
 	go mod tidy
 
 fmt: ## 格式化 Go 代码
-	gofmt -w ./cmd ./internal ./pkg ./main.go
+	gofmt -w ./cmd ./internal ./main.go
 
 vet: ## Go 静态检查
 	go vet ./...

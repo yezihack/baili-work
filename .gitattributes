@@ -1,0 +1,7 @@
+# Windows batch & Inno Setup scripts require CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.iss text eol=crlf
+
+# Wails CLI always writes LF on all platforms; pin to LF to prevent CRLF/LF noise on Windows
+frontend/wailsjs/** text eol=lf

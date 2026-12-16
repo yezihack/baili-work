@@ -8,28 +8,28 @@
       - run:   构建后运行（仅在 build 模式下可用）
 
     针对本项目已知的几个坑做了处理：
-      1. Wails v2.13+ 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
+      1. Wails v2.16 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
       2. Windows 上用 npm.cmd（而非 npm）调用，规避 PowerShell 执行策略 / 沙箱拦截；
-      3. 纯 Go 构建，无 CGO / DuckDB 依赖，直接 `wails build` 即可，
-         榜单 / 中文解读数据全部存放在工作台库 data/baili-work.db。
+      3. 纯 Go 构建，无 CGO 依赖，直接 `wails build` 即可，
+         工作台库与配置统一存放在用户目录 ~/.bailiwork/。
 
     用法：
-      .\dev.cmd            （双击，默认 dev 模式）
-      .\dev.cmd dev        （开发模式）
-      .\dev.cmd build      （构建模式）
-      .\dev.cmd build run  （构建后运行）
-      .\dev.cmd build nsis（构建并生成 NSIS 安装包）
+      .\dev.cmd                 （双击，默认 dev 模式）
+      .\dev.cmd dev             （开发模式）
+      .\dev.cmd build           （构建模式）
+      .\dev.cmd build run       （构建后运行）
+      .\dev.cmd build installer （构建并生成 Inno Setup 安装包）
       或 PowerShell 中：
       .\dev.ps1 dev
       .\dev.ps1 build
       .\dev.ps1 build -Run
-      .\dev.ps1 build -Nsis
+      .\dev.ps1 build -Installer
 .PARAMETER Mode
     运行模式：dev（开发）或 build（构建），默认 dev
 .PARAMETER Run
     构建后是否运行（仅 build 模式有效）
-.PARAMETER Nsis
-    是否额外生成 NSIS 安装包（仅 build 模式有效，需安装 makensis）
+.PARAMETER Installer
+    是否额外生成 Inno Setup 安装包（仅 build 模式有效，需安装 Inno Setup / iscc）
 #>
 
 param(
@@ -41,7 +41,7 @@ param(
     [switch]$Run,
 
     [Parameter()]
-    [switch]$Nsis
+    [switch]$Installer
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,30 +67,36 @@ function Test-Command($name) {
 }
 
 # ---------------------------------------------------------------------------
-# 1. 加载配置文件
+# 1. 检查配置与用户数据目录（与 Go internal/config.Load 查找顺序一致）
 # ---------------------------------------------------------------------------
-Write-Step "加载配置文件 ..."
-$configPath = Join-Path $ProjectRoot 'configs\config.yaml'
-if (-not (Test-Path $configPath)) {
-    Write-Host "未找到配置文件：$configPath" -ForegroundColor Red
-    Write-Host "请确保 configs/config.yaml 文件存在。" -ForegroundColor Red
-    exit 1
+Write-Step "检查配置与数据目录 ..."
+$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
+$userDataDir = Join-Path $userHome '.bailiwork'
+$userConfigPath = Join-Path $userDataDir 'config.yaml'
+$configCandidates = @(
+    $userConfigPath,
+    (Join-Path $ProjectRoot 'config.yaml'),
+    (Join-Path $ProjectRoot 'configs\config.yaml')
+)
+$activeConfig = $configCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($activeConfig) {
+    Write-Host "配置文件：$activeConfig" -ForegroundColor Green
+    $legacyCfg = Join-Path $ProjectRoot 'configs\config.yaml'
+    if ($activeConfig -eq $userConfigPath -and (Test-Path $legacyCfg)) {
+        Write-Host "提示：已优先使用用户目录配置；项目内旧路径 configs\config.yaml 不会被加载。" -ForegroundColor DarkGray
+    }
 }
-Write-Host "配置文件：$configPath" -ForegroundColor Green
-
-# 确保 data 目录存在
-$dataDir = Join-Path $ProjectRoot 'data'
-if (-not (Test-Path $dataDir)) {
-    New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
-    Write-Host "已创建 data 目录：$dataDir" -ForegroundColor Green
+else {
+    Write-Host "未找到已有配置文件，启动时将自动在用户目录生成默认配置：$userConfigPath" -ForegroundColor Yellow
 }
+Write-Host "数据目录：$userDataDir" -ForegroundColor Green
 
 # ---------------------------------------------------------------------------
 # 2. Go 工具链
 # ---------------------------------------------------------------------------
 Write-Step "检查 Go 工具链 ..."
 if (-not (Test-Command go)) {
-    Write-Host "未找到 go 命令，请先安装 Go 1.25+ 并加入 PATH。" -ForegroundColor Red
+    Write-Host "未找到 go 命令，请先安装 Go 1.26+ 并加入 PATH。" -ForegroundColor Red
     exit 1
 }
 Write-Host "go 就绪：$(go version 2>&1 | Select-Object -First 1)" -ForegroundColor Green
@@ -101,8 +107,8 @@ Write-Host "go 就绪：$(go version 2>&1 | Select-Object -First 1)" -Foreground
 Write-Step "检查 Wails CLI ..."
 if (-not (Test-Command wails)) {
     Write-Host "未找到 wails 命令。" -ForegroundColor Red
-    Write-Host "请先安装：go install github.com/wailsapp/wails/v2/cmd/wails@latest" -ForegroundColor Red
-    Write-Host "并确保 wails 所在目录（本项目依赖 D:\gopath\bin）在 PATH 中。" -ForegroundColor Red
+    Write-Host "请先安装：go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0" -ForegroundColor Red
+    Write-Host "并确保 %GOPATH%\bin 在 PATH 中。" -ForegroundColor Red
     exit 1
 }
 
@@ -121,7 +127,7 @@ if ($wailsLibVer) {
     Write-Host "go.mod 要求 wails 库版本: v$wailsLibVer" -ForegroundColor Green
     if ($cliVer -ne $wailsLibVer) {
         Write-Host "  [!] 版本不一致：CLI 为 v$cliVer，go.mod 要求 v$wailsLibVer。" -ForegroundColor Yellow
-        Write-Host "    Wails v2.13+ 要求 CLI 与库同版本，否则构建可能异常。" -ForegroundColor Yellow
+        Write-Host "    Wails v2.16 要求 CLI 与库同版本，否则构建可能异常。" -ForegroundColor Yellow
         Write-Host "    请升级 CLI：go install github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer" -ForegroundColor Yellow
         $reply = Read-Host "是否仍要以当前 CLI 继续？(y/N)"
         if ($reply -notmatch '^[yY]') { exit 1 }
@@ -167,12 +173,7 @@ if ($Mode -eq 'dev') {
 elseif ($Mode -eq 'build') {
     Write-Step "构建生产版本 ..."
     $buildDir = Join-Path $ProjectRoot 'build\bin'
-    if ($Nsis) {
-        & wails build -nsis
-    }
-    else {
-        & wails build
-    }
+    & wails build
 
     if ($LASTEXITCODE -ne 0) {
         Write-Host "wails build 失败（退出码 $LASTEXITCODE）" -ForegroundColor Red
@@ -182,6 +183,18 @@ elseif ($Mode -eq 'build') {
     }
 
     Write-Host "构建完成！输出目录：$buildDir" -ForegroundColor Green
+
+    if ($Installer) {
+        Write-Step "生成 Inno Setup 安装包 ..."
+        if (-not (Test-Command iscc)) {
+            Write-Host "未找到 iscc 命令，请先安装 Inno Setup 6 并加入 PATH。" -ForegroundColor Red
+            exit 1
+        }
+        & iscc /DMyAppVersion=dev (Join-Path $ProjectRoot 'build\installer.iss')
+        if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup 打包失败（退出码 $LASTEXITCODE）"
+        }
+    }
 
     # 如果指定了 -Run，运行构建产物
     if ($Run) {
