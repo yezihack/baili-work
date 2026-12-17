@@ -412,6 +412,136 @@ export const todoMessages: MessageDict = {
     ja: '時間切れで未完了となり失敗と判定されたタスク（完了率対象外・復元可能）',
   },
 
+  // ---------------------------------------------------------------------------
+  // 时间分层 & 三区空间布局（左侧导航栏 / 近期主区 / 右侧沉淀区）
+  // ---------------------------------------------------------------------------
+  'todo.age.all': { 'zh-CN': '全部时段', en: 'All Ages', ja: '全期間' },
+  'todo.age.recent': { 'zh-CN': '最近 3 天', en: 'Last 3 Days', ja: '直近 3 日' },
+  'todo.age.recentRange': { 'zh-CN': '3 天内', en: '< 3d', ja: '3日以内' },
+  'todo.age.recentHint': {
+    'zh-CN': '近期活跃与正在专注的任务',
+    en: 'Fresh and actively focusing tasks',
+    ja: '直近アクティブ・集中中のタスク',
+  },
+  'todo.age.d3': { 'zh-CN': '3 天前', en: '3+ Days Ago', ja: '3日前〜' },
+  'todo.age.d3Range': { 'zh-CN': '3–7 天', en: '3–7d', ja: '3〜7日' },
+  'todo.age.d3Hint': {
+    'zh-CN': '本周内未推进，适合尽快排期',
+    en: 'Untouched for 3–7 days — schedule soon',
+    ja: '3〜7日間未更新・早めに予定調整',
+  },
+  'todo.age.d7': { 'zh-CN': '7 天前', en: '7+ Days Ago', ja: '7日前〜' },
+  'todo.age.d7Range': { 'zh-CN': '7–30 天', en: '7–30d', ja: '7〜30日' },
+  'todo.age.d7Hint': {
+    'zh-CN': '搁置超过一周，建议复盘或设截止',
+    en: 'Idle over a week — review or set a due date',
+    ja: '1週間以上滞留・見直しまたは期限設定を推奨',
+  },
+  'todo.age.m1': { 'zh-CN': '1 个月前', en: '1+ Month Ago', ja: '1か月前〜' },
+  'todo.age.m1Range': { 'zh-CN': '30 天以上', en: '30d+', ja: '30日以上' },
+  'todo.age.m1Hint': {
+    'zh-CN': '长期未动，可点击复盘、冻结封存或放弃',
+    en: 'Dormant 30d+ — review, freeze, or abandon',
+    ja: '30日以上未更新・見直し、凍結または中止を検討',
+  },
+  'todo.age.idleDays': {
+    'zh-CN': '{days} 天未动',
+    en: 'Idle {days}d',
+    ja: '{days}日未更新',
+  },
+  'todo.age.overdueBadge': {
+    'zh-CN': '{count} 逾期',
+    en: '{count} overdue',
+    ja: '{count} 期限超過',
+  },
+  'todo.age.freezeTierBtn': {
+    'zh-CN': '一键冻结',
+    en: 'Freeze All',
+    ja: '一括凍結',
+  },
+  'todo.age.freezeTierTip': {
+    'zh-CN': '将该层久置任务批量冻结封存，不计入完成度且可随时恢复',
+    en: 'Freeze all dormant tasks in this tier (excluded from completion rate, restorable anytime)',
+    ja: 'この層の滞留タスクをまとめて凍結（完了率対象外・いつでも復元可能）',
+  },
+  'todo.age.freezeTierTitle': {
+    'zh-CN': '批量冻结久置任务',
+    en: 'Freeze Dormant Tasks',
+    ja: '滞留タスクを一括凍結',
+  },
+  'todo.age.freezeTierConfirm': {
+    'zh-CN': '确定将「1 个月前」的 {count} 项任务批量冻结封存吗？不计入完成度，随时可在左侧「已冻结」中恢复。',
+    en: 'Freeze all {count} task(s) idle for over a month? They are excluded from completion rate and can be restored from "Frozen" anytime.',
+    ja: '1か月以上未更新の {count} 件をまとめて凍結しますか？完了率には含まれず、左欄の「凍結」からいつでも復元できます。',
+  },
+  'todo.age.freezeTierDone': {
+    'zh-CN': '已冻结 {count} 项久置任务，可在左侧「已冻结」随时恢复',
+    en: 'Froze {count} dormant task(s) — restorable anytime from Frozen',
+    ja: '{count} 件の滞留タスクを凍結しました（「凍結」から復元可能）',
+  },
+
+  'todo.rail.schedule': { 'zh-CN': '排期视图', en: 'Schedule', ja: 'スケジュール' },
+  'todo.rail.horizon': { 'zh-CN': '时间分层', en: 'Time Layers', ja: '時間階層' },
+  'todo.rail.archive': { 'zh-CN': '归档与历史', en: 'Archive', ja: 'アーカイブ' },
+  'todo.rail.collapse': { 'zh-CN': '收起筛选侧栏', en: 'Collapse filter rail', ja: 'フィルター欄を閉じる' },
+  'todo.rail.expand': { 'zh-CN': '展开筛选侧栏', en: 'Expand filter rail', ja: 'フィルター欄を開く' },
+  'todo.rail.freshnessBarTip': {
+    'zh-CN': '待办新鲜度分布：近 3 天 {recent} · 3–7 天 {d3} · 7–30 天 {d7} · 1 个月前 {m1}',
+    en: 'Freshness mix: <3d {recent} · 3–7d {d3} · 7–30d {d7} · 30d+ {m1}',
+    ja: '滞留鮮度：直近3日 {recent} · 3–7日 {d3} · 7–30日 {d7} · 30日+ {m1}',
+  },
+
+  'todo.workspace.activeStageTitle': { 'zh-CN': '近期活跃', en: 'Active Focus', ja: '直近フォーカス' },
+  'todo.workspace.dormantShelfTitle': { 'zh-CN': '久置沉淀', en: 'Aging Backlog', ja: '滞留タスク' },
+  'todo.workspace.dormantShelfSub': {
+    'zh-CN': '超过 3 天未动 · 按时间分层收纳',
+    en: 'Idle 3d+ · organized by age',
+    ja: '3日以上未更新 · 経過日数別に整理',
+  },
+  'todo.workspace.recentEmptyTitle': {
+    'zh-CN': '近 3 天暂无待办',
+    en: 'No tasks from the last 3 days',
+    ja: '直近3日のタスクはありません',
+  },
+  'todo.workspace.recentEmptyWithDormant': {
+    'zh-CN': '右侧沉淀区还有 {count} 项较早任务，点「开始」可立即唤回推进',
+    en: '{count} older task(s) wait in the Aging Backlog on the right — click Start to pull one back',
+    ja: '右側の滞留欄に {count} 件の過去タスクがあります。「開始」ですぐ進行中にできます',
+  },
+  'todo.workspace.dormantEmpty': {
+    'zh-CN': '所有待办都在近 3 天内活跃，暂无积压',
+    en: 'All active tasks are fresh within 3 days',
+    ja: 'すべてのタスクが直近3日以内でフレッシュです',
+  },
+  'todo.workspace.expandAll': { 'zh-CN': '全部展开', en: 'Expand all', ja: 'すべて展開' },
+  'todo.workspace.collapseAll': { 'zh-CN': '全部收起', en: 'Collapse all', ja: 'すべて折畳' },
+  'todo.workspace.stratifyOn': { 'zh-CN': '时间分层', en: 'Time Layers', ja: '時間階層' },
+  'todo.workspace.stratifyTip': {
+    'zh-CN': '按活跃时间分层显示（最近 3 天 / 3 天前 / 7 天前 / 1 个月前）；关闭则平铺',
+    en: 'Group tasks by idle age (3d / 7d / 30d+); turn off for flat list',
+    ja: '経過日数別に階層表示（3日 / 7日 / 1か月+）。オフでフラット一覧',
+  },
+  'todo.workspace.layoutSplit': { 'zh-CN': '左右分栏', en: 'Split View', ja: '左右分割' },
+  'todo.workspace.layoutStack': { 'zh-CN': '单栏分层', en: 'Stacked', ja: '1列階層' },
+  'todo.workspace.layoutToggleTip': {
+    'zh-CN': '宽屏下切换「左右分栏（近期 | 沉淀）」或「单栏垂直分层」',
+    en: 'Switch between wide Split View (Active | Aging) and Stacked layers',
+    ja: 'ワイド画面で「左右分割（直近｜滞留）」と「1列階層」を切替',
+  },
+  'todo.workspace.backToActive': { 'zh-CN': '返回待办', en: 'Back to Active', ja: '未完了へ戻る' },
+  'todo.workspace.clearFilters': { 'zh-CN': '重置筛选', en: 'Reset filters', ja: '絞り込み解除' },
+  'todo.workspace.archiveEmpty': {
+    'zh-CN': '当前条件下没有「{label}」记录',
+    en: 'No "{label}" tasks match the current filter',
+    ja: '現在の条件に一致する「{label}」タスクはありません',
+  },
+  'todo.workspace.flatListTitle': { 'zh-CN': '全部待办（平铺）', en: 'All Active (Flat)', ja: '未完了タスク（一覧）' },
+  'todo.workspace.singleTierHint': {
+    'zh-CN': '正聚焦该时段 · 点右侧可恢复全部时段',
+    en: 'Focused on this tier · click reset to view all horizons',
+    ja: 'この期間に絞り込み中 · リセットで全期間表示へ',
+  },
+
   'todo.footer.board': {
     'zh-CN': '拖动卡片到其它列即可改优先级 · 点卡片「详情」展开备注 / 子任务',
     en: 'Drag cards between columns to change priority · Click "Details" to expand notes & subtasks',

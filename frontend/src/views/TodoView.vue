@@ -1,28 +1,40 @@
 <script setup lang="ts">
 /**
- * TODO · 任务页（录入 + 列表 + 看板三合一）。
+ * TODO · 任务页（三区空间工作台：左侧导航轨 + 近期主战场 + 右侧久置沉淀区 + 全宽看板）。
  *
- * 版面自上而下三层，越往下越「重」（表面亮度逐层抬升）：
- *   1. 顶部状态条：完成率环 + 四个会滚动的计数，只读，不抢注意力；
- *   2. 快速录入条：自然语言（日期 / #标签 / !优先级）边打边解析，两种视图共用；
- *   3. 任务面板：视图切换（列表 / 看板）+ 搜索，一种数据两种看法。
+ * 空间结构：
+ *   1. 顶部精炼状态条：视图切换（列表 / 看板）+ 完成率环 + 四个滚动计数 + 刷新；
+ *   2. 列表视图采用全宽自适应三区布局（取消旧版 920px 居中窄框与纵向堆砌）：
+ *      - 左侧导航栏（TodoRail，可折叠，窄屏自动降级为紧凑横条）：排期范围、时间分层与新鲜度分布条、标签、归档箱；
+ *      - 中央主战场：快速录入条（TodoComposer）+ 统一搜索/排序/分层工具条 + 「最近 3 天」活跃任务区；
+ *      - 右侧沉淀栏：按「3 天前（3–7 天）/ 7 天前（7–30 天）/ 1 个月前（30 天+）」时间分层收纳长期未动任务，
+ *        其中「1 个月前」默认折叠且提供一键冻结，消除任务增多时的视觉压迫感；无沉淀任务时自动让出全部宽度；
+ *   3. 看板视图同样解放全宽，按优先级分三列并支持按时间分层快筛。
  *
- * 列表视图：分区标签、排序、标签筛选、树形任务与已完成/封存折叠区，可拖拽改序。
- * 看板视图：按优先级分三列，卡片即紧凑任务行，可就地切档或跨列拖拽；列头「+」
- * 预填该列优先级并聚焦顶部录入条，不再保留列底输入框。搜索对两种视图都生效，
- * 分区 / 标签 / 排序只在列表视图出现。
- *
- * 动效一律由用户动作触发（切视图、切分区、勾选、拖拽、提交），不做常驻自播动画。
- * 两种视图共用同一份 tasks 与同一套刷新 / 事件订阅；写操作由 Go 侧广播
- * todo:updated，本页与统计页据此刷新，不再轮询。
+ * 写操作统一由 Go 侧广播 todo:updated 触发刷新，不轮询。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowRight, List, Refresh, Search, Tickets } from '@element-plus/icons-vue'
+import {
+  ArrowLeft,
+  Check,
+  CircleClose,
+  Expand,
+  Grid,
+  List,
+  Refresh,
+  Search,
+  Tickets,
+  Timer,
+  VideoPause,
+  WarningFilled,
+} from '@element-plus/icons-vue'
+import TodoAgeTierSection from '@/components/todo/TodoAgeTierSection.vue'
 import TodoComposer from '@/components/todo/TodoComposer.vue'
 import TodoFilterTabs from '@/components/todo/TodoFilterTabs.vue'
 import TodoNode from '@/components/todo/TodoNode.vue'
 import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
+import TodoRail from '@/components/todo/TodoRail.vue'
 import {
   addTask,
   addTaskWithPriority,
@@ -48,10 +60,19 @@ import { useTabActive } from '@/composables/useTabActive'
 import { useDraftsStore } from '@/stores/drafts'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { isImeComposing } from '@/utils/ime'
+import { useNowTick } from '@/utils/now-tick'
 import { focusSpanText } from '@/utils/todo-focus'
 import { hasTag, splitTags } from '@/utils/todo-tags'
 import { getTodoPriorities, type TodoPriorityMeta } from '@/utils/todo-priority'
+import {
+  classifyAgeTier,
+  defaultTierExpanded,
+  stratifyTasksByAge,
+} from '@/utils/todo-age-layers'
 import type {
+  TodoAgeFilter,
+  TodoAgeTierKey,
+  TodoArchiveTab,
   TodoBucket,
   TodoDragHint,
   TodoFilterTab,
@@ -64,57 +85,77 @@ import type {
 } from '@/types/todo'
 
 type TodoViewMode = 'list' | 'board'
-const VIEW_MODE_KEY = 'bailiwork.todo.view-mode'
+type TodoSplitLayout = 'split' | 'stack'
 
-function readViewMode(): TodoViewMode {
+const VIEW_MODE_KEY = 'bailiwork.todo.view-mode'
+const STRATIFY_KEY = 'bailiwork.todo.stratify'
+const SPLIT_LAYOUT_KEY = 'bailiwork.todo.split-layout'
+const RAIL_OPEN_KEY = 'bailiwork.todo.rail-open'
+
+function readStorage(key: string): string | null {
   try {
-    return localStorage.getItem(VIEW_MODE_KEY) === 'board' ? 'board' : 'list'
+    return localStorage.getItem(key)
   } catch {
-    return 'list'
+    return null
+  }
+}
+
+function writeStorage(key: string, val: string): void {
+  try {
+    localStorage.setItem(key, val)
+  } catch {
+    /* 隐私模式下 localStorage 可能不可用，忽略即可 */
   }
 }
 
 const tasks = ref<TodoTaskNode[]>([])
 const loading = ref(false)
 const error = ref('')
-const showDone = ref(false)
-const showFrozen = ref(false)
-const showDropped = ref(false)
-const showFailed = ref(false)
+const showBoardDone = ref(false)
 
-/** 列表 / 看板视图模式，用户选择记在本地，下次打开沿用 */
-const viewMode = ref<TodoViewMode>(readViewMode())
-watch(viewMode, (v) => {
-  try {
-    localStorage.setItem(VIEW_MODE_KEY, v)
-  } catch {
-    /* 隐私模式下 localStorage 可能不可用，忽略即可 */
-  }
-})
+/** 视图模式 / 时间分层 / 宽屏分栏 / 左侧导航栏展开态（均持久化） */
+const viewMode = ref<TodoViewMode>(readStorage(VIEW_MODE_KEY) === 'board' ? 'board' : 'list')
+const stratified = ref<boolean>(readStorage(STRATIFY_KEY) !== '0')
+const splitLayout = ref<TodoSplitLayout>(readStorage(SPLIT_LAYOUT_KEY) === 'stack' ? 'stack' : 'split')
+const railOpen = ref<boolean>(readStorage(RAIL_OPEN_KEY) !== '0')
+
+watch(viewMode, (v) => writeStorage(VIEW_MODE_KEY, v))
+watch(stratified, (v) => writeStorage(STRATIFY_KEY, v ? '1' : '0'))
+watch(splitLayout, (v) => writeStorage(SPLIT_LAYOUT_KEY, v))
+watch(railOpen, (v) => writeStorage(RAIL_OPEN_KEY, v ? '1' : '0'))
 
 /** 看板跨列拖拽 */
 const boardDraggingId = ref<number | null>(null)
 const boardDragOver = ref<TodoPriority | null>(null)
 
 const { t } = useI18n()
-
+const now = useNowTick()
 const drafts = useDraftsStore()
 const tabActive = useTabActive()
 
 const keyword = ref(drafts.todoFilter?.keyword ?? '')
 const bucket = ref<TodoBucket>((drafts.todoFilter?.statusTab as TodoBucket) || 'all')
+const ageFilter = ref<TodoAgeFilter>(drafts.todoFilter?.ageFilter ?? 'all')
+const archiveTab = ref<TodoArchiveTab>(drafts.todoFilter?.archiveTab ?? null)
 const sortBy = ref<TodoSort>('manual')
 const tagFilter = ref<string | null>(drafts.todoFilter?.selectedTag || null)
 
-watch([viewMode, bucket, keyword, tagFilter], ([vm, b, kw, tag]) => {
-  drafts.saveTodoFilter({
-    viewMode: vm,
-    statusTab: b,
-    keyword: kw,
-    selectedTag: tag ?? '',
-    composerDraft: drafts.todoFilter?.composerDraft ?? '',
-  })
-}, { immediate: true })
+watch(
+  [viewMode, bucket, ageFilter, archiveTab, keyword, tagFilter],
+  ([vm, b, af, at, kw, tag]) => {
+    drafts.saveTodoFilter({
+      viewMode: vm,
+      statusTab: b,
+      ageFilter: af,
+      archiveTab: at,
+      keyword: kw,
+      selectedTag: tag ?? '',
+      composerDraft: drafts.todoFilter?.composerDraft ?? '',
+    })
+  },
+  { immediate: true },
+)
+
 const matchedIds = ref<Set<number> | null>(null)
 const reminder = ref<TodoReminder | null>(null)
 
@@ -122,10 +163,14 @@ const draggingId = ref<number | null>(null)
 const dropHint = ref<TodoDragHint | null>(null)
 const justDoneId = ref<number | null>(null)
 const doneFlash = ref(false)
+const frozenFlash = ref(false)
+const droppedFlash = ref(false)
+
+/** 用户手动点击折叠/展开各时间层的覆写记录（未点过时按 defaultTierExpanded 决策） */
+const tierExpandOverrides = reactive<Partial<Record<TodoAgeTierKey, boolean>>>({})
 
 /** 鼠标当前悬停的任务行 id；回车快捷键据此决定「加子任务」还是「聚焦录入框」 */
 const hoveredTodoId = ref<number | null>(null)
-/** 加子任务请求信号：seq 递增保证悬停同一任务连续回车也能逐次触发 */
 const addSubRequest = ref<TodoAddSubRequest | null>(null)
 provide(TODO_ADD_SUB_KEY, addSubRequest)
 let addSubSeq = 0
@@ -134,7 +179,6 @@ let addSubSeq = 0
 const staggering = ref(false)
 
 const searchEl = ref<HTMLInputElement | null>(null)
-const listEl = ref<HTMLElement | null>(null)
 const composerEl = ref<InstanceType<typeof TodoComposer> | null>(null)
 
 const buckets = computed<Array<{ key: TodoBucket; label: string }>>(() => [
@@ -153,60 +197,16 @@ const sortOptions = computed<Array<{ value: TodoSort; label: string }>>(() => [
 ])
 
 const draggableEnabled = computed(
-  () => sortBy.value === 'manual' && matchedIds.value === null && tagFilter.value === null,
+  () =>
+    archiveTab.value === null &&
+    sortBy.value === 'manual' &&
+    matchedIds.value === null &&
+    tagFilter.value === null,
 )
-
-// ---------------------------------------------------------------------------
-// 看板视图：同一批任务按优先级分三列。只受搜索影响（分区 / 标签 / 排序仅列表用）。
-// 卡片渲染复用 TodoNode 的紧凑态，不再维护第二套任务卡片模板。
-// ---------------------------------------------------------------------------
-interface BoardColumn {
-  meta: TodoPriorityMeta
-  nodes: TodoTaskNode[]
-  unfinished: number
-}
-
-const boardSearchIds = computed(() => matchedIds.value)
-
-const boardColumns = computed<BoardColumn[]>(() =>
-  getTodoPriorities().map((meta) => {
-    const roots = pruned.value.filter((n) => n.priority === meta.value)
-    // 搜索命中时，根任务自身或其子孙命中都保留（filterTree 已保留祖先链，
-    // 这里 pruned 是根集合，需判断子树里是否有命中 id）。
-    const nodes = boardSearchIds.value
-      ? roots.filter((root) => {
-          if (boardSearchIds.value!.has(root.id)) return true
-          // 看板只承载在办任务：已完成的子任务在父任务下另有折叠区，不参与看板搜索命中
-          const walk = (n: TodoTaskNode): boolean =>
-            n.children
-              .filter((c) => c.status === 'todo')
-              .some((c) => boardSearchIds.value!.has(c.id) || walk(c))
-          return walk(root)
-        })
-      : roots
-    return {
-      meta,
-      nodes,
-      unfinished: nodes.length,
-    }
-  }),
-)
-
-/** 看板「显示已完成」：从完整树里取已完成的根任务，同样只受搜索影响 */
-const boardDoneByPriority = computed(() => {
-  const map = new Map<TodoPriority, TodoTaskNode[]>()
-  for (const meta of getTodoPriorities()) map.set(meta.value, [])
-  for (const root of tasks.value) {
-    if (root.status !== 'done') continue
-    if (boardSearchIds.value && !boardSearchIds.value.has(root.id)) continue
-    map.get(root.priority)?.push(root)
-  }
-  return map
-})
 
 /**
  * 主列表只保留在办（status=todo）的根任务；子节点全量下传，
- * 由 TodoNode 按状态拆成「在办 / 已完成子任务」两区，避免已完成任务从界面上凭空消失。
+ * 由 TodoNode 按状态拆成「在办 / 已完成子任务」两区。
  */
 function pruneTodo(node: TodoTaskNode): TodoTaskNode {
   return {
@@ -217,8 +217,8 @@ function pruneTodo(node: TodoTaskNode): TodoTaskNode {
 
 function bucketOf(node: TodoTaskNode): Exclude<TodoBucket, 'all'> {
   if (!node.dueAt) return 'none'
-  if (node.dueAt * 1000 < Date.now()) return 'overdue'
-  const end = new Date()
+  if (node.dueAt * 1000 < now.value) return 'overdue'
+  const end = new Date(now.value)
   end.setHours(23, 59, 59, 999)
   if (node.dueAt * 1000 <= end.getTime()) return 'today'
   return 'soon'
@@ -233,7 +233,7 @@ function filterTree(nodes: TodoTaskNode[], ids: Set<number>): TodoTaskNode[] {
   return walk(nodes)
 }
 
-/** 标签筛选同样保留祖先链，保证树不断层 */
+/** 标签筛选保留祖先链，保证树不断层 */
 function filterByTag(nodes: TodoTaskNode[], tag: string): TodoTaskNode[] {
   const keep = (n: TodoTaskNode): boolean => hasTag(n.title, tag) || n.children.some(keep)
   const walk = (arr: TodoTaskNode[]): TodoTaskNode[] =>
@@ -245,7 +245,7 @@ function filterByTag(nodes: TodoTaskNode[], tag: string): TodoTaskNode[] {
 
 const pruned = computed(() => tasks.value.filter((n) => n.status === 'todo').map(pruneTodo))
 
-/** 搜索 / 标签筛选后的全集（分区计数也基于它，保证数字和列表一致） */
+/** 搜索 / 标签筛选后的在办全集（排期分区计数基于它，保证数字与列表一致） */
 const baseTasks = computed(() => {
   let list = pruned.value
   if (matchedIds.value) list = filterTree(list, matchedIds.value)
@@ -253,9 +253,71 @@ const baseTasks = computed(() => {
   return list
 })
 
-const activeTasks = computed(() =>
+/** 按排期分区过滤后的在办任务（时间分层计数与分层面板均基于它） */
+const scheduleTasks = computed(() =>
   bucket.value === 'all' ? baseTasks.value : baseTasks.value.filter((n) => bucketOf(n) === bucket.value),
 )
+
+/** 时间分层聚合结果（最近 3 天 / 3–7 天 / 7–30 天 / 30 天+） */
+const stratification = computed(() => stratifyTasksByAge(scheduleTasks.value, now.value))
+
+/** 当前时间分层筛选后的任务集合（用于平铺列表与单时段聚焦视图） */
+const visibleActiveTasks = computed(() => {
+  if (ageFilter.value === 'all') return scheduleTasks.value
+  return stratification.value.tiers.find((t) => t.key === ageFilter.value)?.nodes ?? []
+})
+
+const nonEmptyDormantTiers = computed(() =>
+  stratification.value.dormant.filter((tier) => tier.count > 0),
+)
+
+const nonEmptyAllTiers = computed(() =>
+  stratification.value.tiers.filter((tier) => tier.count > 0),
+)
+
+/** 当前聚焦单个时间层时的层对象 */
+const focusedTier = computed(() =>
+  ageFilter.value === 'all'
+    ? null
+    : stratification.value.tiers.find((tier) => tier.key === ageFilter.value) ?? null,
+)
+
+/** 是否启用「左主区近期活跃 + 右沉淀栏」双栏分流布局 */
+const isDualColumnActive = computed(
+  () =>
+    viewMode.value === 'list' &&
+    archiveTab.value === null &&
+    stratified.value &&
+    ageFilter.value === 'all' &&
+    splitLayout.value === 'split' &&
+    nonEmptyDormantTiers.value.length > 0,
+)
+
+const isSearching = computed(() => keyword.value.trim().length > 0)
+
+function isTierExpanded(key: TodoAgeTierKey): boolean {
+  // 搜索时自动展开所有命中时段，避免结果藏在折叠区里
+  if (isSearching.value) return true
+  const override = tierExpandOverrides[key]
+  if (override !== undefined) return override
+  return defaultTierExpanded(key, stratification.value.counts)
+}
+
+function toggleTierExpand(key: TodoAgeTierKey): void {
+  tierExpandOverrides[key] = !isTierExpanded(key)
+}
+
+const allDormantExpanded = computed(() =>
+  nonEmptyDormantTiers.value.length > 0 &&
+  nonEmptyDormantTiers.value.every((tier) => isTierExpanded(tier.key)),
+)
+
+function toggleAllDormant(): void {
+  const next = !allDormantExpanded.value
+  for (const tier of nonEmptyDormantTiers.value) {
+    tierExpandOverrides[tier.key] = next
+  }
+}
 
 const doneTasks = computed(() => {
   let list = tasks.value.filter((n) => n.status === 'done')
@@ -264,7 +326,6 @@ const doneTasks = computed(() => {
   return list
 })
 
-/** 状态分组：只列根任务，搜索与标签筛选同样生效 */
 function closedRoots(status: Extract<TodoStatus, 'frozen' | 'dropped' | 'failed'>): TodoTaskNode[] {
   let list = tasks.value.filter((n) => n.status === status)
   if (matchedIds.value) list = list.filter((n) => matchedIds.value!.has(n.id))
@@ -276,7 +337,37 @@ const frozenTasks = computed(() => closedRoots('frozen'))
 const droppedTasks = computed(() => closedRoots('dropped'))
 const failedTasks = computed(() => closedRoots('failed'))
 
-/** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
+const archiveMeta = computed(() => {
+  switch (archiveTab.value) {
+    case 'done':
+      return {
+        label: t('todo.section.done'),
+        tip: t('todo.section.doneTip'),
+        nodes: doneTasks.value,
+      }
+    case 'frozen':
+      return {
+        label: t('todo.section.frozen'),
+        tip: t('todo.section.frozenTip'),
+        nodes: frozenTasks.value,
+      }
+    case 'dropped':
+      return {
+        label: t('todo.section.dropped'),
+        tip: t('todo.section.droppedTip'),
+        nodes: droppedTasks.value,
+      }
+    case 'failed':
+      return {
+        label: t('todo.section.failed'),
+        tip: t('todo.section.failedTip'),
+        nodes: failedTasks.value,
+      }
+    default:
+      return null
+  }
+})
+
 const emptyHint = computed(() => {
   if (bucket.value !== 'all') return t('todo.empty.bucket')
   if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
@@ -296,6 +387,25 @@ const tabDefs = computed<TodoFilterTab[]>(() =>
   buckets.value.map((b) => ({ key: b.key, label: b.label, count: bucketCounts.value[b.key] })),
 )
 
+/** 窄屏与看板工具条共用的时间分层快筛胶囊 */
+const compactAgePills = computed<Array<{ key: TodoAgeFilter; label: string; count: number; dot: string }>>(() => [
+  { key: 'all', label: t('todo.age.all'), count: stratification.value.counts.all, dot: 'bg-c-muted/70' },
+  { key: 'recent', label: t('todo.age.recent'), count: stratification.value.counts.recent, dot: 'bg-emerald-400' },
+  { key: 'd3', label: t('todo.age.d3'), count: stratification.value.counts.d3, dot: 'bg-sky-300' },
+  { key: 'd7', label: t('todo.age.d7'), count: stratification.value.counts.d7, dot: 'bg-amber-400' },
+  { key: 'm1', label: t('todo.age.m1'), count: stratification.value.counts.m1, dot: 'bg-rose-400' },
+])
+
+/** 看板用的全量在办时间统计（不随列表排期桶变动） */
+const boardAgeStratification = computed(() => stratifyTasksByAge(pruned.value, now.value))
+const boardAgePills = computed<Array<{ key: TodoAgeFilter; label: string; count: number; dot: string }>>(() => [
+  { key: 'all', label: t('todo.age.all'), count: boardAgeStratification.value.counts.all, dot: 'bg-c-muted/70' },
+  { key: 'recent', label: t('todo.age.recent'), count: boardAgeStratification.value.counts.recent, dot: 'bg-emerald-400' },
+  { key: 'd3', label: t('todo.age.d3'), count: boardAgeStratification.value.counts.d3, dot: 'bg-sky-300' },
+  { key: 'd7', label: t('todo.age.d7'), count: boardAgeStratification.value.counts.d7, dot: 'bg-amber-400' },
+  { key: 'm1', label: t('todo.age.m1'), count: boardAgeStratification.value.counts.m1, dot: 'bg-rose-400' },
+])
+
 /** 未完成任务里出现过的标签，按出现次数排序 */
 const allTags = computed(() => {
   const map = new Map<string, { tag: string; count: number }>()
@@ -307,7 +417,6 @@ const allTags = computed(() => {
         if (hit) hit.count++
         else map.set(key, { tag, count: 1 })
       })
-      // 标签筛选仍只统计未完成任务，口径与改动前一致
       walk(n.children.filter((c) => c.status === 'todo'))
     }
   }
@@ -315,16 +424,77 @@ const allTags = computed(() => {
   return [...map.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
 })
 
+const hasActiveFilters = computed(
+  () =>
+    bucket.value !== 'all' ||
+    ageFilter.value !== 'all' ||
+    tagFilter.value !== null ||
+    keyword.value.trim().length > 0,
+)
+
+function resetFilters(): void {
+  bucket.value = 'all'
+  ageFilter.value = 'all'
+  tagFilter.value = null
+  keyword.value = ''
+  archiveTab.value = null
+}
+
 // ---------------------------------------------------------------------------
-// 顶部状态：未完成 / 今日待办（含逾期）/ 已完成 + 完成率环
+// 看板视图：全宽三列按优先级分组，并支持时间分层快筛与搜索
 // ---------------------------------------------------------------------------
-function dueTodayOrOverdue(t: TodoTask): boolean {
-  if (!t.dueAt) return false
-  const now = Date.now()
-  if (t.dueAt * 1000 < now) return true
-  const end = new Date()
+interface BoardColumn {
+  meta: TodoPriorityMeta
+  nodes: TodoTaskNode[]
+  unfinished: number
+}
+
+const boardSearchIds = computed(() => matchedIds.value)
+
+const boardColumns = computed<BoardColumn[]>(() =>
+  getTodoPriorities().map((meta) => {
+    let roots = pruned.value.filter((n) => n.priority === meta.value)
+    if (ageFilter.value !== 'all') {
+      roots = roots.filter((n) => classifyAgeTier(n, now.value) === ageFilter.value)
+    }
+    const nodes = boardSearchIds.value
+      ? roots.filter((root) => {
+          if (boardSearchIds.value!.has(root.id)) return true
+          const walk = (n: TodoTaskNode): boolean =>
+            n.children
+              .filter((c) => c.status === 'todo')
+              .some((c) => boardSearchIds.value!.has(c.id) || walk(c))
+          return walk(root)
+        })
+      : roots
+    return {
+      meta,
+      nodes,
+      unfinished: nodes.length,
+    }
+  }),
+)
+
+const boardDoneByPriority = computed(() => {
+  const map = new Map<TodoPriority, TodoTaskNode[]>()
+  for (const meta of getTodoPriorities()) map.set(meta.value, [])
+  for (const root of tasks.value) {
+    if (root.status !== 'done') continue
+    if (boardSearchIds.value && !boardSearchIds.value.has(root.id)) continue
+    map.get(root.priority)?.push(root)
+  }
+  return map
+})
+
+// ---------------------------------------------------------------------------
+// 顶部状态：未完成 / 今日待办（含逾期）/ 进行中 / 已完成 + 完成率环
+// ---------------------------------------------------------------------------
+function dueTodayOrOverdue(task: TodoTask): boolean {
+  if (!task.dueAt) return false
+  if (task.dueAt * 1000 < now.value) return true
+  const end = new Date(now.value)
   end.setHours(23, 59, 59, 999)
-  return t.dueAt * 1000 <= end.getTime()
+  return task.dueAt * 1000 <= end.getTime()
 }
 
 const flatTasks = computed<TodoTask[]>(() => {
@@ -337,16 +507,13 @@ const flatTasks = computed<TodoTask[]>(() => {
   return out
 })
 
-// 完成度口径与后端一致：分母只算在办任务（todo + done），封存状态不进分母，
-// 否则「放弃一堆」会让完成率虚高。
 const status = computed(() => {
-  const all = flatTasks.value.filter((t) => t.status === 'todo' || t.status === 'done')
+  const all = flatTasks.value.filter((item) => item.status === 'todo' || item.status === 'done')
   const total = all.length
-  const done = all.filter((t) => t.status === 'done').length
-  const unfinished = all.filter((t) => t.status === 'todo').length
-  const today = all.filter((t) => t.status === 'todo' && dueTodayOrOverdue(t)).length
-  // 进行中 = 未完成且已点开始（startedAt > 0），与左侧卡片同一口径
-  const running = all.filter((t) => t.status === 'todo' && t.startedAt > 0).length
+  const done = all.filter((item) => item.status === 'done').length
+  const unfinished = all.filter((item) => item.status === 'todo').length
+  const today = all.filter((item) => item.status === 'todo' && dueTodayOrOverdue(item)).length
+  const running = all.filter((item) => item.status === 'todo' && item.startedAt > 0).length
   const rate = total ? Math.round((done / total) * 100) : 0
   return { total, done, unfinished, today, running, rate }
 })
@@ -364,7 +531,7 @@ const stats = computed(() => [
 ])
 
 // ---------------------------------------------------------------------------
-// 数据
+// 数据与写操作
 // ---------------------------------------------------------------------------
 async function refresh(): Promise<void> {
   loading.value = true
@@ -382,7 +549,10 @@ async function onAdd(payload: { title: string; dueAt: number; priority: TodoPrio
   try {
     await addTaskWithPriority(payload.title, payload.priority, 0, payload.dueAt)
     await refresh()
+    // 刚新建的任务落在「最近 3 天」：自动切回活跃视图，避免新建后看不见
+    if (archiveTab.value !== null) archiveTab.value = null
     if (bucket.value !== 'all') bucket.value = 'all'
+    if (ageFilter.value !== 'all' && ageFilter.value !== 'recent') ageFilter.value = 'all'
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : t('todo.err.add'))
   }
@@ -406,22 +576,14 @@ function findNode(nodes: TodoTaskNode[], id: number): TodoTaskNode | null {
   return null
 }
 
-/** 勾选完成后把任务「送」进已完成区：展开分组、闪一下行、计数滚动，并滚到可见处 */
+/** 勾选完成后闪烁左侧「已完成」计数，清楚反馈任务去向而不挤占主区 */
 function markJustDone(id: number): void {
   justDoneId.value = id
-  showDone.value = true
   doneFlash.value = true
-  window.setTimeout(() => (doneFlash.value = false), 900)
+  window.setTimeout(() => (doneFlash.value = false), 950)
   window.setTimeout(() => {
     if (justDoneId.value === id) justDoneId.value = null
   }, 1700)
-  void nextTick(() => {
-    window.setTimeout(() => {
-      listEl.value
-        ?.querySelector<HTMLElement>(`[data-todo-id="${id}"]`)
-        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-    }, 200)
-  })
 }
 
 async function onToggle(id: number): Promise<void> {
@@ -436,19 +598,52 @@ async function onToggle(id: number): Promise<void> {
   }
 }
 
-/** 冻结 / 放弃：切完立即展开对应分组，让用户看见「它去哪了」 */
+/** 冻结 / 放弃：闪烁左侧对应归档计数，保持主区干净 */
 async function onStatus(payload: { id: number; status: TodoStatus }): Promise<void> {
   try {
     await setTaskStatus(payload.id, payload.status)
     await refresh()
-    if (payload.status === 'frozen') showFrozen.value = true
-    if (payload.status === 'dropped') showDropped.value = true
+    if (payload.status === 'frozen') {
+      frozenFlash.value = true
+      window.setTimeout(() => (frozenFlash.value = false), 950)
+    }
+    if (payload.status === 'dropped') {
+      droppedFlash.value = true
+      window.setTimeout(() => (droppedFlash.value = false), 950)
+    }
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : t('todo.err.status'))
   }
 }
 
-/** 从冻结 / 放弃恢复为待办 */
+/** 批量冻结「1 个月前」久置层，带二次确认且可随时恢复 */
+async function onBatchFreezeMonthOld(): Promise<void> {
+  const targets = stratification.value.tiers.find((tier) => tier.key === 'm1')?.nodes ?? []
+  if (targets.length === 0) return
+  try {
+    await ElMessageBox.confirm(
+      t('todo.age.freezeTierConfirm', { count: targets.length }),
+      t('todo.age.freezeTierTitle'),
+      {
+        type: 'info',
+        confirmButtonText: t('todo.age.freezeTierBtn'),
+        cancelButtonText: t('common.cancel'),
+      },
+    )
+  } catch {
+    return
+  }
+  try {
+    await Promise.all(targets.map((node) => setTaskStatus(node.id, 'frozen')))
+    await refresh()
+    frozenFlash.value = true
+    window.setTimeout(() => (frozenFlash.value = false), 950)
+    ElMessage.success(t('todo.age.freezeTierDone', { count: targets.length }))
+  } catch (err) {
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.status'))
+  }
+}
+
 async function onRestore(id: number): Promise<void> {
   try {
     await restoreTask(id)
@@ -515,7 +710,6 @@ async function onChangePriority(payload: { id: number; priority: TodoPriority })
   }
 }
 
-/** 看板列头「+」：把该列优先级预填到录入条并聚焦，省去列底输入框 */
 function onBoardAddTo(priority: TodoPriority): void {
   composerEl.value?.focusWithPriority(priority)
 }
@@ -542,7 +736,7 @@ async function onBoardDrop(priority: TodoPriority): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 进行中：计时状态放在全局 store（左侧卡片、看板、行内徽章共用同一份）
+// 进行中（全局 focusStore）
 // ---------------------------------------------------------------------------
 const focusStore = useTodoFocusStore()
 
@@ -571,8 +765,12 @@ function onTag(tag: string): void {
   tagFilter.value = tagFilter.value === tag ? null : tag
 }
 
+function onSelectArchive(tab: TodoArchiveTab): void {
+  archiveTab.value = tab
+}
+
 // ---------------------------------------------------------------------------
-// 搜索（后端带条件查询，前端保留匹配节点及其祖先链）
+// 搜索
 // ---------------------------------------------------------------------------
 let searchTimer: number | undefined
 watch(keyword, (value) => {
@@ -585,7 +783,7 @@ watch(keyword, (value) => {
   searchTimer = window.setTimeout(async () => {
     try {
       const hits = await searchTasks(k)
-      matchedIds.value = new Set(hits.map((t) => t.id))
+      matchedIds.value = new Set(hits.map((item) => item.id))
     } catch (err) {
       ElMessage.error(err instanceof Error ? err.message : t('todo.err.search'))
     }
@@ -593,7 +791,7 @@ watch(keyword, (value) => {
 })
 
 // ---------------------------------------------------------------------------
-// 入场错峰：切换分区 / 排序 / 标签后，让列表「刷」一次错峰淡入
+// 入场错峰
 // ---------------------------------------------------------------------------
 let staggerTimer: number | undefined
 function kickStagger(): void {
@@ -606,11 +804,11 @@ function kickStagger(): void {
   }, 20)
 }
 
-watch([bucket, sortBy, tagFilter], () => kickStagger())
+watch([bucket, ageFilter, archiveTab, sortBy, tagFilter], () => kickStagger())
 watch(sortBy, () => void refresh())
 
 // ---------------------------------------------------------------------------
-// 拖拽改序 / 改父：在完整树上重排后一次性提交
+// 拖拽改序 / 改父
 // ---------------------------------------------------------------------------
 function cloneNode(n: TodoTaskNode): TodoTaskNode {
   return { ...n, children: n.children.map(cloneNode) }
@@ -675,7 +873,6 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
     }
   }
 
-  // orderNo 越大越靠前；整棵树重编号，同层兄弟顺序即用户看到的新顺序
   const base = Math.floor(Date.now() / 1000) + 100000
   const renumber = (nodes: TodoTaskNode[]): void => {
     nodes.forEach((n, i) => {
@@ -694,7 +891,7 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 事件驱动刷新 + 到点提醒 + 快捷键
+// 事件订阅 + 到点提醒 + 快捷键
 // ---------------------------------------------------------------------------
 function onRemind(payload: TodoReminder): void {
   reminder.value = payload
@@ -714,7 +911,6 @@ function onVisible(): void {
   if (document.visibilityState !== 'hidden') void refresh()
 }
 
-/** 焦点是否在交互控件上：文案输入、按钮、链接等。这些元素要保留自己的回车/键盘行为 */
 function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null
   if (!el) return false
@@ -730,18 +926,12 @@ function isTypingTarget(target: EventTarget | null): boolean {
   )
 }
 
-/** 鼠标悬停追踪：找到最近的任务行，记下它的 id；不在任务行上则清空 */
 function onTaskHover(e: MouseEvent): void {
   const el = (e.target as HTMLElement | null)?.closest?.('[data-todo-id]') as HTMLElement | null
   const raw = el?.dataset.todoId
   hoveredTodoId.value = raw ? Number(raw) : null
 }
 
-/**
- * 键盘快捷键：
- *   - 「/」聚焦搜索、「n」聚焦新增；
- *   - Enter：悬停任务行 → 给该任务加子任务；悬停页面其它处 → 聚焦顶部录入框。
- */
 function onHotkey(e: KeyboardEvent): void {
   if (!tabActive.value || isImeComposing(e)) return
   if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
@@ -784,9 +974,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col" @mouseover="onTaskHover" @mouseleave="hoveredTodoId = null">
-    <!-- 状态条 -->
+    <!-- 顶部状态条 -->
     <header
-      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft bg-c-surface px-6 py-2.5"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-c-border-soft bg-c-surface px-5 py-2.5"
     >
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
@@ -798,7 +988,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex shrink-0 items-center gap-3">
-        <!-- 视图切换：列表 / 看板，选择记在本地 -->
+        <!-- 视图切换：列表 / 看板 -->
         <div class="todo-view-switch" role="tablist" :aria-label="t('todo.view.switchAria')">
           <button
             type="button"
@@ -851,14 +1041,43 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <el-alert v-if="error" type="error" :closable="false" :title="error" class="m-4 mb-0" />
+    <el-alert v-if="error" type="error" :closable="false" :title="error" class="mx-5 mt-3" />
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
-      <div class="mx-auto flex min-h-0 w-full max-w-[920px] flex-1 flex-col gap-3">
-        <!-- 快速录入 -->
+    <!-- 全宽三区空间工作台（容器查询自适应） -->
+    <div class="todo-workspace flex min-h-0 flex-1 overflow-hidden">
+      <!-- 左侧导航轨（列表视图 + 宽容器 + 未折叠时显示） -->
+      <TodoRail
+        v-if="viewMode === 'list' && railOpen"
+        class="todo-workspace__rail"
+        :bucket="bucket"
+        :bucket-counts="bucketCounts"
+        :age-filter="ageFilter"
+        :age-counts="stratification.counts"
+        :age-proportions="stratification.proportions"
+        :all-tags="allTags"
+        :tag-filter="tagFilter"
+        :archive-tab="archiveTab"
+        :done-count="doneTasks.length"
+        :frozen-count="frozenTasks.length"
+        :dropped-count="droppedTasks.length"
+        :failed-count="failedTasks.length"
+        :done-flash="doneFlash"
+        :frozen-flash="frozenFlash"
+        :dropped-flash="droppedFlash"
+        @update:bucket="(v) => (bucket = v)"
+        @update:age-filter="(v) => (ageFilter = v)"
+        @toggle-tag="onTag"
+        @clear-tag="tagFilter = null"
+        @select-archive="onSelectArchive"
+        @collapse="railOpen = false"
+      />
+
+      <!-- 右侧主工作区（填满全部剩余宽度；作为容器查询宿主同步驱动工具条与双栏舞台） -->
+      <div class="todo-main flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden px-5 py-3.5">
+        <!-- 快速录入条 -->
         <TodoComposer ref="composerEl" :busy="loading" @submit="onAdd" />
 
-        <!-- 提醒条 -->
+        <!-- 到点提醒条 -->
         <div
           v-if="reminder"
           class="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-brand-400/25 bg-brand-400/[0.07] px-3 py-1.5 text-[11.5px] text-brand-200"
@@ -871,7 +1090,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="rounded px-1.5 py-0.5 transition-colors hover:bg-c-fill"
-              @click="bucket = reminder?.overdue ? 'overdue' : 'today'"
+              @click="archiveTab = null; bucket = reminder?.overdue ? 'overdue' : 'today'"
             >
               {{ t('common.view') }}
             </button>
@@ -885,29 +1104,109 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 任务面板 -->
-        <div class="wb-panel flex min-h-0 flex-1 flex-col overflow-hidden">
-          <!-- 工具条：分区 / 排序只在列表视图；搜索两种视图共用 -->
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-3 py-2">
-            <TodoFilterTabs
-              v-if="viewMode === 'list'"
-              :model-value="bucket"
-              :tabs="tabDefs"
-              @update:model-value="(v) => (bucket = v as TodoBucket)"
-            />
-            <span v-else class="font-display text-[12px] font-medium text-c-secondary">
-              {{ t('todo.board.toolbarHint') }}
-            </span>
+        <!-- ===== 列表视图（三区空间 / 时间分层） ===== -->
+        <template v-if="viewMode === 'list'">
+          <!-- 统一控制工具条 -->
+          <div class="todo-toolbar flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-c-border-soft bg-c-surface px-3 py-2">
+            <!-- 展开左侧栏入口（仅在左侧栏被用户手动收起时于宽容器显示） -->
+            <button
+              v-if="!railOpen"
+              type="button"
+              class="todo-rail-reopen"
+              :title="t('todo.rail.expand')"
+              @click="railOpen = true"
+            >
+              <el-icon :size="12"><Expand /></el-icon>
+            </button>
 
-            <div class="ml-auto flex items-center gap-2">
-              <button
-                v-if="viewMode === 'board'"
-                type="button"
-                class="board-done-toggle"
-                :class="showDone ? 'is-on' : ''"
-                @click="showDone = !showDone"
+            <!-- 窄屏或左侧栏收起时的紧凑筛选控件（不与左侧栏同时出现，零重复） -->
+            <div
+              class="todo-compact-filters flex flex-wrap items-center gap-2"
+              :class="railOpen ? 'is-narrow-only' : 'is-always'"
+            >
+              <TodoFilterTabs
+                :model-value="bucket"
+                :tabs="tabDefs"
+                @update:model-value="(v) => { archiveTab = null; bucket = v as TodoBucket }"
+              />
+
+              <div class="flex flex-wrap items-center gap-1">
+                <button
+                  v-for="pill in compactAgePills"
+                  :key="pill.key"
+                  type="button"
+                  class="todo-age-pill"
+                  :class="archiveTab === null && ageFilter === pill.key ? 'is-on' : ''"
+                  @click="archiveTab = null; ageFilter = pill.key"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full" :class="pill.dot" />
+                  <span>{{ pill.label }}</span>
+                  <span class="font-mono text-[9.5px] opacity-65">{{ pill.count }}</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 宽屏左侧栏展开时，这里呈现干净的当前视角摘要与快重置 -->
+            <div v-if="railOpen" class="todo-wide-context flex min-w-0 items-center gap-2">
+              <span class="font-display text-[12px] font-medium text-c-strong">
+                {{
+                  archiveMeta
+                    ? archiveMeta.label
+                    : focusedTier
+                      ? t(`todo.age.${focusedTier.key}`)
+                      : stratified
+                        ? t('todo.workspace.stratifyOn')
+                        : t('todo.workspace.flatListTitle')
+                }}
+              </span>
+              <span
+                v-if="bucket !== 'all' && archiveTab === null"
+                class="todo-context-chip"
               >
-                {{ showDone ? t('todo.board.hideDone') : t('todo.board.showDone') }}
+                {{ t(`todo.bucket.${bucket}`) }}
+              </span>
+              <span
+                v-if="tagFilter"
+                class="todo-context-chip is-tag"
+              >
+                #{{ tagFilter }}
+              </span>
+              <button
+                v-if="hasActiveFilters && archiveTab === null"
+                type="button"
+                class="text-[11px] text-brand-300 transition-colors hover:text-brand-200"
+                @click="resetFilters"
+              >
+                {{ t('todo.workspace.clearFilters') }}
+              </button>
+            </div>
+
+            <!-- 右侧：时间分层开关 / 分栏切换 / 搜索 / 排序 -->
+            <div class="ml-auto flex flex-wrap items-center gap-1.5">
+              <button
+                v-if="archiveTab === null"
+                type="button"
+                class="todo-pill-btn"
+                :class="stratified ? 'is-on' : ''"
+                :title="t('todo.workspace.stratifyTip')"
+                @click="stratified = !stratified"
+              >
+                <el-icon :size="11"><Timer /></el-icon>
+                <span>{{ t('todo.workspace.stratifyOn') }}</span>
+              </button>
+
+              <button
+                v-if="archiveTab === null && stratified && ageFilter === 'all' && nonEmptyDormantTiers.length > 0"
+                type="button"
+                class="todo-pill-btn todo-split-toggle"
+                :class="splitLayout === 'split' ? 'is-on' : ''"
+                :title="t('todo.workspace.layoutToggleTip')"
+                @click="splitLayout = splitLayout === 'split' ? 'stack' : 'split'"
+              >
+                <el-icon :size="11"><Grid /></el-icon>
+                <span>
+                  {{ splitLayout === 'split' ? t('todo.workspace.layoutSplit') : t('todo.workspace.layoutStack') }}
+                </span>
               </button>
 
               <label class="todo-search">
@@ -924,7 +1223,7 @@ onBeforeUnmount(() => {
                 <kbd v-if="!keyword" class="todo-kbd">/</kbd>
               </label>
 
-              <div v-if="viewMode === 'list'" class="relative">
+              <div class="relative">
                 <select v-model="sortBy" class="todo-select" :title="t('todo.sort.title')">
                   <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
@@ -935,128 +1234,135 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 标签筛选：仅列表视图 -->
+          <!-- 窄屏或左侧栏收起时的归档与标签行 -->
           <div
-            v-if="viewMode === 'list' && allTags.length"
-            class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-c-border-soft px-3 py-1.5"
+            v-if="allTags.length || doneTasks.length || frozenTasks.length || droppedTasks.length || failedTasks.length"
+            class="todo-compact-secondary flex shrink-0 flex-wrap items-center justify-between gap-2 px-1"
+            :class="railOpen ? 'is-narrow-only' : 'is-always'"
           >
-            <span class="text-[10px] uppercase tracking-[0.1em] text-c-placeholder">{{ t('todo.tags.label') }}</span>
-            <button
-              v-for="item in allTags"
-              :key="item.tag"
-              type="button"
-              class="todo-filter-tag"
-              :class="tagFilter === item.tag ? 'is-on' : ''"
-              @click="onTag(item.tag)"
-            >
-              #{{ item.tag }}
-              <span class="font-mono text-[9.5px] opacity-55">{{ item.count }}</span>
-            </button>
-            <button
-              v-if="tagFilter"
-              type="button"
-              class="ml-0.5 text-[10.5px] text-brand-300 transition-colors hover:text-brand-200"
-              @click="tagFilter = null"
-            >
-              {{ t('todo.tags.clear') }}
-            </button>
+            <div v-if="allTags.length" class="flex flex-wrap items-center gap-1">
+              <span class="text-[10px] uppercase tracking-[0.08em] text-c-placeholder">{{ t('todo.tags.label') }}</span>
+              <button
+                v-for="item in allTags"
+                :key="item.tag"
+                type="button"
+                class="todo-filter-tag"
+                :class="tagFilter === item.tag ? 'is-on' : ''"
+                @click="onTag(item.tag)"
+              >
+                #{{ item.tag }}
+                <span class="font-mono text-[9.5px] opacity-55">{{ item.count }}</span>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1">
+              <button
+                v-if="doneTasks.length || archiveTab === 'done'"
+                type="button"
+                class="todo-archive-chip"
+                :class="[archiveTab === 'done' ? 'is-on' : '', doneFlash ? 'is-flash' : '']"
+                @click="onSelectArchive(archiveTab === 'done' ? null : 'done')"
+              >
+                <el-icon :size="10" class="text-emerald-400"><Check /></el-icon>
+                <span>{{ t('todo.section.done') }}</span>
+                <span class="font-mono text-[9.5px]">{{ doneTasks.length }}</span>
+              </button>
+              <button
+                v-if="frozenTasks.length || archiveTab === 'frozen'"
+                type="button"
+                class="todo-archive-chip"
+                :class="archiveTab === 'frozen' ? 'is-on' : ''"
+                @click="onSelectArchive(archiveTab === 'frozen' ? null : 'frozen')"
+              >
+                <el-icon :size="10" class="text-sky-300"><VideoPause /></el-icon>
+                <span>{{ t('todo.section.frozen') }}</span>
+                <span class="font-mono text-[9.5px]">{{ frozenTasks.length }}</span>
+              </button>
+              <button
+                v-if="droppedTasks.length || archiveTab === 'dropped'"
+                type="button"
+                class="todo-archive-chip"
+                :class="archiveTab === 'dropped' ? 'is-on' : ''"
+                @click="onSelectArchive(archiveTab === 'dropped' ? null : 'dropped')"
+              >
+                <el-icon :size="10" class="text-c-muted"><CircleClose /></el-icon>
+                <span>{{ t('todo.section.dropped') }}</span>
+                <span class="font-mono text-[9.5px]">{{ droppedTasks.length }}</span>
+              </button>
+              <button
+                v-if="failedTasks.length || archiveTab === 'failed'"
+                type="button"
+                class="todo-archive-chip"
+                :class="archiveTab === 'failed' ? 'is-on' : ''"
+                @click="onSelectArchive(archiveTab === 'failed' ? null : 'failed')"
+              >
+                <el-icon :size="10" class="text-rose-400"><WarningFilled /></el-icon>
+                <span>{{ t('todo.section.failed') }}</span>
+                <span class="font-mono text-[9.5px]">{{ failedTasks.length }}</span>
+              </button>
+            </div>
           </div>
 
-          <!-- ===== 列表视图 ===== -->
-          <div
-            v-if="viewMode === 'list'"
-            ref="listEl"
-            class="min-h-0 flex-1 overflow-y-auto px-2 py-2"
-            :class="{ 'is-stagger': staggering }"
-          >
+          <!-- 任务主舞台（容器查询决定左右分栏 vs 单栏垂直） -->
+          <div class="todo-stage min-h-0 flex-1 overflow-hidden" :class="{ 'is-stagger': staggering }">
+            <!-- 初始加载 -->
             <div
               v-if="loading && tasks.length === 0"
-              class="py-12 text-center text-[12px] text-c-placeholder"
+              class="wb-panel flex h-full items-center justify-center text-[12px] text-c-placeholder"
             >
               {{ t('common.loading') }}
             </div>
 
-            <div v-else-if="tasks.length === 0" class="todo-empty">
-              <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
-              <p class="text-[12.5px] text-c-muted">{{ t('todo.empty.title') }}</p>
-              <p class="text-[11px] text-c-placeholder">
-                {{ t('todo.empty.guide') }}
-              </p>
+            <!-- 全库为空 -->
+            <div v-else-if="tasks.length === 0" class="wb-panel flex h-full items-center justify-center p-6">
+              <div class="todo-empty">
+                <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
+                <p class="text-[12.5px] text-c-muted">{{ t('todo.empty.title') }}</p>
+                <p class="text-[11px] text-c-placeholder">
+                  {{ t('todo.empty.guide') }}
+                </p>
+              </div>
             </div>
 
-            <template v-else>
-              <div
-                v-if="activeTasks.length === 0"
-                class="py-12 text-center text-[12px] text-c-placeholder"
-              >
-                {{ emptyHint }}
-              </div>
-
-              <TransitionGroup name="todo" tag="div" class="todo-list space-y-[2px]">
-                <TodoNode
-                  v-for="(node, i) in activeTasks"
-                  :key="node.id"
-                  class="wb-cv-row"
-                  :node="node"
-                  :index="i"
-                  :depth="0"
-                  :draggable-enabled="draggableEnabled"
-                  :dragging-id="draggingId"
-                  :drop-hint="dropHint"
-                  :highlight="justDoneId"
-                  @toggle="onToggle"
-                  @add="onAddSub"
-                  @remove="onRemove"
-                  @note="onNote"
-                  @title="onTitle"
-                  @due="onDue"
-                  @status="onStatus"
-                  @restore="onRestore"
-                  @start-focus="onStartFocus"
-                  @stop-focus="onStopFocus"
-                  @tag="onTag"
-                  @drag-start="(id) => (draggingId = id)"
-                  @drag-hint="(h) => (dropHint = h)"
-                  @drag-drop="onDragDrop"
-                  @drag-end="draggingId = null; dropHint = null"
-                />
-              </TransitionGroup>
-
-              <!-- 已完成（默认折叠，完成一条会自动展开） -->
-              <div v-if="doneTasks.length" class="mt-2 border-t border-dashed border-c-border pt-1.5">
-                <button
-                  type="button"
-                  class="todo-done-toggle"
-                  :class="doneFlash ? 'is-flash' : ''"
-                  :title="t('todo.section.doneTip')"
-                  @click="showDone = !showDone"
-                >
-                  <el-icon
-                    :size="11"
-                    class="transition-transform duration-200"
-                    :class="showDone ? 'rotate-90' : ''"
+            <!-- 1) 归档查看态（已完成 / 已冻结 / 已放弃 / 已失败） -->
+            <section
+              v-else-if="archiveMeta"
+              class="todo-stage-single wb-panel flex h-full min-h-0 flex-col overflow-hidden"
+            >
+              <header class="flex shrink-0 items-center justify-between gap-3 border-b border-c-border-soft px-4 py-2.5">
+                <div class="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    class="todo-back-btn"
+                    @click="archiveTab = null"
                   >
-                    <ArrowRight />
-                  </el-icon>
-                  {{ t('todo.section.done') }}
-                  <!-- key 随计数变化重挂一次，完成一条时数字闪一下 -->
-                  <span
-                    :key="doneTasks.length"
-                    class="done-count font-mono text-[10px] tabular-nums"
-                  >
-                    {{ doneTasks.length }}
+                    <el-icon :size="12"><ArrowLeft /></el-icon>
+                    <span>{{ t('todo.workspace.backToActive') }}</span>
+                  </button>
+                  <span class="h-3.5 w-px bg-c-border-soft" aria-hidden="true" />
+                  <h2 class="font-display text-[13px] font-semibold text-c-strong">{{ archiveMeta.label }}</h2>
+                  <span class="rounded-full bg-c-fill px-2 py-px font-mono text-[10.5px] tabular-nums text-c-secondary">
+                    {{ archiveMeta.nodes.length }}
                   </span>
-                </button>
+                  <span class="hidden truncate text-[11px] text-c-placeholder md:inline">
+                    {{ archiveMeta.tip }}
+                  </span>
+                </div>
+              </header>
 
-                <TransitionGroup
-                  v-if="showDone"
-                  name="todo"
-                  tag="div"
-                  class="todo-list mt-1 space-y-[2px] opacity-75"
+              <div class="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+                <div
+                  v-if="archiveMeta.nodes.length === 0"
+                  class="py-12 text-center text-[12px] text-c-placeholder"
                 >
+                  {{ t('todo.workspace.archiveEmpty', { label: archiveMeta.label }) }}
+                </div>
+
+                <TransitionGroup v-else name="todo" tag="div" class="todo-list space-y-[2px]">
                   <TodoNode
-                    v-for="(node, i) in doneTasks"
+                    v-for="(node, i) in archiveMeta.nodes"
                     :key="node.id"
+                    class="wb-cv-row"
                     :node="node"
                     :index="i"
                     :depth="0"
@@ -1078,45 +1384,131 @@ onBeforeUnmount(() => {
                   />
                 </TransitionGroup>
               </div>
+            </section>
 
-              <!-- 已冻结（挂起封存，不计入完成度） -->
-              <div
-                v-if="frozenTasks.length"
-                class="mt-2 border-t border-dashed border-c-border pt-1.5"
+            <!-- 2) 筛选下无活跃待办 -->
+            <div
+              v-else-if="scheduleTasks.length === 0"
+              class="wb-panel flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
+            >
+              <p class="text-[12.5px] text-c-placeholder">{{ emptyHint }}</p>
+              <button
+                v-if="hasActiveFilters"
+                type="button"
+                class="todo-pill-btn is-on mt-1"
+                @click="resetFilters"
               >
-                <button
-                  type="button"
-                  class="todo-done-toggle"
-                  :title="t('todo.section.frozenTip')"
-                  @click="showFrozen = !showFrozen"
-                >
-                  <el-icon
-                    :size="11"
-                    class="transition-transform duration-200"
-                    :class="showFrozen ? 'rotate-90' : ''"
-                  >
-                    <ArrowRight />
-                  </el-icon>
-                  {{ t('todo.section.frozen') }}
-                  <span class="font-mono text-[10px] tabular-nums">{{ frozenTasks.length }}</span>
-                </button>
+                {{ t('todo.workspace.clearFilters') }}
+              </button>
+            </div>
 
-                <TransitionGroup
-                  v-if="showFrozen"
-                  name="todo"
-                  tag="div"
-                  class="todo-list mt-1 space-y-[2px] opacity-75"
-                >
-                  <TodoNode
-                    v-for="(node, i) in frozenTasks"
-                    :key="node.id"
-                    :node="node"
-                    :index="i"
-                    :depth="0"
-                    :draggable-enabled="false"
-                    :dragging-id="null"
-                    :drop-hint="null"
-                    :highlight="null"
+            <!-- 3) 宽屏左右双栏分流：左侧主区（最近 3 天）+ 右侧沉淀栏（3 天前 / 7 天前 / 1 个月前） -->
+            <div v-else-if="isDualColumnActive" class="todo-dual-grid">
+              <!-- 中央主区：最近 3 天 -->
+              <section class="todo-stage-card is-primary flex min-h-0 flex-col overflow-hidden">
+                <header class="todo-stage-card__head">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <span class="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                    <h2 class="font-display text-[13px] font-semibold text-c-strong">
+                      {{ t('todo.age.recent') }}
+                    </h2>
+                    <span class="text-[10.5px] text-c-placeholder">{{ t('todo.age.recentRange') }}</span>
+                    <span
+                      v-if="stratification.recent.overdueCount > 0"
+                      class="rounded-full bg-rose-500/15 px-1.5 py-px font-mono text-[10px] text-rose-300"
+                    >
+                      {{ t('todo.age.overdueBadge', { count: stratification.recent.overdueCount }) }}
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <span class="hidden text-[10.5px] text-c-placeholder xl:inline">
+                      {{ t('todo.age.recentHint') }}
+                    </span>
+                    <span class="todo-stage-badge is-recent">{{ stratification.recent.count }}</span>
+                  </div>
+                </header>
+
+                <div class="todo-stage-card__body">
+                  <div v-if="stratification.recent.count === 0" class="todo-recent-calm">
+                    <p class="text-[12.5px] font-medium text-c-secondary">
+                      {{ t('todo.workspace.recentEmptyTitle') }}
+                    </p>
+                    <p class="mt-1 text-[11px] text-c-placeholder">
+                      {{ t('todo.workspace.recentEmptyWithDormant', { count: stratification.counts.dormant }) }}
+                    </p>
+                  </div>
+
+                  <TransitionGroup v-else name="todo" tag="div" class="todo-list space-y-[2px]">
+                    <TodoNode
+                      v-for="(node, i) in stratification.recent.nodes"
+                      :key="node.id"
+                      class="wb-cv-row"
+                      :node="node"
+                      :index="i"
+                      :depth="0"
+                      :draggable-enabled="draggableEnabled"
+                      :dragging-id="draggingId"
+                      :drop-hint="dropHint"
+                      :highlight="justDoneId"
+                      @toggle="onToggle"
+                      @add="onAddSub"
+                      @remove="onRemove"
+                      @note="onNote"
+                      @title="onTitle"
+                      @due="onDue"
+                      @status="onStatus"
+                      @restore="onRestore"
+                      @start-focus="onStartFocus"
+                      @stop-focus="onStopFocus"
+                      @tag="onTag"
+                      @drag-start="(id) => (draggingId = id)"
+                      @drag-hint="(h) => (dropHint = h)"
+                      @drag-drop="onDragDrop"
+                      @drag-end="draggingId = null; dropHint = null"
+                    />
+                  </TransitionGroup>
+                </div>
+              </section>
+
+              <!-- 右侧沉淀区：3 天前 / 7 天前 / 1 个月前 -->
+              <aside class="todo-stage-card is-dormant flex min-h-0 flex-col overflow-hidden">
+                <header class="todo-stage-card__head">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <h2 class="font-display text-[12.5px] font-semibold text-c-strong">
+                      {{ t('todo.workspace.dormantShelfTitle') }}
+                    </h2>
+                    <span class="truncate text-[10.5px] text-c-placeholder">
+                      {{ t('todo.workspace.dormantShelfSub') }}
+                    </span>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="todo-mini-action"
+                      @click="toggleAllDormant"
+                    >
+                      {{ allDormantExpanded ? t('todo.workspace.collapseAll') : t('todo.workspace.expandAll') }}
+                    </button>
+                    <span class="todo-stage-badge is-dormant">{{ stratification.counts.dormant }}</span>
+                  </div>
+                </header>
+
+                <div class="todo-stage-card__body space-y-2.5">
+                  <TodoAgeTierSection
+                    v-for="tier in nonEmptyDormantTiers"
+                    :key="tier.key"
+                    :tier-key="tier.key"
+                    :nodes="tier.nodes"
+                    :overdue-count="tier.overdueCount"
+                    :expanded="isTierExpanded(tier.key)"
+                    :shelf="true"
+                    :show-batch-freeze="tier.key === 'm1'"
+                    :draggable-enabled="draggableEnabled"
+                    :dragging-id="draggingId"
+                    :drop-hint="dropHint"
+                    :highlight="justDoneId"
+                    @toggle-expand="toggleTierExpand(tier.key)"
+                    @batch-freeze="onBatchFreezeMonthOld"
                     @toggle="onToggle"
                     @add="onAddSub"
                     @remove="onRemove"
@@ -1128,103 +1520,82 @@ onBeforeUnmount(() => {
                     @start-focus="onStartFocus"
                     @stop-focus="onStopFocus"
                     @tag="onTag"
+                    @drag-start="(id) => (draggingId = id)"
+                    @drag-hint="(h) => (dropHint = h)"
+                    @drag-drop="onDragDrop"
+                    @drag-end="draggingId = null; dropHint = null"
                   />
-                </TransitionGroup>
-              </div>
+                </div>
+              </aside>
+            </div>
 
-              <!-- 已放弃（中途不做了，不计入完成度） -->
-              <div
-                v-if="droppedTasks.length"
-                class="mt-2 border-t border-dashed border-c-border pt-1.5"
-              >
-                <button
-                  type="button"
-                  class="todo-done-toggle"
-                  :title="t('todo.section.droppedTip')"
-                  @click="showDropped = !showDropped"
-                >
-                  <el-icon
-                    :size="11"
-                    class="transition-transform duration-200"
-                    :class="showDropped ? 'rotate-90' : ''"
-                  >
-                    <ArrowRight />
-                  </el-icon>
-                  {{ t('todo.section.dropped') }}
-                  <span class="font-mono text-[10px] tabular-nums">{{ droppedTasks.length }}</span>
-                </button>
-
-                <TransitionGroup
-                  v-if="showDropped"
-                  name="todo"
-                  tag="div"
-                  class="todo-list mt-1 space-y-[2px] opacity-75"
-                >
-                  <TodoNode
-                    v-for="(node, i) in droppedTasks"
-                    :key="node.id"
-                    :node="node"
-                    :index="i"
-                    :depth="0"
-                    :draggable-enabled="false"
-                    :dragging-id="null"
-                    :drop-hint="null"
-                    :highlight="null"
-                    @toggle="onToggle"
-                    @add="onAddSub"
-                    @remove="onRemove"
-                    @note="onNote"
-                    @title="onTitle"
-                    @due="onDue"
-                    @status="onStatus"
-                    @restore="onRestore"
-                    @start-focus="onStartFocus"
-                    @stop-focus="onStopFocus"
-                    @tag="onTag"
+            <!-- 4) 聚焦单个时间层（点击左侧「最近3天 / 3天前 / 7天前 / 1个月前」） -->
+            <section
+              v-else-if="focusedTier"
+              class="todo-stage-single todo-stage-card is-primary flex h-full min-h-0 flex-col overflow-hidden"
+            >
+              <header class="todo-stage-card__head">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span
+                    class="h-2 w-2 shrink-0 rounded-full"
+                    :class="
+                      focusedTier.key === 'recent'
+                        ? 'bg-emerald-400'
+                        : focusedTier.key === 'd3'
+                          ? 'bg-sky-300'
+                          : focusedTier.key === 'd7'
+                            ? 'bg-amber-400'
+                            : 'bg-rose-400'
+                    "
                   />
-                </TransitionGroup>
-              </div>
-
-              <!-- 已失败（计时到点未完成，不计入完成度） -->
-              <div
-                v-if="failedTasks.length"
-                class="mt-2 border-t border-dashed border-c-border pt-1.5"
-              >
-                <button
-                  type="button"
-                  class="todo-done-toggle"
-                  :title="t('todo.section.failedTip')"
-                  @click="showFailed = !showFailed"
-                >
-                  <el-icon
-                    :size="11"
-                    class="transition-transform duration-200"
-                    :class="showFailed ? 'rotate-90' : ''"
-                  >
-                    <ArrowRight />
-                  </el-icon>
-                  {{ t('todo.section.failed') }}
-                  <span class="font-mono text-[10px] tabular-nums text-rose-300/80">
-                    {{ failedTasks.length }}
+                  <h2 class="font-display text-[13px] font-semibold text-c-strong">
+                    {{ t(`todo.age.${focusedTier.key}`) }}
+                  </h2>
+                  <span class="text-[10.5px] text-c-placeholder">{{ t(`todo.age.${focusedTier.key}Range`) }}</span>
+                  <span class="hidden truncate text-[11px] text-c-placeholder md:inline">
+                    · {{ t('todo.workspace.singleTierHint') }}
                   </span>
-                </button>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    v-if="focusedTier.key === 'm1' && focusedTier.count > 0"
+                    type="button"
+                    class="todo-mini-action"
+                    :title="t('todo.age.freezeTierTip')"
+                    @click="onBatchFreezeMonthOld"
+                  >
+                    {{ t('todo.age.freezeTierBtn') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="todo-mini-action"
+                    @click="ageFilter = 'all'"
+                  >
+                    {{ t('todo.age.all') }}
+                  </button>
+                  <span class="todo-stage-badge is-recent">{{ focusedTier.count }}</span>
+                </div>
+              </header>
 
-                <TransitionGroup
-                  v-if="showFailed"
-                  name="todo"
-                  tag="div"
-                  class="todo-list mt-1 space-y-[2px] opacity-75"
+              <div class="todo-stage-card__body">
+                <div
+                  v-if="focusedTier.count === 0"
+                  class="py-12 text-center text-[12px] text-c-placeholder"
                 >
+                  {{ t('todo.empty.filtered') }}
+                </div>
+                <TransitionGroup v-else name="todo" tag="div" class="todo-list space-y-[2px]">
                   <TodoNode
-                    v-for="(node, i) in failedTasks"
+                    v-for="(node, i) in focusedTier.nodes"
                     :key="node.id"
+                    class="wb-cv-row"
                     :node="node"
                     :index="i"
                     :depth="0"
-                    :draggable-enabled="false"
-                    :dragging-id="null"
-                    :drop-hint="null"
-                    :highlight="null"
+                    :draggable-enabled="draggableEnabled"
+                    :dragging-id="draggingId"
+                    :drop-hint="dropHint"
+                    :highlight="justDoneId"
                     @toggle="onToggle"
                     @add="onAddSub"
                     @remove="onRemove"
@@ -1236,18 +1607,216 @@ onBeforeUnmount(() => {
                     @start-focus="onStartFocus"
                     @stop-focus="onStopFocus"
                     @tag="onTag"
+                    @drag-start="(id) => (draggingId = id)"
+                    @drag-hint="(h) => (dropHint = h)"
+                    @drag-drop="onDragDrop"
+                    @drag-end="draggingId = null; dropHint = null"
                   />
                 </TransitionGroup>
               </div>
+            </section>
 
-            </template>
+            <!-- 5) 单栏垂直分层（用户切单栏分层，或全部任务均在近 3 天内无沉淀任务） -->
+            <section
+              v-else-if="stratified"
+              class="todo-stage-single todo-stage-card is-primary flex h-full min-h-0 flex-col overflow-hidden"
+            >
+              <header class="todo-stage-card__head">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <h2 class="font-display text-[13px] font-semibold text-c-strong">
+                    {{
+                      nonEmptyDormantTiers.length === 0
+                        ? t('todo.age.recent')
+                        : t('todo.workspace.activeStageTitle')
+                    }}
+                  </h2>
+                  <span class="text-[11px] text-c-placeholder">
+                    {{
+                      nonEmptyDormantTiers.length === 0
+                        ? t('todo.workspace.dormantEmpty')
+                        : t('todo.age.recentHint')
+                    }}
+                  </span>
+                </div>
+                <span class="todo-stage-badge is-recent">{{ stratification.counts.all }}</span>
+              </header>
+
+              <div class="todo-stage-card__body space-y-2.5">
+                <!-- 无沉淀任务时直接平铺「最近 3 天」避免多余套壳 -->
+                <TransitionGroup
+                  v-if="nonEmptyDormantTiers.length === 0"
+                  name="todo"
+                  tag="div"
+                  class="todo-list space-y-[2px]"
+                >
+                  <TodoNode
+                    v-for="(node, i) in stratification.recent.nodes"
+                    :key="node.id"
+                    class="wb-cv-row"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="draggableEnabled"
+                    :dragging-id="draggingId"
+                    :drop-hint="dropHint"
+                    :highlight="justDoneId"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
+                    @tag="onTag"
+                    @drag-start="(id) => (draggingId = id)"
+                    @drag-hint="(h) => (dropHint = h)"
+                    @drag-drop="onDragDrop"
+                    @drag-end="draggingId = null; dropHint = null"
+                  />
+                </TransitionGroup>
+
+                <!-- 单栏分层模式：四层依次排列，各层可折叠 -->
+                <template v-else>
+                  <TodoAgeTierSection
+                    v-for="tier in nonEmptyAllTiers"
+                    :key="tier.key"
+                    :tier-key="tier.key"
+                    :nodes="tier.nodes"
+                    :overdue-count="tier.overdueCount"
+                    :expanded="isTierExpanded(tier.key)"
+                    :collapsible="tier.key !== 'recent'"
+                    :show-batch-freeze="tier.key === 'm1'"
+                    :draggable-enabled="draggableEnabled"
+                    :dragging-id="draggingId"
+                    :drop-hint="dropHint"
+                    :highlight="justDoneId"
+                    @toggle-expand="toggleTierExpand(tier.key)"
+                    @batch-freeze="onBatchFreezeMonthOld"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
+                    @tag="onTag"
+                    @drag-start="(id) => (draggingId = id)"
+                    @drag-hint="(h) => (dropHint = h)"
+                    @drag-drop="onDragDrop"
+                    @drag-end="draggingId = null; dropHint = null"
+                  />
+                </template>
+              </div>
+            </section>
+
+            <!-- 6) 经典平铺列表（用户主动关闭「时间分层」时） -->
+            <section
+              v-else
+              class="todo-stage-single todo-stage-card is-primary flex h-full min-h-0 flex-col overflow-hidden"
+            >
+              <div class="todo-stage-card__body">
+                <TransitionGroup name="todo" tag="div" class="todo-list space-y-[2px]">
+                  <TodoNode
+                    v-for="(node, i) in visibleActiveTasks"
+                    :key="node.id"
+                    class="wb-cv-row"
+                    :node="node"
+                    :index="i"
+                    :depth="0"
+                    :draggable-enabled="draggableEnabled"
+                    :dragging-id="draggingId"
+                    :drop-hint="dropHint"
+                    :highlight="justDoneId"
+                    @toggle="onToggle"
+                    @add="onAddSub"
+                    @remove="onRemove"
+                    @note="onNote"
+                    @title="onTitle"
+                    @due="onDue"
+                    @status="onStatus"
+                    @restore="onRestore"
+                    @start-focus="onStartFocus"
+                    @stop-focus="onStopFocus"
+                    @tag="onTag"
+                    @drag-start="(id) => (draggingId = id)"
+                    @drag-hint="(h) => (dropHint = h)"
+                    @drag-drop="onDragDrop"
+                    @drag-end="draggingId = null; dropHint = null"
+                  />
+                </TransitionGroup>
+              </div>
+            </section>
           </div>
 
-          <!-- ===== 看板视图 ===== -->
+          <!-- 底部提示条 -->
           <div
-            v-else
-            class="min-h-0 flex-1 overflow-hidden px-3 py-3"
+            class="flex shrink-0 items-center justify-between gap-2 px-1 text-[10.5px] text-c-placeholder"
           >
+            <span class="truncate">
+              {{ draggableEnabled ? t('todo.footer.listDraggable') : t('todo.footer.listLocked') }}
+            </span>
+            <span class="shrink-0 font-mono tabular-nums">
+              {{ t('todo.footer.counts', { roots: pruned.length, total: status.total }) }}
+            </span>
+          </div>
+        </template>
+
+        <!-- ===== 看板视图（全宽三列 + 时间分层快筛） ===== -->
+        <div v-else class="wb-panel flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-3 py-2">
+            <span class="font-display text-[12px] font-medium text-c-secondary">
+              {{ t('todo.board.toolbarHint') }}
+            </span>
+
+            <div class="flex flex-wrap items-center gap-1">
+              <button
+                v-for="pill in boardAgePills"
+                :key="pill.key"
+                type="button"
+                class="todo-age-pill"
+                :class="ageFilter === pill.key ? 'is-on' : ''"
+                @click="ageFilter = pill.key"
+              >
+                <span class="h-1.5 w-1.5 rounded-full" :class="pill.dot" />
+                <span>{{ pill.label }}</span>
+                <span class="font-mono text-[9.5px] opacity-65">{{ pill.count }}</span>
+              </button>
+            </div>
+
+            <div class="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                class="board-done-toggle"
+                :class="showBoardDone ? 'is-on' : ''"
+                @click="showBoardDone = !showBoardDone"
+              >
+                {{ showBoardDone ? t('todo.board.hideDone') : t('todo.board.showDone') }}
+              </button>
+
+              <label class="todo-search">
+                <el-icon :size="11" class="shrink-0 text-c-placeholder"><Search /></el-icon>
+                <input
+                  ref="searchEl"
+                  v-model="keyword"
+                  type="text"
+                  spellcheck="false"
+                  :placeholder="t('todo.search.placeholder')"
+                  class="min-w-0 flex-1 bg-transparent text-[11.5px] text-c-strong outline-none placeholder:text-c-placeholder"
+                  @keydown.esc="keyword = ''"
+                />
+                <kbd v-if="!keyword" class="todo-kbd">/</kbd>
+              </label>
+            </div>
+          </div>
+
+          <div class="min-h-0 flex-1 overflow-hidden px-3 py-3">
             <div class="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-3">
               <section
                 v-for="col in boardColumns"
@@ -1258,7 +1827,6 @@ onBeforeUnmount(() => {
                 @dragleave="boardDragOver = null"
                 @drop.prevent="onBoardDrop(col.meta.value)"
               >
-                <!-- 列头：优先级 + 计数 + 就地新增 -->
                 <header
                   class="flex shrink-0 items-center gap-2 border-b border-c-border-soft px-3 py-2"
                   :class="col.meta.header"
@@ -1279,7 +1847,6 @@ onBeforeUnmount(() => {
                   </button>
                 </header>
 
-                <!-- 卡片列：复用紧凑任务行 -->
                 <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
                   <TransitionGroup name="bc" tag="div" class="board-list space-y-2">
                     <div
@@ -1316,9 +1883,8 @@ onBeforeUnmount(() => {
                     </div>
                   </TransitionGroup>
 
-                  <!-- 已完成的根任务（显示已完成时） -->
                   <TransitionGroup
-                    v-if="showDone && boardDoneByPriority.get(col.meta.value)?.length"
+                    v-if="showBoardDone && boardDoneByPriority.get(col.meta.value)?.length"
                     name="bc"
                     tag="div"
                     class="board-list mt-2 space-y-2 border-t border-dashed border-c-border pt-2 opacity-60"
@@ -1363,20 +1929,13 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 底部提示 -->
           <div
             class="flex shrink-0 items-center justify-between gap-2 border-t border-c-border-soft px-3 py-1.5 text-[10.5px] text-c-placeholder"
           >
-            <span class="truncate">
-              {{
-                viewMode === 'board'
-                  ? t('todo.footer.board')
-                  : draggableEnabled
-                    ? t('todo.footer.listDraggable')
-                    : t('todo.footer.listLocked')
-              }}
+            <span class="truncate">{{ t('todo.footer.board') }}</span>
+            <span class="shrink-0 font-mono tabular-nums">
+              {{ t('todo.footer.counts', { roots: pruned.length, total: status.total }) }}
             </span>
-            <span class="shrink-0 font-mono">{{ t('todo.footer.counts', { roots: pruned.length, total: status.total }) }}</span>
           </div>
         </div>
       </div>
@@ -1385,26 +1944,171 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 离场行是绝对定位的，容器需要建立定位上下文 */
+/* ---------------------------------------------------------------------------
+ * 容器查询驱动的三区自适应空间布局（全宽三区 + 左右分栏）
+ * ------------------------------------------------------------------------- */
+.todo-workspace {
+  container-type: inline-size;
+  container-name: todo-workspace;
+}
+
+.todo-main {
+  container-type: inline-size;
+  container-name: todo-main;
+}
+
+.todo-compact-filters.is-narrow-only,
+.todo-compact-secondary.is-narrow-only {
+  display: none;
+}
+
+/* 窄容器（< 820px）：自动隐藏左侧导航轨，切出顶部紧凑筛选条 */
+@container todo-workspace (max-width: 819px) {
+  .todo-workspace__rail {
+    display: none;
+  }
+  .todo-wide-context {
+    display: none;
+  }
+  .todo-compact-filters.is-narrow-only,
+  .todo-compact-secondary.is-narrow-only {
+    display: flex;
+  }
+  .todo-rail-reopen {
+    display: none;
+  }
+}
+
+/* 双栏分流舞台：窄容器为自然纵排单列（无嵌套双滚动条、无卡片重叠），宽容器（>= 820px）左右并排独立滚动 */
+.todo-dual-grid {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 12px;
+  overflow-y: auto;
+  padding-bottom: 4px;
+}
+
+.todo-dual-grid > .todo-stage-card {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+}
+
+.todo-dual-grid > .todo-stage-card > .todo-stage-card__body {
+  flex: none;
+  overflow: visible;
+}
+
+@container todo-main (min-width: 860px) {
+  .todo-dual-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.38fr) minmax(320px, min(470px, 42%));
+    grid-template-rows: minmax(0, 1fr);
+    align-content: stretch;
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+  .todo-dual-grid > .todo-stage-card {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .todo-dual-grid > .todo-stage-card > .todo-stage-card__body {
+    flex: 1 1 0%;
+    overflow-y: auto;
+  }
+}
+
+.todo-stage-single {
+  width: 100%;
+  max-width: 1120px;
+  margin-inline: auto;
+}
+
+/* 面板表面层级：主区（近期活跃）亮一层，沉淀栏略退一层，直观建立心理边界 */
+.todo-stage-card {
+  border-radius: 12px;
+  border: 1px solid var(--c-border-soft);
+}
+.todo-stage-card.is-primary {
+  border-color: var(--c-border);
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
+}
+.todo-stage-card.is-dormant {
+  background: var(--c-surface);
+}
+
+.todo-stage-card__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--c-border-soft);
+  padding: 9px 14px;
+}
+
+.todo-stage-card__body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 10px;
+}
+
+.todo-stage-badge {
+  flex-shrink: 0;
+  min-width: 22px;
+  border-radius: 999px;
+  padding: 0 7px;
+  text-align: center;
+  font-family: var(--wb-mono, monospace);
+  font-size: 11px;
+  line-height: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.todo-stage-badge.is-recent {
+  background: rgb(var(--ac-emerald-400) / 0.14);
+  color: rgb(var(--ac-emerald-300));
+}
+.todo-stage-badge.is-dormant {
+  background: rgb(var(--ac-amber-400) / 0.14);
+  color: rgb(var(--ac-amber-300));
+}
+
+.todo-recent-calm {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 20px 8px;
+  border-radius: 10px;
+  border: 1px dashed var(--c-border);
+  padding: 36px 16px;
+  text-align: center;
+}
+
+/* 离场行绝对定位的上下文 */
 .todo-list {
   position: relative;
 }
 
-.todo-header-btn {
+.todo-header-btn,
+.todo-rail-reopen {
   display: flex;
   height: 24px;
   width: 24px;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   border-radius: 6px;
   border: 1px solid var(--c-border-soft);
   color: var(--c-placeholder);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.todo-header-btn:hover {
+.todo-header-btn:hover,
+.todo-rail-reopen:hover {
   border-color: var(--c-border-strong);
   background: var(--c-fill-faint);
   color: var(--c-strong);
@@ -1418,18 +2122,141 @@ onBeforeUnmount(() => {
   }
 }
 
+.todo-context-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--c-fill);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  color: var(--c-secondary);
+}
+.todo-context-chip.is-tag {
+  background: rgb(var(--ac-sky-300) / 0.14);
+  color: rgb(var(--ac-sky-300));
+}
+
+.todo-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-muted);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.todo-pill-btn:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-strong);
+}
+.todo-pill-btn.is-on {
+  border-color: rgb(var(--ac-brand-400) / 0.42);
+  background: rgb(var(--ac-brand-400) / 0.11);
+  color: rgb(var(--ac-brand-300));
+}
+.todo-pill-btn.todo-split-toggle {
+  display: none;
+}
+@container todo-main (min-width: 860px) {
+  .todo-pill-btn.todo-split-toggle {
+    display: inline-flex;
+  }
+}
+
+.todo-mini-action {
+  border-radius: 5px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-surface-2);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  color: var(--c-muted);
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+.todo-mini-action:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-strong);
+}
+
+.todo-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-surface-2);
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--c-secondary);
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+.todo-back-btn:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-strong);
+}
+
+.todo-age-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-fill-faint);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 17px;
+  color: var(--c-secondary);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.todo-age-pill:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-strong);
+}
+.todo-age-pill.is-on {
+  border-color: rgb(var(--ac-brand-400) / 0.45);
+  background: rgb(var(--ac-brand-400) / 0.13);
+  color: var(--c-strong);
+  font-weight: 500;
+}
+
+.todo-archive-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  border: 1px solid var(--c-border-soft);
+  background: var(--c-surface);
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 18px;
+  color: var(--c-muted);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.todo-archive-chip:hover {
+  border-color: var(--c-border-strong);
+  color: var(--c-strong);
+}
+.todo-archive-chip.is-on {
+  border-color: rgb(var(--ac-brand-400) / 0.45);
+  background: rgb(var(--ac-brand-400) / 0.12);
+  color: var(--c-strong);
+}
+.todo-archive-chip.is-flash {
+  animation: todo-done-flash 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .todo-search {
   display: flex;
   align-items: center;
   gap: 5px;
-  width: 172px;
+  width: 176px;
   border-radius: 6px;
   border: 1px solid var(--c-border-soft);
   background: var(--c-fill-faint);
   padding: 2px 6px;
-  transition:
-    border-color 150ms ease,
-    background-color 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 .todo-search:focus-within {
   border-color: rgb(var(--ac-brand-400) / 0.45);
@@ -1482,9 +2309,7 @@ onBeforeUnmount(() => {
   line-height: 17px;
   color: rgb(var(--ac-sky-300));
   background: rgb(var(--ac-sky-300) / 0.1);
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 .todo-filter-tag:hover {
   background: rgb(var(--ac-sky-300) / 0.18);
@@ -1499,36 +2324,17 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  margin: 28px 6px;
-  padding: 34px 12px;
+  max-width: 440px;
+  width: 100%;
+  padding: 36px 16px;
   border-radius: 10px;
   border: 1px dashed var(--c-border);
   text-align: center;
 }
 
-.todo-done-toggle {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 6px;
-  border-radius: 6px;
-  padding: 3px 10px;
-  font-size: 10.5px;
-  color: var(--c-placeholder);
-  transition:
-    color 140ms ease,
-    background-color 140ms ease;
-}
-.todo-done-toggle:hover {
-  background: var(--c-fill-faint);
-  color: var(--c-secondary);
-}
-.todo-done-toggle.is-flash {
-  animation: todo-done-flash 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
 @keyframes todo-done-flash {
   0% {
-    background: rgb(var(--ac-emerald-400) / 0.18);
+    background: rgb(var(--ac-emerald-400) / 0.2);
     color: rgb(var(--ac-emerald-300));
   }
   100% {
@@ -1536,24 +2342,7 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 已完成计数：数量变化时闪一下，配合上方的分组展开动画说明「它去哪了」 */
-.done-count {
-  border-radius: 3px;
-  padding: 0 3px;
-  margin-right: -3px;
-  animation: todo-count-flash 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-@keyframes todo-count-flash {
-  from {
-    background: var(--c-fill);
-    color: var(--c-strong);
-  }
-  to {
-    background: transparent;
-  }
-}
-
-/* 入场错峰：只在主动切换筛选后短暂生效，行数再多也只错峰前 20 行 */
+/* 入场错峰：切换筛选后短暂生效 */
 .is-stagger :deep(.todo-row) {
   animation: todo-row-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   animation-delay: calc(var(--i, 0) * 16ms);
@@ -1587,9 +2376,7 @@ onBeforeUnmount(() => {
   padding: 2px 8px;
   font-size: 11px;
   color: var(--c-placeholder);
-  transition:
-    background-color 150ms ease,
-    color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 .todo-view-switch button:hover {
   color: var(--c-secondary);
@@ -1597,7 +2384,7 @@ onBeforeUnmount(() => {
 .todo-view-switch button.is-on {
   background: var(--c-surface-2);
   color: var(--c-strong);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
 }
 
 /* ----- 看板列 ----- */
@@ -1622,10 +2409,7 @@ onBeforeUnmount(() => {
   font-size: 14px;
   line-height: 1;
   color: var(--c-placeholder);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .board-add:hover {
   border-color: rgb(var(--ac-brand-400) / 0.5);
@@ -1639,10 +2423,7 @@ onBeforeUnmount(() => {
   padding: 2px 8px;
   font-size: 11px;
   color: var(--c-placeholder);
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 .board-done-toggle:hover {
   color: var(--c-secondary);
@@ -1653,7 +2434,6 @@ onBeforeUnmount(() => {
   color: rgb(var(--ac-brand-200));
 }
 
-/* 卡片：拖拽中的卡片缩一点并淡下去 */
 .board-card {
   border-radius: 8px;
   border-width: 1px;
@@ -1686,7 +2466,6 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-/* 看板卡片进出场 */
 .board-list {
   position: relative;
 }

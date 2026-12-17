@@ -53,6 +53,7 @@ import {
   formatDurationCompact,
   naturalElapsedSec,
 } from '@/utils/todo-duration'
+import { taskIdleDays } from '@/utils/todo-age-layers'
 import { useNowTick } from '@/utils/now-tick'
 import { focusProgress, focusRemainText } from '@/utils/todo-focus'
 import {
@@ -89,6 +90,8 @@ const props = defineProps<{
   ancestorTitles?: string[]
   /** 紧凑模式（看板卡片）：常驻只留标题/优先级/截止/计时，其余点开再展开 */
   compact?: boolean
+  /** 沉淀栏模式（右侧久置待办）：弱化冗余元信息，突出未动天数与快捷操作，适配中等列宽 */
+  shelf?: boolean
 }>()
 
 /** 紧凑模式下是否展开完整编辑区（备注 / 截止 / 子任务 / 操作） */
@@ -238,6 +241,13 @@ const elapsedText = computed(() =>
 const focusText = computed(() =>
   formatDuration(focusElapsedSec(props.node, now.value), locale.value),
 )
+const hasFocusTime = computed(() => focusElapsedSec(props.node, now.value) > 0)
+const idleDays = computed(() => Math.floor(taskIdleDays(props.node, now.value)))
+const idlePillClass = computed(() => {
+  if (idleDays.value >= 30) return 'todo-idle-pill is-m1'
+  if (idleDays.value >= 7) return 'todo-idle-pill is-d7'
+  return 'todo-idle-pill is-d3'
+})
 /** 看板紧凑卡片用不带空格的短文案，避免把卡片撑宽 */
 const elapsedCompact = computed(() =>
   formatDurationCompact(naturalElapsedSec(props.node, now.value), locale.value),
@@ -582,6 +592,7 @@ function onDragEnd(): void {
         isClosed ? 'is-closed' : '',
         isDragging ? 'is-dragging' : '',
         isHighlighted ? 'is-just-done' : '',
+        shelf ? 'is-shelf' : '',
         draggableEnabled && !node.done && !isClosed ? 'cursor-grab active:cursor-grabbing' : '',
       ]"
       :draggable="draggableEnabled && !node.done && !isClosed"
@@ -659,9 +670,9 @@ function onDragEnd(): void {
             {{ meta.label }}
           </span>
 
-          <!-- 完成奖励预告：按优先级分档，悬停看准时加成与幂等口径；紧凑态收起 -->
+          <!-- 完成奖励预告：按优先级分档，悬停看准时加成与幂等口径；紧凑态与沉淀栏收起 -->
           <span
-            v-if="!compact && !node.done && !isClosed"
+            v-if="!compact && !shelf && !node.done && !isClosed"
             class="hidden shrink-0 items-center whitespace-nowrap rounded-full bg-c-fill-faint px-1.5 py-px font-mono text-[10px] text-c-muted sm:inline-flex"
             :title="rewardHint"
           >
@@ -820,19 +831,38 @@ function onDragEnd(): void {
             {{ node.dueAt ? dueLabel : t('todo.node.setDue') }}
           </button>
 
-          <span>{{ relativeTime(node.createdAt) }}</span>
-          <span
-            class="text-c-secondary"
-            :title="t('todo.node.elapsedFullTip', { created: relativeTime(node.createdAt), until: isClosed || node.done ? t('todo.node.untilEnd') : t('todo.node.untilNow'), elapsed: elapsedText })"
-          >
-            {{ t('todo.node.elapsedShort', { val: elapsedText }) }}
-          </span>
-          <span
-            class="text-c-secondary"
-            :title="t('todo.node.focusTip', { focus: focusText })"
-          >
-            {{ t('todo.node.focusShort', { val: focusText }) }}
-          </span>
+          <template v-if="shelf && !node.done && !isClosed">
+            <span
+              v-if="depth === 0 && idleDays >= 3"
+              :class="idlePillClass"
+              :title="t('todo.node.elapsedFullTip', { created: relativeTime(node.createdAt), until: t('todo.node.untilNow'), elapsed: elapsedText })"
+            >
+              {{ t('todo.age.idleDays', { days: idleDays }) }}
+            </span>
+            <span v-else>{{ relativeTime(node.createdAt) }}</span>
+            <span
+              v-if="hasFocusTime"
+              class="text-c-secondary"
+              :title="t('todo.node.focusTip', { focus: focusText })"
+            >
+              {{ t('todo.node.focusShort', { val: focusText }) }}
+            </span>
+          </template>
+          <template v-else>
+            <span>{{ relativeTime(node.createdAt) }}</span>
+            <span
+              class="text-c-secondary"
+              :title="t('todo.node.elapsedFullTip', { created: relativeTime(node.createdAt), until: isClosed || node.done ? t('todo.node.untilEnd') : t('todo.node.untilNow'), elapsed: elapsedText })"
+            >
+              {{ t('todo.node.elapsedShort', { val: elapsedText }) }}
+            </span>
+            <span
+              class="text-c-secondary"
+              :title="t('todo.node.focusTip', { focus: focusText })"
+            >
+              {{ t('todo.node.focusShort', { val: focusText }) }}
+            </span>
+          </template>
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
             {{ t('todo.node.doneAt', { time: relativeTime(node.doneAt) }) }}
           </span>
@@ -1059,6 +1089,7 @@ function onDragEnd(): void {
         :highlight="highlight"
         :ancestor-titles="childAncestorTitles"
         :compact="compact"
+        :shelf="shelf"
         @toggle="(id) => emit('toggle', id)"
         @add="(p) => emit('add', p)"
         @remove="(id) => emit('remove', id)"
@@ -1110,6 +1141,7 @@ function onDragEnd(): void {
           :highlight="highlight"
           :ancestor-titles="childAncestorTitles"
           :compact="compact"
+          :shelf="shelf"
           @toggle="(id) => emit('toggle', id)"
           @add="(p) => emit('add', p)"
           @remove="(id) => emit('remove', id)"
@@ -1872,6 +1904,37 @@ function onDragEnd(): void {
 .todo-expand:hover {
   background: var(--c-fill);
   color: var(--c-secondary);
+}
+
+/* 沉淀栏紧凑行与久置天数徽章 */
+.todo-row.is-shelf {
+  padding: 6px 8px 6px 11px;
+  gap: 8px;
+}
+.todo-row.is-shelf .todo-title {
+  font-size: 13px;
+}
+.todo-idle-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0 6px;
+  font-family: var(--wb-mono, monospace);
+  font-size: 10px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.todo-idle-pill.is-d3 {
+  background: rgb(var(--ac-sky-300) / 0.12);
+  color: rgb(var(--ac-sky-300));
+}
+.todo-idle-pill.is-d7 {
+  background: rgb(var(--ac-amber-400) / 0.13);
+  color: rgb(var(--ac-amber-300));
+}
+.todo-idle-pill.is-m1 {
+  background: rgb(var(--ac-rose-400) / 0.12);
+  color: rgb(var(--ac-rose-300));
 }
 
 /* 紧凑态未展开时不显示悬停操作区，卡片只留标题 / 优先级 / 截止 / 计时 */

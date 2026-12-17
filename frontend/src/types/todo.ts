@@ -82,6 +82,15 @@ export interface TodoReminder {
 /** 分区：按根任务的截止时刻划分 */
 export type TodoBucket = 'all' | 'today' | 'soon' | 'overdue' | 'none'
 
+/** 时间分层：按根任务最近活跃距今天数划分（最近 3 天 / 3–7 天 / 7–30 天 / 30 天+） */
+export type TodoAgeTierKey = 'recent' | 'd3' | 'd7' | 'm1'
+
+/** 时间分层筛选值：all 表示全部时段 */
+export type TodoAgeFilter = 'all' | TodoAgeTierKey
+
+/** 归档查看态：null 表示在办任务，其余值表示左侧栏切入对应归档分组 */
+export type TodoArchiveTab = Extract<TodoStatus, 'done' | 'frozen' | 'dropped' | 'failed'> | null
+
 /** 分区筛选标签项（供 TodoFilterTabs 渲染） */
 export interface TodoFilterTab {
   key: string

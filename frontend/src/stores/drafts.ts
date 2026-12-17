@@ -14,6 +14,8 @@ export interface NoteDraftSnapshot {
 export interface TodoFilterSnapshot {
   viewMode: 'list' | 'board'
   statusTab: string
+  ageFilter?: 'all' | 'recent' | 'd3' | 'd7' | 'm1'
+  archiveTab?: 'done' | 'frozen' | 'dropped' | 'failed' | null
   keyword: string
   selectedTag: string
   composerDraft: string
