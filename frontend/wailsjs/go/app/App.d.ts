@@ -160,6 +160,8 @@ export function HealthResetAll():Promise<health.Snapshot>;
 
 export function HealthResetTask(arg1:string):Promise<health.Snapshot>;
 
+export function HealthRestoreDefaultTasks():Promise<health.Snapshot>;
+
 export function HealthResumeTask(arg1:string):Promise<health.Snapshot>;
 
 export function HealthSaveTask(arg1:health.TaskConfig):Promise<health.Snapshot>;

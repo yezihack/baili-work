@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  HEALTH_DEFAULT_BUILTIN_TASKS,
   HEALTH_DEFAULT_DYNAMIC_STRATEGY,
   HEALTH_DEFAULT_MEDIA_MODE,
   HEALTH_DYNAMIC_STRATEGIES,
   HEALTH_LOCK_DURATION_PRESETS,
   HEALTH_MEDIA_MODES,
+  HEALTH_MEDICAL_FACTS,
   HEALTH_SOUND_PRESETS,
   computeDailyNext,
   countdownProgressPercent,
@@ -17,7 +19,9 @@ import {
   formatHealthCountdown,
   formatLockClock,
   parseDailyTimesList,
+  pickLockMedicalFact,
   pickNextDueTask,
+  resolveLockMedicalCategories,
   summarizeDynamicAdjustEvent,
 } from '../src/utils/health-rules.js'
 
@@ -33,6 +37,14 @@ test('provides exactly 3 default sound presets and 3 media modes', () => {
   )
   assert.equal(HEALTH_DEFAULT_MEDIA_MODE, 'all')
   assert.deepEqual(HEALTH_LOCK_DURATION_PRESETS, [10, 20, 30, 60, 120, 180])
+  assert.deepEqual(
+    HEALTH_DEFAULT_BUILTIN_TASKS.map((t) => [t.id, t.intervalMinutes, t.lockDurationSec, t.preNotifySec, t.snoozeMinutes]),
+    [
+      ['sit', 40, 180, 20, 5],
+      ['water', 60, 30, 10, 5],
+      ['eye', 20, 30, 10, 3],
+    ],
+  )
 })
 
 test('formatHealthCountdown and formatLockClock handle seconds, minutes, and hours', () => {
@@ -123,4 +135,39 @@ test('dynamic alarm rules expose 3 strategies and format dynamic spacing outputs
     adjustments: [{ taskTitle: '久坐提醒', addedSec: 300 }],
   })
   assert.ok(summary.includes('护眼提醒') && summary.includes('久坐提醒') && summary.includes('5 分钟'))
+})
+
+test('medical facts library covers all reminder categories and matches merged locks by priority', () => {
+  for (const cat of ['sit', 'water', 'eye', 'stretch', 'custom']) {
+    const items = HEALTH_MEDICAL_FACTS[cat]
+    assert.ok(Array.isArray(items) && items.length >= 2, `category ${cat} should have >=2 facts`)
+    for (const f of items) {
+      assert.ok(f.badge && f.headline && f.detail && f.action && f.source)
+    }
+  }
+
+  // 合并场景（护眼 + 久坐）优先展示久坐医学，同时支持切换护眼医学
+  const mergedLock = {
+    sessionId: 'lock-1700000000-1',
+    primaryTaskId: 'eye',
+    mergedTaskIds: ['eye', 'sit'],
+    icon: 'eye',
+  }
+  assert.deepEqual(resolveLockMedicalCategories(mergedLock), ['sit', 'eye'])
+  const pickedSit = pickLockMedicalFact(mergedLock)
+  assert.equal(pickedSit.category, 'sit')
+  assert.equal(pickedSit.fact.category, 'sit')
+
+  const pickedEye = pickLockMedicalFact(mergedLock, 'eye')
+  assert.equal(pickedEye.category, 'eye')
+  assert.equal(pickedEye.fact.category, 'eye')
+
+  // 手动切换下一条科普卡片会循环切换且不越界
+  const nextSit = pickLockMedicalFact(mergedLock, 'sit', 1)
+  assert.notEqual(nextSit.fact.id, pickedSit.fact.id)
+
+  // 自定义任务回退至 custom 科普
+  const customLock = { sessionId: 'lock-custom-1', primaryTaskId: 'custom-123', mergedTaskIds: ['custom-123'], icon: 'custom' }
+  assert.deepEqual(resolveLockMedicalCategories(customLock), ['custom'])
+  assert.equal(pickLockMedicalFact(customLock).category, 'custom')
 })

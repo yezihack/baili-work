@@ -90,9 +90,10 @@ export const PREVIEW_MENU: MenuNode[] = [
   },
   {
     id: 'group.trendshift',
-    label: 'GitHub 榜单',
+    label: '开源榜单',
     icon: 'DataAnalysis',
     kind: 'group',
+    description: 'GitHub / TrendShift 各周期榜单数据，由 Agent 侧定时采集并生成中文解读。',
     children: [
       { id: 'page.trend.daily', label: '今日榜', icon: 'TrendCharts', kind: 'page', viewKey: 'trend-daily',
         description: 'TrendShift 日榜：过去 24 小时内 GitHub 上增长最快的仓库。' },
@@ -104,7 +105,7 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: 'TrendShift 年榜：年度增长最快的仓库。' },
       { id: 'page.trend.live', label: '实时提及', icon: 'Bell', kind: 'page', viewKey: 'trend-live-mentions',
         description: '来自 Reddit、X、Hacker News 等平台的即时讨论热度。' },
-      { id: 'page.trend.trending', label: 'GitHub 趋势', icon: 'Star', kind: 'page', viewKey: 'trend-github-trending',
+      { id: 'page.trend.trending', label: '趋势榜', icon: 'Star', kind: 'page', viewKey: 'trend-github-trending',
         description: 'GitHub Trending 历史榜：按历史上榜热度排序的常青仓库。' },
       { id: 'page.trend.atlas', label: '仓库星图', icon: 'Connection', kind: 'page', viewKey: 'trend-atlas',
         description: '全库仓库按主题聚成星座：AI 智能体、技能资源、多模态创作等，可切换查看。' },
@@ -194,8 +195,8 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '按关键词检索曲目、歌单与歌手。' },
       { id: 'page.music.playlists', label: '歌单', icon: 'List', kind: 'page', viewKey: 'music-playlists',
         description: '浏览账号下创建与收藏的歌单。' },
-      { id: 'page.music.liked', label: '我喜欢的音乐', icon: 'Star', kind: 'page', viewKey: 'music-liked',
-        description: '集中查看红心曲目，本地保存、尽力同步云端。' },
+      { id: 'page.music.liked', label: '我的喜欢', icon: 'Star', kind: 'page', viewKey: 'music-liked',
+        description: '我喜欢的音乐：集中查看红心曲目，本地保存、尽力同步云端。' },
     ],
   },
   {
@@ -247,7 +248,7 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
     debug: true,
   },
   preferences: {
-    sidebarWidth: 248,
+    sidebarWidth: 200,
     sidebarCollapsed: false,
     homeViewKey: 'home',
     theme: 'auto',

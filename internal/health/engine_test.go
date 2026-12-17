@@ -90,18 +90,26 @@ func TestDefaultHealthConfigMediaAndSitDuration(t *testing.T) {
 	if NormalizeMediaMode("none") != MediaModeNone || NormalizeMediaMode("video") != MediaModeVideo {
 		t.Fatalf("显式设置的 none/video 媒体模式必须原样保留")
 	}
-	var sitTask *TaskConfig
-	for i := range cfg.Tasks {
-		if cfg.Tasks[i].ID == "sit" {
-			sitTask = &cfg.Tasks[i]
-			break
+	wantTasks := []struct {
+		id       string
+		interval int
+		lockSec  int
+		preSec   int
+		snooze   int
+	}{
+		{"sit", 40, 180, 20, 5},
+		{"water", 60, 30, 10, 5},
+		{"eye", 20, 30, 10, 3},
+	}
+	if len(cfg.Tasks) != len(wantTasks) {
+		t.Fatalf("默认内置任务必须为 3 项，实际=%d", len(cfg.Tasks))
+	}
+	for i, want := range wantTasks {
+		got := cfg.Tasks[i]
+		if got.ID != want.id || got.IntervalMinutes != want.interval || got.LockDurationSec != want.lockSec ||
+			got.PreNotifySec != want.preSec || got.SnoozeMinutes != want.snooze {
+			t.Fatalf("默认任务[%d]不符合严格健康导向配置: want=%+v got=%+v", i, want, got)
 		}
-	}
-	if sitTask == nil {
-		t.Fatal("默认任务缺少久坐提醒(sit)")
-	}
-	if sitTask.LockDurationSec != 180 {
-		t.Fatalf("久坐默认休息时长必须为 180 秒，实际=%d", sitTask.LockDurationSec)
 	}
 }
 
@@ -156,27 +164,27 @@ func TestTimeFreezingZeroDriftAcrossPauseAndLock(t *testing.T) {
 	base := time.Date(2026, 12, 17, 10, 0, 0, 0, time.Local)
 	e := NewEngine(DefaultConfig(), base)
 
-	// 运行 10 分钟，久坐(45m)应剩余 35m
+	// 运行 10 分钟，久坐(40m)应剩余 30m
 	t1 := base.Add(10 * time.Minute)
 	rt := findRuntime(t, e.Runtimes(t1), "sit")
-	if rt.RemainingSec != 35*60 {
-		t.Fatalf("运行 10m 后久坐剩余应为 2100s，实际=%d", rt.RemainingSec)
+	if rt.RemainingSec != 30*60 {
+		t.Fatalf("运行 10m 后久坐剩余应为 1800s，实际=%d", rt.RemainingSec)
 	}
 
-	// 全局暂停 5 分钟，期间读数应严格冻结在 35m
+	// 全局暂停 5 分钟，期间读数应严格冻结在 30m
 	e.SetPaused(true, t1)
 	t2 := t1.Add(5 * time.Minute)
 	rtPaused := findRuntime(t, e.Runtimes(t2), "sit")
-	if rtPaused.RemainingSec != 35*60 {
-		t.Fatalf("暂停期间剩余时间发生漂移: want 2100, got %d", rtPaused.RemainingSec)
+	if rtPaused.RemainingSec != 30*60 {
+		t.Fatalf("暂停期间剩余时间发生漂移: want 1800, got %d", rtPaused.RemainingSec)
 	}
 
-	// 恢复后再过 2 分钟，应剩 33m
+	// 恢复后再过 2 分钟，应剩 28m
 	e.SetPaused(false, t2)
 	t3 := t2.Add(2 * time.Minute)
 	rtResumed := findRuntime(t, e.Runtimes(t3), "sit")
-	if rtResumed.RemainingSec != 33*60 {
-		t.Fatalf("恢复后剩余时间错误: want 1980, got %d", rtResumed.RemainingSec)
+	if rtResumed.RemainingSec != 28*60 {
+		t.Fatalf("恢复后剩余时间错误: want 1680, got %d", rtResumed.RemainingSec)
 	}
 }
 
@@ -208,10 +216,10 @@ func TestLockExitDoesNotDoubleCompensateTaskResetDuringLock(t *testing.T) {
 	if rtWater.RemainingSec > 60*60 {
 		t.Fatalf("锁屏中重置的任务被二次补偿: remaining=%d > 3600", rtWater.RemainingSec)
 	}
-	// sit 未被重置，应准确保持锁屏前的 40 分钟
+	// sit 未被重置，应准确保持锁屏前的 35 分钟（40m - 5m）
 	rtSit := findRuntime(t, e.Runtimes(tEnd), "sit")
-	if rtSit.RemainingSec != 40*60 {
-		t.Fatalf("未重置任务的锁屏时长补偿错误: want 2400, got %d", rtSit.RemainingSec)
+	if rtSit.RemainingSec != 35*60 {
+		t.Fatalf("未重置任务的锁屏时长补偿错误: want 2100, got %d", rtSit.RemainingSec)
 	}
 }
 
@@ -265,8 +273,8 @@ func TestMaxSnoozeCountEnforcedAndResetAfterCompletion(t *testing.T) {
 		t.Fatalf("第 1 次推迟应成功: %v", err)
 	}
 
-	// 2 分钟后再次触发 -> snooze #2 ok
-	now = now.Add(2*time.Second + 2*time.Minute)
+	// 3 分钟后再次触发 -> snooze #2 ok
+	now = now.Add(2*time.Second + 3*time.Minute)
 	fx = e.Tick(now, 0)
 	if fx.LockStarted == nil || fx.LockStarted.CurrentSnooze != 1 {
 		t.Fatalf("推迟到期应再次锁屏且已推迟=1，实际=%+v", fx.LockStarted)
@@ -275,8 +283,8 @@ func TestMaxSnoozeCountEnforcedAndResetAfterCompletion(t *testing.T) {
 		t.Fatalf("第 2 次推迟应成功: %v", err)
 	}
 
-	// 再过 2 分钟第 3 次触发 -> 达到 MaxSnoozeCount=2，推迟必须被拒绝
-	now = now.Add(2*time.Second + 2*time.Minute)
+	// 再过 3 分钟第 3 次触发 -> 达到 MaxSnoozeCount=2，推迟必须被拒绝
+	now = now.Add(2*time.Second + 3*time.Minute)
 	fx = e.Tick(now, 0)
 	if fx.LockStarted == nil || fx.LockStarted.CanSnooze {
 		t.Fatalf("达到最大推迟次数 2 后 CanSnooze 必须为 false: %+v", fx.LockStarted)
@@ -285,12 +293,12 @@ func TestMaxSnoozeCountEnforcedAndResetAfterCompletion(t *testing.T) {
 		t.Fatalf("超限推迟必须返回 ErrSnoozeLimitReached，实际=%v", err)
 	}
 
-	// 正常完成休息后，snoozeCount 清零
-	fxDone := e.Tick(now.Add(20*time.Second), 0)
+	// 正常完成休息后，snoozeCount 清零（护眼默认锁屏 30s）
+	fxDone := e.Tick(now.Add(30*time.Second), 0)
 	if !fxDone.LockCompleted {
-		t.Fatal("休息满 20s 应自动完成")
+		t.Fatal("休息满 30s 应自动完成")
 	}
-	rtEye := findRuntime(t, e.Runtimes(now.Add(20*time.Second)), "eye")
+	rtEye := findRuntime(t, e.Runtimes(now.Add(30*time.Second)), "eye")
 	if rtEye.SnoozeCount != 0 {
 		t.Fatalf("完成休息后推迟计数应清零，实际=%d", rtEye.SnoozeCount)
 	}
@@ -498,6 +506,126 @@ func TestServiceConcurrencyRaceSafe(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+func TestRestoreDefaultTasksPreservesCustomTasksAndPersists(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "restore-defaults.db"), store.DefaultKeyProvider)
+	if err != nil {
+		t.Fatalf("打开测试工作台库失败: %v", err)
+	}
+	defer st.Close()
+
+	now := time.Date(2026, 12, 17, 13, 0, 0, 0, time.Local)
+	svc, err := newService(st, &fakePlatform{}, zerolog.Nop(), func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("初始化 health.Service 失败: %v", err)
+	}
+	defer svc.Close()
+
+	// 修改内置 3 项（间隔、锁屏时长、停用、改定点、单任务暂停）并新建自定义任务 + 修改全局设置
+	snap0 := svc.Snapshot()
+	sit := snap0.Config.Tasks[0]
+	sit.IntervalMinutes = 30
+	sit.LockDurationSec = 30
+	sit.Enabled = false
+	if _, err := svc.SaveTask(sit); err != nil {
+		t.Fatalf("修改 sit 失败: %v", err)
+	}
+	water := snap0.Config.Tasks[1]
+	water.ScheduleType = ScheduleDaily
+	water.DailyTimes = []string{"15:30"}
+	water.LockDurationSec = 45
+	if _, err := svc.SaveTask(water); err != nil {
+		t.Fatalf("修改 water 失败: %v", err)
+	}
+	eye := snap0.Config.Tasks[2]
+	eye.IntervalMinutes = 15
+	eye.LockDurationSec = 60
+	if _, err := svc.SaveTask(eye); err != nil {
+		t.Fatalf("修改 eye 失败: %v", err)
+	}
+	if _, err := svc.PauseTask("eye"); err != nil {
+		t.Fatalf("暂停 eye 失败: %v", err)
+	}
+	if _, err := svc.SaveTask(TaskConfig{
+		ID:              "custom-stretch",
+		Title:           "肩颈拉伸",
+		Desc:            "转动肩颈",
+		Icon:            "stretch",
+		Enabled:         true,
+		ScheduleType:    ScheduleInterval,
+		IntervalMinutes: 90,
+		LockDurationSec: 40,
+		PreNotifySec:    5,
+		SnoozeMinutes:   5,
+		AutoResetOnIdle: true,
+	}); err != nil {
+		t.Fatalf("新增自定义任务失败: %v", err)
+	}
+	gs := svc.Snapshot().Config.Settings
+	gs.StrictMode = true
+	gs.SoundPreset = SoundPresetZen
+	if _, err := svc.UpdateSettings(gs); err != nil {
+		t.Fatalf("更新全局设置失败: %v", err)
+	}
+
+	now = now.Add(10 * time.Minute)
+	stateUpdates := 0
+	svc.SetHooks(EventHooks{
+		OnStateUpdate: func(Snapshot) { stateUpdates++ },
+	})
+
+	restored, err := svc.RestoreDefaultTasks()
+	if err != nil {
+		t.Fatalf("RestoreDefaultTasks 失败: %v", err)
+	}
+	if stateUpdates != 1 {
+		t.Fatalf("恢复初始设置后应广播一次状态更新，实际=%d", stateUpdates)
+	}
+	if len(restored.Config.Tasks) != 4 {
+		t.Fatalf("应保留 3 项内置 + 1 项自定义共 4 项任务，实际=%d", len(restored.Config.Tasks))
+	}
+
+	expect := []struct {
+		id       string
+		interval int
+		lockSec  int
+		preSec   int
+		snooze   int
+	}{
+		{"sit", 40, 180, 20, 5},
+		{"water", 60, 30, 10, 5},
+		{"eye", 20, 30, 10, 3},
+	}
+	for i, want := range expect {
+		got := restored.Config.Tasks[i]
+		if got.ID != want.id || !got.Builtin || !got.Enabled || got.ScheduleType != ScheduleInterval ||
+			got.IntervalMinutes != want.interval || got.LockDurationSec != want.lockSec ||
+			got.PreNotifySec != want.preSec || got.SnoozeMinutes != want.snooze {
+			t.Fatalf("内置任务[%d]恢复结果不符合初始默认: want=%+v got=%+v", i, want, got)
+		}
+		rt := findRuntime(t, restored.Runtimes, want.id)
+		if !rt.Enabled || rt.TaskPaused || rt.RemainingSec != want.interval*60 {
+			t.Fatalf("内置任务 %s 运行时未重置为初始倒计时: %+v", want.id, rt)
+		}
+	}
+	if restored.Config.Tasks[3].ID != "custom-stretch" || restored.Config.Tasks[3].IntervalMinutes != 90 {
+		t.Fatalf("自定义提醒应完整保留，实际=%+v", restored.Config.Tasks[3])
+	}
+	if !restored.Config.Settings.StrictMode || restored.Config.Settings.SoundPreset != SoundPresetZen {
+		t.Fatalf("全局提醒设置不应被恢复内置闹钟覆盖: %+v", restored.Config.Settings)
+	}
+
+	// 重启后持久化生效
+	svc2, err := newService(st, &fakePlatform{}, zerolog.Nop(), func() time.Time { return now })
+	if err != nil {
+		t.Fatalf("重启服务失败: %v", err)
+	}
+	defer svc2.Close()
+	reloaded := svc2.Snapshot()
+	if len(reloaded.Config.Tasks) != 4 || reloaded.Config.Tasks[0].IntervalMinutes != 40 || reloaded.Config.Tasks[0].LockDurationSec != 180 || reloaded.Config.Tasks[2].LockDurationSec != 30 {
+		t.Fatalf("重启后恢复的默认排程未持久化: %+v", reloaded.Config.Tasks)
+	}
 }
 
 func findRuntime(t *testing.T, list []TaskRuntime, id string) TaskRuntime {

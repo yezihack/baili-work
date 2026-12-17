@@ -13,6 +13,7 @@
  * preview-todo 的已完成任务，把尚未记账的补上。这样在浏览器里勾选任务后，
  * 修行页的灵石与流水也会跟着变，无需改动 TODO 的事件机制。
  */
+import { getPreviewHealthBadgeMetrics } from '@/api/health'
 import { previewCheckinService } from '@/api/preview-checkin'
 import { previewTodoService } from '@/api/preview-todo'
 import { dayStartOf } from '@/utils/game-time'
@@ -173,6 +174,7 @@ function badgeMetrics(): Record<string, number> {
     checkin_same_day: Math.max(0, ...byDay.values()),
     checkin_completed_goal: completedGoals,
     checkin_renewals: checkinDetails.reduce((sum, g) => sum + (g.goal.renewCount ?? 0), 0),
+    ...getPreviewHealthBadgeMetrics(),
   }
 }
 

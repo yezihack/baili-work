@@ -17,14 +17,14 @@ const VIEW_ALIASES = {
   'trend-monthly': 'github trend monthly yuebang 月榜',
   'trend-yearly': 'github trend yearly nianbang 年榜',
   'trend-live-mentions': 'mentions live shishi 实时提及',
-  'trend-github-trending': 'trending github 趋势',
+  'trend-github-trending': 'trending github 趋势 历史榜 开源榜单',
   'trend-atlas': 'atlas constellation xingtu 星图',
   'trend-favorites': 'favorites bookmark shoucang 收藏',
   'music-discover': 'music discover faxian 发现音乐',
   'music-player': 'music player lyrics bofang 歌词',
   'music-search': 'music search sousuo 搜歌',
   'music-playlists': 'music playlist gedan 歌单',
-  'music-liked': 'music liked xihuan 红心',
+  'music-liked': 'music liked xihuan 红心 我喜欢的音乐 我的喜欢',
   notes: 'notes markdown biji 笔记 文档',
   'notes-trash': 'trash recycle huishouzhan 回收站',
   'ainews-feed': 'ai news feed aihot zixun 资讯 新闻 动态',
@@ -36,7 +36,7 @@ const VIEW_ALIASES = {
   'system-processes': 'process cpu memory jincheng 进程 内存',
   'system-traffic': 'traffic network bandwidth net liuliang wangluo 流量 网速 带宽 上传 下载',
   settings: 'settings config preferences shezhi 设置 密钥 模块',
-  about: 'about version guanyu 关于 版本',
+  about: 'about version guanyu 关于 版本 免责 声明 协议 许可 版权 disclaimer license notice',
 }
 
 export function aliasesForView(viewKey) {

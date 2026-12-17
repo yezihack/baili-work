@@ -1,6 +1,8 @@
 # 百里觅码工作台（Bailiwork）
 
-基于 **Go + Wails v2 + Vue 3** 的本地优先桌面工作台：将 **AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、笔记、投资管理与股票市场、音乐与 DLNA 投屏、本机系统监控** 集于一处，配以 `Ctrl+K` 全局命令面板与一键热备份 / 启动期恢复，全部个人数据仅存本机。
+> 作者：**百里觅码（yezihack）** · 个人主页：[7778880.xyz](https://7778880.xyz) · 联系邮箱：[findhtop@163.com](mailto:findhtop@163.com) · 开源协议：[Apache-2.0](./LICENSE)（含 [NOTICE](./NOTICE)） · [免责声明](./DISCLAIMER.md)
+
+基于 **Go + Wails v2 + Vue 3** 的本地优先桌面工作台：将 **AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、健康管理、笔记、投资管理与股票市场、音乐与 DLNA 投屏、本机系统监控** 集于一处，配以 `Ctrl+K` 全局命令面板与一键热备份 / 启动期恢复，全部个人数据仅存本机。
 
 ---
 
@@ -266,3 +268,48 @@ bailiwork version                # 打印版本信息
 - **架构决策记录**：[docs/adr/](./docs/adr/)（如单库无 DuckDB 的 [ADR-0001](./docs/adr/0001-remove-duckdb.md)、笔记模块 [ADR-0007](./docs/adr/0007-notes-module.md)、可插拔模块 [ADR-0009](./docs/adr/0009-pluggable-modules.md)）
 - **工程约定与浏览器策略**：[AGENTS.md](./AGENTS.md)
 - **Wails 根目录约束**：`wails` CLI 要求项目根目录存在 `main` 包，因此根目录 `main.go` 与 `cmd/baili-work/main.go` 均为 `internal/cli.Main()` 的薄封装。
+
+## 十、参考借鉴、数据来源与开源许可
+
+本项目自研源代码以 **[Apache License 2.0](./LICENSE)** 开源（`Copyright 2026 百里觅码 (yezihack)`），二次分发或衍生作品须按协议第 4(d) 条保留 **[NOTICE](./NOTICE)** 归属声明。完整的第三方版权、上游 `NOTICE` 摘录及接口条款边界请见 **[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)**。
+
+### 1. 借鉴与参考项目
+
+| 项目 | 协议 | 说明 |
+| --- | --- | --- |
+| [Health Reminder（健康办公助手）](https://github.com/kaima2022/Health-reminder) | MIT（`Copyright (c) 2025 健康办公助手项目组`） | 本项目健康管理模块的多任务排程、全屏强制休息、严格模式、空闲检测重置与媒体处理等产品理念与交互设计参考自该项目；代码由 Go + Wails + Vue 3 独立重写，未复制原项目源码或音频资源。 |
+| [NeteaseCloudMusicApiEnhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced) | MIT | 仅作为 [ADR-0003](./docs/adr/0003-go-direct-netease-api.md) 音乐模块选型参考，未引入其代码或 Node.js 运行时。 |
+
+### 2. 外部数据来源与第三方服务
+
+以下外部服务均仅在用户本机运行时按需直连请求，本仓库不托管、不镜像、不二次分发任何第三方原始数据：
+
+| 来源 / 服务 | 对应模块 | 协议与使用边界 |
+| --- | --- | --- |
+| [AIHOT](https://aihot.news/)（[使用规则](https://aihot.news/terms)） | AI 新闻、日报/周报/月报、热点与额度重置 | 遵循 AIHOT Public Usage Rules（非开源数据）：**个人/公益非商业及组织内部使用免费**；**任何对外商业产品、付费服务、公开镜像或模型训练均须提前取得书面授权**（仅标注来源不构成商业授权）。客户端遵守 gzip、ETag/304、Cache-Control 与限流规则，并保留原始信源与 AIHOT 规范链接。 |
+| [TrendShift](https://trendshift.io/)（[服务条款](https://trendshift.io/tos)） | GitHub 榜单（六榜快照与仓库星图） | 榜单排名、趋势分析与编排属于 TrendShift 知识产权；仅限本机低频刷新并存本地库供个人浏览与研究，**禁止公开镜像、转售或再分发原始榜单数据**。各开源仓库版权归各自维护者所有。 |
+| [zread.ai](https://zread.ai/) | 仓库 AI 解读速览与外链 | 遵循 `robots.txt`（`use=reference, ai-train=no`），仅按需实时预览不落库、不用于模型训练，并保留原站全文链接。 |
+| [诗泉 / chinese-poetry-api](https://github.com/palemoky/chinese-poetry-api)（[poetry.palemoky.com](https://poetry.palemoky.com/)） | 首页「每日诗」卡片 | 仅低频 HTTP GET 调用在线随机诗词接口，未嵌入或链接其 GPL-3.0 服务端源码；底层古诗词数据源自 [chinese-poetry](https://github.com/chinese-poetry/chinese-poetry)。 |
+| [GitHub REST API](https://api.github.com/) | 按地址手动收藏仓库兜底元数据 | 遵守 GitHub 服务条款与未认证速率限制（60 次/小时）。 |
+| 东方财富 / 天天基金 / 新浪财经 / 腾讯财经 | 投资管理、A 股股票市场与财经快讯 | 公开 Web 行情与资讯端点，原始数据版权归各数据源方及交易所所有；**仅供个人查看与研究，禁止商业再分发，数据仅供参考、不构成任何投资建议**。 |
+| 网易云音乐（经 [chaunsin/netease-cloud-music](https://github.com/chaunsin/netease-cloud-music)） | 音乐在线播放与局域网 DLNA 投屏 | 依赖库为 MIT，但库作者明确声明 **「仅供个人学习使用，切勿用于商业用途或非法用途」**；仅支持用户自主登录本人账号在线播放，不提供离线下载、不绕过版权/VIP 限制。 |
+| [ipwho.is](https://ipwho.is/) / [ipapi.co](https://ipapi.co/) + NOAA 太阳位置算法 | 主题日出日落自动切换 | 仅查询粗略经纬度并本地缓存，遵守免费额度限制；NOAA 太阳位置公式属公有领域。 |
+
+### 3. 开源许可与品牌声明
+
+- **许可边界**：[Apache License 2.0](./LICENSE) 仅覆盖本项目原创源码，**不适用于**上述第三方在线数据、网站内容、音频流媒体及外部服务；本项目所有编译进二进制的 Go/前端开源依赖均为 MIT / Apache-2.0 / BSD 宽松许可（详见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)）。
+- **商标与个人 IP 保护**：根据 Apache-2.0 第 6 条，「百里觅码」「百里觅码工作台」「Bailiwork」名称及原创图标归作者 **百里觅码（yezihack）** 所有；二次分发修改版须保留 [NOTICE](./NOTICE)，且不得冒用官方名义发布或宣传。
+
+---
+
+## 十一、免责声明（Disclaimer）
+
+完整条款请阅读 **[DISCLAIMER.md](./DISCLAIMER.md)**（软件内「系统管理 → 关于」页亦可随时离线查看全文）。使用本软件即视为您理解并同意以下核心原则：
+
+1. **按现状提供**：本软件免费开源、按「现状（AS IS）」提供，不作任何明示或暗示担保，因使用或无法使用本软件造成的任何直接或间接损失由使用者自行承担。
+2. **第三方接口与非商业边界**：开源协议不代表第三方数据接口的商业授权；集成的 AIHOT、TrendShift、财经行情及网易云音乐等服务均受各自条款约束，如需对外商用或公网再分发，请先取得对应服务方书面授权或移除相关模块。
+3. **非投资与非医疗建议**：股票/基金行情、技术指标及 AI 投研分析可能存在延迟或偏差，**绝对不构成任何投资建议**；健康管理定时提醒仅作日常辅助，**不构成任何医学诊断或治疗建议**。
+4. **系统高权限操作风险**：健康管理的严格锁屏（全局键盘钩子 `WH_KEYBOARD_LL`）与系统监控的结束进程功能涉及系统级操作，请在非关键作业场景下谨慎使用并自行确认。
+5. **本地数据与隐私**：所有个人数据、API Key 与登录凭证仅存本机 `~/.bailiwork/`，本项目不收集不上传用户数据；请妥善保护本机安全并定期热备份。
+6. **侵权反馈与联系**：如任何权利人认为本项目的引用或接口调用存在不妥，请联系 **[findhtop@163.com](mailto:findhtop@163.com)** 或提交 [GitHub Issue](https://github.com/yezihack/baili-work/issues)，核实后第一时间更正或下线。
+

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  formatCompactSpeed,
   formatLinkSpeed,
   formatSessionDuration,
   formatSpeed,
@@ -19,6 +20,19 @@ test('formatSpeed scales cleanly across B/s, KB/s, MB/s, GB/s', () => {
   assert.equal(formatSpeed(38.5 * 1024 ** 2), '38.5 MB/s')
   assert.equal(formatSpeed(119 * 1024 ** 2), '119 MB/s')
   assert.equal(formatSpeed(1.25 * 1024 ** 3), '1.25 GB/s')
+})
+
+test('formatCompactSpeed keeps status bar speed within compact 2-5 char width', () => {
+  assert.equal(formatCompactSpeed(0), '0B')
+  assert.equal(formatCompactSpeed(-5), '0B')
+  assert.equal(formatCompactSpeed(Number.NaN), '0B')
+  assert.equal(formatCompactSpeed(512), '512B')
+  assert.equal(formatCompactSpeed(20.8 * 1024), '20.8K')
+  assert.equal(formatCompactSpeed(512 * 1024), '512K')
+  assert.equal(formatCompactSpeed(2.44 * 1024 ** 2), '2.4M')
+  assert.equal(formatCompactSpeed(38.5 * 1024 ** 2), '38.5M')
+  assert.equal(formatCompactSpeed(119 * 1024 ** 2), '119M')
+  assert.equal(formatCompactSpeed(1.25 * 1024 ** 3), '1.3G')
 })
 
 test('formatTrafficBytes formats cumulative bytes accurately', () => {

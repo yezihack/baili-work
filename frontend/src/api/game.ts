@@ -20,6 +20,7 @@ import {
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import { subscribeCheckinEvents } from '@/api/checkin'
+import { subscribeHealthEvents } from '@/api/health'
 import { previewGameService } from '@/api/preview-game'
 import { subscribeTodoEvents } from '@/api/todo'
 import type { BadgeSummary, GameLedgerEntry, GameProfile, GameRedemption, GameReward } from '@/types/game'
@@ -68,11 +69,23 @@ export function subscribeGameEvents(handlers: GameEventHandlers): () => void {
   }
   const offTodo = subscribeTodoEvents({ onUpdated: notify })
   const offCheckin = subscribeCheckinEvents(notify)
+  const offHealth = subscribeHealthEvents({ onLockEnd: notify })
   return () => {
     previewHandlers.delete(handlers)
     offTodo()
     offCheckin()
+    offHealth()
   }
+}
+
+/** 订阅新解锁徽章 ID 列表事件（由后端 badge:updated 广播），供全局弹出祝贺通知。 */
+export function subscribeBadgeEarned(handler: (ids: string[]) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('badge:updated', (payload: unknown) => {
+    if (!Array.isArray(payload)) return
+    const ids = payload.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    if (ids.length > 0) handler(ids)
+  })
 }
 
 /** 读取修行档案（灵石 / 修为 / 境界 / 连续完成） */

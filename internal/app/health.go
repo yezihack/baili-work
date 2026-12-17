@@ -212,6 +212,19 @@ func (a *App) HealthResetAll() (*health.Snapshot, error) {
 	return &snap, nil
 }
 
+// HealthRestoreDefaultTasks 将内置 3 项闹钟（久坐/喝水/护眼）恢复为初始推荐排程配置并落盘。
+func (a *App) HealthRestoreDefaultTasks() (*health.Snapshot, error) {
+	svc, err := a.healthService()
+	if err != nil {
+		return nil, err
+	}
+	snap, err := svc.RestoreDefaultTasks()
+	if err != nil {
+		return nil, err
+	}
+	return &snap, nil
+}
+
 // HealthTriggerNow 立即触发休息锁屏（testMode=true 用于体验/测试锁屏效果，不污染业务计数）。
 func (a *App) HealthTriggerNow(taskID string, testMode bool, overrideDurationSec int) (*health.Snapshot, error) {
 	svc, err := a.healthService()

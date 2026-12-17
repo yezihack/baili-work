@@ -9,16 +9,73 @@
  *   3. 强制休息模式下彻底移除「长按 3 秒紧急解锁」控件，后端 EmergencyUnlock 亦同步拒绝。
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Check, Lock, Timer, Unlock } from '@element-plus/icons-vue'
+import { Check, Lock, RefreshRight, Timer, Unlock } from '@element-plus/icons-vue'
 
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { useHealthStore } from '@/stores/health'
-import { evaluateLockSnooze, formatDynamicDeltaShort, formatLockClock } from '@/utils/health-rules'
+import type { HealthTaskIcon as HealthTaskIconType } from '@/types/health'
+import {
+  evaluateLockSnooze,
+  formatDynamicDeltaShort,
+  formatLockClock,
+  pickLockMedicalFact,
+} from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
 
 const lock = computed(() => healthStore.activeLock)
 const snoozeState = computed(() => evaluateLockSnooze(lock.value))
+
+// ---------------------------------------------------------------------------
+// 分类型权威循证健康科普卡片（每次锁屏按类型呈现，支持合并切换与换一条）
+// ---------------------------------------------------------------------------
+
+const selectedMedicalCategory = ref<HealthTaskIconType | ''>('')
+const medicalFactOffset = ref(0)
+
+watch(
+  () => lock.value?.sessionId,
+  () => {
+    selectedMedicalCategory.value = ''
+    medicalFactOffset.value = 0
+  },
+)
+
+const medicalCardState = computed(() =>
+  pickLockMedicalFact(lock.value, selectedMedicalCategory.value, medicalFactOffset.value),
+)
+
+const MEDICAL_CATEGORY_SHORT_LABEL: Record<HealthTaskIconType, string> = {
+  sit: '久坐',
+  water: '喝水',
+  eye: '护眼',
+  stretch: '拉伸',
+  custom: '休息',
+}
+
+function medicalBadgeTone(cat: HealthTaskIconType): string {
+  switch (cat) {
+    case 'sit':
+      return 'border-[#f59e0b]/35 bg-[#f59e0b]/12 text-[#fcd34d]'
+    case 'water':
+      return 'border-[#38bdf8]/35 bg-[#38bdf8]/12 text-[#7dd3fc]'
+    case 'eye':
+      return 'border-[#34d399]/35 bg-[#34d399]/12 text-[#6ee7b7]'
+    case 'stretch':
+      return 'border-[#a78bfa]/35 bg-[#a78bfa]/12 text-[#c4b5fd]'
+    default:
+      return 'border-[#f0a32a]/35 bg-[#f0a32a]/12 text-[#fcd34d]'
+  }
+}
+
+function selectMedicalCategory(cat: HealthTaskIconType): void {
+  selectedMedicalCategory.value = cat
+  medicalFactOffset.value = 0
+}
+
+function nextMedicalFact(): void {
+  medicalFactOffset.value += 1
+}
 
 const RING_RADIUS = 102
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -221,7 +278,7 @@ onBeforeUnmount(() => {
       <div class="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-brand-500" />
 
       <!-- 中央内容容器 -->
-      <div class="relative z-10 flex w-full max-w-[540px] flex-col items-center px-6 text-center">
+      <div class="relative z-10 flex w-full max-w-[620px] flex-col items-center px-6 py-4 text-center">
         <!-- 锁屏状态徽标 -->
         <div
           class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-medium tracking-wide"
@@ -239,7 +296,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 倒计时圆环 -->
-        <div class="relative mt-8 grid h-[232px] w-[232px] place-items-center">
+        <div class="relative mt-5 grid h-[204px] w-[204px] place-items-center">
           <svg class="h-full w-full -rotate-90" viewBox="0 0 232 232" aria-hidden="true">
             <circle
               cx="116"
@@ -264,30 +321,30 @@ onBeforeUnmount(() => {
           </svg>
 
           <div class="absolute inset-0 flex flex-col items-center justify-center">
-            <div class="mb-2 text-brand-400">
-              <HealthTaskIcon :icon="lock.icon" :size="26" />
+            <div class="mb-1.5 text-brand-400">
+              <HealthTaskIcon :icon="lock.icon" :size="24" />
             </div>
             <div class="font-mono text-5xl font-semibold tracking-tight tabular-nums text-[#f5f6f8]">
               {{ lock.waitingConfirm ? '00:00' : clockText }}
             </div>
-            <div class="mt-2 text-xs text-[#9ca3af]">
+            <div class="mt-1.5 text-xs text-[#9ca3af]">
               {{ lock.waitingConfirm ? '休息时间已到' : `总时长 ${lock.totalSec} 秒` }}
             </div>
           </div>
         </div>
 
         <!-- 标题与提示语 -->
-        <h1 class="mt-7 font-display text-2xl font-semibold tracking-tight text-[#f5f6f8]">
+        <h1 class="mt-5 font-display text-2xl font-semibold tracking-tight text-[#f5f6f8]">
           {{ lock.waitingConfirm ? '已完成本轮休息？' : lock.title }}
         </h1>
-        <p class="mt-2 max-w-[440px] text-sm leading-relaxed text-[#b6bcc8]">
+        <p class="mt-1.5 max-w-[480px] text-xs leading-relaxed text-[#b6bcc8]">
           {{ lock.waitingConfirm ? '点击下方按钮确认返回工作状态。' : lock.desc }}
         </p>
 
         <!-- 合并任务标识 -->
         <div
           v-if="lock.mergedTaskIds.length > 1"
-          class="mt-3 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-[#b6bcc8]"
+          class="mt-2.5 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-[#b6bcc8]"
         >
           已智能合并 {{ lock.mergedTaskIds.length }} 项临近提醒，一次性完成休息
         </div>
@@ -295,7 +352,7 @@ onBeforeUnmount(() => {
         <!-- 动态闹钟联动预演提示 -->
         <div
           v-if="lock.plannedDynamicAdjustments?.length"
-          class="mt-2.5 rounded-md border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-[11px] text-[#bae6fd]"
+          class="mt-2 rounded-md border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-[11px] text-[#bae6fd]"
         >
           动态闹钟联动：本次休息完成后，将自动为
           <span
@@ -305,8 +362,69 @@ onBeforeUnmount(() => {
           >{{ idx > 0 ? '、' : '' }}「{{ adj.taskTitle }}」顺延 {{ formatDynamicDeltaShort(adj.addedSec) }}</span>，避免连续打断
         </div>
 
+        <!-- 分类型权威医疗健康科普卡 -->
+        <section
+          aria-label="权威健康医学科普"
+          class="mt-4 w-full rounded-2xl border border-white/12 bg-white/[0.045] px-5 py-4 text-left"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span
+                class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide"
+                :class="medicalBadgeTone(medicalCardState.category)"
+              >
+                {{ medicalCardState.fact.badge }}
+              </span>
+              <template v-if="medicalCardState.categories.length > 1">
+                <button
+                  v-for="cat in medicalCardState.categories"
+                  :key="cat"
+                  data-health-lock-control
+                  type="button"
+                  class="rounded-full border px-2 py-0.5 text-[10.5px] transition"
+                  :class="
+                    medicalCardState.category === cat
+                      ? 'border-white/35 bg-white/15 font-medium text-white'
+                      : 'border-white/10 bg-white/5 text-[#9ca3af] hover:border-white/25 hover:text-white'
+                  "
+                  @click="selectMedicalCategory(cat)"
+                >
+                  {{ MEDICAL_CATEGORY_SHORT_LABEL[cat] }}科普
+                </button>
+              </template>
+            </div>
+
+            <button
+              v-if="medicalCardState.total > 1"
+              data-health-lock-control
+              type="button"
+              class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#9ca3af] transition hover:bg-white/10 hover:text-white"
+              @click="nextMedicalFact"
+            >
+              <el-icon :size="11"><RefreshRight /></el-icon>
+              <span>换一条 ({{ medicalCardState.index + 1 }}/{{ medicalCardState.total }})</span>
+            </button>
+          </div>
+
+          <h2 class="mt-2.5 text-[14px] font-semibold leading-snug text-[#f5f6f8]">
+            {{ medicalCardState.fact.headline }}
+          </h2>
+          <p class="mt-1.5 text-xs leading-relaxed text-[#c6ccd7]">
+            {{ medicalCardState.fact.detail }}
+          </p>
+
+          <div class="mt-3 space-y-1 border-t border-white/10 pt-2.5 text-[11.5px]">
+            <div class="text-[#fde68a]">
+              <span class="font-medium">此刻建议：</span>{{ medicalCardState.fact.action }}
+            </div>
+            <div class="text-[10.5px] text-[#8f98a8]">
+              权威来源：{{ medicalCardState.fact.source }}
+            </div>
+          </div>
+        </section>
+
         <!-- 操作控制区 -->
-        <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
           <!-- 等待手动确认按钮 -->
           <button
             v-if="lock.waitingConfirm"
@@ -366,12 +484,12 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 底部温和提示 -->
-        <p class="mt-9 text-[11px] text-[#6b7280]">
+        <p class="mt-5 text-[11px] text-[#6b7280]">
           <template v-if="lock.strictMode">
-            强制休息期间所有键盘按键均已失效，请离开屏幕放松眼睛与肩颈，倒计时结束后自动恢复。
+            强制休息期间所有键盘按键均已失效，请离开屏幕放松身心，倒计时结束后自动恢复。
           </template>
           <template v-else>
-            放松肩颈 · 远眺 6 米外 · 深呼吸三次
+            好好照顾身体，每一次按时休息都在守护长久健康
           </template>
         </p>
       </div>

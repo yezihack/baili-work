@@ -7,14 +7,14 @@
   "frontend:dev:watcher": "npm run dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "yezihack",
-    "email": ""
+    "name": "百里觅码 (yezihack)",
+    "email": "findhtop@163.com"
   },
   "info": {
-    "companyName": "yezihack",
+    "companyName": "百里觅码",
     "productName": "百里觅码工作台",
     "productVersion": "1.0.0",
-    "copyright": "Copyright © yezihack",
+    "copyright": "Copyright © 2026 百里觅码 (yezihack) · 7778880.xyz",
     "comments": "本地优先桌面工作台（Windows / macOS / Linux）"
   }
 }

@@ -13,6 +13,7 @@ import {
   HealthPreviewSound,
   HealthResetAll,
   HealthResetTask,
+  HealthRestoreDefaultTasks,
   HealthResumeTask,
   HealthSaveTask,
   HealthSetPaused,
@@ -35,6 +36,7 @@ import type {
   HealthTaskConfig,
 } from '@/types/health'
 import {
+  HEALTH_DEFAULT_BUILTIN_TASKS,
   HEALTH_DEFAULT_DYNAMIC_STRATEGY,
   HEALTH_SOUND_PRESETS,
   computeDailyNext,
@@ -74,53 +76,7 @@ function buildPreviewSnapshot(): HealthSnapshot {
   const day = fmtDay(today)
   return {
     config: {
-      tasks: [
-        {
-          id: 'sit',
-          title: '久坐提醒',
-          desc: '该起来活动筋骨了，起身走动两三分钟、舒展一下肩颈吧',
-          icon: 'sit',
-          builtin: true,
-          enabled: true,
-          scheduleType: 'interval',
-          intervalMinutes: 45,
-          dailyTimes: [],
-          lockDurationSec: 180,
-          preNotifySec: 5,
-          snoozeMinutes: 5,
-          autoResetOnIdle: true,
-        },
-        {
-          id: 'water',
-          title: '喝水提醒',
-          desc: '补水时间到，喝几口温水保持专注与代谢',
-          icon: 'water',
-          builtin: true,
-          enabled: true,
-          scheduleType: 'interval',
-          intervalMinutes: 60,
-          dailyTimes: [],
-          lockDurationSec: 20,
-          preNotifySec: 5,
-          snoozeMinutes: 5,
-          autoResetOnIdle: true,
-        },
-        {
-          id: 'eye',
-          title: '护眼提醒',
-          desc: '遵循 20-20-20 法则，向 6 米外远眺放松睫状肌',
-          icon: 'eye',
-          builtin: true,
-          enabled: true,
-          scheduleType: 'interval',
-          intervalMinutes: 20,
-          dailyTimes: [],
-          lockDurationSec: 20,
-          preNotifySec: 5,
-          snoozeMinutes: 2,
-          autoResetOnIdle: true,
-        },
-      ],
+      tasks: HEALTH_DEFAULT_BUILTIN_TASKS.map((t) => ({ ...t, dailyTimes: [...t.dailyTimes] })),
       settings: {
         strictMode: false,
         allowStrictSnooze: false,
@@ -142,7 +98,7 @@ function buildPreviewSnapshot(): HealthSnapshot {
       },
     },
     runtimes: [
-      { id: 'sit', remainingSec: 12 * 60 + 40, totalSec: 45 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:35', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 360, dynamicPreviewSource: '护眼提醒' },
+      { id: 'sit', remainingSec: 12 * 60 + 40, totalSec: 40 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:35', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 360, dynamicPreviewSource: '护眼提醒' },
       { id: 'water', remainingSec: 41 * 60 + 5, totalSec: 60 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:52', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 0, dynamicPreviewSource: '' },
       { id: 'eye', remainingSec: 8 * 60 + 42, totalSec: 20 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:19', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 0, dynamicPreviewSource: '' },
     ],
@@ -550,6 +506,44 @@ export async function resetAllHealthTasks(): Promise<HealthSnapshot> {
     return clonePreview()
   }
   const raw = await HealthResetAll()
+  return raw as unknown as HealthSnapshot
+}
+
+export async function restoreDefaultHealthTasks(): Promise<HealthSnapshot> {
+  if (!isWailsRuntime()) {
+    const st = ensurePreviewState()
+    const defaults = HEALTH_DEFAULT_BUILTIN_TASKS.map((t) => ({ ...t, dailyTimes: [...t.dailyTimes] }))
+    const builtinIds = new Set(defaults.map((t) => t.id))
+    const customTasks = st.config.tasks.filter((t) => !builtinIds.has(t.id))
+    const customRuntimes = st.runtimes.filter((rt) => !builtinIds.has(rt.id))
+
+    st.config.tasks = [...defaults, ...customTasks]
+    st.runtimes = [
+      ...defaults.map((t) => {
+        const totalSec = t.intervalMinutes * 60
+        return {
+          id: t.id,
+          remainingSec: totalSec,
+          totalSec,
+          enabled: true,
+          taskPaused: false,
+          snoozed: false,
+          snoozeRemaining: 0,
+          snoozeCount: 0,
+          nextTriggerAt: formatHHMM(totalSec),
+          dynamicShiftSec: 0,
+          dynamicShiftCount: 0,
+          dynamicReason: '',
+          dynamicPreviewAddSec: 0,
+          dynamicPreviewSource: '',
+        }
+      }),
+      ...customRuntimes,
+    ]
+    emitPreviewState()
+    return clonePreview()
+  }
+  const raw = await HealthRestoreDefaultTasks()
   return raw as unknown as HealthSnapshot
 }
 

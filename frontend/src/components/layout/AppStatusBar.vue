@@ -2,19 +2,25 @@
 /**
  * 全局状态栏：位于 MainLayout 底部，切换任何页面都不销毁。
  *
- * 资源数值来自 Go 侧 GetResourceOverview()（后台 2 秒采样缓存），因此窗口
- * 最小化 / 隐藏到托盘回来后能立刻接上；设置也随同一次返回，设置页保存后
- * 最多 2 秒自动生效，不需要额外的事件广播。
- *
- * 浏览器预览模式（无 Wails 运行时）用样例数据渲染，方便验证布局与开关。
- *
- * 左侧还嵌了「进行中」的一格摘要（计数 + 最该关注的一条 + 倒计时），数据直接
- * 复用 todo-focus store 的 1 秒时钟，不额外轮询；点它跳到 TODO 页面。
- * 侧栏卡片负责「看全部」，状态栏负责「随时瞥一眼」，两处共用同一份 sessions。
+ * 布局原则：
+ *   - 栏内文字极致精简（如「● Go」「2 标签」「护眼 15:38」「35.9/64G」「↓20.8K ↑79.3K」），
+ *     完整精度与多任务明细全部收进悬浮浮层 / 提示，既省宽度又不丢信息；
+ *   - 使用 CSS Container Queries（@container statusbar）按可用宽度逐级收紧，
+ *     左侧容器强制 min-w-0 + overflow-hidden，杜绝窄屏下左右文字重叠；
+ *   - 资源数值来自 Go 侧 GetResourceOverview()（后台 2 秒采样缓存），设置页保存后最多 2 秒生效；
+ *   - 进行中任务与健康提醒分别复用 todo-focus / health store，悬停可一览全部任务，点击直达对应页。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Headset, List, Minus, SwitchButton, WarningFilled } from '@element-plus/icons-vue'
+import {
+  AlarmClock,
+  Headset,
+  List,
+  Minus,
+  SwitchButton,
+  Timer,
+  WarningFilled,
+} from '@element-plus/icons-vue'
 
 import {
   fetchResourceOverview,
@@ -33,9 +39,17 @@ import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { formatHealthCountdown } from '@/utils/health-rules'
-import { focusRemainText } from '@/utils/todo-focus'
 import { playModeMeta } from '@/utils/musicPlayMode'
-import { formatSpeed, formatTrafficBytes } from '@/utils/traffic-format'
+import {
+  compactHealthTitle,
+  formatCompactGBPair,
+  formatExactGBPair,
+  formatPercentCompact,
+  listActiveHealthItems,
+  sortFocusSessionsForBar,
+} from '@/utils/status-bar-format'
+import { focusRemainText } from '@/utils/todo-focus'
+import { formatCompactSpeed, formatSpeed, formatTrafficBytes } from '@/utils/traffic-format'
 import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
 
 const POLL_MS = 2000
@@ -48,27 +62,120 @@ const focusStore = useTodoFocusStore()
 const healthStore = useHealthStore()
 const player = useMusicPlayerStore()
 
-const showHealthPill = computed(() => !!navStore.findByViewKey('health-overview') && !!healthStore.snapshot)
-const healthNext = computed(() => healthStore.nextDue)
-const healthPillHint = computed(() => {
-  const s = healthStore.snapshot
-  if (!s) return ''
-  if (s.paused) return '健康提醒已暂停（点击打开健康提醒）'
-  if (s.isIdle) return '健康提醒空闲暂停中（点击打开健康提醒）'
-  if (!healthNext.value) return '健康提醒（点击管理排程）'
-  return `下一项健康提醒：${healthNext.value.task.title}（点击打开健康提醒）`
-})
-
-function openHealthPage(): void {
-  const node = navStore.findByViewKey('health-overview')
+function openView(viewKey: string): void {
+  const node = navStore.findByViewKey(viewKey)
   if (!node) return
   tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
 }
 
+// ---------------------------------------------------------------------------
+// 左侧：连接态、当前视图与标签计数
+// ---------------------------------------------------------------------------
+const activeTitle = computed(() => tabsStore.activeTab?.title ?? '未打开页面')
+const runtimeShortLabel = computed(() => (appStore.previewMode ? '预览' : 'Go'))
+const runtimeHint = computed(() =>
+  appStore.previewMode ? '浏览器预览模式（无 Wails 运行时，使用样例数据）' : 'Go 后端已连接',
+)
+const tabsHint = computed(
+  () => `当前视图：${activeTitle.value} · 已打开 ${tabsStore.tabs.length} 个选项卡`,
+)
+
+// ---------------------------------------------------------------------------
+// 左侧：进行中任务（状态栏只露最急 1 条 + 超出计数，悬停浮层展开全部）
+// ---------------------------------------------------------------------------
+const focusPopoverOpen = ref(false)
+const focusCount = computed(() => focusStore.sessions.length)
+/** 最该被看到的一条：已到点优先，其次最快到期 */
+const focusNext = computed(() => focusStore.nextDueSession)
+const focusExpired = computed(() => focusNext.value?.progress.expired ?? false)
+const focusUrgent = computed(() => focusNext.value?.progress.urgent ?? false)
+const sortedFocusSessions = computed(() =>
+  focusPopoverOpen.value ? sortFocusSessionsForBar(focusStore.sessions) : [],
+)
+
+const focusTimeText = computed(() => {
+  const s = focusNext.value
+  if (!s) return ''
+  return s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)
+})
+
+const focusAriaLabel = computed(() => {
+  if (!focusNext.value) return '进行中任务'
+  return `进行中 ${focusCount.value} 个任务：${focusNext.value.task.title}，${focusTimeText.value}（点击打开 TODO）`
+})
+
+const focusIconClass = computed(() => {
+  if (focusExpired.value) return 'text-rose-400'
+  if (focusUrgent.value) return 'text-amber-400'
+  return 'text-brand-400'
+})
+
+const focusTitleClass = computed(() => {
+  if (focusExpired.value) return 'text-rose-300'
+  return 'text-c-secondary'
+})
+
+const focusTimeClass = computed(() => {
+  if (focusExpired.value) return 'text-rose-300'
+  if (focusUrgent.value) return 'text-amber-400'
+  return 'text-c-muted'
+})
+
+const focusBadgeClass = computed(() => {
+  if (focusExpired.value) return 'bg-rose-500/15 text-rose-300'
+  return 'bg-c-fill text-c-muted'
+})
+
+// ---------------------------------------------------------------------------
+// 左侧：健康提醒（状态栏精简去「提醒」二字，悬停浮层展开全部启用排程）
+// ---------------------------------------------------------------------------
+const healthPopoverOpen = ref(false)
+const showHealthPill = computed(
+  () => !!navStore.findByViewKey('health-overview') && !!healthStore.snapshot,
+)
+const healthNext = computed(() => healthStore.nextDue)
+const healthPaused = computed(() => !!healthStore.snapshot?.paused)
+const healthIdle = computed(() => !healthPaused.value && !!healthStore.snapshot?.isIdle)
+const healthShowCountdown = computed(
+  () => !!healthNext.value && !healthPaused.value && !healthIdle.value,
+)
+const healthShortLabel = computed(() => {
+  if (healthPaused.value) return '健康暂停'
+  if (healthIdle.value) return '空闲暂停'
+  if (!healthNext.value) return '健康'
+  return compactHealthTitle(healthNext.value.task.title)
+})
+const healthIconClass = computed(() => {
+  if (healthPaused.value || healthIdle.value) return 'text-amber-400'
+  if (!healthNext.value) return 'text-c-placeholder'
+  return 'text-emerald-500'
+})
+const healthStatusTag = computed(() => {
+  if (healthPaused.value) return { text: '已暂停', cls: 'text-amber-400' }
+  if (healthIdle.value) return { text: '空闲暂停', cls: 'text-amber-400' }
+  return { text: '守护中', cls: 'text-emerald-500' }
+})
+const activeHealthItems = computed(() =>
+  healthPopoverOpen.value
+    ? listActiveHealthItems(healthStore.tasks, healthStore.runtimes)
+    : [],
+)
+const healthAriaLabel = computed(() => {
+  if (healthPaused.value) return '健康提醒已暂停（点击打开健康管理）'
+  if (healthIdle.value) return '健康提醒空闲暂停中（点击打开健康管理）'
+  if (!healthNext.value) return '健康提醒（点击管理排程）'
+  return `下一项健康提醒：${healthNext.value.task.title} ${formatHealthCountdown(healthNext.value.runtime.remainingSec)}（点击打开健康管理）`
+})
+
+// ---------------------------------------------------------------------------
+// 右侧：音乐模式与资源概览（每 2 秒读 Go 侧缓存）
+// ---------------------------------------------------------------------------
 /** 状态栏播放模式按钮的图标与文案，与播放器条、播放页共用同一映射 */
 const modeMeta = computed(() => playModeMeta(player.playMode))
 /** 播放模式切换的悬停说明：当前模式 + 行为，点击循环到下一种 */
-const modeHint = computed(() => `播放模式：${modeMeta.value.label} · ${modeMeta.value.hint}（点击切换）`)
+const modeHint = computed(
+  () => `播放模式：${modeMeta.value.label} · ${modeMeta.value.hint}（点击切换）`,
+)
 
 const previewMode = !isWailsRuntime()
 const overview = ref<ResourceOverview | null>(null)
@@ -86,9 +193,10 @@ const DEFAULT_SETTINGS: ResourceBarSettings = {
   trafficBandwidthMbps: 0,
 }
 
-const activeTitle = computed(() => tabsStore.activeTab?.title ?? '未打开任何页面')
 const settings = computed<ResourceBarSettings>(() => overview.value?.settings ?? DEFAULT_SETTINGS)
-const minimizeLabel = computed(() => (overview.value?.trayAvailable ? '最小化到系统托盘' : '最小化窗口'))
+const minimizeLabel = computed(() =>
+  overview.value?.trayAvailable ? '最小化到系统托盘' : '最小化窗口',
+)
 const confirmOnQuit = computed(() => settings.value.confirmOnQuit ?? true)
 const quitTooltip = computed(() =>
   confirmOnQuit.value ? '退出工作台' : '退出工作台（直接退出，可在基础设置恢复确认）',
@@ -102,98 +210,65 @@ const hasValues = computed(
     settings.value.showTraffic,
 )
 
-function fmtPct(v: number): string {
-  return `${Number(v ?? 0).toFixed(1)}%`
-}
-
-/** 已用 / 总量，统一按 GB 显示，状态栏高度只有 24px，格式必须紧凑 */
-function fmtPair(used: number, total: number): string {
-  if (!total || total <= 0) return '—'
-  return `${(used / GB).toFixed(2)} / ${(total / GB).toFixed(2)} GB`
-}
-
 const cpuText = computed(() => {
   const r = res.value
-  return r && r.available && !r.warming ? fmtPct(r.cpuPercent) : '—'
+  return r && r.available && !r.warming ? formatPercentCompact(r.cpuPercent) : '—'
 })
 const memText = computed(() => {
   const r = res.value
-  return r && r.available ? fmtPair(r.memoryBytes, r.totalMemoryBytes) : '—'
+  return r && r.available ? formatCompactGBPair(r.memoryBytes, r.totalMemoryBytes) : '—'
 })
 const vramText = computed(() => {
   const r = res.value
   return r && r.gpuAvailable && r.dedicatedTotalBytes > 0
-    ? fmtPair(r.dedicatedUsedBytes, r.dedicatedTotalBytes)
+    ? formatCompactGBPair(r.dedicatedUsedBytes, r.dedicatedTotalBytes)
     : '—'
 })
-const rxText = computed(() => {
+const rxCompactText = computed(() => {
   const r = res.value
-  return r && r.trafficAvailable && !r.trafficWarming ? formatSpeed(r.rxBytesPerSec) : '—'
+  return r && r.trafficAvailable && !r.trafficWarming ? formatCompactSpeed(r.rxBytesPerSec) : '—'
 })
-const txText = computed(() => {
+const txCompactText = computed(() => {
   const r = res.value
-  return r && r.trafficAvailable && !r.trafficWarming ? formatSpeed(r.txBytesPerSec) : '—'
+  return r && r.trafficAvailable && !r.trafficWarming ? formatCompactSpeed(r.txBytesPerSec) : '—'
+})
+
+const cpuHint = computed(() => {
+  const r = res.value
+  if (!r || !r.available) return 'CPU 监控采集中…'
+  const core = r.logicalCpus > 0 ? `（${r.logicalCpus} 线程）` : ''
+  const action = navStore.findByViewKey('system-processes') ? '\n点击打开「进程监控」' : ''
+  return `CPU 占用：${cpuText.value}${core}${action}`
+})
+const memHint = computed(() => {
+  const r = res.value
+  if (!r || !r.available) return '内存监控采集中…'
+  const exact = formatExactGBPair(r.memoryBytes, r.totalMemoryBytes)
+  const pct = Number.isFinite(r.memoryPercent) ? `（${formatPercentCompact(r.memoryPercent)}）` : ''
+  const action = navStore.findByViewKey('system-processes') ? '\n点击打开「进程监控」' : ''
+  return `物理内存：${exact}${pct}${action}`
+})
+const vramHint = computed(() => {
+  const r = res.value
+  if (!r || !r.gpuAvailable || r.dedicatedTotalBytes <= 0) return '专用显存不可用'
+  const exact = formatExactGBPair(r.dedicatedUsedBytes, r.dedicatedTotalBytes)
+  const pct = Number.isFinite(r.vramPercent) ? `（${formatPercentCompact(r.vramPercent)}）` : ''
+  const action = navStore.findByViewKey('system-gpu') ? '\n点击打开「显卡监控」' : ''
+  return `专用显存：${exact}${pct}${action}`
 })
 const trafficHint = computed(() => {
   const r = res.value
   if (!r || !r.trafficAvailable) return '实时流量不可用（点击查看流量监听）'
+  const rxFull = !r.trafficWarming ? formatSpeed(r.rxBytesPerSec) : '—'
+  const txFull = !r.trafficWarming ? formatSpeed(r.txBytesPerSec) : '—'
   const lines = [
     r.primaryAdapter ? `活跃网卡：${r.primaryAdapter}` : `活跃网卡：${r.activeAdapters} 个`,
-    `实时下载：${rxText.value} · 实时上传：${txText.value}`,
+    `实时下载：${rxFull} · 实时上传：${txFull}`,
     `本次累计：↓ ${formatTrafficBytes(r.sessionRxBytes)} / ↑ ${formatTrafficBytes(r.sessionTxBytes)}`,
     '点击打开「流量监听」',
   ]
   return lines.join('\n')
 })
-
-function openTrafficPage(): void {
-  const node = navStore.findByViewKey('system-traffic')
-  if (!node) return
-  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
-}
-
-// ---------------------------------------------------------------------------
-// 进行中摘要：直接读 todo-focus store（侧栏卡片已经在驱动它的 1 秒时钟）
-// ---------------------------------------------------------------------------
-const focusCount = computed(() => focusStore.sessions.length)
-/** 最该被看到的一条：已到点优先，其次最快到期 */
-const focusNext = computed(() => focusStore.nextDueSession)
-const focusExpired = computed(() => focusNext.value?.progress.expired ?? false)
-const focusUrgent = computed(() => focusNext.value?.progress.urgent ?? false)
-
-const focusTimeText = computed(() => {
-  const s = focusNext.value
-  if (!s) return ''
-  return s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)
-})
-
-/** 悬停时把全部进行中任务列出来，状态栏本身只放一条不占宽度 */
-const focusHint = computed(() => {
-  const list = focusStore.sessions
-  if (!list.length) return ''
-  const lines = list.map(
-    (s) => `· ${s.task.title}  ${s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)}`,
-  )
-  return `进行中 ${list.length} 个任务（点击打开 TODO）\n${lines.join('\n')}`
-})
-
-const focusDotClass = computed(() => {
-  if (focusExpired.value) return 'bg-rose-400'
-  if (focusUrgent.value) return 'bg-amber-400'
-  return 'bg-brand-400'
-})
-
-const focusTimeClass = computed(() => {
-  if (focusExpired.value) return 'text-rose-300'
-  if (focusUrgent.value) return 'text-amber-400'
-  return 'text-c-secondary'
-})
-
-function openTodoPage(): void {
-  const node = navStore.findByViewKey('todo')
-  if (!node) return
-  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
-}
 
 /** 预览样例：给一点周期性抖动，肉眼能确认数值确实在实时变化 */
 function previewOverview(): ResourceOverview {
@@ -208,13 +283,13 @@ function previewOverview(): ResourceOverview {
       logicalCpus: 16,
       appCount: 42,
       processCount: 128,
-      memoryBytes: (13.4 + Math.abs(Math.sin(t / 7)) * 2.6) * GB,
+      memoryBytes: (34.4 + Math.abs(Math.sin(t / 7)) * 2.6) * GB,
       totalMemoryBytes: 63.85 * GB,
-      memoryPercent: 22.8,
+      memoryPercent: 55.8,
       gpuAvailable: true,
-      dedicatedUsedBytes: (1.55 + Math.abs(Math.sin(t / 5)) * 0.6) * GB,
+      dedicatedUsedBytes: (9.55 + Math.abs(Math.sin(t / 5)) * 0.8) * GB,
       dedicatedTotalBytes: 16 * GB,
-      vramPercent: 11.6,
+      vramPercent: 61.2,
       trafficAvailable: true,
       trafficWarming: false,
       rxBytesPerSec: (1.2 + Math.abs(Math.sin(t / 4)) * 6.8) * 1024 ** 2,
@@ -350,170 +425,362 @@ onBeforeUnmount(() => {
 
 <template>
   <footer
-    class="no-select flex h-[26px] shrink-0 items-center justify-between border-t border-c-border-soft bg-c-surface px-3 text-[11px] text-c-muted"
+    class="sb-bar no-select flex h-[26px] w-full shrink-0 items-center justify-between gap-2 overflow-hidden border-t border-c-border-soft bg-c-surface px-2.5 text-[11px] text-c-muted"
   >
-    <div class="flex min-w-0 items-center gap-3">
-      <span class="flex shrink-0 items-center gap-1.5">
+    <div class="sb-left flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+      <!-- 运行态：圆点 + 精简标识，完整说明放在悬停提示 -->
+      <span
+        class="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
+        :title="runtimeHint"
+      >
         <span
-          class="h-1.5 w-1.5 rounded-full"
+          class="h-1.5 w-1.5 shrink-0 rounded-full"
           :class="appStore.previewMode ? 'bg-brand-400' : 'bg-emerald-500'"
         />
-        {{ appStore.previewMode ? '浏览器预览模式' : 'Go 后端已连接' }}
+        <span>{{ runtimeShortLabel }}</span>
       </span>
-      <span class="hidden text-c-divider sm:inline">|</span>
-      <span class="hidden truncate sm:inline">当前视图：{{ activeTitle }}</span>
-      <span class="hidden text-c-divider lg:inline">|</span>
-      <span class="hidden shrink-0 lg:inline">已打开 {{ tabsStore.tabs.length }} 个选项卡</span>
 
-      <!-- 进行中摘要：计数 + 最该关注的一条 + 倒计时，点击进 TODO 页 -->
+      <!-- 当前视图名：仅宽屏展示且省去「当前视图：」前缀，窄屏自动让位给任务与资源 -->
+      <span class="sb-sep sb-view" aria-hidden="true" />
+      <span
+        class="sb-view min-w-0 max-w-[120px] truncate text-c-secondary"
+        :title="`当前视图：${activeTitle}`"
+      >
+        {{ activeTitle }}
+      </span>
+
+      <!-- 标签数：精简为「N 标签」，悬停补全视图与总数 -->
+      <span class="sb-sep sb-tabs" aria-hidden="true" />
+      <span class="sb-tabs shrink-0 whitespace-nowrap" :title="tabsHint">
+        {{ tabsStore.tabs.length }} 标签
+      </span>
+
+      <!-- 进行中任务摘要：去「进行中」冗余前缀，超出 1 条用 +N 角标，悬停浮层展开全部任务 -->
       <template v-if="focusCount">
-        <span class="text-c-divider">|</span>
-        <button
-          type="button"
-          class="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 transition hover:bg-c-fill"
-          :title="focusHint"
-          @click="openTodoPage"
+        <span class="sb-sep" aria-hidden="true" />
+        <el-popover
+          placement="top-start"
+          :width="284"
+          trigger="hover"
+          :show-after="200"
+          @show="focusPopoverOpen = true"
+          @hide="focusPopoverOpen = false"
         >
-          <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="focusDotClass" />
-          <span class="shrink-0" :class="focusExpired ? 'text-rose-300' : 'text-c-muted'">
-            进行中 {{ focusCount }}
-          </span>
-          <span v-if="focusNext" class="hidden min-w-0 max-w-[140px] truncate text-c-secondary sm:inline">
-            {{ focusNext?.task.title }}
-          </span>
-          <span v-if="focusNext" class="shrink-0 font-mono tabular-nums" :class="focusTimeClass">
-            {{ focusTimeText }}
-          </span>
-        </button>
+          <template #reference>
+            <button
+              type="button"
+              class="sb-pill flex min-w-0 items-center gap-1 rounded px-1 py-0.5 transition hover:bg-c-fill"
+              :aria-label="focusAriaLabel"
+              @click="openView('todo')"
+            >
+              <el-icon :size="12" class="shrink-0" :class="focusIconClass">
+                <Timer />
+              </el-icon>
+              <span
+                class="sb-focus-compact shrink-0 whitespace-nowrap font-mono tabular-nums"
+                :class="focusTitleClass"
+              >
+                {{ focusCount }}项
+              </span>
+              <span
+                v-if="focusNext"
+                class="sb-focus-title min-w-0 truncate"
+                :class="focusTitleClass"
+              >
+                {{ focusNext.task.title }}
+              </span>
+              <span
+                v-if="focusNext"
+                class="shrink-0 whitespace-nowrap font-mono tabular-nums"
+                :class="focusTimeClass"
+              >
+                {{ focusTimeText }}
+              </span>
+              <span
+                v-if="focusCount > 1"
+                class="sb-focus-more shrink-0 rounded px-1 font-mono text-[10px] leading-[14px] tabular-nums"
+                :class="focusBadgeClass"
+              >
+                +{{ focusCount - 1 }}
+              </span>
+            </button>
+          </template>
+
+          <div v-if="focusPopoverOpen" class="space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-c-strong">进行中任务</span>
+              <div class="flex items-center gap-1.5 text-[11px]">
+                <span v-if="focusStore.expiredCount" class="font-medium text-rose-400">
+                  {{ focusStore.expiredCount }} 项到点
+                </span>
+                <span class="font-mono tabular-nums text-c-muted">{{ focusCount }} 项</span>
+              </div>
+            </div>
+            <div class="max-h-[200px] space-y-0.5 overflow-y-auto border-t border-c-border-soft pt-1.5">
+              <button
+                v-for="session in sortedFocusSessions"
+                :key="session.task.id"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-c-hover"
+                @click="openView('todo')"
+              >
+                <span
+                  class="h-1.5 w-1.5 shrink-0 rounded-full"
+                  :class="
+                    session.progress.expired
+                      ? 'bg-rose-400'
+                      : session.progress.urgent
+                        ? 'bg-amber-400'
+                        : 'bg-brand-400'
+                  "
+                />
+                <span
+                  class="min-w-0 flex-1 truncate"
+                  :class="session.progress.expired ? 'text-rose-300' : 'text-c-text'"
+                >
+                  {{ session.task.title }}
+                </span>
+                <span
+                  class="shrink-0 font-mono text-[11px] tabular-nums"
+                  :class="
+                    session.progress.expired
+                      ? 'text-rose-400'
+                      : session.progress.urgent
+                        ? 'text-amber-400'
+                        : 'text-c-secondary'
+                  "
+                >
+                  {{ session.progress.expired ? '时间到' : focusRemainText(session.progress.remainSec) }}
+                </span>
+              </button>
+            </div>
+            <div class="flex items-center justify-between border-t border-c-border-soft pt-1.5 text-[11px] text-c-placeholder">
+              <span>点击状态栏或条目管理计时</span>
+              <span class="text-brand-400">TODO →</span>
+            </div>
+          </div>
+        </el-popover>
       </template>
 
-      <!-- 健康提醒迷你倒计时：模块启用时展示下一项最近提醒，点击直达健康提醒页 -->
+      <!-- 健康提醒迷你倒计时：精简去「提醒」后缀，悬停浮层展开全部已启用排程 -->
       <template v-if="showHealthPill">
-        <span class="hidden text-c-divider md:inline">|</span>
-        <button
-          type="button"
-          class="hidden min-w-0 items-center gap-1.5 rounded px-1 py-0.5 transition hover:bg-c-fill md:flex"
-          :title="healthPillHint"
-          @click="openHealthPage"
+        <span class="sb-sep" aria-hidden="true" />
+        <el-popover
+          placement="top-start"
+          :width="248"
+          trigger="hover"
+          :show-after="200"
+          @show="healthPopoverOpen = true"
+          @hide="healthPopoverOpen = false"
         >
-          <span
-            class="h-1.5 w-1.5 shrink-0 rounded-full"
-            :class="healthStore.snapshot?.paused ? 'bg-amber-400' : 'bg-emerald-500'"
-          />
-          <span class="shrink-0 text-c-muted">
-            {{ healthStore.snapshot?.paused ? '健康已暂停' : healthNext ? healthNext.task.title : '健康守护' }}
-          </span>
-          <span
-            v-if="healthNext && !healthStore.snapshot?.paused"
-            class="shrink-0 font-mono tabular-nums text-c-secondary"
-          >
-            {{ formatHealthCountdown(healthNext.runtime.remainingSec) }}
-          </span>
-        </button>
+          <template #reference>
+            <button
+              type="button"
+              class="sb-pill flex min-w-0 items-center gap-1 rounded px-1 py-0.5 transition hover:bg-c-fill"
+              :aria-label="healthAriaLabel"
+              @click="openView('health-overview')"
+            >
+              <el-icon :size="12" class="shrink-0" :class="healthIconClass">
+                <AlarmClock />
+              </el-icon>
+              <span
+                class="min-w-0 max-w-[60px] truncate text-c-muted"
+                :class="{ 'sb-health-label': healthShowCountdown }"
+              >
+                {{ healthShortLabel }}
+              </span>
+              <span
+                v-if="healthShowCountdown"
+                class="shrink-0 whitespace-nowrap font-mono tabular-nums text-c-secondary"
+              >
+                {{ formatHealthCountdown(healthNext!.runtime.remainingSec) }}
+              </span>
+            </button>
+          </template>
+
+          <div v-if="healthPopoverOpen" class="space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-medium text-c-strong">健康提醒</span>
+              <span class="text-[11px] font-medium" :class="healthStatusTag.cls">
+                {{ healthStatusTag.text }}
+              </span>
+            </div>
+            <div
+              v-if="activeHealthItems.length"
+              class="max-h-[180px] space-y-0.5 overflow-y-auto border-t border-c-border-soft pt-1.5"
+            >
+              <button
+                v-for="item in activeHealthItems"
+                :key="item.task.id"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition hover:bg-c-hover"
+                @click="openView('health-overview')"
+              >
+                <span
+                  class="h-1.5 w-1.5 shrink-0 rounded-full"
+                  :class="
+                    healthPaused || healthIdle || item.runtime.taskPaused
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-500'
+                  "
+                />
+                <span class="min-w-0 flex-1 truncate text-c-text">{{ item.task.title }}</span>
+                <span class="shrink-0 font-mono text-[11px] tabular-nums text-c-secondary">
+                  {{
+                    item.runtime.taskPaused
+                      ? '已暂停'
+                      : formatHealthCountdown(item.runtime.remainingSec)
+                  }}
+                </span>
+              </button>
+            </div>
+            <div
+              v-else
+              class="border-t border-c-border-soft pt-1.5 text-[11px] text-c-placeholder"
+            >
+              暂无启用中的健康提醒
+            </div>
+            <div class="flex items-center justify-between border-t border-c-border-soft pt-1.5 text-[11px] text-c-placeholder">
+              <span>点击管理排程与锁屏策略</span>
+              <span class="text-brand-400">健康管理 →</span>
+            </div>
+          </div>
+        </el-popover>
       </template>
     </div>
 
-    <div class="flex shrink-0 items-center gap-2.5">
-      <template v-if="overview">
-        <span v-if="settings.showCpu" class="whitespace-nowrap font-mono tabular-nums">
-          <span class="text-c-placeholder">CPU</span>
-          <span class="ml-1 font-medium text-brand-400">{{ cpuText }}</span>
-        </span>
-        <span v-if="settings.showMemory" class="whitespace-nowrap font-mono tabular-nums">
-          <span class="text-c-placeholder">内存</span>
-          <span class="ml-1 font-medium text-sky-300">{{ memText }}</span>
-        </span>
-        <span v-if="settings.showVram" class="whitespace-nowrap font-mono tabular-nums">
-          <span class="text-c-placeholder">显存</span>
-          <span class="ml-1 font-medium text-violet-300">{{ vramText }}</span>
-        </span>
-        <button
-          v-if="settings.showTraffic"
-          type="button"
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded px-1 py-0.5 font-mono tabular-nums transition hover:bg-c-fill"
-          :title="trafficHint"
-          @click="openTrafficPage"
-        >
-          <span class="text-c-placeholder">流量</span>
-          <span class="font-medium text-emerald-400">↓{{ rxText }}</span>
-          <span class="font-medium text-rose-400">↑{{ txText }}</span>
-        </button>
-        <span v-if="hasValues" class="text-c-divider">|</span>
+    <div class="sb-right flex shrink-0 items-center gap-2">
+      <template v-if="overview && hasValues">
+        <div class="sb-metrics flex items-center gap-2 font-mono tabular-nums">
+          <button
+            v-if="settings.showCpu"
+            type="button"
+            class="sb-metric-btn inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 transition hover:bg-c-fill"
+            :title="cpuHint"
+            @click="openView('system-processes')"
+          >
+            <span class="text-c-placeholder">CPU</span>
+            <span class="font-medium text-brand-400">{{ cpuText }}</span>
+          </button>
+
+          <button
+            v-if="settings.showMemory"
+            type="button"
+            class="sb-metric-btn inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 transition hover:bg-c-fill"
+            :title="memHint"
+            @click="openView('system-processes')"
+          >
+            <span class="text-c-placeholder">
+              <span class="sb-metric-full">内存</span>
+              <span class="sb-metric-short">M</span>
+            </span>
+            <span class="font-medium text-sky-300">{{ memText }}</span>
+          </button>
+
+          <button
+            v-if="settings.showVram"
+            type="button"
+            class="sb-metric-btn inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 transition hover:bg-c-fill"
+            :title="vramHint"
+            @click="openView('system-gpu')"
+          >
+            <span class="text-c-placeholder">
+              <span class="sb-metric-full">显存</span>
+              <span class="sb-metric-short">G</span>
+            </span>
+            <span class="font-medium text-violet-300">{{ vramText }}</span>
+          </button>
+
+          <button
+            v-if="settings.showTraffic"
+            type="button"
+            class="sb-metric-btn inline-flex items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 transition hover:bg-c-fill"
+            :title="trafficHint"
+            @click="openView('system-traffic')"
+          >
+            <span class="font-medium text-emerald-400">↓{{ rxCompactText }}</span>
+            <span class="font-medium text-rose-400">↑{{ txCompactText }}</span>
+          </button>
+        </div>
+
+        <span class="sb-sep" aria-hidden="true" />
       </template>
 
-      <!-- 音乐快捷控制：模式切换 + 队列入口，与底部播放器条、播放页共用同一份 store -->
-      <span class="text-c-divider" aria-hidden="true">|</span>
-      <el-tooltip :content="modeHint" placement="top" :show-after="300">
-        <button
-          type="button"
-          class="sb-music-btn relative grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-          :class="{ 'is-active': player.playMode !== 'sequence' }"
-          :aria-label="modeHint"
-          @click="player.cyclePlayMode()"
-        >
-          <el-icon :size="12"><component :is="modeMeta.icon" /></el-icon>
-          <span v-if="player.playMode === 'repeat-one'" class="sb-mode-one" aria-hidden="true">1</span>
-        </button>
-      </el-tooltip>
-      <!-- 队列浮层：从状态栏按钮向上弹出，与播放器条/播放页共用 MusicQueuePanel -->
-      <el-popover placement="top-end" :width="360" trigger="click" :show-after="80">
-        <template #reference>
+      <!-- 音乐快捷控制 + 窗口操作：收紧为紧凑图标簇 -->
+      <div class="flex shrink-0 items-center gap-1">
+        <el-tooltip :content="modeHint" placement="top" :show-after="300">
           <button
             type="button"
-            class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-            aria-label="播放队列"
+            class="sb-music-btn relative grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+            :class="{ 'is-active': player.playMode !== 'sequence' }"
+            :aria-label="modeHint"
+            @click="player.cyclePlayMode()"
           >
-            <el-icon :size="12"><List /></el-icon>
+            <el-icon :size="12"><component :is="modeMeta.icon" /></el-icon>
+            <span v-if="player.playMode === 'repeat-one'" class="sb-mode-one" aria-hidden="true">1</span>
           </button>
-        </template>
-        <MusicQueuePanel />
-      </el-popover>
+        </el-tooltip>
 
-      <!-- 播放器条显示开关：隐藏只收起界面、播放不中断；状态栏常驻保证随时可恢复 -->
-      <el-tooltip
-        :content="player.barVisible ? '隐藏播放器条（播放不中断）' : '显示播放器条'"
-        placement="top"
-        :show-after="300"
-      >
-        <button
-          type="button"
-          class="sb-bar-toggle relative grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-          :class="{ 'is-bar-hidden': !player.barVisible }"
-          :aria-label="player.barVisible ? '隐藏播放器条' : '显示播放器条'"
-          :aria-pressed="player.barVisible"
-          @click="player.toggleBarVisibility()"
-        >
-          <el-icon :size="12"><Headset /></el-icon>
-          <span v-if="!player.barVisible" class="sb-bar-off" aria-hidden="true" />
-        </button>
-      </el-tooltip>
+        <!-- 队列浮层：从状态栏按钮向上弹出，与播放器条/播放页共用 MusicQueuePanel -->
+        <el-popover placement="top-end" :width="360" trigger="click" :show-after="80">
+          <template #reference>
+            <button
+              type="button"
+              class="grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+              aria-label="播放队列"
+            >
+              <el-icon :size="12"><List /></el-icon>
+            </button>
+          </template>
+          <MusicQueuePanel />
+        </el-popover>
 
-      <el-tooltip
-        v-if="settings.showMinimize"
-        :content="minimizeLabel"
-        placement="top"
-        :show-after="300"
-      >
-        <button
-          type="button"
-          class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-          :aria-label="minimizeLabel"
-          @click="onMinimize"
+        <!-- 播放器条显示开关：隐藏只收起界面、播放不中断；状态栏常驻保证随时可恢复 -->
+        <el-tooltip
+          :content="player.barVisible ? '隐藏播放器条（播放不中断）' : '显示播放器条'"
+          placement="top"
+          :show-after="300"
         >
-          <el-icon :size="12"><Minus /></el-icon>
-        </button>
-      </el-tooltip>
+          <button
+            type="button"
+            class="sb-bar-toggle relative grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+            :class="{ 'is-bar-hidden': !player.barVisible }"
+            :aria-label="player.barVisible ? '隐藏播放器条' : '显示播放器条'"
+            :aria-pressed="player.barVisible"
+            @click="player.toggleBarVisibility()"
+          >
+            <el-icon :size="12"><Headset /></el-icon>
+            <span v-if="!player.barVisible" class="sb-bar-off" aria-hidden="true" />
+          </button>
+        </el-tooltip>
 
-      <el-tooltip :content="quitTooltip" placement="top" :show-after="300">
-        <button
-          type="button"
-          class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-rose-400"
-          :aria-label="quitTooltip"
-          @click="onQuit"
+        <el-tooltip
+          v-if="settings.showMinimize"
+          :content="minimizeLabel"
+          placement="top"
+          :show-after="300"
         >
-          <el-icon :size="12"><SwitchButton /></el-icon>
-        </button>
-      </el-tooltip>
+          <button
+            type="button"
+            class="grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+            :aria-label="minimizeLabel"
+            @click="onMinimize"
+          >
+            <el-icon :size="12"><Minus /></el-icon>
+          </button>
+        </el-tooltip>
+
+        <el-tooltip :content="quitTooltip" placement="top" :show-after="300">
+          <button
+            type="button"
+            class="grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-rose-400"
+            :aria-label="quitTooltip"
+            @click="onQuit"
+          >
+            <el-icon :size="12"><SwitchButton /></el-icon>
+          </button>
+        </el-tooltip>
+      </div>
     </div>
 
     <el-dialog
@@ -551,14 +818,79 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.sb-bar {
+  container-type: inline-size;
+  container-name: statusbar;
+}
+
+.sb-sep {
+  width: 1px;
+  height: 11px;
+  flex-shrink: 0;
+  background: var(--c-divider);
+}
+
+/* 宽屏默认态 */
+.sb-focus-compact,
+.sb-metric-short {
+  display: none;
+}
+
+.sb-focus-title {
+  max-width: 148px;
+}
+
+/* 标准窗口（含 1080px MinWidth）：省去与顶部 TabBar 重复的当前视图标题，保证任务与资源宽裕展示 */
+@container statusbar (max-width: 1239px) {
+  .sb-view {
+    display: none;
+  }
+
+  .sb-focus-title {
+    max-width: 116px;
+  }
+}
+
+/* 较窄窗口：省去标签数并略收紧间距 */
+@container statusbar (max-width: 959px) {
+  .sb-tabs {
+    display: none;
+  }
+
+  .sb-focus-title {
+    max-width: 88px;
+  }
+
+  .sb-left,
+  .sb-right,
+  .sb-metrics {
+    gap: 6px;
+  }
+}
+
+/* 极窄预览窗口：专注缩为「N项 倒计时」，健康仅留图标+倒计时，内存/显存缩为 M/G */
+@container statusbar (max-width: 779px) {
+  .sb-focus-title,
+  .sb-focus-more,
+  .sb-health-label,
+  .sb-metric-full {
+    display: none;
+  }
+
+  .sb-focus-compact,
+  .sb-metric-short {
+    display: inline;
+  }
+}
+
 /* 音乐模式按钮：非顺序模式用当前封面取色高亮，与播放器条、播放页保持一致 */
 .sb-music-btn.is-active {
   color: var(--music-accent);
 }
-/* 单曲循环的「1」角标，状态栏图标仅 16px，角标需足够小 */
+/* 单曲循环的「1」角标，状态栏图标仅 18px，角标需足够小 */
 .sb-mode-one {
   position: absolute;
-  right: 0;
+  right: 1px;
   bottom: 0;
   color: var(--music-accent);
   font-size: 7px;
@@ -572,8 +904,8 @@ onBeforeUnmount(() => {
 .sb-bar-off {
   position: absolute;
   top: 50%;
-  right: 1px;
-  left: 1px;
+  right: 2px;
+  left: 2px;
   height: 1px;
   background: currentColor;
   transform: rotate(-45deg);

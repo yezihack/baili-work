@@ -327,6 +327,40 @@ func (e *Engine) ResetAll(now time.Time) {
 	}
 }
 
+// RestoreDefaultTasks 将内置 3 项健康闹钟（久坐 40m/180s、喝水 60m/30s、护眼 20m/30s）
+// 恢复为初始严格健康推荐排程配置并重置其倒计时；保留用户自行创建的自定义提醒与全局设置。
+func (e *Engine) RestoreDefaultTasks(now time.Time) {
+	defaults := DefaultTasks()
+	builtinIDs := make(map[string]bool, len(defaults))
+	newOrder := make([]string, 0, len(defaults)+len(e.order))
+
+	for _, def := range defaults {
+		builtinIDs[def.ID] = true
+		ts, ok := e.tasks[def.ID]
+		if !ok {
+			ts = &taskState{cfg: def, resetAt: now}
+			e.tasks[def.ID] = ts
+		} else {
+			ts.cfg = def
+		}
+		ts.disabledAt = nil
+		ts.dailyLastTrigger = ""
+		e.resetOne(ts, now)
+		newOrder = append(newOrder, def.ID)
+	}
+
+	for _, id := range e.order {
+		if builtinIDs[id] {
+			continue
+		}
+		if _, ok := e.tasks[id]; ok {
+			newOrder = append(newOrder, id)
+		}
+	}
+	e.order = newOrder
+	e.syncCfgTasks()
+}
+
 func (e *Engine) resetOne(ts *taskState, now time.Time) {
 	ts.resetAt = now
 	ts.resetDuringLock = e.activeLock != nil

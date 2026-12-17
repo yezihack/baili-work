@@ -2,6 +2,7 @@
 import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
+import { subscribeBadgeEarned } from '@/api/game'
 import {
   openWorkbenchView,
   subscribeAINewsResetAlert,
@@ -21,6 +22,7 @@ import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore, type ThemeMode } from '@/stores/theme'
+import { BADGE_CATALOG } from '@/utils/badge-rules'
 import { resolveGlobalShortcut } from '@/utils/shortcuts'
 
 /**
@@ -48,6 +50,7 @@ const healthStore = useHealthStore()
 let offResetAlert: (() => void) | null = null
 let offTrayNavigate: (() => void) | null = null
 let offTrayTheme: (() => void) | null = null
+let offBadgeEarned: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
   // 健康休息锁屏期间禁止工作台全局快捷键（Ctrl+K / Ctrl+W / Ctrl+Tab 等）穿透触发
@@ -122,6 +125,33 @@ onMounted(() => {
       themeStore.setMode(theme as ThemeMode)
     }
   })
+  offBadgeEarned = subscribeBadgeEarned((ids) => {
+    // 正在修行页浏览时由 TodoGameView 内部提示，避免重复弹窗
+    if (tabsStore.activeTab?.viewKey === 'todo-game') return
+    const items = ids
+      .map((id) => BADGE_CATALOG.find((b) => b.id === id))
+      .filter((item): item is (typeof BADGE_CATALOG)[number] => !!item)
+    if (items.length === 0) return
+    const names = items.map((b) => `「${b.name}」`).join('、')
+    const desc = items.length === 1 ? items[0]!.description : `共解锁 ${items.length} 枚新徽章`
+    ElNotification({
+      title: `解锁新徽章：${names}`,
+      type: 'success',
+      duration: 7000,
+      message: h('div', { class: 'space-y-1 text-xs' }, [
+        h('div', desc),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'font-medium text-brand-400 hover:underline',
+            onClick: () => openWorkbenchView('todo-game'),
+          },
+          '前往修行徽章墙查看',
+        ),
+      ]),
+    })
+  })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
@@ -131,6 +161,8 @@ onBeforeUnmount(() => {
   offTrayNavigate = null
   offTrayTheme?.()
   offTrayTheme = null
+  offBadgeEarned?.()
+  offBadgeEarned = null
   healthStore.dispose()
 })
 </script>

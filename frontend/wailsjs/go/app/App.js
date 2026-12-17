@@ -282,6 +282,10 @@ export function HealthResetTask(arg1) {
   return window['go']['app']['App']['HealthResetTask'](arg1);
 }
 
+export function HealthRestoreDefaultTasks() {
+  return window['go']['app']['App']['HealthRestoreDefaultTasks']();
+}
+
 export function HealthResumeTask(arg1) {
   return window['go']['app']['App']['HealthResumeTask'](arg1);
 }

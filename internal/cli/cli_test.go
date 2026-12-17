@@ -4,6 +4,15 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/yezihack/baili-work/internal/ainews"
+	"github.com/yezihack/baili-work/internal/gpu"
+	"github.com/yezihack/baili-work/internal/health"
+	"github.com/yezihack/baili-work/internal/navigation"
+	"github.com/yezihack/baili-work/internal/ports"
+	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/traffic"
+	"github.com/yezihack/baili-work/internal/trendshift"
 )
 
 // TestMousetrapDisabledForDesktopApp 回归测试（2026-12-16 事故）：
@@ -38,4 +47,42 @@ func TestShouldPreventClose(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFullNavigationTreeRespectsMaxLabelWidth 锁死全量已挂载导航树的标题宽度上限，
+// 确保所有内置与外挂模块的左侧导航名均不超过 4 个汉字（等效宽度 <= navigation.MaxLabelWidth）。
+func TestFullNavigationTreeRespectsMaxLabelWidth(t *testing.T) {
+	navSvc, err := navigation.New(navigation.DefaultTree())
+	if err != nil {
+		t.Fatalf("初始化默认导航树失败: %v", err)
+	}
+	mounts := []struct {
+		parent string
+		nodes  []*navigation.Node
+	}{
+		{"", trendshift.Nodes()},
+		{"", ainews.Nodes()},
+		{"", health.Nodes()},
+		{"", ports.Nodes()},
+		{gpu.GroupID, gpu.Nodes()},
+		{processes.GroupID, processes.Nodes()},
+		{traffic.GroupID, traffic.Nodes()},
+	}
+	for _, m := range mounts {
+		if err := navSvc.Mount(m.parent, m.nodes...); err != nil {
+			t.Fatalf("挂载导航节点(parent=%q)失败: %v", m.parent, err)
+		}
+	}
+	navSvc.MoveToEnd("group.system")
+
+	var check func(nodes []*navigation.Node)
+	check = func(nodes []*navigation.Node) {
+		for _, n := range nodes {
+			if w := navigation.LabelWidth(n.Label); w > navigation.MaxLabelWidth {
+				t.Errorf("节点 %s 标题 %q 超出 4 汉字上限（等效宽度 %d/%d）", n.ID, n.Label, w, navigation.MaxLabelWidth)
+			}
+			check(n.Children)
+		}
+	}
+	check(navSvc.Tree())
 }

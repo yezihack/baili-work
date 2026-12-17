@@ -498,8 +498,15 @@ function openRepoLink(): void {
         <div>
           <p class="wb-eyebrow">GitHub 榜单</p>
           <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">仓库星图</h1>
-          <p class="mt-0.5 text-[11px] text-c-placeholder">
-            工作台库里出现过的全部仓库 · 跨榜单跨快照按仓库名去重 · 按主题聚成星座
+          <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-c-placeholder">
+            <span>工作台库里出现过的全部仓库 · 跨榜单跨快照按仓库名去重 · 按主题聚成星座 · 数据来源</span>
+            <button
+              type="button"
+              class="underline decoration-c-border underline-offset-2 transition-colors hover:text-brand-400"
+              @click="openExternal('https://trendshift.io/')"
+            >
+              TrendShift
+            </button>
           </p>
         </div>
         <div class="flex items-center gap-3 text-[11px] text-c-placeholder">

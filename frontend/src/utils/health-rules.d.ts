@@ -3,6 +3,7 @@ import type {
   HealthDynamicAdjustEvent,
   HealthDynamicStrategy,
   HealthMediaMode,
+  HealthMedicalFact,
   HealthSoundPreset,
   HealthTaskConfig,
   HealthTaskIcon,
@@ -17,6 +18,8 @@ export declare const HEALTH_DYNAMIC_STRATEGIES: ReadonlyArray<{
   description: string
 }>
 export declare const HEALTH_LOCK_DURATION_PRESETS: ReadonlyArray<number>
+export declare const HEALTH_DEFAULT_BUILTIN_TASKS: ReadonlyArray<HealthTaskConfig>
+export declare const HEALTH_MEDICAL_FACTS: Record<HealthTaskIcon, ReadonlyArray<HealthMedicalFact>>
 export declare const HEALTH_SOUND_PRESETS: ReadonlyArray<HealthSoundPreset>
 export declare const HEALTH_MEDIA_MODES: ReadonlyArray<{
   value: HealthMediaMode
@@ -55,3 +58,16 @@ export declare function estimateDynamicSafeGapSec(
   restDurationSec?: number,
   strategy?: HealthDynamicStrategy | string,
 ): number
+export declare function normalizeMedicalCategory(key: string | null | undefined): HealthTaskIcon
+export declare function resolveLockMedicalCategories(lock: HealthActiveLock | null): HealthTaskIcon[]
+export declare function pickLockMedicalFact(
+  lock: HealthActiveLock | null,
+  categoryOverride?: string,
+  offset?: number,
+): {
+  fact: HealthMedicalFact
+  index: number
+  total: number
+  category: HealthTaskIcon
+  categories: HealthTaskIcon[]
+}

@@ -465,10 +465,10 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </div>
         </section>
 
-        <!-- 二、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
+        <!-- 二、徽章墙：任务、打卡与养生的荣誉记录，撤销与重置都不回收 -->
         <StatsPanel
           title="徽章墙"
-          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务与打卡成就，获得后不回收`"
+          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务、打卡与养生徽章，获得后不回收`"
           :index="2"
           :skeleton="showSkeleton"
           :empty="!badges?.badges.length"

@@ -128,6 +128,7 @@ defineExpose({ collapseAll })
           data-nav-btn="true"
           class="wb-nav-group-head"
           :aria-expanded="isExpanded(node.id)"
+          :title="node.description || node.label"
           @click="toggleGroup(node)"
         >
           <el-icon :size="13" class="shrink-0 opacity-75">

@@ -159,7 +159,7 @@ type Config struct {
 	Settings Settings     `json:"settings"`
 }
 
-// DefaultTasks 返回内置 3 项科学健康任务（久坐 / 喝水 / 护眼）。
+// DefaultTasks 返回内置 3 项严格健康导向推荐任务（久坐 40m/180s · 喝水 60m/30s · 护眼 20m/30s）。
 func DefaultTasks() []TaskConfig {
 	return []TaskConfig{
 		{
@@ -170,10 +170,10 @@ func DefaultTasks() []TaskConfig {
 			Builtin:         true,
 			Enabled:         true,
 			ScheduleType:    ScheduleInterval,
-			IntervalMinutes: 45,
+			IntervalMinutes: 40,
 			DailyTimes:      []string{},
 			LockDurationSec: 180,
-			PreNotifySec:    5,
+			PreNotifySec:    20,
 			SnoozeMinutes:   5,
 			AutoResetOnIdle: true,
 		},
@@ -187,8 +187,8 @@ func DefaultTasks() []TaskConfig {
 			ScheduleType:    ScheduleInterval,
 			IntervalMinutes: 60,
 			DailyTimes:      []string{},
-			LockDurationSec: 20,
-			PreNotifySec:    5,
+			LockDurationSec: 30,
+			PreNotifySec:    10,
 			SnoozeMinutes:   5,
 			AutoResetOnIdle: true,
 		},
@@ -202,9 +202,9 @@ func DefaultTasks() []TaskConfig {
 			ScheduleType:    ScheduleInterval,
 			IntervalMinutes: 20,
 			DailyTimes:      []string{},
-			LockDurationSec: 20,
-			PreNotifySec:    5,
-			SnoozeMinutes:   2,
+			LockDurationSec: 30,
+			PreNotifySec:    10,
+			SnoozeMinutes:   3,
 			AutoResetOnIdle: true,
 		},
 	}

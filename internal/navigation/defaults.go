@@ -133,11 +133,11 @@ func DefaultTree() []*Node {
 				},
 				{
 					ID:          "page.music.liked",
-					Label:       "我喜欢的音乐",
+					Label:       "我的喜欢",
 					Icon:        "Star",
 					Kind:        KindPage,
 					ViewKey:     "music-liked",
-					Description: "集中查看红心的曲目，保存在本机、离线可看，登录曲库服务账号后尽力同步到云端。",
+					Description: "我喜欢的音乐：集中查看红心曲目，保存在本机、离线可看，登录曲库服务账号后尽力同步到云端。",
 				},
 			},
 		},

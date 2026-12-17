@@ -5,7 +5,7 @@
  * 精密现代工坊风格：顶部运行状态与全局控制 → 今日统计 KPI → 提醒任务卡片网格
  * （支持间隔与每日定点排程、单任务暂停/重置/立即休息/自定义编辑）→ 近 7 日趋势与最近记录。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   AlarmClock,
@@ -14,6 +14,7 @@ import {
   Lock,
   Plus,
   RefreshLeft,
+  RefreshRight,
   Setting,
   VideoPause,
   VideoPlay,
@@ -28,6 +29,7 @@ import { useNavigationStore } from '@/stores/navigation'
 import type { HealthTaskConfig, HealthTaskRuntime } from '@/types/health'
 import { useChartColors } from '@/utils/chartColors'
 import {
+  HEALTH_DEFAULT_BUILTIN_TASKS,
   HEALTH_DEFAULT_DYNAMIC_STRATEGY,
   HEALTH_DEFAULT_MEDIA_MODE,
   HEALTH_DYNAMIC_STRATEGIES,
@@ -224,6 +226,34 @@ async function confirmDeleteTask(t: HealthTaskConfig): Promise<void> {
     dialogVisible.value = false
     ElMessage.success(`已删除「${t.title}」`)
   }
+}
+
+async function confirmRestoreDefaultTasks(): Promise<void> {
+  const message = h('div', { class: 'space-y-2 text-xs leading-relaxed' }, [
+    h('div', { class: 'text-c-secondary' }, '将内置 3 项闹钟恢复为初始推荐排程并重新计时：'),
+    h(
+      'ul',
+      { class: 'space-y-1 rounded-lg border border-c-border-soft bg-c-surface px-3 py-2 font-mono text-[11.5px] tabular-nums' },
+      HEALTH_DEFAULT_BUILTIN_TASKS.map((t) =>
+        h(
+          'li',
+          { key: t.id },
+          `${t.title}：每 ${t.intervalMinutes} 分钟 · 休息 ${t.lockDurationSec} 秒 · 预告 ${t.preNotifySec} 秒 · 推迟 ${t.snoozeMinutes} 分钟`,
+        ),
+      ),
+    ),
+    h('div', { class: 'text-[11px] text-c-muted' }, '保留自定义提醒、全局提醒设置与历史休息记录。'),
+  ])
+  try {
+    await ElMessageBox.confirm(message, '恢复初始设置', {
+      confirmButtonText: '确认恢复',
+      cancelButtonText: '取消',
+      type: 'info',
+    })
+  } catch {
+    return
+  }
+  await healthStore.restoreDefaultTasks()
 }
 
 function iconToneClass(icon: string): string {
@@ -536,12 +566,27 @@ onMounted(() => {
               </span>
             </el-tooltip>
           </div>
-          <span class="text-[11px] text-c-muted">
-            <template v-if="dynamicSchedule?.adjustCountSession">
-              已动态错峰 {{ dynamicSchedule.adjustCountSession }} 次 ·
-            </template>
-            所有倒计时由 Go 后台驱动，最小化至系统托盘仍准时触发
-          </span>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="text-[11px] text-c-muted">
+              <template v-if="dynamicSchedule?.adjustCountSession">
+                已动态错峰 {{ dynamicSchedule.adjustCountSession }} 次 ·
+              </template>
+              所有倒计时由 Go 后台驱动，最小化至系统托盘仍准时触发
+            </span>
+            <el-tooltip
+              content="将久坐(40m/180s)、喝水(60m/30s)、护眼(20m/30s)恢复为严格健康推荐排程（保留自定义提醒与历史记录）"
+              placement="top"
+            >
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-md border border-c-border bg-c-surface px-2 py-1 text-[11px] font-medium text-c-secondary transition hover:border-brand-400/60 hover:text-brand-400"
+                @click="confirmRestoreDefaultTasks"
+              >
+                <el-icon :size="12"><RefreshRight /></el-icon>
+                恢复初始设置
+              </button>
+            </el-tooltip>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">

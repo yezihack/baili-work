@@ -169,8 +169,8 @@ func TestRenewalBadgesEarnByCumulativeCountAndSurviveReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list badges: %v", err)
 	}
-	if sum.Total != 16 || len(sum.Badges) != 16 {
-		t.Fatalf("catalog should contain 16 badges: %+v", sum.Total)
+	if sum.Total != 24 || len(sum.Badges) != 24 {
+		t.Fatalf("catalog should contain 24 badges: %+v", sum.Total)
 	}
 	byID := map[string]Status{}
 	for _, st := range sum.Badges {
@@ -242,5 +242,113 @@ func TestFocusBadgeSurvivesReset(t *testing.T) {
 		if st.ID == "todo-focus-day" && (!st.Earned || st.Progress != 0) {
 			t.Fatalf("reset must keep award and recompute progress, got %+v", st)
 		}
+	}
+}
+
+func TestBestConsecutiveDays(t *testing.T) {
+	if got := bestConsecutiveDays(nil); got != 0 {
+		t.Fatalf("empty days want 0, got %d", got)
+	}
+	days := []string{
+		"2026-02-27", "2026-02-28", "2026-03-01", "2026-03-01", // 跨月 + 去重 = 3 天
+		"2026-03-05", "2026-03-06", // 断档后 2 天
+		"invalid",
+	}
+	if got := bestConsecutiveDays(days); got != 3 {
+		t.Fatalf("bestConsecutiveDays want 3, got %d", got)
+	}
+}
+
+func TestHealthBadgesEvaluateAndSurviveCleanup(t *testing.T) {
+	db := newTestDB(t)
+	svc, err := NewWithDB(db)
+	if err != nil {
+		t.Fatalf("new badge service: %v", err)
+	}
+
+	// 未建 health_logs 表（如健康模块关闭）时必须优雅降级，全部养生徽章进度为 0 且不报错。
+	before, err := svc.List()
+	if err != nil {
+		t.Fatalf("list without health_logs should succeed: %v", err)
+	}
+	healthCount := 0
+	for _, st := range before.Badges {
+		if st.Category == CategoryHealth {
+			healthCount++
+			if st.Earned || st.Progress != 0 {
+				t.Fatalf("health badge should start locked with 0 progress: %+v", st)
+			}
+		}
+	}
+	if healthCount != 8 {
+		t.Fatalf("expected 8 health badges, got %d", healthCount)
+	}
+
+	// 创建 health_logs 表并写入真实休息/推迟数据
+	exec(t, db, `
+		CREATE TABLE IF NOT EXISTS health_logs (
+			id           INTEGER PRIMARY KEY AUTOINCREMENT,
+			day          TEXT NOT NULL,
+			task_id      TEXT NOT NULL,
+			task_title   TEXT NOT NULL,
+			task_icon    TEXT NOT NULL DEFAULT '',
+			kind         TEXT NOT NULL,
+			duration_sec INTEGER NOT NULL DEFAULT 0,
+			created_at   INTEGER NOT NULL
+		)`)
+
+	base := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	// 连续 7 天每日完成 1 次久坐(180s) -> 触发 health-first-rest / health-streak-seven
+	for i := 0; i < 7; i++ {
+		d := base.AddDate(0, 0, i).Format("2006-01-02")
+		exec(t, db, `INSERT INTO health_logs(day, task_id, task_title, task_icon, kind, duration_sec, created_at)
+			VALUES(?, 'sit', '久坐提醒', 'sit', 'completed', 180, ?)`, d, base.Unix()+int64(i*86400))
+	}
+	// 当天补齐喝水与护眼 -> 触发 health-trifecta-day；再凑足 30 次久坐（总时长远超 60 分钟）-> 触发 health-sit-thirty & health-rest-hour
+	day0 := base.Format("2006-01-02")
+	for i := 0; i < 23; i++ {
+		exec(t, db, `INSERT INTO health_logs(day, task_id, task_title, task_icon, kind, duration_sec, created_at)
+			VALUES(?, 'sit', '久坐提醒', 'sit', 'completed', 180, ?)`, day0, base.Unix()+int64(i))
+	}
+	for i := 0; i < 50; i++ {
+		exec(t, db, `INSERT INTO health_logs(day, task_id, task_title, task_icon, kind, duration_sec, created_at)
+			VALUES(?, 'water', '喝水提醒', 'water', 'completed', 20, ?)`, day0, base.Unix()+int64(i))
+		exec(t, db, `INSERT INTO health_logs(day, task_id, task_title, task_icon, kind, duration_sec, created_at)
+			VALUES(?, 'eye', '护眼提醒', 'eye', 'completed', 20, ?)`, day0, base.Unix()+int64(i))
+	}
+	// 推迟 10 次 -> 触发趣味徽章「再写一行」
+	for i := 0; i < 10; i++ {
+		exec(t, db, `INSERT INTO health_logs(day, task_id, task_title, task_icon, kind, duration_sec, created_at)
+			VALUES(?, 'sit', '久坐提醒', 'sit', 'snoozed', 300, ?)`, day0, base.Unix()+int64(i))
+	}
+
+	earned, err := svc.Evaluate()
+	if err != nil {
+		t.Fatalf("evaluate health badges: %v", err)
+	}
+	wantIDs := []string{
+		"health-first-rest",
+		"health-sit-thirty",
+		"health-water-fifty",
+		"health-eye-fifty",
+		"health-rest-hour",
+		"health-trifecta-day",
+		"health-streak-seven",
+		"health-snooze-ten",
+	}
+	for _, id := range wantIDs {
+		if !hasID(earned, id) {
+			t.Fatalf("expected health badge %q to be earned, got %v", id, earned)
+		}
+	}
+
+	// 清空健康日志后已获徽章不可回收
+	exec(t, db, `DELETE FROM health_logs`)
+	after, err := svc.List()
+	if err != nil {
+		t.Fatalf("list after clearing health_logs: %v", err)
+	}
+	if after.Earned != len(wantIDs) {
+		t.Fatalf("earned health badges must not be revoked: got %d want %d", after.Earned, len(wantIDs))
 	}
 }

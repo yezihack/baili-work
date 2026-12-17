@@ -735,7 +735,7 @@ onUnmounted(() => {
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 pb-3 pt-4">
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
-          <!-- 榜单标识 + 数据时效：用一个小圆点代替整枚彩色标签 -->
+          <!-- 榜单标识 + 数据时效 + 数据来源外链 -->
           <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span class="wb-eyebrow">{{ boardCode }}</span>
             <span class="h-2.5 w-px bg-c-border" aria-hidden="true" />
@@ -743,6 +743,16 @@ onUnmounted(() => {
               <span class="h-1.5 w-1.5 rounded-full" :class="staleDot" />
               {{ staleText }}
             </span>
+            <span class="h-2.5 w-px bg-c-border" aria-hidden="true" />
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[10.5px] text-c-muted transition-colors hover:text-brand-400"
+              :title="`前往 TrendShift 原站查看：${activeBoard?.url || 'https://trendshift.io/'}`"
+              @click="openExternal(activeBoard?.url || 'https://trendshift.io/')"
+            >
+              <el-icon :size="11" aria-hidden="true"><Link /></el-icon>
+              <span>数据来源：TrendShift</span>
+            </button>
           </div>
 
           <h1 class="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">

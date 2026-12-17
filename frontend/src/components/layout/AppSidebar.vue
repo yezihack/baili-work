@@ -241,6 +241,7 @@ watch(
                   class="wb-rail-popover__item"
                   :class="{ 'is-active': navStore.currentId === child.id }"
                   :disabled="child.disabled"
+                  :title="child.description || child.label"
                   @click="onSelect(child)"
                 >
                   <el-icon :size="13.5" class="shrink-0 opacity-85">
@@ -374,7 +375,7 @@ watch(
 }
 
 .wb-rail-popover {
-  min-width: 176px;
+  min-width: 152px;
 }
 
 @supports (position-area: inline-end) {

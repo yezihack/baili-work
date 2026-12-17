@@ -190,6 +190,22 @@ for (const m of goModCfg.matchAll(/^\s+\w+\s+=\s+"([a-z]+)"$/gm)) {
   }
 }
 
+// 10. Left sidebar navigation labels must not exceed 4 Chinese characters (equivalent width <= 8).
+const previewTs = read('frontend/src/api/preview.ts')
+const previewMenuBlock = previewTs.match(/export const PREVIEW_MENU:[\s\S]*?\r?\n\]\r?\n/)
+if (!previewMenuBlock) {
+  note('nav: could not locate PREVIEW_MENU in frontend/src/api/preview.ts')
+} else {
+  const navLabelWidth = (s) => [...s].reduce((sum, ch) => sum + (ch.codePointAt(0) < 0x80 ? 1 : 2), 0)
+  for (const m of previewMenuBlock[0].matchAll(/\blabel:\s*'([^']+)'/g)) {
+    const label = m[1]
+    const w = navLabelWidth(label)
+    if (w > 8) {
+      note(`nav: PREVIEW_MENU label '${label}' exceeds max 4 Chinese chars (width ${w}/8)`)
+    }
+  }
+}
+
 if (errors.length) {
   console.error(`check-conventions: ${errors.length} violation(s)`)
   for (const e of errors) console.error(`  - ${e}`)

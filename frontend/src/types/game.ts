@@ -72,8 +72,8 @@ export interface GameReward {
   archived: boolean
 }
 
-/** 徽章分类：任务 / 打卡 */
-export type BadgeCategory = 'todo' | 'checkin'
+/** 徽章分类：任务 / 打卡 / 养生 */
+export type BadgeCategory = 'todo' | 'checkin' | 'health'
 
 /** 一枚徽章的静态目录项，与 Go 侧 internal/badge 的 Definition 对应 */
 export interface BadgeDefinition {

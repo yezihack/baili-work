@@ -148,7 +148,7 @@ func Default() *Config {
 			Format: "console",
 		},
 		UI: UI{
-			SidebarWidth:     248,
+			SidebarWidth:     200,
 			SidebarCollapsed: false,
 			HomeViewKey:      "home",
 			Theme:            "auto",
@@ -387,7 +387,7 @@ func (c *Config) normalize() {
 		c.Log.Format = "console"
 	}
 	if c.UI.SidebarWidth <= 0 || c.UI.SidebarWidth > 600 {
-		c.UI.SidebarWidth = 248
+		c.UI.SidebarWidth = 200
 	}
 	if c.UI.HomeViewKey == "" {
 		c.UI.HomeViewKey = "home"

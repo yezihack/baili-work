@@ -1,10 +1,29 @@
 // Package navigation 定义工作台左侧导航树的数据模型。
 package navigation
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // MaxDepth 导航树最大层级数（一级分组 + 二级页面）。
 const MaxDepth = 2
+
+// MaxLabelWidth 左侧导航节点显示名的最大视觉宽度（ASCII/半角计 1，汉字/全角计 2；8 = 最多 4 个汉字）。
+const MaxLabelWidth = 8
+
+// LabelWidth 计算导航节点名称的视觉等效宽度：ASCII 字符计 1，非 ASCII（汉字/全角）计 2。
+func LabelWidth(label string) int {
+	width := 0
+	for _, r := range label {
+		if r < 0x80 {
+			width++
+		} else {
+			width += 2
+		}
+	}
+	return width
+}
 
 // Kind 节点类型。
 type Kind string
@@ -67,8 +86,11 @@ func (n *Node) Validate() error {
 	if n.ID == "" {
 		return fmt.Errorf("节点缺少 ID")
 	}
-	if n.Label == "" {
+	if strings.TrimSpace(n.Label) == "" {
 		return fmt.Errorf("节点 %s 缺少 Label", n.ID)
+	}
+	if w := LabelWidth(n.Label); w > MaxLabelWidth {
+		return fmt.Errorf("节点 %s 的 Label %q 超出左侧导航最大长度（最多 4 个汉字，当前等效宽度 %d/%d）", n.ID, n.Label, w, MaxLabelWidth)
 	}
 	switch n.Kind {
 	case KindGroup:

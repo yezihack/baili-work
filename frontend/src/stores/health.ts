@@ -13,6 +13,7 @@ import {
   previewHealthSound,
   resetAllHealthTasks,
   resetHealthTask,
+  restoreDefaultHealthTasks,
   resumeHealthTask,
   saveHealthTask,
   setHealthPaused,
@@ -222,6 +223,17 @@ export const useHealthStore = defineStore('health', () => {
     }
   }
 
+  async function restoreDefaultTasks(): Promise<boolean> {
+    try {
+      applySnapshot(await restoreDefaultHealthTasks())
+      ElMessage.success('已恢复 3 项内置闹钟的初始推荐排程')
+      return true
+    } catch (err) {
+      ElMessage.error(err instanceof Error ? err.message : String(err))
+      return false
+    }
+  }
+
   async function triggerNow(taskId = '', testMode = false, overrideDurationSec = 0): Promise<void> {
     try {
       applySnapshot(await triggerHealthNow(taskId, testMode, overrideDurationSec))
@@ -287,6 +299,7 @@ export const useHealthStore = defineStore('health', () => {
     toggleTaskPause,
     resetTask,
     resetAll,
+    restoreDefaultTasks,
     triggerNow,
     snoozeLock,
     completeLock,

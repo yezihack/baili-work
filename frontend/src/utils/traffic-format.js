@@ -29,6 +29,25 @@ export function formatSpeed(bytesPerSec) {
 }
 
 /**
+ * 格式化状态栏紧凑网速（省去空格与 /s，始终 2–5 字符，与 Go 侧任务栏口径对齐）。
+ * 示例：0B、512B、20.8K、512K、1.2M、38.5M、119M、1.2G
+ */
+export function formatCompactSpeed(bytesPerSec) {
+  const v = Number(bytesPerSec)
+  if (!Number.isFinite(v) || v <= 0) return '0B'
+  if (v < KB) return `${Math.round(v)}B`
+  if (v < MB) {
+    const kb = v / KB
+    return kb < 100 ? `${kb.toFixed(1)}K` : `${kb.toFixed(0)}K`
+  }
+  if (v < GB) {
+    const mb = v / MB
+    return mb < 100 ? `${mb.toFixed(1)}M` : `${mb.toFixed(0)}M`
+  }
+  return `${(v / GB).toFixed(1)}G`
+}
+
+/**
  * 格式化累计流量字节数。
  */
 export function formatTrafficBytes(bytes) {

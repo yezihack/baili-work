@@ -9,6 +9,17 @@ export type HealthDynamicStrategy = 'compact' | 'balanced' | 'relaxed'
 export type HealthTaskIcon = 'sit' | 'water' | 'eye' | 'stretch' | 'custom'
 export type HealthLogKind = 'completed' | 'snoozed' | 'skipped'
 
+export interface HealthMedicalFact {
+  id: string
+  category: HealthTaskIcon
+  categoryLabel: string
+  badge: string
+  headline: string
+  detail: string
+  action: string
+  source: string
+}
+
 export interface HealthSoundPreset {
   id: HealthSoundPresetId
   name: string

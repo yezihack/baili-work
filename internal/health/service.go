@@ -337,6 +337,26 @@ func (s *Service) ResetAll() Snapshot {
 	return snap
 }
 
+// RestoreDefaultTasks 将内置 3 项闹钟恢复为初始推荐排程并落盘保存（保留自定义提醒与历史记录）。
+func (s *Service) RestoreDefaultTasks() (Snapshot, error) {
+	s.mu.Lock()
+	now := s.nowFn()
+	s.engine.RestoreDefaultTasks(now)
+	cfg := s.engine.Config()
+	if err := s.repo.saveConfig(cfg); err != nil {
+		s.mu.Unlock()
+		return Snapshot{}, err
+	}
+	snap := s.snapshotLocked(now)
+	hooks := s.hooks
+	s.mu.Unlock()
+
+	if hooks.OnStateUpdate != nil {
+		hooks.OnStateUpdate(snap)
+	}
+	return snap, nil
+}
+
 // SetSystemLocked 更新系统锁屏态（由 Windows WTS 会话监控回调）。
 func (s *Service) SetSystemLocked(locked bool) {
 	s.mu.Lock()

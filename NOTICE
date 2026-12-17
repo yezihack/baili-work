@@ -1,0 +1,36 @@
+百里觅码工作台（Bailiwork）
+Copyright 2026 百里觅码 (yezihack)
+
+本产品由「百里觅码 (yezihack)」原创开发并基于 Apache License, Version 2.0 开源发布。
+This product includes software developed by 百里觅码 (yezihack).
+
+- 个人主页 / Homepage: https://7778880.xyz
+- 开源仓库 / Repository: https://github.com/yezihack/baili-work
+- 联系邮箱 / Contact: findhtop@163.com
+
+品牌与商标声明 / Trademark Notice:
+根据 Apache License 2.0 第 6 条，「百里觅码」「百里觅码工作台」「Bailiwork」名称及
+本项目原创图标（Logo）归原作者 百里觅码 (yezihack) 所有。除按第 4(d) 条如实说明
+源码出处与保留本 NOTICE 文件外，本许可不授予使用上述品牌名、标识或以官方名义进行
+分发与商业宣传的权限。
+
+========================================================================
+上游组件归属声明 / Upstream Attribution Notices
+========================================================================
+
+1. Apache ECharts
+   Copyright 2017-2026 The Apache Software Foundation
+   This product includes software developed at
+   The Apache Software Foundation (https://www.apache.org/).
+
+2. gopkg.in/yaml.v3, go.yaml.in/yaml/v3, go.yaml.in/yaml/v4
+   Copyright 2006-2010 Kirill Simonov (MIT License, libyaml ported files)
+   Copyright 2011-2019 Canonical Ltd. (Apache License, Version 2.0)
+   Copyright 2025 The go-yaml Project Contributors (Apache License, Version 2.0)
+
+3. Health Reminder（产品理念与交互参考致谢）
+   https://github.com/kaima2022/Health-reminder
+   Copyright (c) 2025 健康办公助手项目组 (MIT License)
+
+完整第三方依赖、外部数据源协议及使用边界详见 THIRD_PARTY_NOTICES.md；
+软件使用风险与责任界定详见 DISCLAIMER.md。

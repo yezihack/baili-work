@@ -522,6 +522,7 @@ onBeforeUnmount(() => {
             </div>
             <p class="sub">
               股市晴雨表 · 板块资金流 · 7×24 快讯与政策解读 · 全市场选股 · AI 深度投研
+              <span class="ml-2 opacity-75">｜ 行情来源：东方财富 / 新浪财经 / 腾讯财经，仅供参考，不构成投资建议</span>
             </p>
           </div>
 

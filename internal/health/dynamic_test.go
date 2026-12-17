@@ -224,11 +224,11 @@ func TestDynamicSpacingDoesNotTriggerOnSnoozeTestModeOrEmergencySkip(t *testing.
 	cfgOff.Settings.EnableDynamicSpacing = false
 	eOff := NewEngine(cfgOff, base)
 	eOff.Tick(t20, 0)
-	fxOff := eOff.Tick(t20.Add(20*time.Second), 0)
+	fxOff := eOff.Tick(t20.Add(time.Duration(cfgOff.Tasks[2].LockDurationSec)*time.Second), 0)
 	if fxOff.DynamicAdjust != nil {
 		t.Fatalf("关闭动态错峰后不得产生顺延事件: %+v", fxOff.DynamicAdjust)
 	}
-	if rt := findRuntime(t, eOff.Runtimes(t20.Add(20*time.Second)), "sit"); rt.RemainingSec != 4*60 {
+	if rt := findRuntime(t, eOff.Runtimes(t20.Add(time.Duration(cfgOff.Tasks[2].LockDurationSec)*time.Second)), "sit"); rt.RemainingSec != 4*60 {
 		t.Fatalf("关闭动态错峰后久坐应保持原剩余 240s，实际=%d", rt.RemainingSec)
 	}
 }
@@ -321,10 +321,10 @@ func TestServiceDynamicAdjustHookPersistenceAndLegacyConfigMigration(t *testing.
 		},
 	})
 
-	// 推进 20 分钟触发护眼，再过 20 秒进入等待确认，再调用 CompleteActiveLock
+	// 推进 20 分钟触发护眼，再过 30 秒（护眼默认锁屏时长）进入等待确认，再调用 CompleteActiveLock
 	now = now.Add(20 * time.Minute)
 	svc.StepOnce()
-	now = now.Add(20 * time.Second)
+	now = now.Add(30 * time.Second)
 	svc.StepOnce()
 	afterConfirm, err := svc.CompleteActiveLock()
 	if err != nil {
