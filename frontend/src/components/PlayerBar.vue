@@ -18,6 +18,7 @@ import {
   WarningFilled,
 } from '@element-plus/icons-vue'
 
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useThemeStore } from '@/stores/theme'
 import { extractCoverAccent } from '@/utils/musicAccent'
@@ -26,6 +27,7 @@ import { playModeMeta } from '@/utils/musicPlayMode'
 import CastIcon from './CastIcon.vue'
 import MusicQueuePanel from './MusicQueuePanel.vue'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const theme = useThemeStore()
 
@@ -117,7 +119,7 @@ onBeforeUnmount(() => {
   <div
     class="player-bar"
     :aria-busy="player.loading"
-    aria-label="全局音乐播放器"
+    :aria-label="t('music.bar.aria')"
   >
     <audio
       ref="audioRef"
@@ -150,27 +152,27 @@ onBeforeUnmount(() => {
           <img
             v-if="player.coverURL"
             :src="player.coverURL"
-            :alt="`${player.currentTrack?.title || '当前曲目'} 专辑封面`"
+            :alt="t('music.common.albumCoverAlt', { title: player.currentTrack?.title || t('music.common.currentTrack') })"
           />
           <div v-else class="cover-placeholder" aria-hidden="true">
             <el-icon :size="16"><Headset /></el-icon>
           </div>
         </div>
         <div class="min-w-0">
-          <p class="track-title">{{ player.currentTrack?.title || '未在播放' }}</p>
+          <p class="track-title">{{ player.currentTrack?.title || t('music.bar.idleTitle') }}</p>
           <p class="track-artist">
-            {{ player.currentTrack?.artist || '前往音乐模块选择曲目' }}
-            <span v-if="player.dlnaCasting" class="cast-inline">· 投屏中</span>
+            {{ player.currentTrack?.artist || t('music.bar.idleHint') }}
+            <span v-if="player.dlnaCasting" class="cast-inline">{{ t('music.bar.castingBadge') }}</span>
           </p>
         </div>
       </div>
 
       <div class="player-center">
-        <div class="transport" role="group" aria-label="播放控制">
+        <div class="transport" role="group" :aria-label="t('music.common.controls')">
           <button
             class="music-icon-btn"
             type="button"
-            aria-label="上一首"
+            :aria-label="t('music.common.prev')"
             :disabled="!player.hasPrev"
             @click="player.prev()"
           >
@@ -179,7 +181,7 @@ onBeforeUnmount(() => {
           <button
             class="play-btn"
             type="button"
-            :aria-label="player.isPlaying ? '暂停' : '播放'"
+            :aria-label="player.isPlaying ? t('music.common.pause') : t('music.common.play')"
             :disabled="!player.hasTrack"
             @click="player.togglePlay()"
           >
@@ -188,7 +190,7 @@ onBeforeUnmount(() => {
           <button
             class="music-icon-btn"
             type="button"
-            aria-label="下一首"
+            :aria-label="t('music.common.next')"
             :disabled="!player.hasNext"
             @click="player.next()"
           >
@@ -206,7 +208,7 @@ onBeforeUnmount(() => {
             :step="0.1"
             :show-tooltip="false"
             :disabled="!player.hasTrack"
-            aria-label="播放进度"
+            :aria-label="t('music.common.progress')"
             @input="onSeekInput"
             @change="onSeekCommit"
           />
@@ -224,13 +226,13 @@ onBeforeUnmount(() => {
             :max="1"
             :step="0.01"
             :show-tooltip="false"
-            aria-label="音量"
+            :aria-label="t('music.common.volume')"
             @input="player.setVolume"
           />
         </div>
 
         <el-tooltip
-          :content="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢当前曲目'"
+          :content="player.currentTrack && player.isLiked(player.currentTrack.id) ? t('music.like.unlike') : t('music.like.likeCurrent')"
           placement="top"
           :show-after="260"
         >
@@ -239,7 +241,7 @@ onBeforeUnmount(() => {
             :class="{ 'is-liked': player.currentTrack && player.isLiked(player.currentTrack.id) }"
             type="button"
             :disabled="!player.hasTrack"
-            :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? '取消喜欢' : '喜欢这首曲目'"
+            :aria-label="player.currentTrack && player.isLiked(player.currentTrack.id) ? t('music.like.unlike') : t('music.like.likeThis')"
             :aria-pressed="!!(player.currentTrack && player.isLiked(player.currentTrack.id))"
             @click="player.currentTrack && player.toggleLike(player.currentTrack)"
           >
@@ -250,12 +252,12 @@ onBeforeUnmount(() => {
           </button>
         </el-tooltip>
 
-        <el-tooltip :content="`播放模式：${modeMeta.label}（点击切换）`" placement="top" :show-after="260">
+        <el-tooltip :content="t('music.mode.tooltipClick', { label: modeMeta.label })" placement="top" :show-after="260">
           <button
             class="music-icon-btn mode-btn"
             :class="{ 'is-active': player.playMode !== 'sequence' }"
             type="button"
-            :aria-label="`播放模式：${modeMeta.label}`"
+            :aria-label="t('music.mode.ariaCurrent', { label: modeMeta.label })"
             @click="player.cyclePlayMode()"
           >
             <el-icon :size="15"><component :is="modeMeta.icon" /></el-icon>
@@ -263,18 +265,18 @@ onBeforeUnmount(() => {
           </button>
         </el-tooltip>
 
-        <el-tooltip content="查看播放队列" placement="top" :show-after="260">
-          <button class="music-icon-btn" type="button" aria-label="查看播放队列" @click="queueOpen = true">
+        <el-tooltip :content="t('music.common.viewQueue')" placement="top" :show-after="260">
+          <button class="music-icon-btn" type="button" :aria-label="t('music.common.viewQueue')" @click="queueOpen = true">
             <el-icon :size="15"><List /></el-icon>
           </button>
         </el-tooltip>
 
-        <el-tooltip :content="player.dlnaCasting ? '投屏设置（正在投屏）' : '投屏到音箱'" placement="top" :show-after="260">
+        <el-tooltip :content="player.dlnaCasting ? t('music.bar.castTipActive') : t('music.bar.castTip')" placement="top" :show-after="260">
           <button
             class="music-icon-btn"
             :class="{ 'is-active': player.dlnaCasting }"
             type="button"
-            aria-label="投屏到音箱"
+            :aria-label="t('music.bar.castTip')"
             @click="openCastDialog"
           >
             <CastIcon :size="15" />
@@ -283,26 +285,25 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <el-drawer v-model="queueOpen" title="播放队列" size="400px" append-to-body class="music-queue-drawer">
+    <el-drawer v-model="queueOpen" :title="t('music.common.playQueue')" size="400px" append-to-body class="music-queue-drawer">
       <MusicQueuePanel />
     </el-drawer>
 
-    <el-dialog v-model="castOpen" title="投屏到小爱音箱" width="460px" append-to-body>
+    <el-dialog v-model="castOpen" :title="t('music.bar.castDialogTitle')" width="460px" append-to-body>
       <div class="cast-hint">
-        请确保音箱已开启「DLNA 音乐播放」，并与电脑连接同一个 Wi-Fi。投屏后本地播放会自动暂停。
-        若搜索不到设备，请检查 Windows 防火墙是否已放行工作台的局域网连接。
+        {{ t('music.bar.castHint') }}
       </div>
 
       <div v-if="player.dlnaCasting" class="cast-active">
-        <span>正在投屏到 <strong>{{ player.dlnaDeviceName }}</strong></span>
-        <el-button size="small" @click="player.stopCast()">断开投屏</el-button>
+        <span>{{ t('music.bar.castingTo') }} <strong>{{ player.dlnaDeviceName }}</strong></span>
+        <el-button size="small" @click="player.stopCast()">{{ t('music.bar.disconnectCast') }}</el-button>
       </div>
 
       <div class="cast-toolbar">
         <el-button size="small" :loading="player.dlnaScanning" @click="player.scanDLNADevices()">
-          搜索设备
+          {{ t('music.bar.scanDevices') }}
         </el-button>
-        <span v-if="player.dlnaDevices.length" class="cast-count">{{ player.dlnaDevices.length }} 台设备</span>
+        <span v-if="player.dlnaDevices.length" class="cast-count">{{ t('music.bar.deviceCount', { count: player.dlnaDevices.length }) }}</span>
       </div>
 
       <div v-if="player.dlnaDevices.length" class="cast-list">
@@ -319,19 +320,19 @@ onBeforeUnmount(() => {
           <span class="cast-device-host">{{ dev.host }}</span>
         </button>
       </div>
-      <p v-else-if="!player.dlnaScanning" class="cast-empty">还没有发现设备，点击「搜索设备」重试。</p>
+      <p v-else-if="!player.dlnaScanning" class="cast-empty">{{ t('music.bar.noDevicesYet') }}</p>
 
       <p v-if="player.dlnaMessage" class="cast-message" role="alert">{{ player.dlnaMessage }}</p>
 
       <template #footer>
-        <el-button @click="castOpen = false">关闭</el-button>
+        <el-button @click="castOpen = false">{{ t('common.close') }}</el-button>
         <el-button
           type="primary"
           :disabled="!player.dlnaDeviceID || !player.hasTrack || player.dlnaScanning"
           :loading="player.dlnaScanning"
           @click="onCast"
         >
-          投屏播放
+          {{ t('music.bar.castPlayBtn') }}
         </el-button>
       </template>
     </el-dialog>

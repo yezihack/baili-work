@@ -5,6 +5,10 @@
  * 只做四件事：标题 + 一句口径说明、右上角主题色点、入场错峰、骨架 / 空态占位。
  * 图表本体由默认插槽传入，避免统计页里八个面板各写一遍相同的结构。
  */
+import { useI18n } from '@/i18n'
+
+const { t } = useI18n()
+
 withDefaults(
   defineProps<{
     /** 面板标题 */
@@ -42,7 +46,7 @@ withDefaults(
     <div class="min-h-0 flex-1 pb-1">
       <div v-if="skeleton" class="chart-skeleton h-full" />
       <div v-else-if="empty" class="grid h-full place-items-center text-xs text-c-placeholder">
-        暂无数据
+        {{ t('common.noData') }}
       </div>
       <slot v-else />
     </div>

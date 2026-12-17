@@ -82,13 +82,13 @@ export function matchesStockFilters(row, filters = {}) {
   return true
 }
 
-export function sortStocks(rows, sortBy) {
+export function sortStocks(rows, sortBy, locale = 'zh-CN') {
   const sorted = [...rows]
   switch (sortBy) {
     case 'change-asc': sorted.sort((a, b) => a.changePct - b.changePct || a.code.localeCompare(b.code)); break
     case 'change-desc': sorted.sort((a, b) => b.changePct - a.changePct || a.code.localeCompare(b.code)); break
-    case 'name': sorted.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')); break
-    case 'industry': sorted.sort((a, b) => (a.industry || '').localeCompare(b.industry || '', 'zh-CN') || a.code.localeCompare(b.code)); break
+    case 'name': sorted.sort((a, b) => a.name.localeCompare(b.name, locale)); break
+    case 'industry': sorted.sort((a, b) => (a.industry || '').localeCompare(b.industry || '', locale) || a.code.localeCompare(b.code)); break
     case 'price-desc': sorted.sort((a, b) => b.price - a.price || a.code.localeCompare(b.code)); break
     case 'market-cap-desc': sorted.sort((a, b) => b.marketCap - a.marketCap || a.code.localeCompare(b.code)); break
     case 'amount-desc': sorted.sort((a, b) => b.amount - a.amount || a.code.localeCompare(b.code)); break

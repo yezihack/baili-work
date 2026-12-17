@@ -50,6 +50,7 @@ import TrendCard from '@/components/trend/TrendCard.vue'
 import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'
 import { trendViewMode } from '@/utils/trend-view-mode'
 import { burstPetals, petalOrigin } from '@/utils/petals'
+import { getDateLocale, useI18n } from '@/i18n'
 import { notifyActionError, saveDraftAsNote, saveDraftAsTodo } from '@/api/workbench'
 import { useNavigationStore } from '@/stores/navigation'
 import { buildNoteFromTrendRepo, buildTodoFromLink } from '@/utils/workbench-handoff'
@@ -58,26 +59,40 @@ import type { UpdateResult } from '@/types/settings'
 
 const props = defineProps<{ tab?: TabItem }>()
 
+const { t, locale } = useI18n()
 const navStore = useNavigationStore()
 const canSaveNote = computed(() => !!navStore.findByViewKey('notes'))
 const canAddTodo = computed(() => !!navStore.findByViewKey('todo'))
+
+const KNOWN_BOARDS = new Set([
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+  'live-mentions',
+  'github-trending',
+])
 
 async function onRepoToNote(item: TrendItem): Promise<void> {
   try {
     await saveDraftAsNote(buildNoteFromTrendRepo(item))
   } catch (err) {
-    notifyActionError('转存笔记失败', err)
+    notifyActionError(t('trend.msg.toNoteFailed'), err)
   }
 }
 
 async function onRepoToTodo(item: TrendItem): Promise<void> {
   const url = item.repo_url || `https://github.com/${item.repo}`
+  const summary =
+    locale.value === 'zh-CN'
+      ? item.description_zh || item.description
+      : item.description || item.description_zh
   try {
     await saveDraftAsTodo(
-      buildTodoFromLink('调研项目：', item.repo, item.description_zh || item.description, url),
+      buildTodoFromLink(t('trend.handoff.todoPrefix'), item.repo, summary, url),
     )
   } catch (err) {
-    notifyActionError('加入待办失败', err)
+    notifyActionError(t('trend.msg.toTodoFailed'), err)
   }
 }
 
@@ -87,7 +102,7 @@ const previewMode = !isWailsRuntime()
 /** 预览模式下取样例数据模块；生产构建里 import 分支会被摇树移除 */
 async function previewTrend() {
   if (!import.meta.env.DEV) {
-    throw new Error('浏览器预览模式下无法读取榜单数据，请运行桌面应用。')
+    throw new Error(t('trend.msg.previewError'))
   }
   return import('@/api/preview-trend')
 }
@@ -156,7 +171,7 @@ async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
     favBusy.value = ''
     if (!wasFav) {
       burstPetals(origin.x, origin.y)
-      ElMessage.success(`已收藏 ${repo}`)
+      ElMessage.success(t('trend.msg.favAdded', { repo }))
     }
     return
   }
@@ -180,7 +195,7 @@ async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
       })
       // 只在「新增收藏成功」时散花；失败回滚与取消收藏都不放
       burstPetals(origin.x, origin.y)
-      ElMessage.success(`已收藏 ${repo}`)
+      ElMessage.success(t('trend.msg.favAdded', { repo }))
     }
   } catch (err) {
     // 回滚
@@ -188,7 +203,7 @@ async function toggleFav(item: TrendItem, ev: MouseEvent): Promise<void> {
     if (wasFav) rollback.add(repo)
     else rollback.delete(repo)
     favSet.value = rollback
-    ElMessage.error(err instanceof Error ? err.message : '收藏操作失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.msg.favFailed'))
   } finally {
     favBusy.value = ''
   }
@@ -273,14 +288,14 @@ const isHistoricalView = computed(() => {
 const items = computed<TrendItem[]>(() => result.value?.items ?? [])
 const newCount = computed(() => result.value?.new_count ?? 0)
 
-const sortOptions = [
-  { label: '名次', value: 'rank' },
-  { label: '涨星数', value: 'stars_gained' },
-  { label: '总星数', value: 'stars' },
-  { label: '上榜次数', value: 'times_listed' },
-  { label: '仓库名', value: 'repo' },
-  { label: '语言', value: 'language' },
-]
+const sortOptions = computed(() => [
+  { label: t('trend.sort.rank'), value: 'rank' },
+  { label: t('trend.sort.starsGained'), value: 'stars_gained' },
+  { label: t('trend.sort.stars'), value: 'stars' },
+  { label: t('trend.sort.timesListed'), value: 'times_listed' },
+  { label: t('trend.sort.repo'), value: 'repo' },
+  { label: t('trend.sort.language'), value: 'language' },
+])
 
 async function loadMeta(): Promise<void> {
   try {
@@ -445,14 +460,14 @@ async function onUpdate(): Promise<void> {
       meta.value = res.meta
       await loadCalendar()
       await loadList()
-      ElMessage.success('榜单数据已更新')
+      ElMessage.success(t('trend.msg.updated'))
       startAutoClose()
     } else {
-      ElMessage.warning('更新未完全成功，详见弹窗')
+      ElMessage.warning(t('trend.msg.updatePartial'))
     }
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
-    ElMessage.error('更新请求失败：' + error.value)
+    ElMessage.error(t('trend.msg.updateFailed', { error: error.value }))
   } finally {
     if (updateTimer) {
       clearInterval(updateTimer)
@@ -502,11 +517,11 @@ function zreadUrl(repo: string): string {
 function onAIInterpret(item: TrendItem): void {
   const url = zreadUrl(item.repo)
   if (!url) {
-    ElMessage.warning(`仓库名无效，无法打开 zread.ai：${item.repo}`)
+    ElMessage.warning(t('trend.msg.invalidRepo', { repo: item.repo }))
     return
   }
   void openExternal(url).catch((err: unknown) => {
-    ElMessage.error(err instanceof Error ? err.message : '打开 zread.ai 失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.msg.openZreadFailed'))
   })
 }
 
@@ -538,7 +553,7 @@ const batchPct = computed(() =>
 async function onBatchInterpret(): Promise<void> {
   const missing = items.value.filter((it) => !it.description_zh)
   if (missing.length === 0) {
-    ElMessage.info('当前榜单的中文解读已全部生成')
+    ElMessage.info(t('trend.batch.allDone'))
     return
   }
   batchRunning.value = true
@@ -574,12 +589,24 @@ async function onBatchInterpret(): Promise<void> {
   batchCurrent.value = ''
   const succeeded = batchDone.value - batchFailed.value
   if (batchStopFlag.value) {
-    ElMessage.info(`已停止，完成 ${succeeded}/${batchTotal.value}`)
+    ElMessage.info(t('trend.batch.stopped', { done: succeeded, total: batchTotal.value }))
   } else if (batchFailed.value > 0) {
-    const prefix = autoAborted ? `连续 ${BATCH_FAIL_ABORT} 条失败，已自动停止；` : ''
-    ElMessage.warning(`${prefix}完成 ${succeeded}/${batchTotal.value}，${batchFailed.value} 条失败，详见上方错误提示`)
+    ElMessage.warning(
+      autoAborted
+        ? t('trend.batch.abortedSummary', {
+            limit: BATCH_FAIL_ABORT,
+            done: succeeded,
+            total: batchTotal.value,
+            failed: batchFailed.value,
+          })
+        : t('trend.batch.failedSummary', {
+            done: succeeded,
+            total: batchTotal.value,
+            failed: batchFailed.value,
+          }),
+    )
   } else {
-    ElMessage.success(`全部完成，共 ${batchTotal.value} 条`)
+    ElMessage.success(t('trend.batch.completed', { total: batchTotal.value }))
   }
 }
 
@@ -590,10 +617,13 @@ function handleTrendUpdated(m: TrendMeta): void {
   void loadList()
   const ai = m.autoInterpret
   if (ai && ai.succeeded > 0) {
-    const failed = ai.failed > 0 ? `，${ai.failed} 条失败` : ''
-    ElMessage.info(`已自动补全 ${ai.succeeded} 条中文解读${failed}`)
+    ElMessage.info(
+      ai.failed > 0
+        ? t('trend.msg.autoUpdatedAiWithFail', { succeeded: ai.succeeded, failed: ai.failed })
+        : t('trend.msg.autoUpdatedAi', { succeeded: ai.succeeded }),
+    )
   } else {
-    ElMessage.info('榜单已自动更新')
+    ElMessage.info(t('trend.msg.autoUpdated'))
   }
 }
 
@@ -603,11 +633,14 @@ let offTrendUpdateLog: (() => void) | null = null
 /** 千分位 */
 function fmt(v: number): string {
   if (!v) return '—'
-  return v.toLocaleString('en-US')
+  return v.toLocaleString(getDateLocale())
 }
 
-/** 榜单标题（后端下发优先，兜底用本地映射） */
-const boardLabel = computed(() => result.value?.label || activeBoard.value?.label || '榜单')
+/** 榜单标题（优先走多语言词典，未知榜单回退后端下发名） */
+const boardLabel = computed(() => {
+  if (KNOWN_BOARDS.has(source.value)) return t(`trend.board.${source.value}`)
+  return result.value?.label || activeBoard.value?.label || t('trend.board.fallback')
+})
 
 /** 榜单编码：右上角的仪器铭牌，如 TRENDSHIFT · DAILY */
 const boardCode = computed(() => (source.value || 'trend').replace(/-/g, ' ').toUpperCase())
@@ -615,11 +648,11 @@ const boardCode = computed(() => (source.value || 'trend').replace(/-/g, ' ').to
 /** 元信息条上的时效提示 */
 const staleText = computed(() => {
   const m = meta.value
-  if (!m) return '读取中'
-  if (m.load_error) return '数据未加载'
-  if (!m.latest_date) return '暂无数据'
-  if (m.is_stale) return `滞后 ${m.stale_days} 天`
-  return '数据最新'
+  if (!m) return t('trend.stale.loading')
+  if (m.load_error) return t('trend.stale.error')
+  if (!m.latest_date) return t('common.noData')
+  if (m.is_stale) return t('trend.stale.behind', { days: m.stale_days })
+  return t('trend.stale.fresh')
 })
 
 /** 时效指示灯：最新常亮绿点，滞后琥珀，异常玫红 */
@@ -636,10 +669,10 @@ const historyHint = computed(() => {
   if (!m) return ''
   if (m.load_error) return m.load_error
   if (isHistoricalView.value) {
-    return `正在查看 ${viewingDate.value} 的历史榜单：名次变化与「新上榜」均以该日之前的快照计算。`
+    return t('trend.hint.historical', { date: viewingDate.value })
   }
   if (!m.has_history) {
-    return '历史数据仅 1 天，全部条目暂时都会显示为「新上榜」——连续采集多天后即可在日历上回看。'
+    return t('trend.hint.singleDay')
   }
   return ''
 })
@@ -749,23 +782,26 @@ onUnmounted(() => {
             <span class="font-display text-[19px] font-semibold leading-tight tracking-[-0.01em] text-c-strong">
               {{ boardLabel }}
             </span>
-            <span v-if="newCount > 0" class="text-[11.5px] text-brand-300">
-              <span class="font-mono font-semibold tabular-nums">{{ newCount }}</span> 个新上榜
+            <span v-if="newCount > 0" class="text-[11.5px] tabular-nums text-brand-300">
+              {{ t('trend.header.newCount', { count: newCount }) }}
             </span>
-            <span v-if="isHistoricalView" class="hist-flag">历史快照</span>
+            <span v-if="isHistoricalView" class="hist-flag">{{ t('trend.header.historicalFlag') }}</span>
           </h1>
 
           <!-- 读数行：标签小字 + 等宽数值，比一串 el-tag 安静得多 -->
           <dl class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <!-- 快照读数：直接做成步进器 —— 日期两侧的箭头在「有快照的历史日」之间前后跳 -->
             <div class="flex items-center gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">快照</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">
+                {{ t('trend.metric.snapshot') }}
+              </dt>
               <dd v-if="canStep" class="step-box">
                 <button
                   type="button"
                   class="step-arrow"
                   :disabled="!prevDate"
-                  :title="prevDate ? `上一份快照 ${prevDate}（←）` : '已经是最早一份快照'"
+                  :title="prevDate ? t('trend.step.prev', { date: prevDate }) : t('trend.step.earliest')"
+                  :aria-label="prevDate ? t('trend.step.prev', { date: prevDate }) : t('trend.step.earliest')"
                   @click="stepSnapshot(-1)"
                 >
                   <el-icon><ArrowLeft /></el-icon>
@@ -777,7 +813,8 @@ onUnmounted(() => {
                   type="button"
                   class="step-arrow"
                   :disabled="!nextDate"
-                  :title="nextDate ? `下一份快照 ${nextDate}（→）` : '已经是最新一份快照'"
+                  :title="nextDate ? t('trend.step.next', { date: nextDate }) : t('trend.step.latest')"
+                  :aria-label="nextDate ? t('trend.step.next', { date: nextDate }) : t('trend.step.latest')"
                   @click="stepSnapshot(1)"
                 >
                   <el-icon><ArrowRight /></el-icon>
@@ -789,19 +826,25 @@ onUnmounted(() => {
               </dd>
             </div>
             <div v-if="meta" class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">历史</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">
+                {{ t('trend.metric.history') }}
+              </dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
-                {{ meta.snapshot_days }} 天
+                {{ t('trend.metric.days', { count: meta.snapshot_days }) }}
               </dd>
             </div>
             <div v-if="meta" class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">仓库</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">
+                {{ t('trend.metric.repos') }}
+              </dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
                 {{ fmt(meta.total_repos) }}
               </dd>
             </div>
             <div v-if="meta?.profiled_zh" class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">中文解读</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">
+                {{ t('trend.metric.summaries') }}
+              </dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">
                 {{ fmt(meta.profiled_zh) }}
               </dd>
@@ -812,16 +855,18 @@ onUnmounted(() => {
         <!-- 操作：安静的次要动作用 text，只有「更新数据」是有重量的按钮 -->
         <div class="flex shrink-0 flex-wrap items-center gap-1">
           <el-button v-if="isHistoricalView" size="small" text type="warning" @click="backToLatest">
-            返回最新
+            {{ t('trend.action.backToLatest') }}
           </el-button>
           <el-button size="small" text @click="calendarOpen = true">
             <el-icon class="mr-1"><Calendar /></el-icon>
-            {{ isHistoricalView ? '历史' : '历史日历' }}
+            {{ isHistoricalView ? t('trend.action.historyShort') : t('trend.action.calendar') }}
           </el-button>
-          <el-button size="small" text :loading="refreshing" @click="onRefresh">重读本地</el-button>
+          <el-button size="small" text :loading="refreshing" @click="onRefresh">
+            {{ t('trend.action.reloadLocal') }}
+          </el-button>
           <el-tooltip
             v-if="aiEnabled"
-            content="用已接入的 AI 为缺中文解读的仓库批量生成「介绍 / 解决了什么」，并缓存到本地"
+            :content="t('trend.action.batchTip')"
           >
             <el-button
               size="small"
@@ -832,14 +877,22 @@ onUnmounted(() => {
               @click="onBatchInterpret"
             >
               <el-icon class="mr-1"><MagicStick /></el-icon>
-              {{ batchRunning ? `补全中 ${batchDone}/${batchTotal}` : missingCount > 0 ? `AI 补全 ${missingCount}` : 'AI 补全' }}
+              {{
+                batchRunning
+                  ? t('trend.action.batchRunning', { done: batchDone, total: batchTotal })
+                  : missingCount > 0
+                    ? t('trend.action.batchCount', { count: missingCount })
+                    : t('trend.action.batch')
+              }}
             </el-button>
           </el-tooltip>
-          <el-button v-if="activeBoard" size="small" text @click="onOpenBoard">源站</el-button>
+          <el-button v-if="activeBoard" size="small" text @click="onOpenBoard">
+            {{ t('trend.action.sourceSite') }}
+          </el-button>
           <span class="mx-1.5 h-4 w-px bg-c-border" aria-hidden="true" />
           <el-button size="small" type="primary" :loading="updating" @click="onUpdate">
             <el-icon class="mr-1"><Refresh /></el-icon>
-            {{ updating ? '更新中…' : '更新数据' }}
+            {{ updating ? t('trend.action.updating') : t('trend.action.updateData') }}
           </el-button>
         </div>
       </div>
@@ -849,7 +902,7 @@ onUnmounted(() => {
         <el-input
           v-model="keyword"
           size="small"
-          placeholder="搜索仓库 / 描述 / 中文解读"
+          :placeholder="t('trend.search.placeholder')"
           clearable
           class="!w-56"
         >
@@ -860,24 +913,27 @@ onUnmounted(() => {
 
         <span class="mx-0.5 h-4 w-px bg-c-border" aria-hidden="true" />
 
-        <el-select v-model="sortBy" size="small" class="!w-[104px]">
+        <el-select v-model="sortBy" size="small" class="!w-[132px]">
           <el-option v-for="opt in sortOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
 
-        <button type="button" class="tb" :title="order === 'asc' ? '当前升序，点击切换降序' : '当前降序，点击切换升序'" @click="toggleOrder">
+        <button
+          type="button"
+          class="tb"
+          :title="order === 'asc' ? t('trend.sort.ascTip') : t('trend.sort.descTip')"
+          @click="toggleOrder"
+        >
           <el-icon><component :is="order === 'asc' ? 'SortUp' : 'SortDown'" /></el-icon>
-          <span>{{ order === 'asc' ? '升序' : '降序' }}</span>
+          <span>{{ order === 'asc' ? t('trend.sort.asc') : t('trend.sort.desc') }}</span>
         </button>
 
         <button type="button" class="tb tb-toggle" :class="onlyNew ? 'tb-on' : ''" @click="onlyNew = !onlyNew">
           <span class="tb-led" />
-          只看首次上榜
+          {{ t('trend.filter.onlyNew') }}
         </button>
 
-        <span class="ml-auto flex items-baseline gap-1.5 text-[11px] text-c-placeholder">
-          共
-          <b class="font-mono text-[12px] font-medium tabular-nums text-c-secondary">{{ result?.total ?? 0 }}</b>
-          条
+        <span class="ml-auto flex items-baseline gap-1.5 text-[11px] tabular-nums text-c-placeholder">
+          {{ t('trend.toolbar.totalCount', { count: result?.total ?? 0 }) }}
           <template v-if="loading && items.length">
             <span class="ml-1 h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400" />
           </template>
@@ -918,10 +974,12 @@ onUnmounted(() => {
           <span class="shrink-0 font-mono text-[11px] tabular-nums text-amber-300">
             {{ batchDone }}/{{ batchTotal }}
           </span>
-          <button type="button" class="tb tb-danger" @click="batchStopFlag = true">停止</button>
+          <button type="button" class="tb tb-danger" @click="batchStopFlag = true">
+            {{ t('trend.batch.stop') }}
+          </button>
         </div>
         <p class="mt-1.5 truncate text-[11px] text-c-placeholder">
-          {{ batchCurrent }} · 每条几秒到几十秒，生成结果缓存到本地、刷新不丢
+          {{ t('trend.batch.runningHint', { repo: batchCurrent }) }}
         </p>
       </div>
 
@@ -929,14 +987,13 @@ onUnmounted(() => {
       <div v-if="batchError" class="mt-3 rounded-lg border border-rose-500/25 bg-rose-500/[0.06] px-3 py-2.5">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-[11.5px] font-medium text-rose-300">AI 补全解读失败</div>
+            <div class="text-[11.5px] font-medium text-rose-300">{{ t('trend.batch.errorTitle') }}</div>
             <pre class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-c-muted">{{ batchError }}</pre>
             <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-              常见原因：AI 服务地址未启动或端口写错、API Key 无效、模型只输出思考过程没有正文、请求超时。
-              请到「系统管理 → 设置」用「测试连接」验证后重试。
+              {{ t('trend.batch.errorHelp') }}
             </p>
           </div>
-          <button type="button" class="tb" @click="batchError = ''">关闭</button>
+          <button type="button" class="tb" @click="batchError = ''">{{ t('common.close') }}</button>
         </div>
       </div>
     </header>
@@ -957,15 +1014,15 @@ onUnmounted(() => {
 
       <div v-else-if="error" class="empty">
         <p class="text-[12.5px] text-c-secondary">{{ error }}</p>
-        <button type="button" class="tb mt-3" @click="loadList">重试</button>
+        <button type="button" class="tb mt-3" @click="loadList">{{ t('common.retry') }}</button>
       </div>
 
       <div v-else-if="items.length === 0" class="empty">
         <p class="text-[12.5px] text-c-secondary">
-          {{ keyword || onlyNew ? '没有符合条件的仓库' : '这一天没有采集到榜单条目' }}
+          {{ keyword || onlyNew ? t('trend.empty.noMatch') : t('trend.empty.noData') }}
         </p>
         <p class="mt-1 text-[11px] text-c-placeholder">
-          {{ keyword || onlyNew ? '试试换个关键词，或关掉「只看首次上榜」' : '点右上角「更新数据」采集一次，或换一天查看历史快照' }}
+          {{ keyword || onlyNew ? t('trend.empty.noMatchHint') : t('trend.empty.noDataHint') }}
         </p>
         <button
           v-if="keyword || onlyNew"
@@ -973,7 +1030,7 @@ onUnmounted(() => {
           class="tb mt-3"
           @click="keyword = ''; onlyNew = false"
         >
-          清空筛选条件
+          {{ t('trend.empty.clearFilters') }}
         </button>
       </div>
 
@@ -1016,17 +1073,17 @@ onUnmounted(() => {
     <!-- 历史榜单日历弹窗 -->
     <el-dialog
       v-model="calendarOpen"
-      title="历史榜单日历"
+      :title="t('trend.calDialog.title')"
       width="560px"
       align-center
       class="wb-dialog"
     >
       <p class="mb-3 text-[11.5px] leading-relaxed text-c-muted">
-        点选有快照的日期查看当天「{{ boardLabel }}」的完整排名；灰格没有快照，不可选。可翻月回看。
+        {{ t('trend.calDialog.desc', { board: boardLabel }) }}
       </p>
       <p v-if="calendarError" class="mb-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-rose-400">
         <span class="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-current" aria-hidden="true" />
-        <span>读取日历失败：{{ calendarError }}</span>
+        <span>{{ t('trend.calDialog.loadError', { error: calendarError }) }}</span>
       </p>
       <el-skeleton v-else-if="calendarLoading" :rows="4" animated />
       <TrendCalendar
@@ -1037,14 +1094,14 @@ onUnmounted(() => {
         @select="onPickDate"
       />
       <template #footer>
-        <el-button size="small" @click="calendarOpen = false">关闭</el-button>
+        <el-button size="small" @click="calendarOpen = false">{{ t('common.close') }}</el-button>
         <el-button
           v-if="isHistoricalView"
           size="small"
           type="primary"
           @click="backToLatest(); calendarOpen = false"
         >
-          返回最新
+          {{ t('trend.action.backToLatest') }}
         </el-button>
       </template>
     </el-dialog>
@@ -1052,7 +1109,7 @@ onUnmounted(() => {
     <!-- 更新结果弹窗 -->
     <el-dialog
       v-model="updateDialog"
-      title="更新数据"
+      :title="t('trend.updateDialog.title')"
       width="640px"
       align-center
       class="wb-dialog"
@@ -1062,21 +1119,25 @@ onUnmounted(() => {
         <el-alert
           :type="updateResult.success ? 'success' : 'error'"
           :closable="false"
-          :title="updateResult.success ? '采集成功，快照已刷新' : '更新未完成'"
+          :title="updateResult.success ? t('trend.updateDialog.success') : t('trend.updateDialog.failed')"
         />
         <p v-if="updateResult.error" class="mt-2 text-xs text-rose-400">{{ updateResult.error }}</p>
         <div class="mt-3">
           <div class="mb-1 text-[11px] font-medium uppercase tracking-wide text-c-placeholder">
-            采集脚本输出
+            {{ t('trend.updateDialog.outputLabel') }}
           </div>
           <pre
             class="max-h-64 overflow-auto rounded-md border border-c-border bg-c-bg p-3 font-mono text-[11.5px] leading-relaxed text-c-secondary whitespace-pre-wrap"
-          >{{ updateResult.output || '（无输出）' }}</pre>
+          >{{ updateResult.output || t('trend.updateDialog.noOutput') }}</pre>
         </div>
       </div>
       <template #footer>
         <el-button size="small" @click="closeUpdateDialog">
-          {{ updateCloseCountdown > 0 ? `关闭 (${updateCloseCountdown}s)` : '关闭' }}
+          {{
+            updateCloseCountdown > 0
+              ? t('trend.updateDialog.closeCountdown', { seconds: updateCloseCountdown })
+              : t('common.close')
+          }}
         </el-button>
       </template>
     </el-dialog>

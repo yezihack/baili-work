@@ -33,6 +33,7 @@ import (
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
 	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/countdown"
 	"github.com/yezihack/baili-work/internal/favorites"
 	"github.com/yezihack/baili-work/internal/game"
 	"github.com/yezihack/baili-work/internal/gpu"
@@ -378,6 +379,7 @@ func run(_ context.Context, f *flags) error {
 	var favSvc *favorites.Service
 	var gameSvc *game.Service
 	var checkinSvc *checkin.Service
+	var countdownSvc *countdown.Service
 	var badgeSvc *badge.Service
 	var ledgerSvc *investledger.Service
 	var likedSvc *liked.Service
@@ -417,6 +419,14 @@ func run(_ context.Context, f *flags) error {
 			if checkinErr != nil {
 				logger.Warn().Err(checkinErr).Msg("初始化打卡表失败，打卡功能将不可用")
 				checkinSvc = nil
+			}
+
+			// 独立倒计时服务：只用自己的两张表，与任务、打卡及修行零耦合（ADR-0010）。
+			var countdownErr error
+			countdownSvc, countdownErr = countdown.NewWithDB(shared)
+			if countdownErr != nil {
+				logger.Warn().Err(countdownErr).Msg("初始化倒计时表失败，倒计时功能将不可用")
+				countdownSvc = nil
 			}
 
 			// 徽章荣誉服务：只读任务/打卡/专注的现有数据，不写流水账。
@@ -527,7 +537,7 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
+	application := app.New(cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, countdownSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
 	if instanceGuard != nil {
 		// 工作台库在 Shutdown 内关闭后立即释放单实例互斥锁，避免退出尾部清理
 		// （托盘注销 / 音频客户端关闭）阻塞用户紧接着再次双击启动。

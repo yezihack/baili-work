@@ -11,7 +11,7 @@ import (
 
 // WorkbenchSearchHit 是全局命令面板（Ctrl+K）的一条跨模块检索命中。
 type WorkbenchSearchHit struct {
-	// Kind 归属类别：note | todo | favorite | holding
+	// Kind 归属类别：note | todo | countdown | favorite | holding
 	Kind string `json:"kind"`
 	// ID 条目唯一标识（字符串化以便前端统一作为 key）
 	ID string `json:"id"`
@@ -100,6 +100,28 @@ func (a *App) WorkbenchSearch(query string, limitPerKind int) WorkbenchSearchRes
 					Subtitle: sub,
 					ViewKey:  "todo",
 					Extra:    fmt.Sprintf("%d", t.ID),
+				})
+			}
+		}
+	}
+
+	// 2b. TODO 倒计时
+	if mods.Enabled(modules.Todo) && a.countdown != nil {
+		if items, err := a.countdown.Search(q, limitPerKind); err == nil {
+			loc := a.currentLocale()
+			for _, item := range items {
+				cat := countdownCategoryLabel(loc, item.Category)
+				sub := fmt.Sprintf("%s · %s", cat, item.NextSolarDate)
+				if strings.TrimSpace(item.Note) != "" {
+					sub += " · " + strings.TrimSpace(item.Note)
+				}
+				out.Hits = append(out.Hits, WorkbenchSearchHit{
+					Kind:     "countdown",
+					ID:       fmt.Sprintf("countdown-%d", item.ID),
+					Title:    item.Title,
+					Subtitle: sub,
+					ViewKey:  "todo-countdown",
+					Extra:    fmt.Sprintf("%d", item.ID),
 				})
 			}
 		}

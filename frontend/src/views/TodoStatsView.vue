@@ -16,11 +16,20 @@ import { ElButton, ElIcon } from 'element-plus'
 import { Box, Clock, DataLine, List, Refresh, TrendCharts, Trophy } from '@element-plus/icons-vue'
 import EChart from '@/components/baili-work/EChart.vue'
 import StatsPanel from '@/components/todo/StatsPanel.vue'
+import { useI18n } from '@/i18n'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 import type { EChartsCoreOption } from 'echarts/core'
 import { loadStats, subscribeTodoEvents } from '@/api/todo'
 import { useCountUp } from '@/utils/animate'
+import { priorityMeta } from '@/utils/todo-priority'
 import type { TodoStats } from '@/types/todo'
+
+const { t, locale } = useI18n()
+
+function tOr(key: string, fallback: string): string {
+  const res = t(key)
+  return res === key ? fallback : res
+}
 
 const stats = ref<TodoStats | null>(null)
 const loading = ref(false)
@@ -66,9 +75,9 @@ function rawPercent(part: number, whole: number): number {
 /** 小时数转人读文案：不足 1 小时给分钟，超过 2 天给天 */
 function hoursText(hours: number): string {
   if (!hours || hours <= 0) return '—'
-  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))} 分`
-  if (hours < 48) return `${hours.toFixed(1)} 小时`
-  return `${(hours / 24).toFixed(1)} 天`
+  if (hours < 1) return t('todoStats.unit.min', { v: Math.max(1, Math.round(hours * 60)) })
+  if (hours < 48) return t('todoStats.unit.hour', { v: hours.toFixed(1) })
+  return t('todoStats.unit.day', { v: (hours / 24).toFixed(1) })
 }
 
 /** 竖向渐变填充，让面积图有「从线往底淡出」的层次 */
@@ -135,60 +144,60 @@ const kpis = computed<KpiCard[]>(() => {
   return [
     {
       key: 'total',
-      label: '总任务',
+      label: t('todoStats.kpi.total'),
       value: totalShown.value,
       progress: ratio(s.done, s.total),
       color: c.brand,
       icon: List,
-      hint: `已完成 ${s.done} · 完成率 ${percent(s.done, s.total)}%`,
+      hint: t('todoStats.kpi.totalHint', { done: s.done, rate: percent(s.done, s.total) }),
     },
     {
       key: 'unfinished',
-      label: '未完成',
+      label: t('todoStats.kpi.unfinished'),
       value: unfinishedShown.value,
       progress: ratio(s.unfinished, s.total),
       color: c.rose,
       icon: Clock,
-      hint: `进行中 ${s.running} · 已逾期 ${s.overdueUnfinished}`,
+      hint: t('todoStats.kpi.unfinishedHint', { running: s.running, overdue: s.overdueUnfinished }),
     },
     {
       key: 'archived',
-      label: '封存',
+      label: t('todoStats.kpi.archived'),
       value: archivedShown.value,
       progress: ratio(archived, allRows),
       color: c.violet,
       icon: Box,
-      hint: `放弃 ${s.dropped} · 冻结 ${s.frozen}`,
+      hint: t('todoStats.kpi.archivedHint', { dropped: s.dropped, frozen: s.frozen }),
     },
     {
       key: 'week',
-      label: '近 7 天完成',
+      label: t('todoStats.kpi.week'),
       value: weekShown.value,
       progress: ratio(s.completedLast7Days, Math.max(s.createdLast7Days, s.completedLast7Days)),
       color: c.emerald,
       icon: TrendCharts,
       hint:
         takeRate === null
-          ? `新建 0 · 全在还历史账`
-          : `新建 ${s.createdLast7Days} · 承接 ${takeRate}%`,
+          ? t('todoStats.kpi.weekNoCreated')
+          : t('todoStats.kpi.weekTakeRate', { created: s.createdLast7Days, rate: takeRate }),
     },
     {
       key: 'streak',
-      label: '连续完成',
+      label: t('todoStats.kpi.streak'),
       value: streakShown.value,
       progress: ratio(s.currentStreak, Math.max(s.bestStreak, 1)),
       color: c.amber,
       icon: Trophy,
-      hint: `最长 ${s.bestStreak} 天 · 近 30 天活跃 ${s.activeDays30} 天`,
+      hint: t('todoStats.kpi.streakHint', { best: s.bestStreak, active: s.activeDays30 }),
     },
     {
       key: 'yesterday',
-      label: '昨日完成',
+      label: t('todoStats.kpi.yesterday'),
       value: yesterdayShown.value,
       progress: ratio(s.completedYesterday, peak14),
       color: c.sky,
       icon: DataLine,
-      hint: `新建 ${s.createdYesterday} · 14 天峰值 ${peak14}`,
+      hint: t('todoStats.kpi.yesterdayHint', { created: s.createdYesterday, peak: peak14 }),
     },
   ]
 })
@@ -235,19 +244,19 @@ function buildGauge(value: number, name: string, color: string): EChartsCoreOpti
 const completionGauge = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
   if (!s) return null
-  return buildGauge(percent(s.done, s.total), '完成率', colors.value.brand)
+  return buildGauge(percent(s.done, s.total), t('todoStats.gauge.completion'), colors.value.brand)
 })
 
 const onTimeGauge = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
   if (!s || s.dueDone === 0) return null
-  return buildGauge(Math.round(s.onTimeRate * 100), '守约率', colors.value.emerald)
+  return buildGauge(Math.round(s.onTimeRate * 100), t('todoStats.gauge.onTime'), colors.value.emerald)
 })
 
 const freshGauge = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
   if (!s || s.unfinished === 0) return null
-  return buildGauge(percent(s.unfinishedWithin30d, s.unfinished), '新鲜度', colors.value.sky)
+  return buildGauge(percent(s.unfinishedWithin30d, s.unfinished), t('todoStats.gauge.freshLabel'), colors.value.sky)
 })
 
 // ---------------------------------------------------------------------------
@@ -261,6 +270,8 @@ const trendOption = computed<EChartsCoreOption | null>(() => {
   const dates = s.dailyCompleted.map((d) => d.date)
   const doneData = s.dailyCompleted.map((d) => d.count)
   const createdData = s.dailyCreated.map((d) => d.count)
+  const doneName = t('todoStats.trend.done')
+  const createdName = t('todoStats.trend.created')
 
   return {
     backgroundColor: 'transparent',
@@ -278,7 +289,7 @@ const trendOption = computed<EChartsCoreOption | null>(() => {
       itemHeight: 8,
       itemGap: 12,
       textStyle: { color: c.label, fontSize: 10.5 },
-      data: ['完成', '新建'],
+      data: [doneName, createdName],
     },
     xAxis: {
       type: 'category',
@@ -297,7 +308,7 @@ const trendOption = computed<EChartsCoreOption | null>(() => {
     },
     series: [
       {
-        name: '完成',
+        name: doneName,
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -308,7 +319,7 @@ const trendOption = computed<EChartsCoreOption | null>(() => {
         areaStyle: { color: verticalFade(c.brand, 0.32) },
       },
       {
-        name: '新建',
+        name: createdName,
         type: 'line',
         smooth: true,
         symbol: 'circle',
@@ -346,8 +357,9 @@ const backlogOption = computed<EChartsCoreOption | null>(() => {
         const list = Array.isArray(params) ? params : [params]
         const p = list[0]
         const net = (s.dailyCreated[p.dataIndex]?.count ?? 0) - (s.dailyCompleted[p.dataIndex]?.count ?? 0)
-        const sign = net > 0 ? '+' : ''
-        return `${p.axisValue}<br/>当日净增 ${sign}${net}<br/>累计 ${p.value > 0 ? '+' : ''}${p.value}`
+        const netStr = `${net > 0 ? '+' : ''}${net}`
+        const accStr = `${p.value > 0 ? '+' : ''}${p.value}`
+        return t('todoStats.backlog.tooltip', { date: p.axisValue, net: netStr, acc: accStr })
       },
     },
     xAxis: {
@@ -408,19 +420,19 @@ const statusPieOption = computed<EChartsCoreOption | null>(() => {
   if (!s) return null
   const c = colors.value
   const rows = [
-    { name: '已完成', value: s.done, color: c.emerald },
+    { name: t('todoStats.status.done'), value: s.done, color: c.emerald },
     // 「进行中」是未完成的子集，拆出来单列，饼图各块才互斥
-    { name: '进行中', value: s.running, color: c.brand },
-    { name: '待办', value: Math.max(0, s.unfinished - s.running), color: c.sky },
-    { name: '已放弃', value: s.dropped, color: c.rose },
-    { name: '已冻结', value: s.frozen, color: c.violet },
-    { name: '已失败', value: s.failed, color: c.orange },
+    { name: t('todoStats.status.running'), value: s.running, color: c.brand },
+    { name: t('todoStats.status.todo'), value: Math.max(0, s.unfinished - s.running), color: c.sky },
+    { name: t('todoStats.status.dropped'), value: s.dropped, color: c.rose },
+    { name: t('todoStats.status.frozen'), value: s.frozen, color: c.violet },
+    { name: t('todoStats.status.failed'), value: s.failed, color: c.orange },
   ].filter((r) => r.value > 0)
   const all = s.total + s.dropped + s.frozen + s.failed
 
   return {
     backgroundColor: 'transparent',
-    tooltip: { ...c.tooltip, trigger: 'item', formatter: '{b}：{c} 个（{d}%）' },
+    tooltip: { ...c.tooltip, trigger: 'item', formatter: t('todoStats.pieTooltip') },
     legend: {
       bottom: 0,
       icon: 'circle',
@@ -431,7 +443,7 @@ const statusPieOption = computed<EChartsCoreOption | null>(() => {
     },
     title: {
       text: String(all),
-      subtext: '全部任务',
+      subtext: t('todoStats.status.allTasks'),
       left: '50%',
       top: '30%',
       textAlign: 'center',
@@ -458,8 +470,9 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
   if (!s) return null
   const c = colors.value
   // 1 次要 / 2 一般 / 3 重要：y 轴自下而上，重要排最上
-  const names = ['次要', '一般', '重要']
   const rows = s.byPriority.toSorted((a, b) => a.priority - b.priority)
+  const doneLabel = t('todoStats.status.done')
+  const todoLabel = t('todoStats.status.todo')
   return {
     backgroundColor: 'transparent',
     grid: { left: 4, right: 30, top: 30, bottom: 2, containLabel: true },
@@ -476,7 +489,7 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
       itemHeight: 8,
       itemGap: 12,
       textStyle: { color: c.label, fontSize: 10.5 },
-      data: ['已完成', '待办'],
+      data: [doneLabel, todoLabel],
     },
     xAxis: {
       type: 'value',
@@ -486,14 +499,16 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
     },
     yAxis: {
       type: 'category',
-      data: rows.map((r) => names[r.priority - 1] ?? `P${r.priority}`),
+      data: rows.map((r) =>
+        r.priority >= 1 && r.priority <= 3 ? priorityMeta(r.priority).label : `P${r.priority}`,
+      ),
       axisLine: { lineStyle: { color: c.axis } },
       axisTick: { show: false },
       axisLabel: { ...axisLabelStyle(), fontSize: 11 },
     },
     series: [
       {
-        name: '已完成',
+        name: doneLabel,
         type: 'bar',
         stack: 'p',
         barWidth: 16,
@@ -508,7 +523,7 @@ const priorityBarOption = computed<EChartsCoreOption | null>(() => {
         data: rows.map((r) => r.done),
       },
       {
-        name: '待办',
+        name: todoLabel,
         type: 'bar',
         stack: 'p',
         barWidth: 16,
@@ -548,12 +563,16 @@ const dueBarOption = computed<EChartsCoreOption | null>(() => {
       formatter: (params: any) => {
         const p = Array.isArray(params) ? params[0] : params
         const whole = s.unfinished || 1
-        return `${p.axisValue}：${p.value} 个（${Math.round((p.value / whole) * 100)}% 的未完成）`
+        return t('todoStats.due.tooltip', {
+          label: p.axisValue,
+          count: p.value,
+          pct: Math.round((p.value / whole) * 100),
+        })
       },
     },
     xAxis: {
       type: 'category',
-      data: s.dueHealth.map((b) => b.label),
+      data: s.dueHealth.map((b) => tOr(`todoStats.dueKey.${b.key}`, b.label)),
       axisLine: { lineStyle: { color: c.axis } },
       axisTick: { show: false },
       axisLabel: axisLabelStyle(),
@@ -590,15 +609,15 @@ const ageRoseOption = computed<EChartsCoreOption | null>(() => {
   const c = colors.value
   // 四个时间窗做成互斥区间（原口径是累计，饼图会重复计面积）
   const rows = [
-    { name: '3天内', value: s.unfinishedWithin3d, color: c.emerald },
-    { name: '4–7天', value: Math.max(0, s.unfinishedWithin7d - s.unfinishedWithin3d), color: c.sky },
-    { name: '8–30天', value: Math.max(0, s.unfinishedWithin30d - s.unfinishedWithin7d), color: c.brand },
-    { name: '30天以上', value: Math.max(0, s.unfinished - s.unfinishedWithin30d), color: c.rose },
+    { name: t('todoStats.age.d3'), value: s.unfinishedWithin3d, color: c.emerald },
+    { name: t('todoStats.age.d4_7'), value: Math.max(0, s.unfinishedWithin7d - s.unfinishedWithin3d), color: c.sky },
+    { name: t('todoStats.age.d8_30'), value: Math.max(0, s.unfinishedWithin30d - s.unfinishedWithin7d), color: c.brand },
+    { name: t('todoStats.age.gt30'), value: Math.max(0, s.unfinished - s.unfinishedWithin30d), color: c.rose },
   ].filter((r) => r.value > 0)
 
   return {
     backgroundColor: 'transparent',
-    tooltip: { ...c.tooltip, trigger: 'item', formatter: '{b}：{c} 个（{d}%）' },
+    tooltip: { ...c.tooltip, trigger: 'item', formatter: t('todoStats.pieTooltip') },
     legend: {
       bottom: 0,
       icon: 'circle',
@@ -630,11 +649,12 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
   const s = stats.value
   if (!s || s.heatmap.length === 0) return null
   const c = colors.value
+  const loc = locale.value
   return {
     backgroundColor: 'transparent',
     tooltip: {
       ...c.tooltip,
-      formatter: (p: any) => `${p.value[0]}：完成 ${p.value[1]} 个`,
+      formatter: (p: any) => t('todoStats.heat.tooltip', { date: p.value[0], count: p.value[1] }),
     },
     visualMap: {
       type: 'piecewise',
@@ -657,11 +677,20 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
       orient: 'horizontal',
       dayLabel: {
         firstDay: 1,
-        nameMap: ['一', '二', '三', '四', '五', '六', '日'],
+        nameMap: loc === 'en' ? 'en' : loc === 'ja' ? ['日', '月', '火', '水', '木', '金', '土'] : 'cn',
         color: c.label,
         fontSize: 10,
       },
-      monthLabel: { nameMap: 'ZH', color: c.label, fontSize: 10 },
+      monthLabel: {
+        nameMap:
+          loc === 'en'
+            ? 'en'
+            : loc === 'ja'
+              ? ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+              : 'cn',
+        color: c.label,
+        fontSize: 10,
+      },
       yearLabel: { show: false },
       itemStyle: { color: 'transparent', borderColor: c.grid, borderWidth: 1 },
       splitLine: { show: false },
@@ -701,7 +730,12 @@ const cycleHint = computed(() => {
   const median = hoursText(s.medianCycleHours)
   const peak = Math.max(0, ...s.dailyCompleted.map((d) => d.count))
   const peakAt = peak > 0 ? (s.dailyCompleted.find((d) => d.count === peak)?.date ?? '') : ''
-  return `平均周转 ${avg} · 中位 ${median} · 单日峰值 ${peak}${peakAt ? `（${peakAt}）` : ''}`
+  return t('todoStats.trend.cycleHint', {
+    avg,
+    median,
+    peak,
+    peakAt: peakAt ? t('todoStats.trend.peakAt', { date: peakAt }) : '',
+  })
 })
 
 // 事件驱动刷新：后端任何 TODO 写操作都会广播 todo:updated，不再轮询。
@@ -729,14 +763,14 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">统计</h1>
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">{{ t('todoStats.title') }}</h1>
           <p class="mt-0.5 truncate text-[11px] text-c-placeholder">
-            结构 · 节奏 · 健康度：完成率、守约率、积压新鲜度、新建与完成对比、优先级与截止分布、近一年完成热力。
+            {{ t('todoStats.subtitle') }}
           </p>
         </div>
         <el-button size="small" :loading="loading" @click="refresh">
           <el-icon class="mr-1"><Refresh /></el-icon>
-          刷新
+          {{ t('common.refresh') }}
         </el-button>
       </div>
     </header>
@@ -796,8 +830,8 @@ onBeforeUnmount(() => {
         <!-- 二、三个比率仪表盘 -->
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
           <StatsPanel
-            title="完成率"
-            hint="已完成 ÷ 在办任务（不含放弃/冻结/失败）"
+            :title="t('todoStats.gauge.completion')"
+            :hint="t('todoStats.gauge.completionHint')"
             :dot="colors.brand"
             :index="0"
             :skeleton="showSkeleton"
@@ -808,8 +842,8 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            title="守约率"
-            hint="设了截止日期的已完成任务中，按时完成的比例"
+            :title="t('todoStats.gauge.onTime')"
+            :hint="t('todoStats.gauge.onTimeHint')"
             :dot="colors.emerald"
             :index="1"
             :skeleton="showSkeleton"
@@ -820,8 +854,8 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            title="积压新鲜度"
-            hint="未完成里挂起不超过 30 天的占比，越低说明陈账越多"
+            :title="t('todoStats.gauge.freshTitle')"
+            :hint="t('todoStats.gauge.freshHint')"
             :dot="colors.sky"
             :index="2"
             :skeleton="showSkeleton"
@@ -835,7 +869,7 @@ onBeforeUnmount(() => {
         <!-- 三、节奏：新建 vs 完成 + 累计积压 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
-            title="近 14 天 · 新建 vs 完成"
+            :title="t('todoStats.trend.title')"
             :hint="cycleHint"
             :dot="colors.brand"
             :index="3"
@@ -847,8 +881,8 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            title="近 14 天 · 累计积压"
-            hint="以 14 天前为 0 累加「新建 − 完成」，向上代表积压在变多"
+            :title="t('todoStats.backlog.title')"
+            :hint="t('todoStats.backlog.hint')"
             :dot="colors.rose"
             :index="4"
             :skeleton="showSkeleton"
@@ -862,8 +896,8 @@ onBeforeUnmount(() => {
         <!-- 四、结构：状态构成 + 优先级分布 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
-            title="任务状态构成"
-            hint="全部任务按状态拆分，进行中是未完成里已开表的部分"
+            :title="t('todoStats.status.title')"
+            :hint="t('todoStats.status.hint')"
             :dot="colors.emerald"
             :index="5"
             :skeleton="showSkeleton"
@@ -874,8 +908,8 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            title="优先级分布 · 完成进度"
-            hint="每档里已完成与待办的比例，看哪一档在堆积"
+            :title="t('todoStats.priority.title')"
+            :hint="t('todoStats.priority.hint')"
             :dot="colors.violet"
             :index="6"
             :skeleton="showSkeleton"
@@ -889,8 +923,8 @@ onBeforeUnmount(() => {
         <!-- 五、健康度：截止距离 + 挂起时长 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
-            :title="`截止健康度 · 逾期 ${stats?.overdueUnfinished ?? 0} 个`"
-            hint="未完成任务的截止距离，逾期越多说明计划在失真"
+            :title="t('todoStats.due.title', { count: stats?.overdueUnfinished ?? 0 })"
+            :hint="t('todoStats.due.hint')"
             :dot="colors.orange"
             :index="7"
             :skeleton="showSkeleton"
@@ -901,8 +935,8 @@ onBeforeUnmount(() => {
           </StatsPanel>
 
           <StatsPanel
-            :title="`挂起时长 · 平均 ${stats ? stats.avgAgeDays.toFixed(1) : 0} 天`"
-            hint="未完成任务按挂起天数分布，越靠外圈说明拖得越久"
+            :title="t('todoStats.age.title', { days: stats ? stats.avgAgeDays.toFixed(1) : 0 })"
+            :hint="t('todoStats.age.hint')"
             :dot="colors.rose"
             :index="8"
             :skeleton="showSkeleton"
@@ -917,8 +951,8 @@ onBeforeUnmount(() => {
              直接作为 flex-col 的子项时高度是 auto，内部 flex-1 会塌成 0，图表拿不到尺寸 -->
         <div class="grid grid-cols-1 gap-4">
           <StatsPanel
-            title="近一年 · 完成热力"
-            hint="每格一天，越亮当天完成越多；深色空格代表那天没有完成任何任务"
+            :title="t('todoStats.heat.title')"
+            :hint="t('todoStats.heat.hint')"
             :dot="colors.brand"
             :index="9"
             :skeleton="showSkeleton"

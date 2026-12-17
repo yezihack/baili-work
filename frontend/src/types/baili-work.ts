@@ -63,6 +63,10 @@ export interface UIPreferences {
   homeViewKey: string
   /** 主题模式：'dark' | 'light' | 'auto'（旧值 system 由后端映射为 auto） */
   theme: string
+  /** 语言模式：'auto' | 'zh-CN' | 'en' | 'ja' */
+  locale?: string
+  /** 操作系统检测到的语言（'zh-CN' | 'en' | 'ja' 或空串） */
+  systemLocale?: string
 }
 
 /** 启动引导数据（对应 internal/app.Bootstrap） */

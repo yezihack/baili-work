@@ -22,10 +22,17 @@ import {
   unarchiveCheckinGoal,
   undoCheckinRecord,
 } from '@/api/checkin'
+import { useI18n } from '@/i18n'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 import { isPlainEnter } from '@/utils/ime'
-import { CHECKIN_STAGES, checkinRewardText } from '@/utils/game-rules'
+import {
+  CHECKIN_BASE_CULTIVATION,
+  CHECKIN_BASE_STONE,
+  CHECKIN_STAGES,
+} from '@/utils/game-rules'
 import type { CheckinGoalDetail, CheckinHeatmap, CheckinRecord } from '@/types/checkin'
+
+const { t, locale } = useI18n()
 
 const goals = ref<CheckinGoalDetail[]>([])
 const heat = ref<CheckinHeatmap | null>(null)
@@ -42,7 +49,13 @@ const backfillDay = ref<Record<number, string>>({})
 
 const colors = useChartColors()
 const checkinStageSummary = computed(() =>
-  CHECKIN_STAGES.map((stage) => `${stage.label} +${stage.stone}/${stage.cultivation}`).join(' · '),
+  CHECKIN_STAGES.map((stage) =>
+    t('checkin.stageItem', {
+      label: t(`checkin.stage.${stage.key}`),
+      stone: stage.stone,
+      cultivation: stage.cultivation,
+    }),
+  ).join(' · '),
 )
 let unsubscribe: (() => void) | null = null
 
@@ -94,10 +107,10 @@ function presetOfDays(days: number): number {
 }
 
 function statusOf(goal: CheckinGoalDetail): { label: string; cls: string } {
-  if (goal.goal.archivedAt) return { label: '已归档', cls: 'is-muted' }
-  if (goal.remainingDays === 0) return { label: '已到期', cls: 'is-done' }
-  if (goal.checkedToday) return { label: '今日已打卡', cls: 'is-on' }
-  return { label: '进行中', cls: 'is-active' }
+  if (goal.goal.archivedAt) return { label: t('checkin.status.archived'), cls: 'is-muted' }
+  if (goal.remainingDays === 0) return { label: t('checkin.status.expired'), cls: 'is-done' }
+  if (goal.checkedToday) return { label: t('checkin.status.doneToday'), cls: 'is-on' }
+  return { label: t('checkin.status.active'), cls: 'is-active' }
 }
 
 function canCheckin(goal: CheckinGoalDetail): boolean {
@@ -126,14 +139,14 @@ function onAddKeydown(event: KeyboardEvent): void {
 async function onAdd(): Promise<void> {
   const name = title.value.trim()
   if (!name) {
-    ElMessage.warning('请输入打卡名称')
+    ElMessage.warning(t('checkin.toast.nameRequired'))
     return
   }
   adding.value = true
   try {
     await addCheckinGoal(name, effectiveDays.value)
     title.value = ''
-    ElMessage.success(`已创建「${name}」打卡`)
+    ElMessage.success(t('checkin.toast.created', { name }))
     await refresh()
   } finally {
     adding.value = false
@@ -145,7 +158,12 @@ async function onCheckin(goal: CheckinGoalDetail, day = ''): Promise<void> {
   try {
     const record = await doCheckin(goal.goal.id, day)
     if (day) backfillOpen.value[goal.goal.id] = false
-    ElMessage.success(`${record.backfill ? '补签成功' : '打卡成功'} · +${record.stone} 灵石 +${record.cultivation} 修为`)
+    ElMessage.success(
+      t(record.backfill ? 'checkin.toast.backfillOk' : 'checkin.toast.checkinOk', {
+        stone: record.stone,
+        cultivation: record.cultivation,
+      }),
+    )
     await refresh()
   } finally {
     busyId.value = null
@@ -155,9 +173,17 @@ async function onCheckin(goal: CheckinGoalDetail, day = ''): Promise<void> {
 async function onUndo(record: CheckinRecord): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `撤销 ${record.day} 的打卡将冲回 ${record.stone} 灵石与 ${record.cultivation} 修为，确定继续？`,
-      '撤销打卡',
-      { confirmButtonText: '撤销', cancelButtonText: '取消', type: 'warning' },
+      t('checkin.confirm.undoMsg', {
+        day: record.day,
+        stone: record.stone,
+        cultivation: record.cultivation,
+      }),
+      t('checkin.confirm.undoTitle'),
+      {
+        confirmButtonText: t('checkin.confirm.undoBtn'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
     )
   } catch {
     return
@@ -165,7 +191,7 @@ async function onUndo(record: CheckinRecord): Promise<void> {
   busyId.value = record.goalId
   try {
     await undoCheckinRecord(record.id)
-    ElMessage.success('已撤销打卡并冲正奖励')
+    ElMessage.success(t('checkin.toast.undone'))
     await refresh()
   } finally {
     busyId.value = null
@@ -176,7 +202,7 @@ async function onRenew(goal: CheckinGoalDetail): Promise<void> {
   busyId.value = goal.goal.id
   try {
     await renewCheckinGoal(goal.goal.id)
-    ElMessage.success(`已续期 ${durationOf(goal)} 天`)
+    ElMessage.success(t('checkin.toast.renewed', { days: durationOf(goal) }))
     await refresh()
   } finally {
     busyId.value = null
@@ -188,10 +214,10 @@ async function onArchive(goal: CheckinGoalDetail): Promise<void> {
   try {
     if (goal.goal.archivedAt) {
       await unarchiveCheckinGoal(goal.goal.id)
-      ElMessage.success('打卡已恢复')
+      ElMessage.success(t('checkin.toast.restored'))
     } else {
       await archiveCheckinGoal(goal.goal.id)
-      ElMessage.success('打卡已归档')
+      ElMessage.success(t('checkin.toast.archived'))
     }
     await refresh()
   } finally {
@@ -211,7 +237,7 @@ function recentDays(goal: CheckinGoalDetail) {
     const record = byDay.get(day)
     out.unshift({
       day,
-      label: day === today.value ? '今' : String(Number(day.slice(8))),
+      label: day === today.value ? t('checkin.todayShort') : String(Number(day.slice(8))),
       record,
       enabled: !goal.goal.archivedAt && day <= today.value,
     })
@@ -229,11 +255,12 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
   const h = heat.value
   if (!h || h.heatmap.length === 0) return null
   const c = colors.value
+  const loc = locale.value
   return {
     backgroundColor: 'transparent',
     tooltip: {
       ...c.tooltip,
-      formatter: (p: any) => `${p.value[0]}：打卡 ${p.value[1]} 次`,
+      formatter: (p: any) => t('checkin.heat.tooltip', { date: p.value[0], count: p.value[1] }),
     },
     visualMap: {
       type: 'piecewise',
@@ -256,11 +283,20 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
       orient: 'horizontal',
       dayLabel: {
         firstDay: 1,
-        nameMap: ['一', '二', '三', '四', '五', '六', '日'],
+        nameMap: loc === 'en' ? 'en' : loc === 'ja' ? ['日', '月', '火', '水', '木', '金', '土'] : 'cn',
         color: c.label,
         fontSize: 10,
       },
-      monthLabel: { nameMap: 'ZH', color: c.label, fontSize: 10 },
+      monthLabel: {
+        nameMap:
+          loc === 'en'
+            ? 'en'
+            : loc === 'ja'
+              ? ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月']
+              : 'cn',
+        color: c.label,
+        fontSize: 10,
+      },
       yearLabel: { show: false },
       itemStyle: { color: 'transparent', borderColor: c.grid, borderWidth: 1 },
       splitLine: { show: false },
@@ -281,18 +317,18 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
     <header class="flex shrink-0 items-center justify-between gap-3 border-b border-c-border-soft bg-c-surface px-6 py-3">
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
-          <h1 class="font-display text-[15px] font-semibold text-c-strong">打卡</h1>
+          <h1 class="font-display text-[15px] font-semibold text-c-strong">{{ t('checkin.title') }}</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            独立习惯打卡 · 每日固定 2 灵石 + 1 修为，达成阶段另有发放
+            {{ t('checkin.subtitle', { stone: CHECKIN_BASE_STONE, cultivation: CHECKIN_BASE_CULTIVATION }) }}
           </span>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <label class="checkin-filter">
           <input v-model="includeArchived" type="checkbox" @change="refresh" />
-          显示已归档
+          {{ t('checkin.showArchived') }}
         </label>
-        <button type="button" class="checkin-icon-btn" title="刷新" :disabled="loading" @click="refresh">
+        <button type="button" class="checkin-icon-btn" :title="t('common.refresh')" :disabled="loading" @click="refresh">
           <el-icon :size="13"><Refresh /></el-icon>
         </button>
       </div>
@@ -304,22 +340,22 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
         <section class="checkin-composer wb-panel">
           <div class="checkin-composer-title">
             <el-icon :size="14" class="text-brand-300"><Timer /></el-icon>
-            新增打卡
+            {{ t('checkin.composer.title') }}
           </div>
           <div class="checkin-composer-row">
             <input
               v-model="title"
               type="text"
               class="checkin-input"
-              placeholder="打卡名称，例如：每天读书 30 分钟"
+              :placeholder="t('checkin.composer.placeholder')"
               maxlength="80"
               @keydown="onAddKeydown"
             />
-            <select v-model="preset" class="checkin-select" title="时限">
-              <option :value="3">3 天</option>
-              <option :value="7">7 天</option>
-              <option :value="30">1 个月</option>
-              <option value="custom">自定义</option>
+            <select v-model="preset" class="checkin-select" :title="t('checkin.composer.durationTitle')">
+              <option :value="3">{{ t('checkin.composer.d3') }}</option>
+              <option :value="7">{{ t('checkin.composer.d7') }}</option>
+              <option :value="30">{{ t('checkin.composer.d30') }}</option>
+              <option value="custom">{{ t('checkin.composer.custom') }}</option>
             </select>
             <input
               v-if="preset === 'custom'"
@@ -328,22 +364,22 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
               min="1"
               max="3650"
               class="checkin-input is-number"
-              title="自定义天数（1–3650）"
+              :title="t('checkin.composer.customTitle')"
             />
             <button type="button" class="checkin-primary" :disabled="adding" @click="onAdd">
-              <el-icon :size="12"><Plus /></el-icon>创建
+              <el-icon :size="12"><Plus /></el-icon>{{ t('common.create') }}
             </button>
           </div>
         </section>
 
         <!-- 卡片网格 -->
         <div v-if="loading && goals.length === 0" class="py-12 text-center text-[12px] text-c-placeholder">
-          加载中…
+          {{ t('common.loading') }}
         </div>
         <div v-else-if="goals.length === 0" class="checkin-empty wb-panel">
           <el-icon :size="26" class="text-c-placeholder"><Timer /></el-icon>
-          <p class="text-[12.5px] text-c-muted">还没有打卡目标</p>
-          <p class="text-[11px] text-c-placeholder">在上面输入名称并选好时限，回车即可创建</p>
+          <p class="text-[12.5px] text-c-muted">{{ t('checkin.empty.title') }}</p>
+          <p class="text-[11px] text-c-placeholder">{{ t('checkin.empty.guide') }}</p>
         </div>
 
         <div v-else class="checkin-grid">
@@ -357,8 +393,8 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
               <div class="min-w-0">
                 <h2 class="truncate text-[13px] font-semibold text-c-strong">{{ goal.goal.title }}</h2>
                 <p class="mt-0.5 text-[10px] text-c-placeholder">
-                  {{ goal.goal.startDay }} → {{ goal.goal.endDay }} · 共 {{ goal.goal.durationDays }} 天
-                  <span v-if="goal.goal.renewCount > 0" class="checkin-renew-count">· 已续期 {{ goal.goal.renewCount }} 次</span>
+                  {{ goal.goal.startDay }} → {{ goal.goal.endDay }} · {{ t('checkin.card.totalDays', { days: goal.goal.durationDays }) }}
+                  <span v-if="goal.goal.renewCount > 0" class="checkin-renew-count"> {{ t('checkin.card.renewed', { count: goal.goal.renewCount }) }}</span>
                 </p>
               </div>
               <span class="checkin-status" :class="statusOf(goal).cls">{{ statusOf(goal).label }}</span>
@@ -366,8 +402,8 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
 
             <div class="checkin-progress-head">
               <span class="text-[10.5px] text-c-muted">
-                剩余 <b class="font-mono text-c-strong tabular-nums">{{ goal.remainingDays }}</b> 天
-                <span class="text-c-placeholder">· 第 {{ goal.elapsedDays }} 天</span>
+                {{ t('checkin.card.remainingPrefix') }} <b class="font-mono text-c-strong tabular-nums">{{ goal.remainingDays }}</b> {{ t('checkin.card.remainingUnit') }}
+                <span class="text-c-placeholder">{{ t('checkin.card.dayIndex', { day: goal.elapsedDays }) }}</span>
               </span>
               <span class="font-mono text-[11px] font-semibold text-c-strong tabular-nums">{{ percent(goal) }}%</span>
             </div>
@@ -376,11 +412,11 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
             </div>
 
             <div class="checkin-card-meta">
-              <span>连续 <b class="font-mono text-c-strong">{{ goal.currentStreak }}</b> · 最长 {{ goal.bestStreak }}</span>
-              <span>基础 +{{ checkinRewardText([]) }}</span>
+              <span>{{ t('checkin.card.streakPrefix') }} <b class="font-mono text-c-strong">{{ goal.currentStreak }}</b> {{ t('checkin.card.bestStreak', { best: goal.bestStreak }) }}</span>
+              <span>{{ t('checkin.card.baseCredit', { stone: CHECKIN_BASE_STONE, cultivation: CHECKIN_BASE_CULTIVATION }) }}</span>
             </div>
             <div class="checkin-card-meta">
-              <span>阶段：{{ checkinStageSummary }}</span>
+              <span>{{ t('checkin.card.stages', { summary: checkinStageSummary }) }}</span>
             </div>
 
             <div class="checkin-card-actions">
@@ -391,16 +427,16 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
                 :disabled="busyId === goal.goal.id"
                 @click="onCheckin(goal)"
               >
-                今日打卡
+                {{ t('checkin.card.checkinToday') }}
               </button>
-              <span v-else class="checkin-hint">{{ goal.checkedToday ? '今天已完成，明天继续' : '暂不可打卡' }}</span>
+              <span v-else class="checkin-hint">{{ goal.checkedToday ? t('checkin.card.doneTodayHint') : t('checkin.card.unavailableHint') }}</span>
               <button
                 type="button"
                 class="checkin-ghost"
                 :disabled="!canBackfill(goal) || busyId === goal.goal.id"
                 @click="backfillOpen[goal.goal.id] = !backfillOpen[goal.goal.id]"
               >
-                补签
+                {{ t('checkin.card.backfill') }}
               </button>
               <button
                 v-if="goal.remainingDays === 0 && !goal.goal.archivedAt"
@@ -409,10 +445,10 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
                 :disabled="busyId === goal.goal.id"
                 @click="onRenew(goal)"
               >
-                续期
+                {{ t('checkin.card.renew') }}
               </button>
               <button type="button" class="checkin-ghost" :disabled="busyId === goal.goal.id" @click="onArchive(goal)">
-                {{ goal.goal.archivedAt ? '恢复' : '归档' }}
+                {{ goal.goal.archivedAt ? t('common.restore') : t('common.archive') }}
               </button>
             </div>
 
@@ -430,7 +466,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
                 :disabled="!backfillDay[goal.goal.id] || busyId === goal.goal.id"
                 @click="onCheckin(goal, backfillDay[goal.goal.id])"
               >
-                确认补签
+                {{ t('checkin.card.confirmBackfill') }}
               </button>
             </div>
 
@@ -442,7 +478,7 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
                 class="checkin-day"
                 :class="{ 'is-on': !!item.record, 'is-muted': !item.enabled }"
                 :disabled="!item.enabled || busyId !== null"
-                :title="item.record ? `${item.day} 已打卡，点击撤销` : `${item.day} 未打卡，点击补签`"
+                :title="item.record ? t('checkin.day.checkedTip', { day: item.day }) : t('checkin.day.uncheckedTip', { day: item.day })"
                 @click="onRecent(goal, item)"
               >
                 {{ item.label }}
@@ -455,21 +491,21 @@ const heatOption = computed<EChartsCoreOption | null>(() => {
         <section class="checkin-heat wb-panel">
           <header class="checkin-heat-head">
             <div class="min-w-0">
-              <h2 class="font-display text-[13px] font-semibold text-c-strong">打卡贡献热力图</h2>
+              <h2 class="font-display text-[13px] font-semibold text-c-strong">{{ t('checkin.heat.title') }}</h2>
               <p class="mt-0.5 text-[10.5px] text-c-placeholder">
-                近一年 · 共 {{ heat?.total ?? 0 }} 次打卡 · 每个格子表示当天所有打卡目标的次数
+                {{ t('checkin.heat.subtitle', { total: heat?.total ?? 0 }) }}
               </p>
             </div>
             <div class="checkin-heat-legend">
-              <span class="text-[10px] text-c-placeholder">Less</span>
+              <span class="text-[10px] text-c-placeholder">{{ t('checkin.heat.less') }}</span>
               <span v-for="level in 4" :key="level" class="checkin-heat-cell" :class="`is-${level}`" />
-              <span class="text-[10px] text-c-placeholder">More</span>
+              <span class="text-[10px] text-c-placeholder">{{ t('checkin.heat.more') }}</span>
             </div>
           </header>
           <div class="checkin-heat-chart">
             <EChart v-if="heatOption" :option="heatOption" />
             <div v-else class="flex h-full items-center justify-center text-[11px] text-c-placeholder">
-              暂无打卡记录
+              {{ t('checkin.heat.empty') }}
             </div>
           </div>
         </section>

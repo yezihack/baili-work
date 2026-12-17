@@ -13,3 +13,6 @@ func Stop() {}
 
 // SetTooltip 非 Windows 平台的空操作。
 func SetTooltip(_ string) {}
+
+// SetLocale 非 Windows 平台的空操作。
+func SetLocale(_ string) {}

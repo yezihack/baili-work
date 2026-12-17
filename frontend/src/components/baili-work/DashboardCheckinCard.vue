@@ -10,6 +10,7 @@ import { ArrowRight } from '@element-plus/icons-vue'
 
 import { logger } from '@/api/backend'
 import { loadCheckinGoals, subscribeCheckinEvents } from '@/api/checkin'
+import { useI18n } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import type { CheckinGoalDetail } from '@/types/checkin'
@@ -17,6 +18,7 @@ import { pendingCheckins } from '@/utils/dashboard-pending'
 
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
+const { t } = useI18n()
 
 const goals = ref<CheckinGoalDetail[]>([])
 const loading = ref(false)
@@ -71,28 +73,28 @@ onBeforeUnmount(() => {
   <section class="dash-card rise" style="--i: 3">
     <header class="dash-head">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="dash-mark">签</span>
-        <span class="wb-eyebrow">Checkin · 今日待打卡</span>
+        <span class="dash-mark">{{ t('dashCheckin.mark') }}</span>
+        <span class="wb-eyebrow">{{ t('dashCheckin.eyebrow') }}</span>
         <span class="dash-count">{{ rows.length }}</span>
       </div>
-      <button type="button" class="dash-link" title="前往打卡页查看与打卡" @click="openPage">
-        <span>去打卡页</span>
+      <button type="button" class="dash-link" :title="t('dashCheckin.openTip')" @click="openPage">
+        <span>{{ t('dashCheckin.openBtn') }}</span>
         <el-icon :size="12"><ArrowRight /></el-icon>
       </button>
     </header>
 
     <p v-if="error" class="dash-error">{{ error }}</p>
 
-    <div v-if="loading && !goals.length" class="dash-empty">正在加载打卡目标…</div>
+    <div v-if="loading && !goals.length" class="dash-empty">{{ t('dashCheckin.loading') }}</div>
     <div v-else-if="!rows.length" class="dash-empty">
-      {{ error ? '打卡数据暂不可用' : doneToday > 0 ? '今日打卡已全部完成' : '暂无待打卡目标' }}
+      {{ error ? t('dashCheckin.unavailable') : doneToday > 0 ? t('dashCheckin.allDone') : t('dashCheckin.empty') }}
     </div>
     <ul v-else class="dash-list">
       <li v-for="row in rows" :key="row.goal.id">
-        <button type="button" class="dash-row" title="前往打卡页完成今日打卡" @click="openPage">
+        <button type="button" class="dash-row" :title="t('dashCheckin.rowTip')" @click="openPage">
           <span class="row-title">{{ row.goal.title }}</span>
-          <span v-if="row.currentStreak > 0" class="row-chip">连续 {{ row.currentStreak }} 天</span>
-          <span class="row-days">剩 {{ row.remainingDays }} 天</span>
+          <span v-if="row.currentStreak > 0" class="row-chip">{{ t('dashCheckin.streak', { days: row.currentStreak }) }}</span>
+          <span class="row-days">{{ t('dashCheckin.remaining', { days: row.remainingDays }) }}</span>
         </button>
         <div class="bar-track">
           <div class="bar-fill" :style="{ width: `${Math.round(row.progress * 100)}%` }" />

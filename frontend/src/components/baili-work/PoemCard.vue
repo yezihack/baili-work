@@ -9,7 +9,10 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { fetchDashboardPoem, isWailsRuntime, logger } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import type { DashboardPoem } from '@/types/dashboard'
+
+const { t } = useI18n()
 
 const poem = ref<DashboardPoem | null>(null)
 const loading = ref(false)
@@ -40,7 +43,7 @@ async function load(): Promise<void> {
         const mod = await import('@/api/preview-dashboard')
         poem.value = mod.previewPoem()
       } else {
-        poem.value = unavailable('浏览器预览模式下无法获取诗词，请运行桌面应用。')
+        poem.value = unavailable(t('poem.previewUnavailable'))
       }
     } else {
       poem.value = await fetchDashboardPoem()
@@ -68,23 +71,23 @@ onBeforeUnmount(() => {
   <section v-if="poem" class="poem-card rise" style="--i: 1">
     <div class="poem-head">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="poem-mark">诗</span>
-        <span class="wb-eyebrow">Verse · 随机一首</span>
+        <span class="poem-mark">{{ t('poem.mark') }}</span>
+        <span class="wb-eyebrow">{{ t('poem.eyebrow') }}</span>
       </div>
       <button
         type="button"
         class="poem-refresh"
         :disabled="loading"
-        title="换一首诗词"
+        :title="t('poem.refreshTip')"
         @click="load()"
       >
         <el-icon class="text-[12px]" :class="loading ? 'is-loading' : ''"><Refresh /></el-icon>
-        <span>换一首</span>
+        <span>{{ t('poem.refreshBtn') }}</span>
       </button>
     </div>
 
     <p v-if="!poem.available" class="poem-fallback">
-      {{ poem.message || '诗词暂时不可用，点击「换一首」重试' }}
+      {{ poem.message || t('poem.fallback') }}
     </p>
 
     <template v-else>

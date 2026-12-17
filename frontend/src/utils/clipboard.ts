@@ -9,8 +9,10 @@
  *
  * 两条都失败才抛错，让调用方自己决定是提示还是静默。
  */
+import { t } from '@/i18n'
+
 export async function copyText(text: string): Promise<void> {
-  if (!text) throw new Error('没有可复制的内容')
+  if (!text) throw new Error(t('clipboard.empty'))
 
   const clip = navigator.clipboard
   if (clip?.writeText) {
@@ -62,5 +64,5 @@ function fallbackCopy(text: string): void {
     sel.addRange(prev)
   }
 
-  if (!ok) throw new Error('当前环境不允许写入剪贴板')
+  if (!ok) throw new Error(t('clipboard.denied'))
 }

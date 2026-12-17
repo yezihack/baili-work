@@ -31,6 +31,7 @@ import {
   logger,
   terminateProcessApp,
 } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { HardwareSpec } from '@/types/hardware'
 import type {
@@ -42,6 +43,8 @@ import type {
   TerminateResult,
 } from '@/types/processes'
 import { useChartColors } from '@/utils/chartColors'
+
+const { t, locale } = useI18n()
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -99,6 +102,8 @@ const snapshot = shallowRef<ProcessSnapshot | null>(null)
 /** 静态硬件规格只在挂载时读一次，不参与 2 秒轮询 */
 const hardware = shallowRef<HardwareSpec | null>(null)
 const error = ref('')
+const previewBlocked = ref(false)
+const displayError = computed(() => (previewBlocked.value ? t('tools.proc.previewError') : error.value))
 const paused = ref(false)
 const keyword = ref('')
 const onlyGpu = ref(false)
@@ -132,7 +137,7 @@ const sampledAtText = computed(() => {
   if (!raw) return '—'
   const d = new Date(raw.replace(' ', 'T'))
   if (Number.isNaN(d.getTime())) return raw
-  return d.toLocaleTimeString('zh-CN', { hour12: false })
+  return d.toLocaleTimeString(getDateLocale(), { hour12: false })
 })
 
 /** 表格本地过滤：关键字 + 只看占显存的软件 */
@@ -156,49 +161,54 @@ const filteredApps = computed<ProcessApp[]>(() => {
 // 全局饼图数据
 // ---------------------------------------------------------------------------
 
+interface PieSlice extends ShareItem {
+  kind?: 'other' | 'idle'
+}
+
 /** 把 Top N 之后的条目合并成「其它软件」，避免图例被几十个小扇区淹没 */
-function collapse(items: ShareItem[], limit: number): ShareItem[] {
+function collapse(items: PieSlice[], limit: number): PieSlice[] {
   const sorted = items.toSorted((a, b) => b.value - a.value).filter((i) => i.value > 0)
   const head = sorted.slice(0, limit)
   const rest = sorted.slice(limit).reduce((sum, i) => sum + i.value, 0)
-  if (rest > 0) head.push({ name: '其它软件', value: rest })
+  if (rest > 0) head.push({ name: t('tools.proc.pieOther'), value: rest, kind: 'other' })
   return head
 }
 
 /** CPU 是相对量（占全部核），没有可靠的「空闲」分母，只按软件分布切分 */
-const cpuSlices = computed<ShareItem[]>(() =>
+const cpuSlices = computed<PieSlice[]>(() =>
   collapse(apps.value.map((a) => ({ name: a.name, value: a.cpuPercent })), TOP_N),
 )
 
 /** 内存 / 显存有确定的总量，补一个「空闲 / 可用」扇区，整张饼就是完整资源 */
-const memSlices = computed<ShareItem[]>(() => {
-  const list = apps.value.map((a) => ({ name: a.name, value: a.memoryBytes }))
+const memSlices = computed<PieSlice[]>(() => {
+  const list: PieSlice[] = apps.value.map((a) => ({ name: a.name, value: a.memoryBytes }))
   const out = collapse(list, TOP_N)
   const used = list.reduce((s, i) => s + i.value, 0)
   const free = Math.max(0, (host.value?.totalMemoryBytes ?? 0) - used)
-  if (free > 0) out.push({ name: '空闲', value: free })
+  if (free > 0) out.push({ name: t('tools.proc.pieIdle'), value: free, kind: 'idle' })
   return out
 })
 
-const vramSlices = computed<ShareItem[]>(() => {
+const vramSlices = computed<PieSlice[]>(() => {
   if (!gpuReady.value) return []
-  const list = apps.value.map((a) => ({ name: a.name, value: a.dedicatedUsedBytes }))
+  const list: PieSlice[] = apps.value.map((a) => ({ name: a.name, value: a.dedicatedUsedBytes }))
   const out = collapse(list, TOP_N)
   const used = list.reduce((s, i) => s + i.value, 0)
   const free = Math.max(0, (host.value?.dedicatedTotalBytes ?? 0) - used)
-  if (free > 0) out.push({ name: '可用显存', value: free })
+  if (free > 0) out.push({ name: t('tools.proc.pieFreeVram'), value: free, kind: 'idle' })
   return out
 })
 
-function sliceColor(name: string, index: number): string {
-  if (name === '空闲' || name === '可用显存') return IDLE.value
-  if (name === '其它软件') return OTHER.value
+function sliceColor(item: PieSlice, index: number): string {
+  if (item.kind === 'idle') return IDLE.value
+  if (item.kind === 'other') return OTHER.value
   return PALETTE.value[index % PALETTE.value.length]
 }
 
 /** 全局分布环图：深色主题 + 右侧滚动图例 + 悬停显示数值与百分比 */
-function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption | null {
+function pieOption(items: PieSlice[], unit: 'pct' | 'bytes'): EChartsCoreOption | null {
   if (items.length === 0) return null
+  void locale.value
   return opt({
     animationDuration: 420,
     textStyle: { fontFamily: 'inherit' },
@@ -207,7 +217,11 @@ function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption
       trigger: 'item',
       formatter: (p: { name: string; value: number; percent?: number }) => {
         const main = unit === 'pct' ? fmtPct(p.value) : fmtSize(p.value)
-        return `${p.name}<br/><b>${main}</b> · 占饼图 ${Number(p.percent ?? 0).toFixed(1)}%`
+        return t('tools.proc.pieShareTip', {
+          name: p.name,
+          value: main,
+          pct: Number(p.percent ?? 0).toFixed(1),
+        })
       },
     },
     legend: {
@@ -243,7 +257,7 @@ function pieOption(items: ShareItem[], unit: 'pct' | 'bytes'): EChartsCoreOption
         data: items.map((it, i) => ({
           name: it.name,
           value: it.value,
-          itemStyle: { color: sliceColor(it.name, i) },
+          itemStyle: { color: sliceColor(it, i) },
         })),
       },
     ],
@@ -261,6 +275,8 @@ const vramPieOption = computed(() => pieOption(vramSlices.value, 'bytes'))
 /** 中心显示百分比的环图；剩余扇区表示「其余进程 / 空闲」 */
 function ringOption(share: number, valueText: string, color: string): EChartsCoreOption {
   const pct = Math.max(0, Math.min(100, Number(share ?? 0)))
+  const appShareLabel = t('tools.proc.ringAppShare')
+  const restIdleLabel = t('tools.proc.ringRestIdle')
   return opt({
     animationDuration: 420,
     title: [
@@ -292,8 +308,8 @@ function ringOption(share: number, valueText: string, color: string): EChartsCor
         labelLine: { show: false },
         itemStyle: { borderColor: SHELL.value, borderWidth: 2 },
         data: [
-          { value: pct, name: '该软件占用', itemStyle: { color } },
-          { value: Math.max(0, 100 - pct), name: '其余 / 空闲', itemStyle: { color: IDLE.value } },
+          { value: pct, name: appShareLabel, itemStyle: { color } },
+          { value: Math.max(0, 100 - pct), name: restIdleLabel, itemStyle: { color: IDLE.value } },
         ],
       },
     ],
@@ -304,9 +320,29 @@ const detailRings = computed(() => {
   const a = selected.value
   if (!a) return []
   return [
-    { key: 'cpu', title: 'CPU（占全部核心）', option: ringOption(a.cpuPercent, `${fmtPct(a.cpuPercent)} · ${host.value?.logicalCpus ?? 1} 核`, colors.value.brand) },
-    { key: 'mem', title: '物理内存', option: ringOption(a.memoryPercent, fmtSize(a.memoryBytes), colors.value.sky) },
-    { key: 'vram', title: '专用显存', option: ringOption(gpuReady.value ? a.vramPercent : 0, gpuReady.value ? fmtSize(a.dedicatedUsedBytes) : '不可用', colors.value.violet) },
+    {
+      key: 'cpu',
+      title: t('tools.proc.ringCpuTitle'),
+      option: ringOption(
+        a.cpuPercent,
+        t('tools.proc.ringCpuSub', { pct: fmtPct(a.cpuPercent), cores: host.value?.logicalCpus ?? 1 }),
+        colors.value.brand,
+      ),
+    },
+    {
+      key: 'mem',
+      title: t('tools.proc.ringMemTitle'),
+      option: ringOption(a.memoryPercent, fmtSize(a.memoryBytes), colors.value.sky),
+    },
+    {
+      key: 'vram',
+      title: t('tools.gpu.metricDedicated'),
+      option: ringOption(
+        gpuReady.value ? a.vramPercent : 0,
+        gpuReady.value ? fmtSize(a.dedicatedUsedBytes) : t('common.unavailable'),
+        colors.value.violet,
+      ),
+    },
   ]
 })
 
@@ -349,26 +385,26 @@ async function confirmTerminate(row: ProcessApp): Promise<void> {
   if (terminatingKey.value !== '') return
   // 后端还会再校验一次，这里只是别让被保护的行弹确认框
   if (row.protectedReason) {
-    ElMessage.warning(`禁止结束：${row.protectedReason}`)
+    ElMessage.warning(t('tools.proc.protectedTip', { reason: row.protectedReason }))
     return
   }
 
   const pids = row.processes.map((p) => p.pid).sort((a, b) => a - b)
-  const shown = pids.slice(0, 12).join('、')
-  const more = pids.length > 12 ? ` … 等共 ${pids.length} 个` : ''
+  const shown = pids.slice(0, 12).join(t('tools.proc.pidSep'))
+  const more = pids.length > 12 ? t('tools.proc.terminateConfirmMore', { total: pids.length }) : ''
   const html = [
-    `<p style="margin:0 0 8px">确定要结束软件 <b>${escapeHtml(terminateLabel(row))}</b>（${escapeHtml(row.executable)}）吗？</p>`,
-    `<p style="margin:0 0 8px;color:${colors.value.label}">将强制终止该软件下 <b>${row.processCount}</b> 个同名进程，以及由它们派生的子进程（可能包含不同名的辅助进程）：</p>`,
+    `<p style="margin:0 0 8px">${t('tools.proc.terminateConfirmLead', { name: `<b>${escapeHtml(terminateLabel(row))}</b>`, exe: escapeHtml(row.executable) })}</p>`,
+    `<p style="margin:0 0 8px;color:${colors.value.label}">${t('tools.proc.terminateConfirmScope', { count: `<b>${row.processCount}</b>` })}</p>`,
     `<p style="margin:0 0 8px;font-family:monospace">PID ${shown}${more}</p>`,
-    `<p style="margin:0;color:${colors.value.danger}">此操作不可撤销，未保存的数据可能丢失。系统关键进程与工作台自身已禁止结束。</p>`,
+    `<p style="margin:0;color:${colors.value.danger}">${t('tools.proc.terminateConfirmWarn')}</p>`,
   ].join('')
 
   try {
-    await ElMessageBox.confirm(html, '结束软件', {
+    await ElMessageBox.confirm(html, t('tools.proc.terminateConfirmTitle'), {
       type: 'warning',
       dangerouslyUseHTMLString: true,
-      confirmButtonText: '结束软件',
-      cancelButtonText: '取消',
+      confirmButtonText: t('tools.proc.endAppBtn'),
+      cancelButtonText: t('common.cancel'),
       confirmButtonClass: 'el-button--danger',
     })
   } catch {
@@ -391,11 +427,11 @@ async function doTerminate(row: ProcessApp): Promise<void> {
     logger.info('结束软件结果', res.key, res.message)
 
     if (res.failed > 0) {
-      ElMessage.warning(`${res.message}；失败原因见该软件「进程明细」`)
+      ElMessage.warning(t('tools.proc.terminatePartialFail', { message: res.message }))
     } else if (res.killed > 0) {
       ElMessage.success(res.message)
     } else {
-      ElMessage.info(res.message || '没有进程被结束')
+      ElMessage.info(res.message || t('tools.proc.terminateNone'))
     }
 
     // 抽屉正好停在这个软件上时收起，避免留下一个已退出的空详情
@@ -406,7 +442,7 @@ async function doTerminate(row: ProcessApp): Promise<void> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     logger.error('结束软件失败', msg)
-    ElMessage.error(`结束软件失败：${msg}`)
+    ElMessage.error(t('tools.proc.terminateFailed', { error: msg }))
   } finally {
     terminatingKey.value = ''
   }
@@ -478,7 +514,7 @@ async function fillNames(): Promise<void> {
       ...(nameStatus.value ?? {
         aiEnabled: false, builtinCount: 0, cachedCount: 0, pendingCount: 0, message: '',
       }),
-      message: `补全失败：${msg}`,
+      message: t('tools.proc.fillNamesFailed', { error: msg }),
     }
   } finally {
     fillingNames.value = false
@@ -603,7 +639,7 @@ onMounted(() => {
     startPolling()
     return
   }
-  error.value = '当前处于浏览器预览模式，进程采集需要运行桌面应用。'
+  previewBlocked.value = true
 })
 
 onBeforeUnmount(() => {
@@ -624,42 +660,42 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="truncate text-base font-semibold text-c-strong">进程资源</h1>
+            <h1 class="truncate text-base font-semibold text-c-strong">{{ t('tools.proc.title') }}</h1>
             <el-tag size="small" effect="plain" type="info">
-              {{ host?.logicalCpus ?? '—' }} 逻辑核
+              {{ t('tools.proc.logicalCoresTag', { count: host?.logicalCpus ?? '—' }) }}
             </el-tag>
-            <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
+            <el-tag v-if="paused" size="small" effect="light" type="warning">{{ t('tools.common.paused') }}</el-tag>
             <el-tag v-if="snapshot?.warming" size="small" effect="light" type="warning">
-              CPU 基线建立中
+              {{ t('tools.proc.warmingTag') }}
             </el-tag>
           </div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
-            <span>采样于 <span class="font-medium text-c-secondary">{{ sampledAtText }}</span></span>
-            <span v-if="snapshot && snapshot.elapsedMs > 0">· 耗时 {{ snapshot.elapsedMs }} ms</span>
-            <span>· {{ host?.gpuName || '未识别显卡' }}</span>
-            <span v-if="gpuReady">· 专用显存 {{ fmtSize(host?.dedicatedTotalBytes ?? 0) }}</span>
+            <span>{{ t('tools.gpu.sampledAt') }} <span class="font-medium text-c-secondary">{{ sampledAtText }}</span></span>
+            <span v-if="snapshot && snapshot.elapsedMs > 0">{{ t('tools.proc.elapsedDot', { ms: snapshot.elapsedMs }) }}</span>
+            <span>· {{ host?.gpuName || t('tools.proc.unknownGpu') }}</span>
+            <span v-if="gpuReady">{{ t('tools.proc.dedicatedVramDot', { size: fmtSize(host?.dedicatedTotalBytes ?? 0) }) }}</span>
           </p>
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
           <el-button size="small" @click="refreshNow">
-            <el-icon class="mr-1"><Refresh /></el-icon>刷新
+            <el-icon class="mr-1"><Refresh /></el-icon>{{ t('common.refresh') }}
           </el-button>
           <el-button size="small" :type="paused ? 'primary' : 'default'" @click="togglePause">
             <el-icon class="mr-1">
               <VideoPause v-if="!paused" />
               <VideoPlay v-else />
             </el-icon>
-            {{ paused ? '继续' : '暂停' }}
+            {{ paused ? t('tools.common.resume') : t('tools.common.pause') }}
           </el-button>
         </div>
       </div>
     </header>
 
     <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
-      <el-alert v-if="error" type="error" :closable="false" :title="error" />
+      <el-alert v-if="displayError" type="error" :closable="false" :title="displayError" />
       <el-alert
-        v-if="snapshot?.message && !error"
+        v-if="snapshot?.message && !displayError"
         type="info"
         :closable="false"
         :title="snapshot.message"
@@ -672,17 +708,17 @@ onBeforeUnmount(() => {
       <!-- 概览卡 -->
       <div class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-c-muted">正在运行的软件</div>
+          <div class="text-[11px] tracking-wide text-c-muted">{{ t('tools.proc.cardAppsTitle') }}</div>
           <div class="mt-1 font-mono text-xl font-semibold text-c-strong">
             {{ totals?.appCount ?? '—' }}
             <span class="ml-1 text-xs font-normal text-c-placeholder">
-              / {{ totals?.processCount ?? '—' }} 个进程
+              {{ t('tools.proc.cardAppsProcesses', { count: totals?.processCount ?? '—' }) }}
             </span>
           </div>
-          <div class="mt-1 text-[11px] text-c-placeholder">按映像名同名合并</div>
+          <div class="mt-1 text-[11px] text-c-placeholder">{{ t('tools.proc.cardAppsNote') }}</div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-c-muted">CPU 占用（全部核心）</div>
+          <div class="text-[11px] tracking-wide text-c-muted">{{ t('tools.proc.cardCpuTitle') }}</div>
           <div class="mt-1 font-mono text-xl font-semibold text-amber-400">
             {{ totals ? fmtPct(totals.cpuPercent) : '—' }}
           </div>
@@ -692,7 +728,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-c-muted">物理内存</div>
+          <div class="text-[11px] tracking-wide text-c-muted">{{ t('tools.proc.cardMemTitle') }}</div>
           <div class="mt-1 font-mono text-xl font-semibold text-sky-300">
             {{ totals ? fmtSize(totals.memoryBytes) : '—' }}
             <span class="ml-1 text-xs font-normal text-c-placeholder">
@@ -705,7 +741,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
         <section class="wb-panel px-4 py-3">
-          <div class="text-[11px] tracking-wide text-c-muted">专用显存</div>
+          <div class="text-[11px] tracking-wide text-c-muted">{{ t('tools.proc.cardVramTitle') }}</div>
           <div class="mt-1 font-mono text-xl font-semibold text-violet-300">
             {{ gpuReady ? fmtSize(totals?.dedicatedUsedBytes ?? 0) : '—' }}
             <span v-if="gpuReady" class="ml-1 text-xs font-normal text-c-placeholder">
@@ -723,8 +759,8 @@ onBeforeUnmount(() => {
       <div class="grid shrink-0 grid-cols-1 gap-3 xl:grid-cols-3" style="height: 226px">
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
-            <h2 class="wb-section-title">CPU 占用分布</h2>
-            <span class="text-[10.5px] text-c-placeholder">占全部 {{ host?.logicalCpus ?? '—' }} 核</span>
+            <h2 class="wb-section-title">{{ t('tools.proc.pieCpuTitle') }}</h2>
+            <span class="text-[10.5px] text-c-placeholder">{{ t('tools.proc.pieCpuSub', { count: host?.logicalCpus ?? '—' }) }}</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart :option="cpuPieOption" />
@@ -732,8 +768,8 @@ onBeforeUnmount(() => {
         </section>
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
-            <h2 class="wb-section-title">内存占用分布</h2>
-            <span class="text-[10.5px] text-c-placeholder">工作集 · 含空闲</span>
+            <h2 class="wb-section-title">{{ t('tools.proc.pieMemTitle') }}</h2>
+            <span class="text-[10.5px] text-c-placeholder">{{ t('tools.proc.pieMemSub') }}</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart :option="memPieOption" />
@@ -741,13 +777,13 @@ onBeforeUnmount(() => {
         </section>
         <section class="wb-panel flex min-h-0 flex-col px-3 pb-2 pt-2.5">
           <div class="flex shrink-0 items-baseline justify-between">
-            <h2 class="wb-section-title">显存占用分布</h2>
-            <span class="text-[10.5px] text-c-placeholder">专用显存 · 含可用</span>
+            <h2 class="wb-section-title">{{ t('tools.proc.pieVramTitle') }}</h2>
+            <span class="text-[10.5px] text-c-placeholder">{{ t('tools.proc.pieVramSub') }}</span>
           </div>
           <div class="min-h-0 flex-1">
             <EChart v-if="vramPieOption" :option="vramPieOption" />
             <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
-              GPU 计数器不可用或拿不到显存上限
+              {{ t('tools.proc.pieVramUnavailable') }}
             </div>
           </div>
         </section>
@@ -756,21 +792,21 @@ onBeforeUnmount(() => {
       <!-- 软件占用表 -->
       <section class="wb-panel flex min-h-[260px] flex-1 flex-col">
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
-          <h2 class="wb-section-title">软件占用明细</h2>
+          <h2 class="wb-section-title">{{ t('tools.proc.tableTitle') }}</h2>
           <span class="text-[11px] text-c-placeholder">
-            {{ filteredApps.length }} / {{ apps.length }} 个软件 · 点击任一行查看详情，点「监听」跟踪趋势，点「结束」终止该软件及其子进程
+            {{ t('tools.proc.tableHint', { filtered: filteredApps.length, total: apps.length }) }}
           </span>
           <div class="ml-auto flex items-center gap-2">
-            <el-tooltip content="用已配置的 AI 模型补全内置字典里没有的进程名称；未配置 AI 时不会发起请求" placement="top">
+            <el-tooltip :content="t('tools.proc.fillNamesTip')" placement="top">
               <el-button size="small" :loading="fillingNames" @click="fillNames">
-                AI 补全名称
+                {{ t('tools.proc.fillNamesBtn') }}
               </el-button>
             </el-tooltip>
-            <el-switch v-model="onlyGpu" size="small" active-text="只看占显存" />
+            <el-switch v-model="onlyGpu" size="small" :active-text="t('tools.proc.onlyGpu')" />
             <el-input
               v-model="keyword"
               size="small"
-              placeholder="搜索软件 / 中文名 / PID"
+              :placeholder="t('tools.proc.searchPlaceholder')"
               clearable
               class="!w-52"
             >
@@ -781,15 +817,21 @@ onBeforeUnmount(() => {
 
         <!-- 中文标注解析状态：内置字典优先，AI 只补漏；未配置 AI 时明确说明留白原因 -->
         <div class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-c-border-soft px-4 py-1.5 text-[10.5px]">
-          <span class="shrink-0 font-medium text-c-muted">中文标注</span>
+          <span class="shrink-0 font-medium text-c-muted">{{ t('tools.proc.zhLabelTitle') }}</span>
           <span
             class="min-w-0 truncate"
             :class="nameStatus?.aiEnabled ? 'text-emerald-400/90' : 'text-c-placeholder'"
           >
-            {{ nameStatus?.message || '正在读取标注状态…' }}
+            {{ nameStatus?.message || t('tools.proc.zhLabelLoading') }}
           </span>
           <span class="ml-auto shrink-0 text-c-placeholder">
-            内置 {{ nameStatus?.builtinCount ?? '—' }} 项 · AI 已补 {{ nameStatus?.cachedCount ?? '—' }} 项 · 待补 {{ nameStatus?.pendingCount ?? '—' }} 项
+            {{
+              t('tools.proc.zhLabelStats', {
+                builtin: nameStatus?.builtinCount ?? '—',
+                cached: nameStatus?.cachedCount ?? '—',
+                pending: nameStatus?.pendingCount ?? '—',
+              })
+            }}
           </span>
         </div>
 
@@ -802,10 +844,10 @@ onBeforeUnmount(() => {
             highlight-current-row
             :row-class-name="() => 'wb-proc-row'"
             :default-sort="{ prop: 'cpuPercent', order: 'descending' }"
-            empty-text="暂无进程数据"
+            :empty-text="t('tools.proc.emptyTable')"
             @row-click="openDetail"
           >
-            <el-table-column prop="name" label="软件" min-width="260" sortable>
+            <el-table-column prop="name" :label="t('tools.proc.colApp')" min-width="260" sortable>
               <template #default="{ row }">
                 <div class="leading-tight">
                   <div class="flex min-w-0 items-center gap-1.5">
@@ -821,16 +863,16 @@ onBeforeUnmount(() => {
                       size="small"
                       effect="light"
                       type="success"
-                    >监听中</el-tag>
+                    >{{ t('tools.proc.monitoringTag') }}</el-tag>
                   </div>
                   <div class="mt-0.5 truncate text-[10.5px] text-c-placeholder">
-                    {{ row.nameEn ? `${row.nameEn} · ` : '' }}{{ row.executable }} · {{ row.processCount }} 个进程
+                    {{ row.nameEn ? `${row.nameEn} · ` : '' }}{{ row.executable }} · {{ t('tools.proc.procCountInline', { count: row.processCount }) }}
                   </div>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column prop="cpuPercent" label="CPU" width="150" sortable>
+            <el-table-column prop="cpuPercent" :label="t('tools.proc.colCpu')" width="150" sortable>
               <template #default="{ row }">
                 <div class="flex items-center gap-2">
                   <div class="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-c-fill">
@@ -844,16 +886,16 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="memoryBytes" label="内存" width="150" sortable>
+            <el-table-column prop="memoryBytes" :label="t('tools.proc.colMem')" width="150" sortable>
               <template #default="{ row }">
                 <div class="leading-tight">
                   <div class="font-mono text-[12px] text-sky-300/90">{{ fmtSize(row.memoryBytes) }}</div>
-                  <div class="text-[10.5px] text-c-placeholder">占整机 {{ fmtPct(row.memoryPercent) }}</div>
+                  <div class="text-[10.5px] text-c-placeholder">{{ t('tools.proc.hostShare', { pct: fmtPct(row.memoryPercent) }) }}</div>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="126" sortable>
+            <el-table-column prop="dedicatedUsedBytes" :label="t('tools.gpu.metricDedicated')" width="136" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-violet-300/90">
                   {{ gpuReady ? fmtSize(row.dedicatedUsedBytes) : '—' }}
@@ -861,7 +903,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="vramPercent" label="显存占用率" width="160" sortable>
+            <el-table-column prop="vramPercent" :label="t('tools.proc.colVramPct')" width="160" sortable>
               <template #default="{ row }">
                 <div v-if="gpuReady" class="flex items-center gap-2">
                   <div class="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-c-fill">
@@ -874,7 +916,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="gpuPercent" label="GPU 使用率" width="112" sortable>
+            <el-table-column prop="gpuPercent" :label="t('tools.gpu.metricUtil')" width="126" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">
                   {{ gpuReady || host?.gpuAvailable ? fmtPct(row.gpuPercent) : '—' }}
@@ -882,27 +924,27 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="threadCount" label="线程" width="82" sortable>
+            <el-table-column prop="threadCount" :label="t('tools.proc.colThreads')" width="88" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-placeholder">{{ row.threadCount }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="220" fixed="right">
+            <el-table-column :label="t('tools.common.actions')" width="236" fixed="right">
               <template #default="{ row }">
                 <div class="flex items-center gap-1.5">
                   <el-button size="small" type="primary" plain @click.stop="openDetail(row)">
-                    详情
+                    {{ t('tools.proc.detailBtn') }}
                   </el-button>
                   <el-button size="small" type="success" plain @click.stop="openMonitor(row)">
-                    监听
+                    {{ t('tools.proc.monitorBtn') }}
                   </el-button>
                   <el-tooltip
                     v-if="row.protectedReason"
-                    :content="`禁止结束：${row.protectedReason}`"
+                    :content="t('tools.proc.protectedTip', { reason: row.protectedReason })"
                     placement="top"
                   >
-                    <span><el-button size="small" type="danger" plain disabled>结束</el-button></span>
+                    <span><el-button size="small" type="danger" plain disabled>{{ t('tools.proc.endBtn') }}</el-button></span>
                   </el-tooltip>
                   <el-button
                     v-else
@@ -913,7 +955,7 @@ onBeforeUnmount(() => {
                     :disabled="terminatingKey !== ''"
                     @click.stop="confirmTerminate(row)"
                   >
-                    结束
+                    {{ t('tools.proc.endBtn') }}
                   </el-button>
                 </div>
               </template>
@@ -923,10 +965,7 @@ onBeforeUnmount(() => {
       </section>
 
       <p class="shrink-0 pb-1 text-[10.5px] leading-relaxed text-c-placeholder">
-        口径：CPU 为两次采样的 CPU 时间差 ÷ 墙钟时间 ÷ 逻辑核数（同任务管理器）；
-        内存为工作集；专用显存取物理驻留量（Local Usage，非提交/预留量），显存占用率 = 该值 ÷ 显卡专用显存总量（封顶 100%），与使用 GPU 算力的「GPU 使用率」是两回事。
-        中文标注优先取内置字典，查不到的在配置 AI 后由模型批量补全并缓存到本地；未配置 AI 时留空。
-        「结束」会强制终止该软件的所有同名进程及其派生的子进程，操作不可撤销且可能丢失未保存数据；系统关键进程与工作台自身已禁止结束。
+        {{ t('tools.proc.footerNote') }}
       </p>
     </div>
 
@@ -949,21 +988,21 @@ onBeforeUnmount(() => {
                   【{{ selected.nameZh }}】
                 </el-tag>
                 <el-tag size="small" effect="plain" type="info">
-                  {{ selected.processCount }} 个进程
+                  {{ t('tools.proc.procCountInline', { count: selected.processCount }) }}
                 </el-tag>
               </div>
               <p class="mt-1 truncate text-xs text-c-placeholder" :title="selected.processes[0]?.executablePath">
                 {{ selected.nameEn ? `${selected.nameEn} · ` : '' }}{{ selected.executable }} ·
-                {{ selected.processes[0]?.executablePath || '路径不可读' }}
+                {{ selected.processes[0]?.executablePath || t('tools.proc.pathUnreadable') }}
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <el-tooltip
                 v-if="selected.protectedReason"
-                :content="`禁止结束：${selected.protectedReason}`"
+                :content="t('tools.proc.protectedTip', { reason: selected.protectedReason })"
                 placement="top"
               >
-                <span><el-button size="small" type="danger" plain disabled>结束软件</el-button></span>
+                <span><el-button size="small" type="danger" plain disabled>{{ t('tools.proc.endAppBtn') }}</el-button></span>
               </el-tooltip>
               <el-button
                 v-else
@@ -974,9 +1013,9 @@ onBeforeUnmount(() => {
                 :disabled="terminatingKey !== ''"
                 @click="confirmTerminate(selected)"
               >
-                结束软件
+                {{ t('tools.proc.endAppBtn') }}
               </el-button>
-              <el-button size="small" @click="drawer = false">关闭</el-button>
+              <el-button size="small" @click="drawer = false">{{ t('common.close') }}</el-button>
             </div>
           </div>
         </header>
@@ -985,25 +1024,25 @@ onBeforeUnmount(() => {
           <!-- 四项关键数值 -->
           <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-c-muted">CPU 占用</div>
+              <div class="text-[11px] text-c-muted">{{ t('tools.gpu.drawer.cpuUsage') }}</div>
               <div class="mt-1 font-mono text-lg font-semibold text-amber-400">
                 {{ fmtPct(selected.cpuPercent) }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-c-muted">内存（工作集）</div>
+              <div class="text-[11px] text-c-muted">{{ t('tools.proc.ringMemTitle') }}</div>
               <div class="mt-1 font-mono text-lg font-semibold text-sky-300">
                 {{ fmtSize(selected.memoryBytes) }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-c-muted">专用显存</div>
+              <div class="text-[11px] text-c-muted">{{ t('tools.gpu.metricDedicated') }}</div>
               <div class="mt-1 font-mono text-lg font-semibold text-violet-300">
                 {{ gpuReady ? fmtSize(selected.dedicatedUsedBytes) : '—' }}
               </div>
             </div>
             <div class="wb-panel px-4 py-3">
-              <div class="text-[11px] text-c-muted">GPU 使用率</div>
+              <div class="text-[11px] text-c-muted">{{ t('tools.gpu.metricUtil') }}</div>
               <div class="mt-1 font-mono text-lg font-semibold text-emerald-300">
                 {{ host?.gpuAvailable ? fmtPct(selected.gpuPercent) : '—' }}
               </div>
@@ -1011,7 +1050,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- 单软件占整机份额环图 -->
-          <h3 class="wb-section-title mb-2 mt-5">占整机资源的份额</h3>
+          <h3 class="wb-section-title mb-2 mt-5">{{ t('tools.proc.ringSectionTitle') }}</h3>
           <div class="grid grid-cols-1 gap-3 lg:grid-cols-3" style="height: 190px">
             <section
               v-for="r in detailRings"
@@ -1025,65 +1064,65 @@ onBeforeUnmount(() => {
 
           <!-- 各 PID 明细 -->
           <div class="mb-2 mt-5 flex items-baseline justify-between">
-            <h3 class="wb-section-title">进程明细</h3>
+            <h3 class="wb-section-title">{{ t('tools.proc.pidSectionTitle') }}</h3>
             <span class="text-[10.5px] text-c-placeholder">
-              共 {{ detailProcesses.length }} 个 PID · 数据随页面轮询实时更新
+              {{ t('tools.proc.pidSectionSub', { count: detailProcesses.length }) }}
             </span>
           </div>
-          <el-table :data="detailProcesses" size="small" stripe border empty-text="无进程明细">
-            <el-table-column prop="pid" label="PID" width="86" sortable>
+          <el-table :data="detailProcesses" size="small" stripe border :empty-text="t('tools.proc.emptyPidTable')">
+            <el-table-column prop="pid" :label="t('tools.ports.colPid')" width="86" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">{{ row.pid }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="cpuPercent" label="CPU" width="96" sortable>
+            <el-table-column prop="cpuPercent" :label="t('tools.proc.colCpu')" width="96" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-amber-300/90">{{ fmtPct(row.cpuPercent) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="memoryBytes" label="工作集" width="106" sortable>
+            <el-table-column prop="memoryBytes" :label="t('tools.proc.colWorkingSet')" width="116" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-sky-300/90">{{ fmtSize(row.memoryBytes) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="privateBytes" label="私有提交" width="106" sortable>
+            <el-table-column prop="privateBytes" :label="t('tools.proc.colPrivateBytes')" width="124" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">{{ fmtSize(row.privateBytes) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="106" sortable>
+            <el-table-column prop="dedicatedUsedBytes" :label="t('tools.gpu.metricDedicated')" width="126" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-violet-300/90">
                   {{ gpuReady ? fmtSize(row.dedicatedUsedBytes) : '—' }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="sharedUsedBytes" label="共享显存" width="106" sortable>
+            <el-table-column prop="sharedUsedBytes" :label="t('tools.gpu.metricShared')" width="116" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-placeholder">
                   {{ gpuReady ? fmtSize(row.sharedUsedBytes) : '—' }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="gpuPercent" label="GPU%" width="86" sortable>
+            <el-table-column prop="gpuPercent" :label="t('tools.proc.colGpuPct')" width="86" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-emerald-300/90">{{ fmtPct(row.gpuPercent) }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="threadCount" label="线程" width="76" sortable>
+            <el-table-column prop="threadCount" :label="t('tools.proc.colThreads')" width="86" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-placeholder">{{ row.threadCount }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="startedAt" label="启动时间" width="146">
+            <el-table-column prop="startedAt" :label="t('tools.proc.colStartedAt')" width="146">
               <template #default="{ row }">
                 <span class="font-mono text-[11px] text-c-placeholder">{{ row.startedAt || '—' }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="状态" min-width="90">
+            <el-table-column :label="t('tools.proc.colStatus')" min-width="96">
               <template #default="{ row }">
-                <el-tag v-if="row.restricted" size="small" effect="plain" type="warning">受限</el-tag>
-                <span v-else class="text-[11px] text-c-placeholder">正常</span>
+                <el-tag v-if="row.restricted" size="small" effect="plain" type="warning">{{ t('tools.proc.statusRestricted') }}</el-tag>
+                <span v-else class="text-[11px] text-c-placeholder">{{ t('tools.proc.statusNormal') }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -1091,7 +1130,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else class="flex h-full items-center justify-center text-sm text-c-placeholder">
-        该软件已退出运行，请关闭抽屉后重新选择。
+        {{ t('tools.proc.appExitedEmpty') }}
       </div>
     </el-drawer>
 

@@ -7,6 +7,7 @@
 import type { Component } from 'vue'
 import { MagicStick, Refresh, RefreshRight, Sort } from '@element-plus/icons-vue'
 
+import { t } from '@/i18n'
 import type { PlayMode } from '@/types/music'
 
 export interface PlayModeMeta {
@@ -18,34 +19,58 @@ export interface PlayModeMeta {
   icon: Component
 }
 
-export const PLAY_MODES: PlayModeMeta[] = [
+interface PlayModeDef {
+  value: PlayMode
+  labelKey: string
+  hintKey: string
+  icon: Component
+}
+
+const MODE_DEFS: PlayModeDef[] = [
   {
     value: 'sequence',
-    label: '顺序播放',
-    hint: '按队列顺序依次播放，播完最后一首停止',
+    labelKey: 'music.mode.sequence',
+    hintKey: 'music.mode.sequenceHint',
     icon: Sort,
   },
   {
     value: 'repeat-all',
-    label: '循环播放',
-    hint: '按队列顺序循环，播完最后一首后从第一首重新开始',
+    labelKey: 'music.mode.repeatAll',
+    hintKey: 'music.mode.repeatAllHint',
     icon: RefreshRight,
   },
   {
     value: 'shuffle',
-    label: '随机播放',
-    hint: '随机挑选队列中的曲目，「上一首」回到真正听过的曲目',
+    labelKey: 'music.mode.shuffle',
+    hintKey: 'music.mode.shuffleHint',
     icon: MagicStick,
   },
   {
     value: 'repeat-one',
-    label: '单曲循环',
-    hint: '重复播放当前曲目，手动切歌仍然有效',
+    labelKey: 'music.mode.repeatOne',
+    hintKey: 'music.mode.repeatOneHint',
     icon: Refresh,
   },
 ]
 
-/** 按模式取展示元数据；未知取值回退到顺序播放，界面不会出现空图标。 */
+export const PLAY_MODES: PlayModeMeta[] = MODE_DEFS.map((def) => ({
+  value: def.value,
+  icon: def.icon,
+  get label(): string {
+    return t(def.labelKey)
+  },
+  get hint(): string {
+    return t(def.hintKey)
+  },
+}))
+
+/** 按模式取展示元数据（实时响应当前语言）；未知取值回退到顺序播放，界面不会出现空图标。 */
 export function playModeMeta(mode: PlayMode): PlayModeMeta {
-  return PLAY_MODES.find((m) => m.value === mode) ?? PLAY_MODES[0]
+  const def = MODE_DEFS.find((m) => m.value === mode) ?? MODE_DEFS[0]
+  return {
+    value: def.value,
+    label: t(def.labelKey),
+    hint: t(def.hintKey),
+    icon: def.icon,
+  }
 }

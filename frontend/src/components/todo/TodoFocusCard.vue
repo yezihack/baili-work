@@ -20,12 +20,14 @@ import { ElIcon } from 'element-plus'
 import { ArrowDown, CircleClose, Plus, Select, VideoPause } from '@element-plus/icons-vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
 import TodoFocusPrompt from '@/components/todo/TodoFocusPrompt.vue'
+import { useI18n } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusRemainText, focusSpanText } from '@/utils/todo-focus'
 
 const props = defineProps<{ hidden?: boolean }>()
+const { t } = useI18n()
 
 const store = useTodoFocusStore()
 const navStore = useNavigationStore()
@@ -90,10 +92,10 @@ function onFail(id: number): void {
 /** 悬停提示里带上进度与计划，行内只留倒计时 */
 function rowHint(s: (typeof sessions.value)[number]): string {
   const pct = Math.floor(s.progress.percent)
-  const plan = `计划 ${focusSpanText(s.task.focusSec)}`
+  const plan = t('todo.focus.plan', { span: focusSpanText(s.task.focusSec) })
   const left = s.progress.expired
-    ? '计划时间已用完，待确认'
-    : `剩余 ${focusRemainText(s.progress.remainSec)}`
+    ? t('todo.focus.expiredPending')
+    : t('todo.focus.remain', { time: focusRemainText(s.progress.remainSec) })
   return `${s.task.title}\n${pct}% · ${plan} · ${left}`
 }
 
@@ -103,14 +105,14 @@ onBeforeUnmount(() => store.detach())
 
 <template>
   <!-- 无进行中任务或侧栏折叠时隐藏卡片；弹窗宿主置于外层保持常驻 -->
-  <section v-if="sessions.length && !props.hidden" class="focus-dock" aria-label="进行中的任务">
+  <section v-if="sessions.length && !props.hidden" class="focus-dock" :aria-label="t('todo.focus.dockAria')">
     <header
       class="focus-dock__head"
       :class="{ 'is-toggleable': sessions.length }"
       @click="toggleCollapsed"
     >
       <span class="focus-dock__pulse" :class="alerting ? 'is-alert' : ''" aria-hidden="true" />
-      <span class="focus-dock__label">进行中</span>
+      <span class="focus-dock__label">{{ t('todo.focus.label') }}</span>
       <span v-if="sessions.length" class="focus-dock__count" :class="alerting ? 'is-alert' : ''">
         {{ sessions.length }}
       </span>
@@ -118,10 +120,10 @@ onBeforeUnmount(() => store.detach())
         v-if="sessions.length"
         type="button"
         class="focus-dock__more"
-        title="打开 TODO 页面"
+        :title="t('todo.focus.openTodoTip')"
         @click.stop="openTodoPage"
       >
-        全部
+        {{ t('todo.focus.viewAll') }}
       </button>
       <span
         v-if="sessions.length"
@@ -147,13 +149,13 @@ onBeforeUnmount(() => store.detach())
             <button
               type="button"
               class="focus-row__title"
-              :title="`${s.task.title} · 点击查看任务`"
+              :title="t('todo.focus.rowTitleTip', { title: s.task.title })"
               @click="openTodoPage"
             >
               {{ s.task.title }}
             </button>
             <span class="focus-row__time">
-              {{ s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec) }}
+              {{ s.progress.expired ? t('todo.focus.timeUp') : focusRemainText(s.progress.remainSec) }}
             </span>
 
             <!-- 操作区：悬停浮出，盖在时间上面，不额外占行高 -->
@@ -161,7 +163,7 @@ onBeforeUnmount(() => store.detach())
               <button
                 type="button"
                 class="focus-act is-primary"
-                title="标记完成"
+                :title="t('todo.focus.markDone')"
                 @click="onFinish(s.task.id)"
               >
                 <el-icon :size="11"><Select /></el-icon>
@@ -169,18 +171,18 @@ onBeforeUnmount(() => store.detach())
               <button
                 type="button"
                 class="focus-act"
-                title="追加 10 分钟"
+                :title="t('todo.focus.extend10m')"
                 @click="onExtend(s.task.id)"
               >
                 <el-icon :size="11"><Plus /></el-icon>
               </button>
-              <button type="button" class="focus-act" title="暂停计时" @click="onStop(s.task.id)">
+              <button type="button" class="focus-act" :title="t('todo.focus.pauseTimer')" @click="onStop(s.task.id)">
                 <el-icon :size="11"><VideoPause /></el-icon>
               </button>
               <button
                 type="button"
                 class="focus-act is-danger"
-                title="标记失败（不计入完成度，可恢复）"
+                :title="t('todo.focus.markFailedTip')"
                 @click="onFail(s.task.id)"
               >
                 <el-icon :size="11"><CircleClose /></el-icon>
@@ -204,7 +206,7 @@ onBeforeUnmount(() => store.detach())
           class="focus-dock__expand"
           @click="toggleExpanded"
         >
-          <span>{{ expanded ? '只看前 3 条' : `展开全部 ${sessions.length} 条` }}</span>
+          <span>{{ expanded ? t('todo.focus.showTop3') : t('todo.focus.expandAll', { count: sessions.length }) }}</span>
           <el-icon :size="10" class="focus-dock__expand-icon" :class="{ 'is-expanded': expanded }">
             <ArrowDown />
           </el-icon>

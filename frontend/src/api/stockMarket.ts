@@ -14,6 +14,7 @@ import {
   StockMarketWatchSet as GoWatchSet,
 } from '../../wailsjs/go/app/App'
 import { isWailsRuntime } from '@/api/backend'
+import { getDateLocale, t } from '@/i18n'
 import {
   matchesStockFilters,
   sortStocks,
@@ -106,7 +107,7 @@ export async function listStocks(
     return (await GoList(exchange, board, industry, capTier, moveTier, keyword, sortBy, onlyWatched, page, pageSize)) as unknown as StockMarketListResult
   }
   const filters: StockMarketFilters = { exchange, board, industry, capTier, moveTier, keyword, onlyWatched }
-  const matched = sortStocks(previewRows().filter((row) => matchesStockFilters(row, filters)), sortBy)
+  const matched = sortStocks(previewRows().filter((row) => matchesStockFilters(row, filters)), sortBy, getDateLocale())
   return {
     rows: matched.slice((page - 1) * pageSize, page * pageSize),
     total: matched.length,
@@ -119,7 +120,7 @@ export async function listStocks(
 export async function loadStockDetail(code: string): Promise<StockRow> {
   if (isWailsRuntime()) return (await GoDetail(code)) as unknown as StockRow
   const row = previewRows().find((r) => r.code === code)
-  if (!row) throw new Error(`预览数据中没有股票 ${code}`)
+  if (!row) throw new Error(t('stock.preview.notFound', { code }))
   return row
 }
 
@@ -139,7 +140,7 @@ export async function loadStockIndustries(exchange: string, board: string, onlyW
   }
   return [...map.values()]
     .map((group) => ({ ...group, avgChange: group.avgChange / group.count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-CN'))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, getDateLocale()))
 }
 
 export async function loadIndustryStocks(
@@ -151,6 +152,7 @@ export async function loadIndustryStocks(
   return sortStocks(
     previewRows().filter((row) => matchesStockFilters(row, { exchange, board, industry, onlyWatched })),
     'market-cap-desc',
+    getDateLocale(),
   ).slice(0, limit)
 }
 
@@ -179,7 +181,7 @@ export async function refreshStocks(): Promise<StockMarketRefreshResult> {
     boards: STOCK_BOARDS.filter((b) => b.key !== 'all').map((b) => ({
       key: b.key, name: b.name, exchange: b.exchange, count: rows.filter((r) => r.board === b.key).length,
     })),
-    message: '浏览器预览模式不抓取行情，仅展示内置样例。',
+    message: t('stock.preview.refreshNotice'),
   }
 }
 
@@ -188,6 +190,6 @@ export async function prefillForHolding(code: string): Promise<StockHoldingPrefi
     return (await GoHoldingPrefill(code)) as unknown as StockHoldingPrefill
   }
   const row = previewRows().find((r) => r.code === code)
-  if (!row) throw new Error(`预览数据中没有股票 ${code}`)
+  if (!row) throw new Error(t('stock.preview.notFound', { code }))
   return { code: row.code, name: row.name, assetType: 'stock', nav: row.price }
 }

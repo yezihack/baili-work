@@ -15,6 +15,7 @@ import {
   listAINewsPeriods,
   openNewsLink,
 } from '@/api/ainews'
+import { useI18n } from '@/i18n'
 import { useAINewsStore } from '@/stores/ainews'
 import type {
   AINewsCacheMeta,
@@ -37,7 +38,17 @@ interface ArchiveListItem {
   headline: string
 }
 
+const { t } = useI18n()
 const newsStore = useAINewsStore()
+
+const reportKindTabs = computed(
+  () =>
+    [
+      { key: 'daily', label: t('ainews.reports.kind.daily') },
+      { key: 'weekly', label: t('ainews.reports.kind.weekly') },
+      { key: 'monthly', label: t('ainews.reports.kind.monthly') },
+    ] as const,
+)
 
 const kind = ref<AINewsReportKind>('daily')
 const listLoading = ref(false)
@@ -62,13 +73,13 @@ const archiveList = computed<ArchiveListItem[]>(() => {
     return dailyEntries.value.map((d) => ({
       id: d.date,
       subtitle: d.date,
-      headline: d.leadTitle || '当期无头条摘要',
+      headline: d.leadTitle || t('ainews.reports.noHeadline'),
     }))
   }
   return periodEntries.value.map((p) => ({
     id: p.id,
     subtitle: formatPeriodRange(p.periodStart, p.periodEnd) || p.id,
-    headline: p.headline || '当期无头条摘要',
+    headline: p.headline || t('ainews.reports.noHeadline'),
   }))
 })
 
@@ -188,8 +199,8 @@ onMounted(() => {
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface/60 px-6 py-4">
       <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
-          <p class="wb-eyebrow">EDITORIAL BRIEFING</p>
-          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">AI 周期简报</h1>
+          <p class="wb-eyebrow">{{ t('ainews.reports.eyebrow') }}</p>
+          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">{{ t('ainews.reports.title') }}</h1>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
@@ -197,14 +208,10 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-bg p-0.5 text-xs"
             role="group"
-            aria-label="选择简报周期"
+            :aria-label="t('ainews.reports.kindAria')"
           >
             <button
-              v-for="tab in [
-                { key: 'daily', label: '日报' },
-                { key: 'weekly', label: '周报' },
-                { key: 'monthly', label: '月报' },
-              ] as const"
+              v-for="tab in reportKindTabs"
               :key="tab.key"
               type="button"
               :aria-pressed="kind === tab.key"
@@ -224,7 +231,7 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-surface p-0.5 text-xs"
             role="group"
-            aria-label="切换阅读语言"
+            :aria-label="t('ainews.lang.switchAria')"
           >
             <button
               type="button"
@@ -237,7 +244,7 @@ onMounted(() => {
               "
               @click="newsStore.setLang('zh')"
             >
-              中文
+              {{ t('ainews.lang.zh') }}
             </button>
             <button
               type="button"
@@ -250,7 +257,7 @@ onMounted(() => {
               "
               @click="newsStore.setLang('en')"
             >
-              EN
+              {{ t('ainews.lang.en') }}
             </button>
           </div>
 
@@ -260,7 +267,7 @@ onMounted(() => {
             @click="loadArchiveAndReport(true)"
           >
             <el-icon class="mr-1" aria-hidden="true"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </div>
@@ -270,12 +277,12 @@ onMounted(() => {
     <div class="ainews-reports-shell mx-auto min-h-0 w-full max-w-7xl flex-1">
       <!-- 归档侧栏 -->
       <aside
-        aria-label="历史期次归档"
+        :aria-label="t('ainews.reports.archiveAria')"
         class="ainews-pane border-b border-c-border-soft bg-c-surface/40 p-3 lg:border-b-0 lg:border-r"
       >
         <div class="mb-2 flex items-center justify-between px-1.5 text-[11px] font-medium text-c-muted">
-          <span>期次归档</span>
-          <span>{{ archiveList.length }} 期</span>
+          <span>{{ t('ainews.reports.archiveTitle') }}</span>
+          <span>{{ t('ainews.reports.issueCount', { count: archiveList.length }) }}</span>
         </div>
 
         <div v-if="listLoading && archiveList.length === 0" class="space-y-2 p-1">
@@ -317,7 +324,7 @@ onMounted(() => {
       </aside>
 
       <!-- 正文阅读区 -->
-      <section aria-label="简报正文" class="ainews-pane p-5 lg:px-7">
+      <section :aria-label="t('ainews.reports.bodyAria')" class="ainews-pane p-5 lg:px-7">
         <div class="mx-auto max-w-3xl space-y-5">
           <AINewsCacheBar :cache="cache" :notice="notice" :source-url="currentSourceUrl">
             <button
@@ -325,7 +332,7 @@ onMounted(() => {
               class="inline-flex items-center gap-1 text-xs text-brand-400 hover:underline"
               @click="openExternalSafe(currentSourceUrl)"
             >
-              <span>在 AIHOT 阅读完整版</span>
+              <span>{{ t('ainews.reports.openFull') }}</span>
               <el-icon :size="12" aria-hidden="true"><TopRight /></el-icon>
             </button>
           </AINewsCacheBar>
@@ -341,7 +348,7 @@ onMounted(() => {
           >
             <span>{{ reportError }}</span>
             <el-button size="small" type="primary" plain @click="loadReport(selectedId, true)">
-              重试
+              {{ t('common.retry') }}
             </el-button>
           </div>
 
@@ -352,11 +359,15 @@ onMounted(() => {
               <section class="wb-card border-brand-500/25 p-5">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-c-placeholder">
                   <span class="font-mono font-semibold text-brand-300">
-                    AIHOT 日报 · {{ dailyReport.date }}
+                    {{ t('ainews.reports.dailyHeading', { date: dailyReport.date }) }}
                   </span>
                   <span>
-                    覆盖窗口：{{ formatNewsDateTime(dailyReport.windowStart) }} ~
-                    {{ formatNewsDateTime(dailyReport.windowEnd) }}
+                    {{
+                      t('ainews.reports.windowRange', {
+                        start: formatNewsDateTime(dailyReport.windowStart),
+                        end: formatNewsDateTime(dailyReport.windowEnd),
+                      })
+                    }}
                   </span>
                 </div>
 
@@ -368,12 +379,12 @@ onMounted(() => {
                     {{ dailyReport.lead.leadParagraph }}
                   </p>
                 </template>
-                <p v-else class="mt-3 text-xs text-c-muted">当日暂无重要动态摘要。</p>
+                <p v-else class="mt-3 text-xs text-c-muted">{{ t('ainews.reports.noDailyLead') }}</p>
               </section>
 
               <!-- 今日看点 -->
               <section v-if="dailyReport.highlights?.length" class="space-y-2.5">
-                <h3 class="wb-section-title">今日看点</h3>
+                <h3 class="wb-section-title">{{ t('ainews.reports.highlights') }}</h3>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <article
                     v-for="(hl, idx) in dailyReport.highlights"
@@ -393,7 +404,7 @@ onMounted(() => {
                         class="shrink-0 text-brand-400 hover:underline"
                         @click="openExternalSafe(hl.links.original || hl.links.aihot)"
                       >
-                        原文
+                        {{ t('ainews.action.originalShort') }}
                       </button>
                     </div>
                   </article>
@@ -439,7 +450,7 @@ onMounted(() => {
                           @click="openExternalSafe(it.links.original)"
                         >
                           <el-icon :size="12" aria-hidden="true"><TopRight /></el-icon>
-                          <span>原文</span>
+                          <span>{{ t('ainews.action.originalShort') }}</span>
                         </button>
                         <button
                           v-if="it.links.aihot"
@@ -459,7 +470,7 @@ onMounted(() => {
               <!-- 快讯 -->
               <section v-if="dailyReport.flashes?.length" class="wb-card p-4">
                 <h3 class="wb-section-title mb-3">
-                  今日快讯（{{ dailyReport.flashes.length }}）
+                  {{ t('ainews.reports.flashesTitle', { count: dailyReport.flashes.length }) }}
                 </h3>
                 <ul class="divide-y divide-c-border-soft">
                   <li
@@ -489,7 +500,11 @@ onMounted(() => {
               <section class="wb-card border-brand-500/25 p-5">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-c-placeholder">
                   <span class="font-mono font-semibold text-brand-300">
-                    AIHOT {{ kind === 'weekly' ? '周报' : '月报' }} · {{ periodReport.id }}
+                    {{
+                      kind === 'weekly'
+                        ? t('ainews.reports.weeklyHeading', { id: periodReport.id })
+                        : t('ainews.reports.monthlyHeading', { id: periodReport.id })
+                    }}
                   </span>
                   <span>
                     {{ formatPeriodRange(periodReport.periodStart, periodReport.periodEnd) }}
@@ -555,7 +570,7 @@ onMounted(() => {
                           @click="openExternalSafe(it.links.original)"
                         >
                           <el-icon :size="12" aria-hidden="true"><TopRight /></el-icon>
-                          <span>原文</span>
+                          <span>{{ t('ainews.action.originalShort') }}</span>
                         </button>
                         <button
                           v-if="it.links.aihot"

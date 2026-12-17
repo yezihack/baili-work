@@ -15,9 +15,12 @@ import { ArrowDown } from '@element-plus/icons-vue'
 
 import MusicLoginPanel from '@/components/MusicLoginPanel.vue'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
+import { useLocaleStore } from '@/stores/locale'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
+import type { LocaleMode } from '@/utils/locale'
 
 import {
   getSettings,
@@ -114,13 +117,45 @@ const form = reactive<AppSettings>({
   aiNewsNotify: defaultAINewsNotify(),
 })
 
-const aiNewsNotifyIntervals = [
-  { label: '每 5 分钟（最密集）', value: 5 },
-  { label: '每 10 分钟（推荐）', value: 10 },
-  { label: '每 15 分钟', value: 15 },
-  { label: '每 30 分钟', value: 30 },
-  { label: '每 60 分钟', value: 60 },
-]
+const { t } = useI18n()
+const localeStore = useLocaleStore()
+
+const localeOptions = computed<Array<{ value: LocaleMode; label: string }>>(() => [
+  { value: 'auto', label: `${t('locale.auto')} (${t(`locale.${localeStore.systemLocale}`)})` },
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'en', label: 'English' },
+  { value: 'ja', label: '日本語' },
+])
+
+const aiNewsNotifyIntervals = computed(() => [
+  { label: t('settings.notify.int.5'), value: 5 },
+  { label: t('settings.notify.int.10'), value: 10 },
+  { label: t('settings.notify.int.15'), value: 15 },
+  { label: t('settings.notify.int.30'), value: 30 },
+  { label: t('settings.notify.int.60'), value: 60 },
+])
+
+const localizedProtocols = computed(() =>
+  AI_PROTOCOLS.map((p) => ({
+    ...p,
+    label: p.value === 'openai' ? t('settings.ai.protoOpenAI') : p.label,
+  })),
+)
+
+const localizedModules = computed(() =>
+  MODULE_ITEMS.map((item) => ({
+    ...item,
+    label: t(`settings.mod.${item.key}.label`),
+    description: t(`settings.mod.${item.key}.desc`),
+  })),
+)
+
+const localizedTaskbarMetrics = computed(() =>
+  TASKBAR_METRICS.map((m) => ({
+    ...m,
+    label: t(`settings.taskbar.${m.value || 'none'}`),
+  })),
+)
 
 // 备份与恢复状态
 const backupOverview = ref<BackupOverviewInfo | null>(null)
@@ -139,14 +174,14 @@ const tabsStore = useTabsStore()
 const aiStatuses = ref<AIModelStatus[]>([])
 
 // 自动更新预设：应用启动后延迟多少分钟采集一次（当天成功过就不再重复）
-const refreshPresets = [
-  { label: '关闭', value: 0 },
-  { label: '启动后 1 分钟', value: 1 },
-  { label: '启动后 3 分钟', value: 3 },
-  { label: '启动后 5 分钟', value: 5 },
-  { label: '启动后 10 分钟', value: 10 },
-  { label: '启动后 30 分钟', value: 30 },
-]
+const refreshPresets = computed(() => [
+  { label: t('settings.trend.preset.0'), value: 0 },
+  { label: t('settings.trend.preset.1'), value: 1 },
+  { label: t('settings.trend.preset.3'), value: 3 },
+  { label: t('settings.trend.preset.5'), value: 5 },
+  { label: t('settings.trend.preset.10'), value: 10 },
+  { label: t('settings.trend.preset.30'), value: 30 },
+])
 
 function newCandidate(): AICandidate {
   return { name: '', protocol: 'openai', baseURL: '', apiKey: '', model: '' }
@@ -166,7 +201,7 @@ function coolingUntil(i: number): string {
   if (!s?.cooldownUntil) return ''
   const d = new Date(s.cooldownUntil)
   if (Number.isNaN(d.getTime())) return s.cooldownUntil
-  return d.toLocaleString('zh-CN', {
+  return d.toLocaleString(getDateLocale(), {
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
@@ -252,7 +287,9 @@ async function load(): Promise<void> {
     }
     await Promise.all([refreshStatus(), refreshBackupOverview()])
   } catch (err) {
-    ElMessage.error('读取设置失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.loadFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     loading.value = false
   }
@@ -299,13 +336,11 @@ async function onSave(): Promise<void> {
     tabsStore.closeWhere((tab) => !visibleViewKeys.has(tab.viewKey))
 
     const modulesChanged = MODULE_ITEMS.some((item) => beforeModules[item.key] !== form.modules[item.key])
-    ElMessage.success(
-      modulesChanged
-        ? '设置已保存；导航已即时更新，后端服务将在重启应用后按新配置加载'
-        : '设置已保存',
-    )
+    ElMessage.success(modulesChanged ? t('settings.msg.savedModules') : t('settings.msg.saved'))
   } catch (err) {
-    ElMessage.error('保存失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.saveFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     saving.value = false
   }
@@ -314,7 +349,7 @@ async function onSave(): Promise<void> {
 /** 测试单个候选的连通性（只测当前这一档，不论是否已保存） */
 async function onTestCandidate(i: number): Promise<void> {
   if (!isConfigured(i)) {
-    ElMessage.warning('请先填写该模型的 Base URL / 模型 / API Key 再测试')
+    ElMessage.warning(t('settings.msg.fillBeforeTest'))
     return
   }
   candidateTesting[i] = true
@@ -322,19 +357,21 @@ async function onTestCandidate(i: number): Promise<void> {
     const r = await testAICandidate(i, form)
     testResults[i] = r
     if (r.ok) {
-      ElMessage.success(`「${r.name}」连接正常`)
+      ElMessage.success(t('settings.msg.candOk', { name: r.name }))
     } else {
-      ElMessage.error(`「${r.name}」连接失败：${r.message}`)
+      ElMessage.error(t('settings.msg.candFail', { name: r.name, msg: r.message }))
     }
   } catch (err) {
     testResults[i] = {
       index: i,
-      name: form.ai.candidates[i]?.name || `模型 ${i + 1}`,
+      name: form.ai.candidates[i]?.name || t('settings.ai.candidate', { n: i + 1 }),
       model: '',
       ok: false,
       message: err instanceof Error ? err.message : String(err),
     }
-    ElMessage.error('测试失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.testFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     candidateTesting[i] = false
   }
@@ -343,7 +380,7 @@ async function onTestCandidate(i: number): Promise<void> {
 /** 一键测试所有已配置候选的连通性，逐条回显结果 */
 async function onTestAll(): Promise<void> {
   if (configuredCount.value === 0) {
-    ElMessage.warning('请至少配置一个模型')
+    ElMessage.warning(t('settings.msg.needOneModel'))
     return
   }
   testingAll.value = true
@@ -355,13 +392,15 @@ async function onTestAll(): Promise<void> {
     const ok = results.filter((r) => r.ok).length
     const fail = results.length - ok
     if (fail === 0) {
-      ElMessage.success(`全部 ${ok} 个模型连接正常`)
+      ElMessage.success(t('settings.msg.allOk', { ok }))
     } else {
-      ElMessage.warning(`${ok} 个正常，${fail} 个失败；详情见各候选下方`)
+      ElMessage.warning(t('settings.msg.partialFail', { ok, fail }))
     }
     await refreshStatus()
   } catch (err) {
-    ElMessage.error('测试失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.testFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     testingAll.value = false
   }
@@ -372,9 +411,11 @@ async function onClearCooldowns(): Promise<void> {
   try {
     await clearAICooldowns()
     await refreshStatus()
-    ElMessage.success('已清除全部限速冷却，所有模型重新参与轮询')
+    ElMessage.success(t('settings.msg.cooldownCleared'))
   } catch (err) {
-    ElMessage.error('清除失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.clearFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     clearing.value = false
   }
@@ -397,29 +438,32 @@ const filling = ref(false)
  */
 async function onFillInterpretations(): Promise<void> {
   if (!form.ai.enabled) {
-    ElMessage.warning('请先开启 AI 大模型接入')
+    ElMessage.warning(t('settings.msg.enableAiFirst'))
     return
   }
   filling.value = true
   try {
     const r = await fillPendingInterpretations(fillLimit.value)
-    const parts = [`共处理 ${r.total} 个仓库`]
-    if (r.succeeded > 0) parts.push(`成功 ${r.succeeded} 个`)
-    if (r.failed > 0) parts.push(`失败 ${r.failed} 个`)
-    if (r.skipped > 0) parts.push(`跳过（无英文原文）${r.skipped} 个`)
+    const parts = [t('settings.msg.fillTotal', { n: r.total })]
+    if (r.succeeded > 0) parts.push(t('settings.msg.fillOk', { n: r.succeeded }))
+    if (r.failed > 0) parts.push(t('settings.msg.fillFail', { n: r.failed }))
+    if (r.skipped > 0) parts.push(t('settings.msg.fillSkip', { n: r.skipped }))
+    const summary = parts.join(', ')
     if (r.failed > 0) {
       const firstError = Object.values(r.errors ?? {})[0]
       ElMessage.warning({
-        message: firstError ? `${parts.join('，')}；首个错误：${firstError}` : parts.join('，'),
+        message: firstError ? t('settings.msg.fillFirstErr', { summary, err: firstError }) : summary,
         duration: 8000,
         showClose: true,
       })
     } else {
-      ElMessage.success(parts.join('，'))
+      ElMessage.success(summary)
     }
     await refreshStatus()
   } catch (err) {
-    ElMessage.error('批量补全失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.fillFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     filling.value = false
   }
@@ -443,11 +487,17 @@ async function onBackupExport(): Promise<void> {
     const res = await exportWorkbenchBackup(backupIncludeSecrets.value)
     if (!res) return
     ElMessage.success(
-      `备份已导出（${res.fileCount} 个文件，${formatBytesHuman(res.zipBytes)}）：${res.zipPath}`,
+      t('settings.msg.backupExported', {
+        files: res.fileCount,
+        size: formatBytesHuman(res.zipBytes),
+        path: res.zipPath,
+      }),
     )
     await refreshBackupOverview()
   } catch (err) {
-    ElMessage.error('导出备份失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.backupExportFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     backupExporting.value = false
   }
@@ -461,7 +511,9 @@ async function onBackupSelectRestore(): Promise<void> {
     inspectedBackup.value = inspected
     restoreDialogVisible.value = true
   } catch (err) {
-    ElMessage.error('备份校验失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.backupInspectFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     backupInspecting.value = false
   }
@@ -475,9 +527,11 @@ async function onBackupConfirmStage(): Promise<void> {
     restoreDialogVisible.value = false
     inspectedBackup.value = null
     await refreshBackupOverview()
-    ElMessage.success('备份已校验并暂存，重启应用后自动完成恢复（已自动留存恢复前安全快照）')
+    ElMessage.success(t('settings.msg.backupStaged'))
   } catch (err) {
-    ElMessage.error('暂存恢复失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.backupStageFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     backupStaging.value = false
   }
@@ -487,9 +541,11 @@ async function onBackupCancelPending(): Promise<void> {
   try {
     await cancelPendingRestore()
     await refreshBackupOverview()
-    ElMessage.success('已取消待生效的恢复任务')
+    ElMessage.success(t('settings.msg.backupCancelled'))
   } catch (err) {
-    ElMessage.error('取消失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('settings.msg.backupCancelFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -503,14 +559,42 @@ onMounted(load)
 <template>
   <div class="h-full min-h-0 overflow-auto">
     <div class="mx-auto max-w-3xl px-6 py-6">
-      <h1 class="text-lg font-semibold text-c-strong">基础设置</h1>
+      <h1 class="text-lg font-semibold text-c-strong">{{ t('settings.title') }}</h1>
       <p class="mt-1 text-xs text-c-muted">
-        配置 AI 大模型接入与 GitHub 榜单自动更新。AI 配置（含每档密钥）加密后存入本机 SQLite，其他设置写入本地配置文件。
+        {{ t('settings.subtitle') }}
       </p>
 
       <el-skeleton v-if="loading" :rows="10" animated />
 
       <div v-else class="mt-5 space-y-5">
+        <!-- 界面语言（跟随系统 / 简体中文 / English / 日本語，即时生效） -->
+        <section class="wb-card p-5">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <h2 class="text-sm font-semibold text-c-text">{{ t('settings.lang.title') }}</h2>
+              <p class="mt-1 text-xs text-c-placeholder">
+                {{ t('settings.lang.desc') }}
+              </p>
+            </div>
+            <el-radio-group
+              :model-value="localeStore.mode"
+              size="small"
+              @update:model-value="(v: string | number | boolean | undefined) => localeStore.setMode(v as LocaleMode)"
+            >
+              <el-radio-button
+                v-for="opt in localeOptions"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </el-radio-button>
+            </el-radio-group>
+          </div>
+          <p class="mt-3 text-[11px] text-c-muted">
+            {{ t('settings.lang.systemNote', { lang: t(`locale.${localeStore.systemLocale}`) }) }}
+          </p>
+        </section>
+
         <!-- AI 接入：可折叠区块，收起时只留一行摘要（开关仍可用，便于快速启停） -->
         <section class="wb-card overflow-hidden">
           <div
@@ -528,16 +612,16 @@ onMounted(load)
             </span>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2 class="text-sm font-semibold text-c-text">AI 大模型接入</h2>
+                <h2 class="text-sm font-semibold text-c-text">{{ t('settings.ai.title') }}</h2>
                 <!-- 摘要只在收起态出现：展开后环形图的信息更完整，避免重复 -->
                 <template v-if="aiFolded">
                   <el-tag v-if="configuredCount === 0" size="small" type="info" effect="plain">
-                    尚未配置模型
+                    {{ t('settings.ai.notConfigured') }}
                   </el-tag>
                   <template v-else>
                     <span class="text-[11.5px] text-c-muted">
-                      接入 <b class="font-semibold text-c-strong">{{ configuredCount }}</b> 个 · 可用
-                      <b class="font-semibold text-emerald-400">{{ availableCount }}</b> 个
+                      {{ t('settings.ai.summaryPrefix') }} <b class="font-semibold text-c-strong">{{ configuredCount }}</b> {{ t('settings.ai.summaryUnit') }} · {{ t('settings.ai.summaryAvail') }}
+                      <b class="font-semibold text-emerald-400">{{ availableCount }}</b> {{ t('settings.ai.summaryUnit') }}
                     </span>
                     <el-tag
                       v-if="configuredCount - availableCount > 0"
@@ -545,7 +629,7 @@ onMounted(load)
                       type="warning"
                       effect="plain"
                     >
-                      {{ configuredCount - availableCount }} 个冷却中
+                      {{ t('settings.ai.coolingTag', { count: configuredCount - availableCount }) }}
                     </el-tag>
                   </template>
                 </template>
@@ -554,13 +638,13 @@ onMounted(load)
                 v-if="aiFolded && form.ai.enabled && configuredCount > 0 && availableCount === 0"
                 class="mt-1 text-[11px] leading-relaxed text-amber-400"
               >
-                全部模型都在限速冷却中，展开可清除冷却或检查密钥。
+                {{ t('settings.ai.allCoolingWarn') }}
               </p>
             </div>
             <!-- 开关放在折叠头内，需阻断冒泡，否则点开关会连带收起/展开 -->
             <div class="flex shrink-0 items-center gap-2" @click.stop @keydown.stop>
               <span v-if="aiFolded" class="text-[11px] text-c-placeholder">
-                {{ form.ai.enabled ? '已启用' : '已停用' }}
+                {{ form.ai.enabled ? t('common.enabled') : t('common.disabled') }}
               </span>
               <el-switch v-model="form.ai.enabled" />
             </div>
@@ -569,8 +653,7 @@ onMounted(load)
           <el-collapse-transition>
             <div v-show="!aiFolded" id="settings-ai-body" class="px-5 pb-5">
               <p class="text-xs text-c-placeholder">
-                开启后可使用榜单的「批量补全解读」，调用你配置的服务生成中文解说并缓存到本地。
-                单仓库的「AI 解读」按钮固定跳转 zread.ai，不受此开关影响。
+                {{ t('settings.ai.desc') }}
               </p>
 
               <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
@@ -593,23 +676,23 @@ onMounted(load)
                   </svg>
                   <div class="absolute inset-0 flex flex-col items-center justify-center">
                     <span class="text-lg font-semibold text-c-strong">{{ availableCount }}/{{ configuredCount }}</span>
-                    <span class="text-[10px] text-c-muted">可用</span>
+                    <span class="text-[10px] text-c-muted">{{ t('settings.ai.donutAvail') }}</span>
                   </div>
                 </div>
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-                    <div><span class="text-c-muted">接入模型：</span><span class="font-medium text-c-text">{{ configuredCount }} 个</span></div>
-                    <div><span class="text-c-muted">当前可用：</span><span class="font-medium text-emerald-400">{{ availableCount }} 个</span></div>
+                    <div><span class="text-c-muted">{{ t('settings.ai.configuredLabel') }}</span><span class="font-medium text-c-text">{{ t('settings.ai.countVal', { count: configuredCount }) }}</span></div>
+                    <div><span class="text-c-muted">{{ t('settings.ai.availableLabel') }}</span><span class="font-medium text-emerald-400">{{ t('settings.ai.countVal', { count: availableCount }) }}</span></div>
                     <div v-if="configuredCount - availableCount > 0">
-                      <span class="text-c-muted">冷却中：</span><span class="font-medium text-amber-400">{{ configuredCount - availableCount }} 个</span>
+                      <span class="text-c-muted">{{ t('settings.ai.coolingLabel') }}</span><span class="font-medium text-amber-400">{{ t('settings.ai.countVal', { count: configuredCount - availableCount }) }}</span>
                     </div>
                   </div>
                   <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-                    「可用」按限速冷却与测试失败冻结状态实时统计（无需联网）；测试失败的候选按 2/4/8/16/32 分钟退避冻结，应用会自动改用其它可用模型。
+                    {{ t('settings.ai.donutNote') }}
                   </p>
                   <div class="mt-3">
                     <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">
-                      {{ testingAll ? '测试中…' : '一键测试所有模型连通性' }}
+                      {{ testingAll ? t('settings.ai.testingAll') : t('settings.ai.testAll') }}
                     </el-button>
                   </div>
                 </div>
@@ -617,17 +700,17 @@ onMounted(load)
 
               <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <el-form label-position="top">
-                  <el-form-item label="超时（秒，所有模型共用）">
+                  <el-form-item :label="t('settings.ai.timeoutLabel')">
                     <el-input-number v-model="form.ai.timeoutSec" :min="10" :max="600" :step="10" />
                   </el-form-item>
                 </el-form>
                 <el-form label-position="top">
-                  <el-form-item label="限速冷却状态">
+                  <el-form-item :label="t('settings.ai.cooldownLabel')">
                     <div class="flex flex-wrap items-center gap-2">
-                      <el-button size="small" :loading="clearing" @click="onClearCooldowns">清除冷却</el-button>
-                      <el-button size="small" text @click="refreshStatus">刷新</el-button>
+                      <el-button size="small" :loading="clearing" @click="onClearCooldowns">{{ t('settings.ai.clearCooldown') }}</el-button>
+                      <el-button size="small" text @click="refreshStatus">{{ t('common.refresh') }}</el-button>
                       <span class="text-xs text-c-placeholder">
-                        {{ cooldownCount > 0 ? `${cooldownCount} 个模型冷却中` : '全部可用' }}
+                        {{ cooldownCount > 0 ? t('settings.ai.coolingCount', { count: cooldownCount }) : t('settings.ai.allReady') }}
                       </span>
                     </div>
                   </el-form-item>
@@ -643,14 +726,14 @@ onMounted(load)
                 >
                   <div class="mb-2 flex items-center justify-between gap-2">
                     <div class="flex min-w-0 flex-wrap items-center gap-2">
-                      <span class="shrink-0 text-xs font-medium text-c-secondary">候选 {{ i + 1 }}</span>
+                      <span class="shrink-0 text-xs font-medium text-c-secondary">{{ t('settings.ai.candidate', { n: i + 1 }) }}</span>
                       <span class="max-w-[180px] truncate font-mono text-[11px] text-c-placeholder">
-                        {{ c.name || c.model || '未命名' }}
+                        {{ c.name || c.model || t('settings.ai.unnamed') }}
                       </span>
                       <el-tag v-if="isCooling(i)" size="small" type="warning" effect="dark">
-                        暂停使用至 {{ coolingUntil(i) }}
+                        {{ t('settings.ai.pausedUntil', { time: coolingUntil(i) }) }}
                       </el-tag>
-                      <el-tag v-else size="small" type="success" effect="plain">可用</el-tag>
+                      <el-tag v-else size="small" type="success" effect="plain">{{ t('common.available') }}</el-tag>
                     </div>
                     <div class="flex shrink-0 items-center gap-1">
                       <el-button size="small" text :disabled="i === 0" @click="moveCandidate(i, -1)">↑</el-button>
@@ -666,12 +749,12 @@ onMounted(load)
                         :disabled="candidateTesting[i]"
                         :loading="candidateTesting[i]"
                         @click="onTestCandidate(i)"
-                      >测试连接</el-button>
-                      <el-button size="small" text type="danger" @click="removeCandidate(i)">删除</el-button>
+                      >{{ t('settings.ai.testConn') }}</el-button>
+                      <el-button size="small" text type="danger" @click="removeCandidate(i)">{{ t('common.delete') }}</el-button>
                     </div>
                   </div>
                   <div v-if="isCooling(i)" class="mb-2 text-[11px] leading-relaxed text-amber-400">
-                    {{ coolingReason(i) }} —— 已暂时跳过，{{ coolingUntil(i) }} 自动恢复；批量补全会直接使用其它可用模型。
+                    {{ t('settings.ai.coolingReason', { reason: coolingReason(i), time: coolingUntil(i) }) }}
                   </div>
 
                   <div
@@ -679,39 +762,39 @@ onMounted(load)
                     class="mb-2 text-[11px] leading-relaxed"
                     :class="testResults[i].ok ? 'text-emerald-400' : 'text-rose-400'"
                   >
-                    <template v-if="testResults[i].ok">✓ 连接正常</template>
-                    <template v-else>✗ 连接失败：{{ testResults[i].message }}</template>
+                    <template v-if="testResults[i].ok">{{ t('settings.ai.testOk') }}</template>
+                    <template v-else>{{ t('settings.ai.testFail', { msg: testResults[i].message }) }}</template>
                   </div>
 
                   <el-form label-position="top" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                    <el-form-item label="名称（可选）">
-                      <el-input v-model="c.name" placeholder="用于状态标注，留空显示模型 ID" />
+                    <el-form-item :label="t('settings.ai.fieldName')">
+                      <el-input v-model="c.name" :placeholder="t('settings.ai.fieldNamePh')" />
                     </el-form-item>
-                    <el-form-item label="协议">
+                    <el-form-item :label="t('settings.ai.fieldProto')">
                       <el-select v-model="c.protocol" class="!w-full">
                         <el-option
-                          v-for="p in AI_PROTOCOLS"
+                          v-for="p in localizedProtocols"
                           :key="p.value"
                           :label="p.label"
                           :value="p.value"
                         />
                       </el-select>
                     </el-form-item>
-                    <el-form-item label="接口基址（Base URL）" class="sm:col-span-2">
+                    <el-form-item :label="t('settings.ai.fieldBaseURL')" class="sm:col-span-2">
                       <el-input
                         v-model="c.baseURL"
-                        placeholder="留空=协议官方默认；如 https://openrouter.ai/api/v1 或本地 http://127.0.0.1:8008/v1"
+                        :placeholder="t('settings.ai.fieldBaseURLPh')"
                       />
                     </el-form-item>
-                    <el-form-item label="模型">
-                      <el-input v-model="c.model" placeholder="如 openai/gpt-4o-mini 或 xxx:free" />
+                    <el-form-item :label="t('settings.ai.fieldModel')">
+                      <el-input v-model="c.model" :placeholder="t('settings.ai.fieldModelPh')" />
                     </el-form-item>
-                    <el-form-item label="API Key">
+                    <el-form-item :label="t('settings.ai.fieldApiKey')">
                       <el-input
                         v-model="c.apiKey"
                         type="password"
                         show-password
-                        placeholder="加密保存于本机 SQLite；本地模型可填任意非空字符串"
+                        :placeholder="t('settings.ai.fieldApiKeyPh')"
                       />
                     </el-form-item>
                   </el-form>
@@ -719,31 +802,27 @@ onMounted(load)
               </div>
 
               <div class="mt-3 flex flex-wrap items-center gap-3">
-                <el-button size="small" @click="addCandidate">+ 添加模型</el-button>
-                <span class="text-xs text-c-placeholder">候选按列表顺序优先，遇到 429 自动切换并临时下线。</span>
+                <el-button size="small" @click="addCandidate">{{ t('settings.ai.addCandidate') }}</el-button>
+                <span class="text-xs text-c-placeholder">{{ t('settings.ai.orderTip') }}</span>
               </div>
 
               <p class="mt-2 text-[11px] leading-relaxed text-c-placeholder">
-                说明：OpenRouter 免费额度（50 次/UTC 日、20 次/分钟）是<b class="text-c-muted">整个账号共享</b>的，
-                同一个 Key 下换任何 <code>:free</code> 模型都不会重置计数。要真正绕过日限，请把不同账号或供应商
-                （如另一个 OpenRouter Key、Gemini、本地 llama.cpp）分别加为候选；服务端返回的
-                <code>X-RateLimit-Reset</code> 会决定该候选暂停到何时，账号级日限会一次性冷却同一 Key 下的所有模型。
-                推理类模型建议关闭思考模式并把超时调到 180 秒以上。
+                {{ t('settings.ai.openrouterNote') }}
               </p>
 
               <!-- 批量补全中文解读 -->
               <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
                 <div class="flex items-center justify-between gap-3">
                   <div class="min-w-0">
-                    <div class="text-xs font-medium text-c-secondary">批量补全中文解读</div>
+                    <div class="text-xs font-medium text-c-secondary">{{ t('settings.ai.batchTitle') }}</div>
                     <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
-                      为库中尚无中文解读的仓库批量生成「介绍 / 解决了什么」，写入本地数据库与解读缓存。
+                      {{ t('settings.ai.batchDesc') }}
                     </div>
                   </div>
                   <div class="flex shrink-0 items-center gap-2">
                     <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
                     <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
-                      {{ filling ? '补全中…' : '开始补全' }}
+                      {{ filling ? t('settings.ai.filling') : t('settings.ai.fillStart') }}
                     </el-button>
                   </div>
                 </div>
@@ -754,15 +833,14 @@ onMounted(load)
 
         <!-- 模块插拔 -->
         <section class="wb-card p-5">
-          <h2 class="text-sm font-semibold text-c-text">模块插拔</h2>
+          <h2 class="text-sm font-semibold text-c-text">{{ t('settings.modules.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
-            关闭父项后，左侧导航与所有跳转入口立即隐藏；后端服务与后台任务将在下次启动应用时不再加载，实现彻底卸载。
-            「系统管理」包含本设置页，始终保留以确保可以随时恢复其他模块。
+            {{ t('settings.modules.desc') }}
           </p>
 
           <div class="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
             <div
-              v-for="item in MODULE_ITEMS"
+              v-for="item in localizedModules"
               :key="item.key"
               class="flex items-start justify-between gap-3"
             >
@@ -777,20 +855,19 @@ onMounted(load)
           </div>
 
           <div class="mt-3 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
-            提示：关闭模块不会删除本机数据；重新开启后即可再次访问。后端能力的彻底卸载在重启应用后生效。
+            {{ t('settings.modules.hint') }}
           </div>
         </section>
 
         <!-- 榜单自动更新 -->
         <section class="wb-card p-5">
-          <h2 class="text-sm font-semibold text-c-text">GitHub 榜单自动更新</h2>
+          <h2 class="text-sm font-semibold text-c-text">{{ t('settings.trend.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
-            开启后，应用每次启动会延迟所设分钟数，在后台抓取一次榜单并写入本地数据库（与榜单页「更新数据」同一套采集逻辑）。
-            同一自然日只要成功更新过一次就不再重复；失败不计数，下次启动仍会尝试。
+            {{ t('settings.trend.desc') }}
           </p>
 
           <el-form label-position="top" class="mt-4">
-            <el-form-item label="启动后延迟更新">
+            <el-form-item :label="t('settings.trend.delayLabel')">
               <el-select v-model="form.autoRefreshMinutes" class="!w-64">
                 <el-option
                   v-for="r in refreshPresets"
@@ -801,56 +878,44 @@ onMounted(load)
               </el-select>
             </el-form-item>
 
-            <el-form-item label="抓取后一次补全中文解读">
+            <el-form-item :label="t('settings.trend.autoInterpretLabel')">
               <el-switch v-model="form.autoInterpretOnFetch" />
               <div class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-                开启后，自动抓取成功即一次补完本次榜单中所有缺中文解读的仓库，不再按条数分批。
-                需先在上方启用 AI 并配置模型；未启用、无密钥或补全失败时静默跳过，只写日志，不影响采集结果。
+                {{ t('settings.trend.autoInterpretDesc') }}
               </div>
             </el-form-item>
           </el-form>
 
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
-            <div class="mb-1 font-medium text-c-secondary">运行环境</div>
-            <div>榜单数据源：工作台库（snapshots / repo_profiles）</div>
-            <div class="mt-1">
-              当天记忆：最近一次成功采集的日期保存在本机 SQLite，跨进程保留；手动更新与自动更新共用，
-              同一自然日只采一次。只有采集成功才记，失败不会占用当天的名额。
-            </div>
-            <div class="mt-1 text-c-placeholder">
-              采集由应用内的 Go 采集器直接完成（无需外部 Python 环境），只需本机能访问 trendshift.io；
-              离线或被拦截时自动更新会失败，但不影响手动重读已有数据。
-            </div>
-            <div class="mt-1 text-c-placeholder">
-              中文解读的补全结果会随「榜单已自动更新」提示一并展示；手动点「更新数据」不触发自动补全，
-              仍可在榜单页使用「AI 补全」按钮。
-            </div>
+            <div class="mb-1 font-medium text-c-secondary">{{ t('settings.trend.envTitle') }}</div>
+            <div>{{ t('settings.trend.envSource') }}</div>
+            <div class="mt-1">{{ t('settings.trend.envMemory') }}</div>
+            <div class="mt-1 text-c-placeholder">{{ t('settings.trend.envCollector') }}</div>
           </div>
         </section>
 
         <!-- 状态栏 / 任务栏 -->
         <section class="wb-card p-5">
-          <h2 class="text-sm font-semibold text-c-text">状态栏与任务栏</h2>
+          <h2 class="text-sm font-semibold text-c-text">{{ t('settings.resBar.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
-            选择底部状态栏常驻显示的实时资源数值（每 2 秒刷新，切换任意页面都可见），
-            并可指定一项占用率显示到 Windows 任务栏按钮的进度条上。
+            {{ t('settings.resBar.desc') }}
           </p>
 
           <div class="mt-4">
-            <div class="mb-2 text-xs text-c-secondary">状态栏显示</div>
+            <div class="mb-2 text-xs text-c-secondary">{{ t('settings.resBar.showLabel') }}</div>
             <div class="flex flex-wrap gap-x-6 gap-y-2">
-              <el-checkbox v-model="form.resourceBar.showCpu">CPU 占用（全部核心）</el-checkbox>
-              <el-checkbox v-model="form.resourceBar.showMemory">物理内存</el-checkbox>
-              <el-checkbox v-model="form.resourceBar.showVram">专用显存</el-checkbox>
-              <el-checkbox v-model="form.resourceBar.showMinimize">「最小化到托盘」按钮</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showCpu">{{ t('settings.resBar.cpu') }}</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showMemory">{{ t('settings.resBar.mem') }}</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showVram">{{ t('settings.resBar.vram') }}</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showMinimize">{{ t('settings.resBar.minimize') }}</el-checkbox>
             </div>
           </div>
 
           <el-form label-position="top" class="mt-4">
-            <el-form-item label="任务栏进度条显示">
+            <el-form-item :label="t('settings.resBar.taskbarLabel')">
               <el-select v-model="form.resourceBar.taskbarMetric" class="!w-64">
                 <el-option
-                  v-for="m in TASKBAR_METRICS"
+                  v-for="m in localizedTaskbarMetrics"
                   :key="m.value"
                   :label="m.label"
                   :value="m.value"
@@ -860,19 +925,9 @@ onMounted(load)
           </el-form>
 
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11.5px] leading-relaxed text-c-muted">
-            <div class="mb-1 font-medium text-c-secondary">口径与行为</div>
-            <div>
-              三项数值与仪表盘卡片完全一致：CPU / 物理内存为当前软件汇总，专用显存取显卡全局读数；
-              进度条按占用率着色（≥70% 黄、≥85% 红）。
-            </div>
-            <div class="mt-1">
-              选中一项后，任务栏按钮会同时显示「C 51%」「M 8.0G 22%」「G 2.2G 1%」这样的缩写 + 数值 +
-              百分比（写入窗口标题，任务栏「不合并按钮」时可见），图标右下角另有半透明百分比角标。
-            </div>
-            <div class="mt-1 text-c-placeholder">
-              点击状态栏的最小化按钮或窗口右上角 X 都会隐藏到系统托盘，托盘悬浮提示仍每 2 秒更新数值；
-              托盘菜单可恢复窗口或彻底退出。窗口隐藏期间任务栏按钮不可见，恢复后进度条立即重新出现。
-            </div>
+            <div class="mb-1 font-medium text-c-secondary">{{ t('settings.resBar.noteTitle') }}</div>
+            <div>{{ t('settings.resBar.note1') }}</div>
+            <div class="mt-1 text-c-placeholder">{{ t('settings.resBar.note2') }}</div>
           </div>
         </section>
 
@@ -880,9 +935,9 @@ onMounted(load)
         <section class="wb-card p-5">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <h2 class="text-sm font-semibold text-c-text">AI 新闻额度重置提醒</h2>
+              <h2 class="text-sm font-semibold text-c-text">{{ t('settings.notify.title') }}</h2>
               <p class="mt-1 text-xs text-c-placeholder">
-                后台按间隔以 ETag 条件请求检查所选产品的官方额度重置事件；仅对新增重置公告或首次确认推送桌面通知，首轮同步不会误弹历史记录。
+                {{ t('settings.notify.desc') }}
               </p>
             </div>
             <el-switch v-model="form.aiNewsNotify.enabled" />
@@ -890,20 +945,20 @@ onMounted(load)
 
           <div class="mt-4 space-y-3">
             <div>
-              <div class="mb-2 text-xs text-c-secondary">关注产品</div>
+              <div class="mb-2 text-xs text-c-secondary">{{ t('settings.notify.providers') }}</div>
               <el-checkbox-group v-model="form.aiNewsNotify.providers" class="flex flex-wrap gap-x-5 gap-y-2">
                 <el-checkbox
                   v-for="p in AINEWS_RESET_PROVIDERS"
                   :key="p.key"
                   :value="p.key"
                 >
-                  {{ p.label }}（{{ p.accounts }}）
+                  {{ p.label }} ({{ p.accounts }})
                 </el-checkbox>
               </el-checkbox-group>
             </div>
 
             <el-form label-position="top">
-              <el-form-item label="检查频率">
+              <el-form-item :label="t('settings.notify.interval')">
                 <el-select v-model="form.aiNewsNotify.intervalMinutes" class="!w-64">
                   <el-option
                     v-for="opt in aiNewsNotifyIntervals"
@@ -917,7 +972,7 @@ onMounted(load)
           </div>
 
           <div class="mt-2 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
-            配额保护：默认每 10 分钟检查一次，4 个产品合计最多 24 次/小时（命中 304 不传正文），远低于 AIHOT 每小时 150 次访问上限。若关闭了「AI 新闻」模块，此轮询不会启动。
+            {{ t('settings.notify.quotaNote') }}
           </div>
         </section>
 
@@ -925,12 +980,12 @@ onMounted(load)
         <section class="wb-card p-5">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
-              <h2 class="text-sm font-semibold text-c-text">工作台数据备份与恢复</h2>
+              <h2 class="text-sm font-semibold text-c-text">{{ t('settings.backup.title') }}</h2>
               <p class="mt-1 text-xs text-c-placeholder">
-                通过 SQLite 原生热快照将工作台库、配置与笔记图片打包为带 SHA-256 清单的 ZIP；恢复前自动留存安全快照，重启应用后原子替换，杜绝文件锁损坏。
+                {{ t('settings.backup.desc') }}
               </p>
             </div>
-            <el-button size="small" text @click="refreshBackupOverview">刷新统计</el-button>
+            <el-button size="small" text @click="refreshBackupOverview">{{ t('settings.backup.refreshStats') }}</el-button>
           </div>
 
           <div
@@ -938,21 +993,21 @@ onMounted(load)
             class="mt-4 grid grid-cols-1 gap-2.5 rounded-md border border-c-border bg-c-bg p-3 text-xs sm:grid-cols-3"
           >
             <div>
-              <div class="text-[11px] text-c-placeholder">工作台库</div>
+              <div class="text-[11px] text-c-placeholder">{{ t('settings.backup.dbLabel') }}</div>
               <div class="mt-0.5 font-mono font-medium text-c-strong">
                 {{ formatBytesHuman(backupOverview.databaseBytes) }}
               </div>
             </div>
             <div>
-              <div class="text-[11px] text-c-placeholder">笔记图片资源</div>
+              <div class="text-[11px] text-c-placeholder">{{ t('settings.backup.assetsLabel') }}</div>
               <div class="mt-0.5 font-mono font-medium text-c-strong">
-                {{ backupOverview.notesAssetCount }} 张 · {{ formatBytesHuman(backupOverview.notesAssetBytes) }}
+                {{ t('settings.backup.assetsCount', { count: backupOverview.notesAssetCount, size: formatBytesHuman(backupOverview.notesAssetBytes) }) }}
               </div>
             </div>
             <div>
-              <div class="text-[11px] text-c-placeholder">本地安全快照</div>
+              <div class="text-[11px] text-c-placeholder">{{ t('settings.backup.snapshotsLabel') }}</div>
               <div class="mt-0.5 font-mono font-medium text-c-strong">
-                {{ backupOverview.autoBackups.length }} 份
+                {{ t('settings.backup.snapshotsCount', { count: backupOverview.autoBackups.length }) }}
               </div>
             </div>
           </div>
@@ -963,26 +1018,26 @@ onMounted(load)
             role="status"
             class="mt-3 space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300"
           >
-            <div class="font-medium">已暂存备份恢复，重启应用后自动生效</div>
+            <div class="font-medium">{{ t('settings.backup.pendingTitle') }}</div>
             <div class="break-all text-[11px] text-c-secondary">
-              来源备份：{{ backupOverview.pending.sourceZip }}
+              {{ t('settings.backup.pendingSource', { path: backupOverview.pending.sourceZip }) }}
             </div>
             <div v-if="backupOverview.pending.preRestoreBackup" class="break-all text-[11px] text-c-muted">
-              恢复前安全快照：{{ backupOverview.pending.preRestoreBackup }}
+              {{ t('settings.backup.pendingPre', { path: backupOverview.pending.preRestoreBackup }) }}
             </div>
             <div class="flex flex-wrap items-center gap-2 pt-1">
               <el-button size="small" type="warning" @click="onQuitToApplyRestore">
-                立即退出（重新打开即生效）
+                {{ t('settings.backup.quitApply') }}
               </el-button>
               <el-button size="small" plain @click="onBackupCancelPending">
-                取消本次恢复
+                {{ t('settings.backup.cancelPending') }}
               </el-button>
             </div>
           </div>
 
           <div class="mt-4 space-y-3">
             <el-checkbox v-model="backupIncludeSecrets">
-              导出时同时包含加密密钥（AI API Key 与音乐凭证；仅建议用于私密换机迁移，默认不勾选）
+              {{ t('settings.backup.includeSecrets') }}
             </el-checkbox>
 
             <div class="flex flex-wrap items-center gap-2.5">
@@ -993,14 +1048,14 @@ onMounted(load)
                 :loading="backupExporting"
                 @click="onBackupExport"
               >
-                {{ backupExporting ? '导出中…' : '立即导出备份 (ZIP)' }}
+                {{ backupExporting ? t('settings.backup.exporting') : t('settings.backup.exportBtn') }}
               </el-button>
               <el-button
                 size="small"
                 :loading="backupInspecting"
                 @click="onBackupSelectRestore"
               >
-                {{ backupInspecting ? '校验中…' : '从备份包恢复…' }}
+                {{ backupInspecting ? t('settings.backup.inspecting') : t('settings.backup.restoreBtn') }}
               </el-button>
             </div>
           </div>
@@ -1011,41 +1066,45 @@ onMounted(load)
 
         <!-- 保存 -->
         <div class="flex items-center gap-3">
-          <el-button type="primary" :loading="saving" @click="onSave">保存设置</el-button>
-          <el-button @click="load">重置</el-button>
+          <el-button type="primary" :loading="saving" @click="onSave">{{ t('settings.saveBtn') }}</el-button>
+          <el-button @click="load">{{ t('common.reset') }}</el-button>
           <span class="text-xs text-c-placeholder">
-            各档 API Key 已加密存入本机 SQLite，不会以明文写入配置文件。
+            {{ t('settings.saveFooterNote') }}
           </span>
         </div>
       </div>
     </div>
 
     <!-- 恢复备份确认弹窗 -->
-    <el-dialog v-model="restoreDialogVisible" title="确认从备份包恢复工作台数据" width="480px">
+    <el-dialog v-model="restoreDialogVisible" :title="t('settings.backup.dialogTitle')" width="480px">
       <div v-if="inspectedBackup" class="space-y-2.5 text-xs leading-relaxed text-c-secondary">
         <p class="text-c-text">
-          备份包已通过清单与 SHA-256 完整性校验。确认后会先自动为当前数据留存一份安全快照，然后暂存待恢复文件，<strong>下次启动应用时自动应用</strong>。
+          {{ t('settings.backup.dialogDesc') }}
         </p>
         <div class="space-y-1 rounded-md border border-c-border bg-c-bg p-3">
-          <div>备份时间：<span class="font-mono text-c-strong">{{ formatNewsDateTime(inspectedBackup.manifest.createdAt) }}</span></div>
-          <div>来源版本：<span class="font-mono text-c-strong">{{ inspectedBackup.manifest.appVersion || '未知' }}</span></div>
+          <div>{{ t('settings.backup.time') }}<span class="font-mono text-c-strong">{{ formatNewsDateTime(inspectedBackup.manifest.createdAt) }}</span></div>
+          <div>{{ t('settings.backup.version') }}<span class="font-mono text-c-strong">{{ inspectedBackup.manifest.appVersion || t('common.unknown') }}</span></div>
           <div>
-            文件数量：<span class="font-mono text-c-strong">{{ inspectedBackup.fileCount }}</span> 个（含笔记图片
-            <span class="font-mono text-c-strong">{{ inspectedBackup.notesAssetCount }}</span> 张，共
-            <span class="font-mono text-c-strong">{{ formatBytesHuman(inspectedBackup.totalBytes) }}</span>）
+            {{ t('settings.backup.files') }}<span class="font-mono text-c-strong">{{
+              t('settings.backup.filesVal', {
+                files: inspectedBackup.fileCount,
+                assets: inspectedBackup.notesAssetCount,
+                size: formatBytesHuman(inspectedBackup.totalBytes),
+              })
+            }}</span>
           </div>
           <div>
-            密钥状态：
+            {{ t('settings.backup.secrets') }}
             <span :class="inspectedBackup.manifest.includesSecrets ? 'text-amber-400' : 'text-c-muted'">
-              {{ inspectedBackup.manifest.includesSecrets ? '包含 AI 密钥与音乐凭证' : '不含密钥（恢复后需按需重填 API Key）' }}
+              {{ inspectedBackup.manifest.includesSecrets ? t('settings.backup.secretsYes') : t('settings.backup.secretsNo') }}
             </span>
           </div>
         </div>
       </div>
       <template #footer>
-        <el-button @click="restoreDialogVisible = false">取消</el-button>
+        <el-button @click="restoreDialogVisible = false">{{ t('common.cancel') }}</el-button>
         <el-button type="warning" :loading="backupStaging" @click="onBackupConfirmStage">
-          {{ backupStaging ? '校验并暂存中…' : '确认暂存恢复' }}
+          {{ backupStaging ? t('settings.backup.staging') : t('settings.backup.confirmStage') }}
         </el-button>
       </template>
     </el-dialog>

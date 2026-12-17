@@ -9,11 +9,13 @@
 import { computed, ref } from 'vue'
 import { Delete, Headset, Rank, VideoPlay } from '@element-plus/icons-vue'
 
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { formatDuration } from '@/utils/musicFormat'
 import { playModeMeta } from '@/utils/musicPlayMode'
 import MusicLikeButton from './MusicLikeButton.vue'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 /** 与状态栏、播放器条、播放页共用同一模式映射，队列内也能直接切换 */
 const modeMeta = computed(() => playModeMeta(player.playMode))
@@ -51,32 +53,32 @@ function onDragEnd(): void {
 </script>
 
 <template>
-  <div class="queue-panel" aria-label="播放队列">
+  <div class="queue-panel" :aria-label="t('music.common.playQueue')">
     <div class="queue-toolbar">
-      <span class="text-xs text-c-muted">{{ player.queue.length }} 首曲目 · 本机会话</span>
+      <span class="text-xs text-c-muted">{{ t('music.queue.summary', { count: player.queue.length }) }}</span>
       <div class="queue-toolbar-actions">
         <!-- 播放模式：放在「清空」左侧，点击循环切换顺序 / 循环 / 随机 / 单曲循环 -->
         <button
           class="queue-mode-btn"
           :class="{ 'is-active': player.playMode !== 'sequence' }"
           type="button"
-          :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
-          :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+          :aria-label="t('music.mode.ariaSwitch', { label: modeMeta.label })"
+          :title="t('music.mode.tooltipDetail', { label: modeMeta.label, hint: modeMeta.hint })"
           @click="player.cyclePlayMode()"
         >
           <el-icon :size="14"><component :is="modeMeta.icon" /></el-icon>
           <span>{{ modeMeta.label }}</span>
           <span v-if="player.playMode === 'repeat-one'" class="queue-mode-one" aria-hidden="true">1</span>
         </button>
-        <el-button v-if="player.queue.length" size="small" text :icon="Delete" @click="player.clearQueue()">清空</el-button>
+        <el-button v-if="player.queue.length" size="small" text :icon="Delete" @click="player.clearQueue()">{{ t('common.clear') }}</el-button>
       </div>
     </div>
-    <p class="queue-hint">拖动左侧手柄可改变播放顺序；调整只影响本机队列，不会修改云端歌单。</p>
+    <p class="queue-hint">{{ t('music.queue.dragHint') }}</p>
 
     <div v-if="!player.queue.length" class="queue-empty">
       <el-icon :size="28" class="text-c-muted"><Rank /></el-icon>
-      <p class="mt-3 text-sm text-c-strong">队列还是空的</p>
-      <p class="mt-1 text-xs text-c-muted">在歌单里点「播放全部」，或在搜索结果里点一首曲目。</p>
+      <p class="mt-3 text-sm text-c-strong">{{ t('music.queue.emptyTitle') }}</p>
+      <p class="mt-1 text-xs text-c-muted">{{ t('music.queue.emptyDesc') }}</p>
     </div>
 
     <div v-else class="music-track-list queue-list" aria-live="polite">
@@ -93,7 +95,11 @@ function onDragEnd(): void {
         draggable="true"
         role="button"
         tabindex="0"
-        :aria-label="`${player.currentQueueIndex === index ? '正在播放' : '播放'} ${track.title}，第 ${index + 1} 首，可拖拽排序`"
+        :aria-label="
+          player.currentQueueIndex === index
+            ? t('music.queue.rowAriaPlaying', { title: track.title, index: index + 1 })
+            : t('music.queue.rowAriaPlay', { title: track.title, index: index + 1 })
+        "
         @dragstart="onDragStart(index, $event)"
         @dragover="onDragOver(index, $event)"
         @drop="onDrop(index, $event)"
@@ -105,7 +111,7 @@ function onDragEnd(): void {
         <span class="drag-handle" aria-hidden="true"><el-icon :size="16"><Rank /></el-icon></span>
         <span class="queue-index">{{ String(index + 1).padStart(2, '0') }}</span>
         <div class="queue-cover">
-          <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
+          <img v-if="track.cover_url" :src="track.cover_url" :alt="t('music.common.albumCoverAlt', { title: track.title })" loading="lazy" />
           <el-icon v-else :size="16" class="text-c-muted"><Headset /></el-icon>
         </div>
         <div class="min-w-0 flex-1">
@@ -114,7 +120,7 @@ function onDragEnd(): void {
         </div>
         <span v-if="player.currentQueueIndex === index" class="queue-now">
           <el-icon :size="13"><VideoPlay /></el-icon>
-          <span>正在播放</span>
+          <span>{{ t('music.common.nowPlaying') }}</span>
         </span>
         <MusicLikeButton :track="track" compact />
         <span class="duration">{{ formatDuration(track.duration_ms) }}</span>

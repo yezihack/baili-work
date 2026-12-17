@@ -20,7 +20,9 @@ import {
   saveDraftAsTodo,
   searchWorkbench,
 } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
+import { useLocaleStore } from '@/stores/locale'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
@@ -32,11 +34,13 @@ import { isImeComposing } from '@/utils/ime'
 import { parseQuickTodoCommand } from '@/utils/workbench-handoff'
 
 const appStore = useAppStore()
+const localeStore = useLocaleStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const themeStore = useThemeStore()
 const player = useMusicPlayerStore()
 const handoff = useWorkbenchHandoffStore()
+const { t, translateNavLabel, translateNavDescription } = useI18n()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -57,15 +61,17 @@ const hasMusic = computed(() => !!navStore.findByViewKey('music-player'))
 function hitKindLabel(kind: string): string {
   switch (kind) {
     case 'note':
-      return '笔记'
+      return t('cmd.hit.note')
     case 'todo':
-      return '待办'
+      return t('cmd.hit.todo')
+    case 'countdown':
+      return t('cmd.hit.countdown')
     case 'favorite':
-      return '收藏'
+      return t('cmd.hit.favorite')
     case 'holding':
-      return '持仓'
+      return t('cmd.hit.holding')
     default:
-      return '结果'
+      return t('cmd.hit.result')
   }
 }
 
@@ -75,6 +81,8 @@ function hitIcon(kind: string): string {
       return 'Document'
     case 'todo':
       return 'Tickets'
+    case 'countdown':
+      return 'AlarmClock'
     case 'favorite':
       return 'Collection'
     case 'holding':
@@ -92,13 +100,15 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
   for (const node of navStore.flatNodes) {
     if (node.kind !== 'page' || !node.viewKey) continue
     const parent = navStore.parentOf(node.id)
+    const label = translateNavLabel(node)
+    const desc = translateNavDescription(node)
     list.push({
       id: `page:${node.viewKey}`,
-      title: node.label,
-      subtitle: parent ? parent.label : '首页',
-      group: '页面跳转',
+      title: label,
+      subtitle: parent ? translateNavLabel(parent) : t('cmd.homeSubtitle'),
+      group: t('cmd.group.pages'),
       icon: node.icon || 'Document',
-      keywords: `${node.viewKey} ${node.description || ''} ${aliasesForView(node.viewKey)}`,
+      keywords: `${node.viewKey} ${node.label} ${desc} ${aliasesForView(node.viewKey)}`,
       isOpen: openKeys.has(node.viewKey),
       priority: 10,
       run: () => tabsStore.openFromNode(node, parent?.label),
@@ -109,19 +119,19 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
   if (hasNotes.value) {
     list.push({
       id: 'act-new-note',
-      title: '新建空白笔记',
-      subtitle: '创建一篇新 Markdown 笔记并立即打开编辑',
-      group: '快捷动作',
-      badge: '笔记',
+      title: t('cmd.act.newNote'),
+      subtitle: t('cmd.act.newNoteSub'),
+      group: t('cmd.group.actions'),
+      badge: t('cmd.hit.note'),
       icon: 'DocumentAdd',
-      keywords: 'new note markdown xinjian 新建 笔记 空白',
+      keywords: 'new note markdown xinjian 新建 笔记 空白 新規 ノート',
       run: async () => {
         try {
           const created = await noteCreate('')
           handoff.setPendingNoteId(created.id)
           openWorkbenchView('notes')
         } catch (err) {
-          notifyActionError('新建笔记失败', err)
+          notifyActionError(t('cmd.act.newNoteFail'), err)
         }
       },
     })
@@ -129,12 +139,12 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
   if (hasTodo.value) {
     list.push({
       id: 'act-new-todo',
-      title: '新建待办任务',
-      subtitle: '前往 TODO 任务页录入（也可直接输入 todo 任务名）',
-      group: '快捷动作',
-      badge: '待办',
+      title: t('cmd.act.newTodo'),
+      subtitle: t('cmd.act.newTodoSub'),
+      group: t('cmd.group.actions'),
+      badge: t('cmd.hit.todo'),
       icon: 'Plus',
-      keywords: 'new todo task xinjian 新建 任务 待办',
+      keywords: 'new todo task xinjian 新建 任务 待办 新規 タスク',
       run: () => {
         openWorkbenchView('todo')
       },
@@ -146,132 +156,176 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
     list.push(
       {
         id: 'music:toggle-play',
-        title: player.isPlaying ? '暂停当前音乐' : '继续播放音乐',
+        title: player.isPlaying ? t('cmd.music.pause') : t('cmd.music.play'),
         subtitle: player.currentTrack
           ? `${player.currentTrack.title} · ${player.currentTrack.artist}`
-          : '全局播放器条',
-        group: '音乐控制',
-        badge: '音乐',
+          : t('cmd.music.barSub'),
+        group: t('cmd.group.music'),
+        badge: t('cmd.music.badge'),
         icon: player.isPlaying ? 'VideoPause' : 'VideoPlay',
-        keywords: 'music play pause bofang zanting 播放 暂停 音乐',
+        keywords: 'music play pause bofang zanting 播放 暂停 音乐 再生 一時停止 音楽',
         run: () => {
           void player.togglePlay()
         },
       },
       {
         id: 'music:next',
-        title: '下一首曲目',
-        group: '音乐控制',
-        badge: '音乐',
+        title: t('cmd.music.next'),
+        group: t('cmd.group.music'),
+        badge: t('cmd.music.badge'),
         icon: 'DArrowRight',
-        keywords: 'music next xiayishou 下一首 切歌',
+        keywords: 'music next xiayishou 下一首 切歌 次の曲',
         run: () => {
           void player.next()
         },
       },
       {
         id: 'music:toggle-bar',
-        title: player.barVisible ? '隐藏底部播放器条（播放不中断）' : '显示底部播放器条',
-        group: '音乐控制',
-        badge: '音乐',
+        title: player.barVisible ? t('cmd.music.hideBar') : t('cmd.music.showBar'),
+        group: t('cmd.group.music'),
+        badge: t('cmd.music.badge'),
         icon: 'Headset',
-        keywords: 'player bar toggle 播放器条 隐藏 显示',
+        keywords: 'player bar toggle 播放器条 隐藏 显示 プレーヤーバー',
         run: () => player.toggleBarVisibility(),
       },
     )
   }
 
-  // 4) 外观、工作区与备份操作
+  // 4) 语言、外观、工作区与备份操作
+  const sysLangName = t(`locale.${localeStore.systemLocale}`)
   list.push(
     {
+      id: 'locale:auto',
+      title: t('cmd.lang.auto'),
+      subtitle:
+        localeStore.mode === 'auto'
+          ? t('cmd.theme.active')
+          : t('cmd.lang.autoSub', { lang: sysLangName }),
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.lang.badge'),
+      icon: 'Compass',
+      keywords: 'language locale auto system yuyan 语言 自动 跟随系统 言語 システム',
+      run: () => localeStore.setMode('auto'),
+    },
+    {
+      id: 'locale:zh-CN',
+      title: t('cmd.lang.zh'),
+      subtitle: localeStore.mode === 'zh-CN' ? t('cmd.theme.active') : '简体中文 (zh-CN)',
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.lang.badge'),
+      icon: 'Compass',
+      keywords: 'language chinese zh zhongwen 中文 简体中文 语言 中国語 言語',
+      run: () => localeStore.setMode('zh-CN'),
+    },
+    {
+      id: 'locale:en',
+      title: t('cmd.lang.en'),
+      subtitle: localeStore.mode === 'en' ? t('cmd.theme.active') : 'English (en)',
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.lang.badge'),
+      icon: 'Compass',
+      keywords: 'language english en yingwen 英文 英语 语言 英語 言語',
+      run: () => localeStore.setMode('en'),
+    },
+    {
+      id: 'locale:ja',
+      title: t('cmd.lang.ja'),
+      subtitle: localeStore.mode === 'ja' ? t('cmd.theme.active') : '日本語 (ja)',
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.lang.badge'),
+      icon: 'Compass',
+      keywords: 'language japanese ja jp riwen 日文 日语 日本語 语言 言語',
+      run: () => localeStore.setMode('ja'),
+    },
+    {
       id: 'theme:dark',
-      title: '切换为暗色主题',
-      subtitle: themeStore.mode === 'dark' ? '当前生效' : '中性炭灰暗色',
-      group: '外观与工作区',
-      badge: '主题',
+      title: t('cmd.theme.dark'),
+      subtitle: themeStore.mode === 'dark' ? t('cmd.theme.active') : t('cmd.theme.darkSub'),
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.theme.badge'),
       icon: 'Moon',
-      keywords: 'dark theme anse 暗色 深色 主题',
+      keywords: 'dark theme anse 暗色 深色 主题 ダーク テーマ',
       run: () => {
         void themeStore.setMode('dark')
       },
     },
     {
       id: 'theme:light',
-      title: '切换为亮色主题',
-      subtitle: themeStore.mode === 'light' ? '当前生效' : '纯白纸感亮色',
-      group: '外观与工作区',
-      badge: '主题',
+      title: t('cmd.theme.light'),
+      subtitle: themeStore.mode === 'light' ? t('cmd.theme.active') : t('cmd.theme.lightSub'),
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.theme.badge'),
       icon: 'Sunny',
-      keywords: 'light theme liangse 亮色 浅色 白色 主题',
+      keywords: 'light theme liangse 亮色 浅色 白色 主题 ライト テーマ',
       run: () => {
         void themeStore.setMode('light')
       },
     },
     {
       id: 'theme:auto',
-      title: '切换为自动主题（跟随日出日落）',
-      subtitle: themeStore.mode === 'auto' ? '当前生效' : '按当地日出日落自动切换',
-      group: '外观与工作区',
-      badge: '主题',
+      title: t('cmd.theme.auto'),
+      subtitle: themeStore.mode === 'auto' ? t('cmd.theme.active') : t('cmd.theme.autoSub'),
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.theme.badge'),
       icon: 'Clock',
-      keywords: 'auto theme zidong 自动 日出 日落 主题',
+      keywords: 'auto theme zidong 自动 日出 日落 主题 自動 テーマ',
       run: () => {
         void themeStore.setMode('auto')
       },
     },
     {
       id: 'shell:toggle-sidebar',
-      title: appStore.sidebarCollapsed ? '展开左侧导航栏' : '收起左侧导航栏',
-      group: '外观与工作区',
+      title: appStore.sidebarCollapsed ? t('cmd.sidebar.expand') : t('cmd.sidebar.collapse'),
+      group: t('cmd.group.workspace'),
       icon: appStore.sidebarCollapsed ? 'Expand' : 'Fold',
       shortcut: 'Ctrl+B',
-      keywords: 'sidebar collapse expand celan 侧栏 折叠',
+      keywords: 'sidebar collapse expand celan 侧栏 折叠 サイドバー',
       run: () => appStore.toggleSidebar(),
     },
     {
       id: 'tabs:close-current',
-      title: '关闭当前选项卡',
-      group: '外观与工作区',
+      title: t('cmd.tabs.closeCurrent'),
+      group: t('cmd.group.workspace'),
       icon: 'Close',
       shortcut: 'Ctrl+W',
-      keywords: 'close tab guanbi 关闭 标签',
+      keywords: 'close tab guanbi 关闭 标签 タブを閉じる',
       run: () => tabsStore.closeActive(),
     },
     {
       id: 'tabs:close-others',
-      title: '关闭其他选项卡',
-      group: '外观与工作区',
+      title: t('cmd.tabs.closeOthers'),
+      group: t('cmd.group.workspace'),
       icon: 'CircleClose',
-      keywords: 'close others tab 关闭 其他 标签',
+      keywords: 'close others tab 关闭 其他 标签 他のタブ',
       run: () => {
         if (tabsStore.activeKey) tabsStore.closeOthers(tabsStore.activeKey)
       },
     },
     {
       id: 'act-backup-export',
-      title: '立即导出工作台备份（不含密钥）',
-      subtitle: '通过热快照打包工作台库、配置与笔记图片为 ZIP',
-      group: '快捷动作',
-      badge: '备份',
+      title: t('cmd.backup.title'),
+      subtitle: t('cmd.backup.sub'),
+      group: t('cmd.group.actions'),
+      badge: t('cmd.backup.badge'),
       icon: 'Download',
-      keywords: 'backup export zip beifen 备份 导出 快照',
+      keywords: 'backup export zip beifen 备份 导出 快照 バックアップ',
       run: async () => {
         try {
           const res = await exportWorkbenchBackup(false)
-          if (res) ElMessage.success(`备份已导出：${res.zipPath}`)
+          if (res) ElMessage.success(t('cmd.backup.success', { path: res.zipPath }))
         } catch (err) {
-          notifyActionError('导出备份失败', err)
+          notifyActionError(t('cmd.backup.fail'), err)
         }
       },
     },
     {
       id: 'act-open-settings',
-      title: '打开基础设置',
-      subtitle: 'AI 模型、模块插拔、额度重置通知与备份恢复',
-      group: '外观与工作区',
+      title: t('cmd.settings.title'),
+      subtitle: t('cmd.settings.sub'),
+      group: t('cmd.group.workspace'),
       shortcut: 'Ctrl+,',
       icon: 'Setting',
-      keywords: 'settings config preferences shezhi 设置 密钥 模块 备份',
+      keywords: 'settings config preferences shezhi 设置 密钥 模块 备份 基本設定',
       run: () => {
         openWorkbenchView('settings')
       },
@@ -290,16 +344,16 @@ const results = computed<CommandPaletteItem[]>(() => {
   if (quickTodoTitle) {
     out.push({
       id: 'cmd-quick-todo',
-      group: '快速录入',
-      title: `新增待办：${quickTodoTitle}`,
-      subtitle: '直接写入 TODO 任务列表并刷新仪表盘',
-      badge: '回车创建',
+      group: t('cmd.group.quickAdd'),
+      title: t('cmd.act.quickTodo', { title: quickTodoTitle }),
+      subtitle: t('cmd.act.quickTodoSub'),
+      badge: t('cmd.act.quickTodoBadge'),
       icon: 'Plus',
       run: async () => {
         try {
           await saveDraftAsTodo({ title: quickTodoTitle, note: '' })
         } catch (err) {
-          notifyActionError('创建待办失败', err)
+          notifyActionError(t('cmd.act.quickTodoFail'), err)
         }
       },
     })
@@ -313,7 +367,7 @@ const results = computed<CommandPaletteItem[]>(() => {
   for (const hit of remoteHits.value) {
     out.push({
       id: `hit:${hit.id}`,
-      group: '工作台内容',
+      group: t('cmd.group.content'),
       title: hit.title,
       subtitle: hit.subtitle,
       badge: hitKindLabel(hit.kind),
@@ -336,9 +390,9 @@ const results = computed<CommandPaletteItem[]>(() => {
   if (hasAINews.value && Array.from(q).length >= 2) {
     out.push({
       id: 'cmd-search-ainews',
-      group: 'AI 新闻',
-      title: `在 AI 新闻中搜索「${q}」`,
-      subtitle: '跳转到最新资讯并按关键词查询 AIHOT',
+      group: t('cmd.group.ainews'),
+      title: t('cmd.ainews.search', { q }),
+      subtitle: t('cmd.ainews.searchSub'),
       badge: 'AIHOT',
       icon: 'Reading',
       run: () => {
@@ -498,7 +552,7 @@ defineExpose({ open, close })
     ref="dialogRef"
     class="wb-native-dialog wb-cmd-dialog"
     v-bind="{ closedby: 'any' }"
-    aria-label="全局命令与检索面板"
+    :aria-label="t('cmd.dialogAria')"
     @pointerdown="onPointerDown"
     @pointerup="onPointerUp"
   >
@@ -511,17 +565,17 @@ defineExpose({ open, close })
         autocomplete="off"
         spellcheck="false"
         class="wb-cmd-input"
-        placeholder="搜索页面、笔记、待办、收藏、持仓，或输入 todo 新任务…"
-        aria-label="搜索命令或工作台内容"
+        :placeholder="t('cmd.placeholder')"
+        :aria-label="t('cmd.inputAria')"
         @keydown="onInputKeydown"
       />
-      <span v-if="searching" class="shrink-0 text-[11px] text-c-placeholder">检索中…</span>
+      <span v-if="searching" class="shrink-0 text-[11px] text-c-placeholder">{{ t('cmd.searching') }}</span>
       <span class="wb-kbd">Esc</span>
     </div>
 
-    <div ref="listRef" class="wb-cmd-body" role="listbox" aria-label="命令与检索结果">
+    <div ref="listRef" class="wb-cmd-body" role="listbox" :aria-label="t('cmd.listAria')">
       <div v-if="groupedResults.length === 0" class="py-8 text-center text-xs text-c-placeholder">
-        未找到匹配的页面、命令或本地内容
+        {{ t('cmd.empty') }}
       </div>
 
       <div v-for="grp in groupedResults" :key="grp.name" class="mb-1.5 last:mb-0">
@@ -547,7 +601,7 @@ defineExpose({ open, close })
             <div class="truncate font-medium text-c-strong">{{ item.title }}</div>
             <div v-if="item.subtitle" class="truncate text-[11px] text-c-muted">{{ item.subtitle }}</div>
           </div>
-          <span v-if="item.isOpen" class="wb-cmd-open-pill">已打开</span>
+          <span v-if="item.isOpen" class="wb-cmd-open-pill">{{ t('cmd.isOpen') }}</span>
           <span v-if="item.shortcut" class="wb-kbd">{{ item.shortcut }}</span>
           <span v-else-if="item.badge" class="wb-cmd-badge">{{ item.badge }}</span>
         </button>
@@ -556,13 +610,15 @@ defineExpose({ open, close })
 
     <div class="wb-cmd-foot">
       <div class="flex flex-wrap items-center gap-3">
-        <span><kbd class="wb-kbd">↑↓</kbd> 选择</span>
-        <span><kbd class="wb-kbd">Enter</kbd> 执行</span>
-        <span><kbd class="wb-kbd">Ctrl+B</kbd> 侧栏</span>
-        <span><kbd class="wb-kbd">Ctrl+1~9</kbd> 切标签</span>
+        <span><kbd class="wb-kbd">↑↓</kbd> {{ t('cmd.foot.select') }}</span>
+        <span><kbd class="wb-kbd">Enter</kbd> {{ t('cmd.foot.run') }}</span>
+        <span><kbd class="wb-kbd">Ctrl+B</kbd> {{ t('cmd.foot.sidebar') }}</span>
+        <span><kbd class="wb-kbd">Ctrl+1~9</kbd> {{ t('cmd.foot.switchTab') }}</span>
       </div>
       <span class="hidden text-c-placeholder sm:inline">
-        输入 <code class="font-mono text-c-muted">todo 任务名</code> 可秒建待办
+        {{ t('cmd.foot.quickTodoPrefix') }}
+        <code class="font-mono text-c-muted">{{ t('cmd.foot.quickTodoExample') }}</code>
+        {{ t('cmd.foot.quickTodoSuffix') }}
       </span>
     </div>
   </dialog>

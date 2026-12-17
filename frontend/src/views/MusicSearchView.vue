@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import { Box, Headset, List, Refresh, Search, VideoPlay, WarningFilled } from '@element-plus/icons-vue'
 
 import { musicSearch } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import MusicLikeButton from '@/components/MusicLikeButton.vue'
 import { useTabsStore } from '@/stores/tabs'
@@ -22,6 +23,7 @@ import {
 } from '@/types/music'
 import { formatDuration } from '@/utils/musicFormat'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const tabs = useTabsStore()
 
@@ -36,7 +38,13 @@ const result = ref<MusicSearchResult>({
   reason: '',
   message: '',
 })
-const hotKeywords = ['周杰伦', '林俊杰', '陈奕迅', '五月天', '毛不易']
+const hotKeywords = computed(() => [
+  t('music.search.hot1'),
+  t('music.search.hot2'),
+  t('music.search.hot3'),
+  t('music.search.hot4'),
+  t('music.search.hot5'),
+])
 
 const hasResults = computed(
   () => result.value.tracks.length + result.value.playlists.length + result.value.artists.length > 0,
@@ -54,9 +62,9 @@ async function doSearch(value: string = keyword.value): Promise<void> {
   try {
     const res = await musicSearch(q)
     result.value = res
-    if (showError()) errorText.value = res.message || '搜索失败，请稍后重试'
+    if (showError()) errorText.value = res.message || t('music.search.failed')
   } catch {
-    errorText.value = '搜索失败，请检查网络后重试'
+    errorText.value = t('music.search.networkFailed')
     result.value = {
       tracks: [],
       playlists: [],
@@ -82,15 +90,15 @@ function playTrack(track: MusicTrack): void {
 }
 
 function openSettings(): void {
-  tabs.open({ key: 'settings', viewKey: 'settings', title: '基础设置', icon: 'Tools' })
+  tabs.open({ key: 'settings', viewKey: 'settings', title: t('nav.view.settings'), icon: 'Tools' })
 }
 </script>
 
 <template>
-  <div class="music-search" aria-label="音乐搜索">
+  <div class="music-search" :aria-label="t('music.search.aria')">
     <header class="page-head">
-      <h1 class="page-title">搜索音乐</h1>
-      <p class="page-sub">按关键词查找曲目、歌单与歌手；点击曲目即开始播放。</p>
+      <h1 class="page-title">{{ t('music.search.title') }}</h1>
+      <p class="page-sub">{{ t('music.search.subtitle') }}</p>
     </header>
 
     <div class="search-shell music-glass">
@@ -99,22 +107,28 @@ function openSettings(): void {
         size="large"
         clearable
         class="search-input"
-        placeholder="搜索曲名、歌手、专辑或歌单"
-        aria-label="搜索关键词"
+        :placeholder="t('music.search.placeholder')"
+        :aria-label="t('music.search.inputAria')"
         @keyup.enter="doSearch()"
       >
         <template #prefix><el-icon :size="17"><Search /></el-icon></template>
         <template #append>
-          <button class="search-submit" type="button" :aria-label="`搜索 ${keyword || '关键词'}`" :disabled="loading" @click="doSearch()">
+          <button
+            class="search-submit"
+            type="button"
+            :aria-label="t('music.search.submitAria', { query: keyword || t('music.search.defaultKeyword') })"
+            :disabled="loading"
+            @click="doSearch()"
+          >
             <el-icon :size="16"><Search /></el-icon>
-            <span>搜索</span>
+            <span>{{ t('common.search') }}</span>
           </button>
         </template>
       </el-input>
     </div>
 
     <div class="hot-row">
-      <span class="hot-label">热门搜索</span>
+      <span class="hot-label">{{ t('music.search.hotLabel') }}</span>
       <button
         v-for="word in hotKeywords"
         :key="word"
@@ -142,9 +156,9 @@ function openSettings(): void {
         <el-icon :size="28" class="text-c-warning"><WarningFilled /></el-icon>
         <p class="mt-3 text-sm text-c-strong">{{ errorText }}</p>
         <div class="state-actions">
-          <el-button size="small" :icon="Refresh" @click="doSearch()">重试</el-button>
+          <el-button size="small" :icon="Refresh" @click="doSearch()">{{ t('common.retry') }}</el-button>
           <el-button v-if="needLogin()" size="small" type="primary" @click="openSettings">
-            前往登录
+            {{ t('music.common.goLogin') }}
           </el-button>
         </div>
       </div>
@@ -152,15 +166,15 @@ function openSettings(): void {
       <!-- 空状态：不是错误 -->
       <div v-else-if="searched && result.reason === MUSIC_REASON.EMPTY" class="state-card">
         <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
-        <p class="mt-3 text-sm text-c-strong">未找到相关结果</p>
-        <p class="mt-1 text-xs text-c-muted">换个关键词，或从热门搜索里挑一个试试。</p>
+        <p class="mt-3 text-sm text-c-strong">{{ t('music.search.emptyTitle') }}</p>
+        <p class="mt-1 text-xs text-c-muted">{{ t('music.search.emptyDesc') }}</p>
       </div>
 
       <!-- 三类结果分组：曲目可点击播放，歌单与歌手仅作发现展示 -->
       <div v-else-if="hasResults" class="result-groups">
         <section v-if="result.tracks.length" class="result-group">
           <div class="group-head">
-            <h2 class="music-section-title">曲目</h2>
+            <h2 class="music-section-title">{{ t('music.search.groupTracks') }}</h2>
             <span class="group-count">{{ result.tracks.length }}</span>
           </div>
           <div class="music-track-list">
@@ -171,7 +185,7 @@ function openSettings(): void {
               :class="{ 'is-current': isCurrent(track.id) }"
               role="button"
               tabindex="0"
-              :aria-label="`播放 ${track.title}，歌手 ${track.artist}`"
+              :aria-label="t('music.common.playTrackAria', { title: track.title, artist: track.artist })"
               @click="playTrack(track)"
               @keydown.enter="playTrack(track)"
               @keydown.space.prevent="playTrack(track)"
@@ -180,14 +194,14 @@ function openSettings(): void {
                 <img
                   v-if="track.cover_url"
                   :src="track.cover_url"
-                  :alt="`${track.title} 专辑封面`"
+                  :alt="t('music.common.albumCoverAlt', { title: track.title })"
                   loading="lazy"
                 />
                 <el-icon v-else :size="18" class="text-c-muted"><VideoPlay /></el-icon>
               </div>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-semibold text-c-strong">{{ track.title }}</p>
-                <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || '未知专辑' }}</p>
+                <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || t('music.common.unknownAlbum') }}</p>
               </div>
               <MusicLikeButton :track="track" compact />
               <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
@@ -198,18 +212,18 @@ function openSettings(): void {
 
         <section v-if="result.playlists.length" class="result-group">
           <div class="group-head">
-            <h2 class="music-section-title">歌单</h2>
+            <h2 class="music-section-title">{{ t('music.search.groupPlaylists') }}</h2>
             <span class="group-count">{{ result.playlists.length }}</span>
           </div>
           <div class="music-track-list">
             <div v-for="pl in result.playlists" :key="pl.id" class="music-track-row result-row">
               <div class="track-cover music-cover">
-                <img v-if="pl.cover_url" :src="pl.cover_url" :alt="`${pl.name} 歌单封面`" loading="lazy" />
+                <img v-if="pl.cover_url" :src="pl.cover_url" :alt="t('music.common.playlistCoverAlt', { name: pl.name })" loading="lazy" />
                 <el-icon v-else :size="18" class="text-c-muted"><List /></el-icon>
               </div>
               <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-semibold text-c-strong">{{ pl.name || '未命名歌单' }}</p>
-                <p class="truncate text-xs text-c-muted">{{ pl.track_count }} 首曲目</p>
+                <p class="truncate text-sm font-semibold text-c-strong">{{ pl.name || t('music.common.untitledPlaylist') }}</p>
+                <p class="truncate text-xs text-c-muted">{{ t('music.common.trackCount', { count: pl.track_count }) }}</p>
               </div>
             </div>
           </div>
@@ -217,17 +231,17 @@ function openSettings(): void {
 
         <section v-if="result.artists.length" class="result-group">
           <div class="group-head">
-            <h2 class="music-section-title">歌手</h2>
+            <h2 class="music-section-title">{{ t('music.search.groupArtists') }}</h2>
             <span class="group-count">{{ result.artists.length }}</span>
           </div>
           <div class="music-track-list">
             <div v-for="artist in result.artists" :key="artist.id" class="music-track-row result-row">
               <div class="track-cover is-round music-cover">
-                <img v-if="artist.cover_url" :src="artist.cover_url" :alt="`${artist.name} 头像`" loading="lazy" />
+                <img v-if="artist.cover_url" :src="artist.cover_url" :alt="t('music.common.artistAvatarAlt', { name: artist.name })" loading="lazy" />
                 <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
               </div>
               <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-semibold text-c-strong">{{ artist.name || '未知歌手' }}</p>
+                <p class="truncate text-sm font-semibold text-c-strong">{{ artist.name || t('music.common.unknownArtist') }}</p>
               </div>
             </div>
           </div>
@@ -239,8 +253,8 @@ function openSettings(): void {
         <div class="empty-art" aria-hidden="true">
           <el-icon :size="26"><Search /></el-icon>
         </div>
-        <p class="mt-3 text-sm text-c-strong">输入关键词开始找歌</p>
-        <p class="mt-1 text-xs text-c-muted">找到后点击曲目即可立即播放，切换页面也不会中断。</p>
+        <p class="mt-3 text-sm text-c-strong">{{ t('music.search.promptTitle') }}</p>
+        <p class="mt-1 text-xs text-c-muted">{{ t('music.search.promptDesc') }}</p>
       </div>
     </div>
   </div>

@@ -10,6 +10,7 @@ import { Refresh, TopRight, WarningFilled } from '@element-plus/icons-vue'
 
 import AINewsCacheBar from '@/components/ainews/AINewsCacheBar.vue'
 import { fetchAINewsResets, openNewsLink } from '@/api/ainews'
+import { useI18n } from '@/i18n'
 import {
   AINEWS_RESET_PROVIDERS,
   type AINewsResetProvider,
@@ -21,6 +22,8 @@ import {
   formatNewsRelativeTime,
   formatResetStatus,
 } from '@/utils/ainews'
+
+const { t, locale } = useI18n()
 
 const provider = ref<AINewsResetProvider>('codex')
 const recentOnly = ref(true)
@@ -37,7 +40,7 @@ const activeProviderInfo = computed(
   () => AINEWS_RESET_PROVIDERS.find((p) => p.key === provider.value) ?? AINEWS_RESET_PROVIDERS[0],
 )
 
-const monitorMeta = computed(() => formatMonitorStatus(data.value?.monitor?.status))
+const monitorMeta = computed(() => formatMonitorStatus(data.value?.monitor?.status, locale.value))
 
 function statusToneClass(tone: string): string {
   switch (tone) {
@@ -95,10 +98,10 @@ onMounted(() => {
       <!-- 顶部栏 -->
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <p class="wb-eyebrow">QUOTA RESET MONITOR</p>
-          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">模型额度重置监控</h1>
+          <p class="wb-eyebrow">{{ t('ainews.resets.eyebrow') }}</p>
+          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">{{ t('ainews.resets.title') }}</h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            追踪 Codex、Antigravity、Claude 与 Grok Bot 官方账号的额度重置公告、重置卡发放与核实状态。
+            {{ t('ainews.resets.subtitle') }}
           </p>
         </div>
 
@@ -106,7 +109,7 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-surface p-0.5 text-xs"
             role="group"
-            aria-label="历史范围"
+            :aria-label="t('ainews.resets.rangeAria')"
           >
             <button
               type="button"
@@ -119,7 +122,7 @@ onMounted(() => {
               "
               @click="recentOnly = true"
             >
-              近期动态
+              {{ t('ainews.resets.recent') }}
             </button>
             <button
               type="button"
@@ -132,19 +135,19 @@ onMounted(() => {
               "
               @click="recentOnly = false"
             >
-              完整历史
+              {{ t('ainews.resets.fullHistory') }}
             </button>
           </div>
 
           <el-button size="small" :loading="loading" @click="load(true)">
             <el-icon class="mr-1" aria-hidden="true"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </header>
 
       <!-- 产品切换卡片条 -->
-      <nav aria-label="选择监控产品" class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <nav :aria-label="t('ainews.resets.providerAria')" class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <button
           v-for="p in AINEWS_RESET_PROVIDERS"
           :key="p.key"
@@ -159,7 +162,9 @@ onMounted(() => {
           @click="provider = p.key"
         >
           <div class="text-sm font-semibold">{{ p.label }}</div>
-          <div class="mt-0.5 truncate text-[11px] text-c-placeholder">跟踪：{{ p.accounts }}</div>
+          <div class="mt-0.5 truncate text-[11px] text-c-placeholder">
+            {{ t('ainews.resets.tracking', { accounts: p.accounts }) }}
+          </div>
         </button>
       </nav>
 
@@ -177,7 +182,7 @@ onMounted(() => {
             {{ monitorMeta.label }}
           </span>
           <span v-if="data.checkedAt" class="text-c-placeholder">
-            核验于 {{ formatNewsDateTime(data.checkedAt) }}
+            {{ t('ainews.resets.checkedAt', { time: formatNewsDateTime(data.checkedAt) }) }}
           </span>
         </div>
       </AINewsCacheBar>
@@ -189,7 +194,7 @@ onMounted(() => {
         class="wb-card flex items-center justify-between gap-3 border-rose-500/35 p-4 text-xs text-rose-400"
       >
         <span>{{ error }}</span>
-        <el-button size="small" type="primary" plain @click="load(true)">重试</el-button>
+        <el-button size="small" type="primary" plain @click="load(true)">{{ t('common.retry') }}</el-button>
       </div>
 
       <div v-if="loading && !data" class="space-y-3">
@@ -208,7 +213,7 @@ onMounted(() => {
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="flex items-center gap-2 text-xs font-semibold text-amber-300">
               <el-icon :size="15" aria-hidden="true"><WarningFilled /></el-icon>
-              <span>{{ activeProviderInfo.label }} 相关服务波动公告</span>
+              <span>{{ t('ainews.resets.outageTitle', { provider: activeProviderInfo.label }) }}</span>
               <span v-if="data.outage.author" class="font-mono text-[11px] font-normal text-amber-200/80">
                 @{{ data.outage.author }}
               </span>
@@ -219,7 +224,7 @@ onMounted(() => {
               class="inline-flex items-center gap-0.5 text-xs text-amber-300 hover:underline"
               @click="openExternalSafe(data.outage.url)"
             >
-              <span>查看原帖</span>
+              <span>{{ t('ainews.resets.viewPost') }}</span>
               <el-icon :size="12" aria-hidden="true"><TopRight /></el-icon>
             </button>
           </div>
@@ -227,26 +232,33 @@ onMounted(() => {
             {{ data.outage.text || data.outage.originalText }}
           </p>
           <div class="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-c-muted">
-            <span v-if="data.outage.publishedAt">发布：{{ formatNewsDateTime(data.outage.publishedAt) }}</span>
+            <span v-if="data.outage.publishedAt">
+              {{ t('ainews.resets.outagePublished', { time: formatNewsDateTime(data.outage.publishedAt) }) }}
+            </span>
             <span v-if="data.outage.recoveredAt" class="text-emerald-300">
-              已恢复：{{ formatNewsDateTime(data.outage.recoveredAt) }}
+              {{ t('ainews.resets.outageRecovered', { time: formatNewsDateTime(data.outage.recoveredAt) }) }}
             </span>
           </div>
         </section>
 
         <!-- 重置事件列表 -->
-        <section class="space-y-3" aria-label="额度重置事件">
+        <section class="space-y-3" :aria-label="t('ainews.resets.eventsAria')">
           <div class="flex items-center justify-between gap-2">
             <h2 class="wb-section-title">
-              {{ activeProviderInfo.label }} 重置事件（{{ data.events.length }}）
+              {{ t('ainews.resets.eventsTitle', { provider: activeProviderInfo.label, count: data.events.length }) }}
             </h2>
             <span v-if="data.historyFrom" class="text-[11px] text-c-placeholder">
-              起点：{{ formatNewsDateTime(data.historyFrom) }}（{{ data.timezone || 'Asia/Shanghai' }}）
+              {{
+                t('ainews.resets.historyFrom', {
+                  time: formatNewsDateTime(data.historyFrom),
+                  tz: data.timezone || 'Asia/Shanghai',
+                })
+              }}
             </span>
           </div>
 
           <div v-if="data.events.length === 0" class="wb-card py-10 text-center text-xs text-c-muted">
-            {{ recentOnly ? '近 7 天暂无额度重置记录，可切换「完整历史」查看过往事件。' : '暂无历史额度重置事件。' }}
+            {{ recentOnly ? t('ainews.resets.emptyRecent') : t('ainews.resets.emptyAll') }}
           </div>
 
           <article
@@ -260,13 +272,13 @@ onMounted(() => {
                   <span
                     class="rounded-md border border-brand-500/35 bg-brand-500/12 px-2 py-0.5 text-[11px] font-medium text-brand-300"
                   >
-                    {{ ev.displayLabel || ev.label || '额度重置' }}
+                    {{ ev.displayLabel || ev.label || t('ainews.resets.defaultEventLabel') }}
                   </span>
                   <span
                     class="rounded-md border px-2 py-0.5 text-[11px] font-medium"
-                    :class="statusToneClass(formatResetStatus(ev.presentation?.status, ev.status).tone)"
+                    :class="statusToneClass(formatResetStatus(ev.presentation?.status, ev.status, locale).tone)"
                   >
-                    {{ formatResetStatus(ev.presentation?.status, ev.status).label }}
+                    {{ formatResetStatus(ev.presentation?.status, ev.status, locale).label }}
                   </span>
                   <span
                     v-if="ev.occurredOn"
@@ -294,25 +306,25 @@ onMounted(() => {
             <!-- 适用范围与时间窗口 -->
             <div class="grid gap-2 rounded-lg border border-c-border-soft bg-c-bg/75 p-3 text-xs sm:grid-cols-2">
               <div v-if="ev.presentation?.scopeLabel || ev.presentation?.audienceZh || ev.scope">
-                <span class="text-c-placeholder">适用范围：</span>
+                <span class="text-c-placeholder">{{ t('ainews.resets.fieldScope') }}</span>
                 <span class="text-c-text">
                   {{ ev.presentation?.scopeLabel || ev.presentation?.audienceZh || ev.scope }}
                 </span>
               </div>
               <div v-if="ev.presentation?.productsZh">
-                <span class="text-c-placeholder">涉及产品：</span>
+                <span class="text-c-placeholder">{{ t('ainews.resets.fieldProducts') }}</span>
                 <span class="text-c-text">{{ ev.presentation.productsZh }}</span>
               </div>
               <div v-if="ev.schedule?.label">
-                <span class="text-c-placeholder">公告时间：</span>
+                <span class="text-c-placeholder">{{ t('ainews.resets.fieldSchedule') }}</span>
                 <span class="text-c-text">{{ ev.schedule.label }}</span>
               </div>
               <div v-if="ev.confirmedAt">
-                <span class="text-c-placeholder">确认时间：</span>
+                <span class="text-c-placeholder">{{ t('ainews.resets.fieldConfirmed') }}</span>
                 <span class="font-mono text-emerald-300">{{ formatNewsDateTime(ev.confirmedAt) }}</span>
               </div>
               <div v-else-if="ev.createdAt">
-                <span class="text-c-placeholder">记录时间：</span>
+                <span class="text-c-placeholder">{{ t('ainews.resets.fieldRecorded') }}</span>
                 <span class="font-mono text-c-secondary">{{ formatNewsDateTime(ev.createdAt) }}</span>
               </div>
             </div>
@@ -322,15 +334,17 @@ onMounted(() => {
               v-if="ev.estimate"
               class="rounded-lg border border-sky-500/30 bg-sky-500/8 px-3 py-2 text-xs leading-relaxed text-sky-300"
             >
-              <span class="font-medium">AIHOT 预计落地窗口：</span>
+              <span class="font-medium">{{ t('ainews.resets.estimateLabel') }}</span>
               <span>{{ ev.estimate.label }}</span>
-              <span v-if="ev.estimate.reason" class="text-c-muted">（{{ ev.estimate.reason }}）</span>
+              <span v-if="ev.estimate.reason" class="text-c-muted">
+                {{ t('ainews.resets.estimateReason', { reason: ev.estimate.reason }) }}
+              </span>
             </div>
 
             <!-- 依据原帖 -->
             <details v-if="ev.posts?.length" class="rounded-lg border border-c-border-soft bg-c-surface">
               <summary class="cursor-pointer select-none px-3 py-2 text-xs font-medium text-c-secondary hover:text-c-strong">
-                展开依据原帖（{{ ev.posts.length }} 条）
+                {{ t('ainews.resets.expandPosts', { count: ev.posts.length }) }}
               </summary>
               <div class="space-y-2.5 border-t border-c-border-soft p-3">
                 <div
@@ -357,7 +371,7 @@ onMounted(() => {
                         class="text-brand-400 hover:underline"
                         @click="openExternalSafe(post.url)"
                       >
-                        原帖
+                        {{ t('ainews.resets.postLink') }}
                       </button>
                     </div>
                   </div>
@@ -370,7 +384,11 @@ onMounted(() => {
                       class="text-[11px] text-c-muted hover:text-brand-300"
                       @click="toggleOriginal(`post-${post.id}`)"
                     >
-                      {{ showOriginal[`post-${post.id}`] ? '收起英文原文' : '查看英文原文' }}
+                      {{
+                        showOriginal[`post-${post.id}`]
+                          ? t('ainews.resets.hideOriginal')
+                          : t('ainews.resets.showOriginal')
+                      }}
                     </button>
                     <p
                       v-if="showOriginal[`post-${post.id}`]"
@@ -386,9 +404,9 @@ onMounted(() => {
         </section>
 
         <!-- 被监控账号近期动态 -->
-        <section v-if="data.activities?.length" class="space-y-2.5 pt-2" aria-label="监控账号近期动态">
+        <section v-if="data.activities?.length" class="space-y-2.5 pt-2" :aria-label="t('ainews.resets.activitiesAria')">
           <h2 class="wb-section-title">
-            监控账号近期动态（{{ data.activities.length }}）
+            {{ t('ainews.resets.activitiesTitle', { count: data.activities.length }) }}
           </h2>
           <div class="space-y-2">
             <article
@@ -409,12 +427,16 @@ onMounted(() => {
                         : 'border-c-border bg-c-fill-faint text-c-muted'
                     "
                   >
-                    {{ act.statusChanged ? (act.action || '状态更新') : '相关动态' }}
+                    {{
+                      act.statusChanged
+                        ? act.action || t('ainews.resets.statusUpdated')
+                        : t('ainews.resets.relatedActivity')
+                    }}
                   </span>
                 </div>
                 <div class="flex items-center gap-2">
                   <time v-if="act.publishedAt" :title="formatNewsDateTime(act.publishedAt)">
-                    {{ formatNewsRelativeTime(act.publishedAt) }}
+                    {{ formatNewsRelativeTime(act.publishedAt, undefined, locale) }}
                   </time>
                   <button
                     v-if="act.url"
@@ -422,7 +444,7 @@ onMounted(() => {
                     class="text-brand-400 hover:underline"
                     @click="openExternalSafe(act.url)"
                   >
-                    原帖
+                    {{ t('ainews.resets.postLink') }}
                   </button>
                 </div>
               </div>
@@ -435,7 +457,11 @@ onMounted(() => {
                   class="text-[11px] text-c-muted hover:text-brand-300"
                   @click="toggleOriginal(`act-${act.id}`)"
                 >
-                  {{ showOriginal[`act-${act.id}`] ? '收起英文原文' : '查看英文原文' }}
+                  {{
+                    showOriginal[`act-${act.id}`]
+                      ? t('ainews.resets.hideOriginal')
+                      : t('ainews.resets.showOriginal')
+                  }}
                 </button>
                 <p
                   v-if="showOriginal[`act-${act.id}`]"

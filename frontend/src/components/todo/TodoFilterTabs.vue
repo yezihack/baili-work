@@ -32,7 +32,7 @@ function measure(): void {
 }
 
 watch(
-  () => [props.modelValue, props.tabs.map((t) => `${t.key}:${t.count}`).join('|')],
+  () => [props.modelValue, props.tabs.map((t) => `${t.key}:${t.label}:${t.count}`).join('|')],
   () => void nextTick(measure),
 )
 

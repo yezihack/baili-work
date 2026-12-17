@@ -26,7 +26,51 @@ var (
 	trayReady  atomic.Bool
 	tipMu      sync.Mutex
 	pendingTip string
+	trayLocale = "zh-CN"
+	showItem   *systray.MenuItem
+	quitItem   *systray.MenuItem
 )
+
+type trayTexts struct {
+	title    string
+	tooltip  string
+	showText string
+	showTip  string
+	quitText string
+	quitTip  string
+}
+
+func textsForLocale(locale string) trayTexts {
+	switch locale {
+	case "en":
+		return trayTexts{
+			title:    "Workbench",
+			tooltip:  "Baili Workbench · Reminders",
+			showText: "Show Window",
+			showTip:  "Restore the workbench window",
+			quitText: "Quit",
+			quitTip:  "Quit Baili Workbench",
+		}
+	case "ja":
+		return trayTexts{
+			title:    "ワークベンチ",
+			tooltip:  "百里ワークベンチ · リマインダー",
+			showText: "ウィンドウを表示",
+			showTip:  "ワークベンチウィンドウを表示",
+			quitText: "終了",
+			quitTip:  "百里ワークベンチを終了",
+		}
+	default:
+		return trayTexts{
+			title:    "工作台",
+			tooltip:  "百里觅码工作台 · 待办到点提醒",
+			showText: "显示主窗口",
+			showTip:  "把工作台窗口重新显示出来",
+			quitText: "退出",
+			quitTip:  "完全退出工作台",
+		}
+	}
+}
 
 // Supported 返回当前平台是否启用系统托盘。
 func Supported() bool { return true }
@@ -61,16 +105,23 @@ func Start(onShow, onQuit func()) {
 }
 
 func onReady() {
-	systray.SetIcon(iconICO)
-	systray.SetTitle("工作台")
-	systray.SetTooltip("百里觅码工作台 · 待办到点提醒")
+	tipMu.Lock()
+	locale := trayLocale
+	tipMu.Unlock()
+	txt := textsForLocale(locale)
 
-	showItem := systray.AddMenuItem("显示主窗口", "把工作台窗口重新显示出来")
+	systray.SetIcon(iconICO)
+	systray.SetTitle(txt.title)
+	systray.SetTooltip(txt.tooltip)
+
+	show := systray.AddMenuItem(txt.showText, txt.showTip)
 	systray.AddSeparator()
-	quitItem := systray.AddMenuItem("退出", "完全退出工作台")
+	quit := systray.AddMenuItem(txt.quitText, txt.quitTip)
 
 	// 托盘就绪，补上采样循环可能已经写好的实时数值提示。
 	tipMu.Lock()
+	showItem = show
+	quitItem = quit
 	tip := pendingTip
 	trayReady.Store(true)
 	tipMu.Unlock()
@@ -81,11 +132,11 @@ func onReady() {
 	go func() {
 		for {
 			select {
-			case <-showItem.ClickedCh:
+			case <-show.ClickedCh:
 				if onShowFn != nil {
 					onShowFn()
 				}
-			case <-quitItem.ClickedCh:
+			case <-quit.ClickedCh:
 				MarkQuit()
 				if onQuitFn != nil {
 					onQuitFn()
@@ -94,6 +145,34 @@ func onReady() {
 			}
 		}
 	}()
+}
+
+// SetLocale 更新系统托盘标题与右键菜单语言（zh-CN / en / ja）。
+// 托盘尚未就绪时先缓存语言，onReady 时生效；就绪后立即更新菜单项文案。
+func SetLocale(locale string) {
+	tipMu.Lock()
+	trayLocale = locale
+	ready := trayReady.Load()
+	show := showItem
+	quit := quitItem
+	hasCustomTip := pendingTip != ""
+	tipMu.Unlock()
+	if !ready {
+		return
+	}
+	txt := textsForLocale(locale)
+	systray.SetTitle(txt.title)
+	if !hasCustomTip {
+		systray.SetTooltip(txt.tooltip)
+	}
+	if show != nil {
+		show.SetTitle(txt.showText)
+		show.SetTooltip(txt.showTip)
+	}
+	if quit != nil {
+		quit.SetTitle(txt.quitText)
+		quit.SetTooltip(txt.quitTip)
+	}
 }
 
 // SetTooltip 更新托盘悬浮提示，供 Go 侧资源采样循环每 2 秒写入实时数值。

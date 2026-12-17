@@ -61,6 +61,8 @@ ui:
   homeViewKey: home
   # 界面主题模式：dark / light / auto（按当地日出日落自动切换），实际偏好优先存于工作台库
   theme: auto
+  # 界面语言模式：auto（跟随系统）/ zh-CN / en / ja，实际偏好优先存于工作台库
+  locale: auto
 
 trendshift:
   # 榜单 / 画像数据统一存放在工作台库（见 db.sqlitePath），是唯一真相源；

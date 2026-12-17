@@ -9,6 +9,7 @@
 import { computed } from 'vue'
 import { Star, StarFilled } from '@element-plus/icons-vue'
 
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import type { MusicTrack } from '@/types/music'
 
@@ -18,6 +19,7 @@ const props = defineProps<{
   compact?: boolean
 }>()
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const liked = computed(() => player.isLiked(props.track.id))
 
@@ -33,9 +35,13 @@ function onClick(event: MouseEvent): void {
     class="like-button"
     :class="{ 'is-liked': liked, 'is-compact': compact }"
     type="button"
-    :aria-label="liked ? `取消喜欢 ${track.title}` : `喜欢 ${track.title}`"
+    :aria-label="
+      liked
+        ? t('music.like.unlikeTrackAria', { title: track.title })
+        : t('music.like.likeTrackAria', { title: track.title })
+    "
     :aria-pressed="liked"
-    :title="liked ? '取消喜欢' : '喜欢'"
+    :title="liked ? t('music.like.unlike') : t('music.like.like')"
     @click="onClick"
     @keydown.enter.stop
     @keydown.space.stop

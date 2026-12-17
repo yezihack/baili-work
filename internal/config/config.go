@@ -56,6 +56,8 @@ type UI struct {
 	HomeViewKey string `mapstructure:"homeViewKey"`
 	// Theme 界面主题模式；可选 "dark" / "light" / "auto"（按日出日落自动切换），默认 auto
 	Theme string `mapstructure:"theme"`
+	// Locale 界面语言模式；可选 "auto"（跟随系统）/ "zh-CN" / "en" / "ja"，默认 auto
+	Locale string `mapstructure:"locale"`
 }
 
 // TrendShift 榜单配置。
@@ -152,6 +154,7 @@ func Default() *Config {
 			SidebarCollapsed: false,
 			HomeViewKey:      "home",
 			Theme:            "auto",
+			Locale:           "auto",
 		},
 		TrendShift: TrendShift{
 			AutoRefreshMinutes:   0,
@@ -284,6 +287,8 @@ func Load(path string) (*Config, error) {
 	v.SetDefault("ui.sidebarWidth", def.UI.SidebarWidth)
 	v.SetDefault("ui.sidebarCollapsed", def.UI.SidebarCollapsed)
 	v.SetDefault("ui.homeViewKey", def.UI.HomeViewKey)
+	v.SetDefault("ui.theme", def.UI.Theme)
+	v.SetDefault("ui.locale", def.UI.Locale)
 	v.SetDefault("trendshift.autoRefreshMinutes", def.TrendShift.AutoRefreshMinutes)
 	v.SetDefault("trendshift.autoInterpretOnFetch", def.TrendShift.AutoInterpretOnFetch)
 	v.SetDefault("db.sqlitePath", def.DB.SQLitePath)

@@ -41,6 +41,7 @@ import {
   subscribeTodoEvents,
   toggleTask,
 } from '@/api/todo'
+import { useI18n } from '@/i18n'
 import { TODO_ADD_SUB_KEY, type TodoAddSubRequest } from '@/utils/todo-shortcuts'
 import { useCountUp } from '@/utils/animate'
 import { useTabActive } from '@/composables/useTabActive'
@@ -49,7 +50,7 @@ import { useTodoFocusStore } from '@/stores/todo-focus'
 import { isImeComposing } from '@/utils/ime'
 import { focusSpanText } from '@/utils/todo-focus'
 import { hasTag, splitTags } from '@/utils/todo-tags'
-import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
+import { getTodoPriorities, type TodoPriorityMeta } from '@/utils/todo-priority'
 import type {
   TodoBucket,
   TodoDragHint,
@@ -95,6 +96,8 @@ watch(viewMode, (v) => {
 const boardDraggingId = ref<number | null>(null)
 const boardDragOver = ref<TodoPriority | null>(null)
 
+const { t } = useI18n()
+
 const drafts = useDraftsStore()
 const tabActive = useTabActive()
 
@@ -134,20 +137,20 @@ const searchEl = ref<HTMLInputElement | null>(null)
 const listEl = ref<HTMLElement | null>(null)
 const composerEl = ref<InstanceType<typeof TodoComposer> | null>(null)
 
-const buckets: Array<{ key: TodoBucket; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'today', label: '今天' },
-  { key: 'soon', label: '即将' },
-  { key: 'overdue', label: '逾期' },
-  { key: 'none', label: '无日期' },
-]
+const buckets = computed<Array<{ key: TodoBucket; label: string }>>(() => [
+  { key: 'all', label: t('todo.bucket.all') },
+  { key: 'today', label: t('todo.bucket.today') },
+  { key: 'soon', label: t('todo.bucket.soon') },
+  { key: 'overdue', label: t('todo.bucket.overdue') },
+  { key: 'none', label: t('todo.bucket.none') },
+])
 
-const sortOptions: Array<{ value: TodoSort; label: string }> = [
-  { value: 'manual', label: '手动排序' },
-  { value: 'due', label: '按截止' },
-  { value: 'created', label: '按创建' },
-  { value: 'title', label: '按标题' },
-]
+const sortOptions = computed<Array<{ value: TodoSort; label: string }>>(() => [
+  { value: 'manual', label: t('todo.sort.manual') },
+  { value: 'due', label: t('todo.sort.due') },
+  { value: 'created', label: t('todo.sort.created') },
+  { value: 'title', label: t('todo.sort.name') },
+])
 
 const draggableEnabled = computed(
   () => sortBy.value === 'manual' && matchedIds.value === null && tagFilter.value === null,
@@ -158,7 +161,7 @@ const draggableEnabled = computed(
 // 卡片渲染复用 TodoNode 的紧凑态，不再维护第二套任务卡片模板。
 // ---------------------------------------------------------------------------
 interface BoardColumn {
-  meta: (typeof TODO_PRIORITIES)[number]
+  meta: TodoPriorityMeta
   nodes: TodoTaskNode[]
   unfinished: number
 }
@@ -166,7 +169,7 @@ interface BoardColumn {
 const boardSearchIds = computed(() => matchedIds.value)
 
 const boardColumns = computed<BoardColumn[]>(() =>
-  TODO_PRIORITIES.map((meta) => {
+  getTodoPriorities().map((meta) => {
     const roots = pruned.value.filter((n) => n.priority === meta.value)
     // 搜索命中时，根任务自身或其子孙命中都保留（filterTree 已保留祖先链，
     // 这里 pruned 是根集合，需判断子树里是否有命中 id）。
@@ -192,7 +195,7 @@ const boardColumns = computed<BoardColumn[]>(() =>
 /** 看板「显示已完成」：从完整树里取已完成的根任务，同样只受搜索影响 */
 const boardDoneByPriority = computed(() => {
   const map = new Map<TodoPriority, TodoTaskNode[]>()
-  for (const meta of TODO_PRIORITIES) map.set(meta.value, [])
+  for (const meta of getTodoPriorities()) map.set(meta.value, [])
   for (const root of tasks.value) {
     if (root.status !== 'done') continue
     if (boardSearchIds.value && !boardSearchIds.value.has(root.id)) continue
@@ -275,11 +278,11 @@ const failedTasks = computed(() => closedRoots('failed'))
 
 /** 空列表提示：只有封存任务时，告诉用户东西在下面的分组里，而不是「没有待办」 */
 const emptyHint = computed(() => {
-  if (bucket.value !== 'all') return '这个分区没有待办'
+  if (bucket.value !== 'all') return t('todo.empty.bucket')
   if (frozenTasks.value.length || droppedTasks.value.length || failedTasks.value.length) {
-    return '没有在办任务，已冻结 / 已放弃 / 已失败的分组在下方'
+    return t('todo.empty.onlyClosed')
   }
-  return '当前筛选下没有待办'
+  return t('todo.empty.filtered')
 })
 
 const bucketCounts = computed(() => {
@@ -290,7 +293,7 @@ const bucketCounts = computed(() => {
 })
 
 const tabDefs = computed<TodoFilterTab[]>(() =>
-  buckets.map((b) => ({ key: b.key, label: b.label, count: bucketCounts.value[b.key] })),
+  buckets.value.map((b) => ({ key: b.key, label: b.label, count: bucketCounts.value[b.key] })),
 )
 
 /** 未完成任务里出现过的标签，按出现次数排序 */
@@ -354,10 +357,10 @@ const runningShown = useCountUp(computed(() => status.value.running))
 const doneShown = useCountUp(computed(() => status.value.done))
 
 const stats = computed(() => [
-  { key: 'unfinished', label: '未完成', value: unfinishedShown.value, cls: 'text-c-strong' },
-  { key: 'today', label: '今日', value: todayShown.value, cls: 'text-amber-300' },
-  { key: 'running', label: '进行中', value: runningShown.value, cls: 'text-brand-300' },
-  { key: 'done', label: '已完成', value: doneShown.value, cls: 'text-emerald-300' },
+  { key: 'unfinished', label: t('todo.stat.unfinished'), value: unfinishedShown.value, cls: 'text-c-strong' },
+  { key: 'today', label: t('todo.stat.today'), value: todayShown.value, cls: 'text-amber-300' },
+  { key: 'running', label: t('todo.stat.running'), value: runningShown.value, cls: 'text-brand-300' },
+  { key: 'done', label: t('todo.stat.done'), value: doneShown.value, cls: 'text-emerald-300' },
 ])
 
 // ---------------------------------------------------------------------------
@@ -381,7 +384,7 @@ async function onAdd(payload: { title: string; dueAt: number; priority: TodoPrio
     await refresh()
     if (bucket.value !== 'all') bucket.value = 'all'
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '新增失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.add'))
   }
 }
 
@@ -390,7 +393,7 @@ async function onAddSub(payload: { parentId: number; title: string }): Promise<v
     await addTask(payload.title, payload.parentId)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '新增子任务失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.addSub'))
   }
 }
 
@@ -429,7 +432,7 @@ async function onToggle(id: number): Promise<void> {
     await refresh()
     if (becomingDone) markJustDone(id)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '操作失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.action'))
   }
 }
 
@@ -441,7 +444,7 @@ async function onStatus(payload: { id: number; status: TodoStatus }): Promise<vo
     if (payload.status === 'frozen') showFrozen.value = true
     if (payload.status === 'dropped') showDropped.value = true
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '状态变更失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.status'))
   }
 }
 
@@ -451,16 +454,16 @@ async function onRestore(id: number): Promise<void> {
     await restoreTask(id)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '恢复失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.restore'))
   }
 }
 
 async function onRemove(id: number): Promise<void> {
   try {
-    await ElMessageBox.confirm('确定删除该任务及其全部子任务吗？此操作不可撤销。', '删除任务', {
+    await ElMessageBox.confirm(t('todo.confirm.deleteMsg'), t('todo.confirm.deleteTitle'), {
       type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
+      confirmButtonText: t('common.delete'),
+      cancelButtonText: t('common.cancel'),
       confirmButtonClass: 'el-button--danger',
     })
   } catch {
@@ -470,7 +473,7 @@ async function onRemove(id: number): Promise<void> {
     await deleteTask(id)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '删除失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.delete'))
   }
 }
 
@@ -479,7 +482,7 @@ async function onNote(payload: { id: number; note: string }): Promise<void> {
     await setTaskNote(payload.id, payload.note)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存备注失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.note'))
   }
 }
 
@@ -488,7 +491,7 @@ async function onTitle(payload: { id: number; title: string }): Promise<void> {
     await setTaskTitle(payload.id, payload.title)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '重命名失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.rename'))
   }
 }
 
@@ -497,7 +500,7 @@ async function onDue(payload: { id: number; dueAt: number }): Promise<void> {
     await setTaskDue(payload.id, payload.dueAt)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '设置截止日期失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.due'))
   }
 }
 
@@ -508,7 +511,7 @@ async function onChangePriority(payload: { id: number; priority: TodoPriority })
     await setTaskPriority(payload.id, payload.priority)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '调整优先级失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.priority'))
   }
 }
 
@@ -547,12 +550,12 @@ async function onStartFocus(id: number): Promise<void> {
   try {
     const span = await focusStore.start(id)
     ElMessage({
-      message: `已开始计时 · 计划 ${focusSpanText(span)}，到点会提醒你是否完成`,
+      message: t('todo.toast.focusStarted', { span: focusSpanText(span) }),
       type: 'success',
       duration: 2600,
     })
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '开始计时失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.startFocus'))
   }
 }
 
@@ -560,7 +563,7 @@ async function onStopFocus(id: number): Promise<void> {
   try {
     await focusStore.stop(id)
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '暂停计时失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.stopFocus'))
   }
 }
 
@@ -584,7 +587,7 @@ watch(keyword, (value) => {
       const hits = await searchTasks(k)
       matchedIds.value = new Set(hits.map((t) => t.id))
     } catch (err) {
-      ElMessage.error(err instanceof Error ? err.message : '搜索失败')
+      ElMessage.error(err instanceof Error ? err.message : t('todo.err.search'))
     }
   }, 250)
 })
@@ -649,7 +652,7 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
   const moved = findNode(tree, id)
   if (!moved) return
   if (containsId(moved, hint.id)) {
-    ElMessage.warning('不能把任务拖进它自己的子任务里')
+    ElMessage.warning(t('todo.toast.noSelfNest'))
     return
   }
   takeOut(tree, id)
@@ -686,7 +689,7 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
     await reorderTasks(flattenReorderItems(tree))
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '调整顺序失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.reorder'))
   }
 }
 
@@ -696,7 +699,10 @@ async function onDragDrop(hint: TodoDragHint): Promise<void> {
 function onRemind(payload: TodoReminder): void {
   reminder.value = payload
   ElMessage({
-    message: `${payload.overdue ? '已逾期' : '即将到期'}：${payload.title}`,
+    message: t('todo.reminder.toast', {
+      state: payload.overdue ? t('todo.reminder.overdue') : t('todo.reminder.dueSoon'),
+      title: payload.title,
+    }),
     type: 'warning',
     duration: 8000,
   })
@@ -784,37 +790,37 @@ onBeforeUnmount(() => {
     >
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
-          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">任务</h1>
+          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">{{ t('todo.view.title') }}</h1>
           <span class="truncate text-[11px] text-c-placeholder">
-            自然语言录入 · 悬停任务回车加子任务 · 悬停空白处回车聚焦录入
+            {{ t('todo.view.subtitle') }}
           </span>
         </div>
       </div>
 
       <div class="flex shrink-0 items-center gap-3">
         <!-- 视图切换：列表 / 看板，选择记在本地 -->
-        <div class="todo-view-switch" role="tablist" aria-label="任务视图">
+        <div class="todo-view-switch" role="tablist" :aria-label="t('todo.view.switchAria')">
           <button
             type="button"
             role="tab"
             :aria-selected="viewMode === 'list'"
             :class="viewMode === 'list' ? 'is-on' : ''"
-            title="列表视图：分区 / 排序 / 标签 / 树形任务"
+            :title="t('todo.view.listTip')"
             @click="viewMode = 'list'"
           >
             <el-icon :size="12"><List /></el-icon>
-            <span>列表</span>
+            <span>{{ t('todo.view.list') }}</span>
           </button>
           <button
             type="button"
             role="tab"
             :aria-selected="viewMode === 'board'"
             :class="viewMode === 'board' ? 'is-on' : ''"
-            title="看板视图：按优先级分列，拖动卡片切换档位"
+            :title="t('todo.view.boardTip')"
             @click="viewMode = 'board'"
           >
             <el-icon :size="12"><Tickets /></el-icon>
-            <span>看板</span>
+            <span>{{ t('todo.view.board') }}</span>
           </button>
         </div>
 
@@ -837,7 +843,7 @@ onBeforeUnmount(() => {
           type="button"
           class="todo-header-btn"
           :class="loading ? 'is-busy' : ''"
-          title="刷新"
+          :title="t('common.refresh')"
           @click="refresh"
         >
           <el-icon :size="13"><Refresh /></el-icon>
@@ -858,8 +864,8 @@ onBeforeUnmount(() => {
           class="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-brand-400/25 bg-brand-400/[0.07] px-3 py-1.5 text-[11.5px] text-brand-200"
         >
           <span class="min-w-0 truncate">
-            <span class="font-medium">待办提醒 ·</span>
-            {{ reminder.overdue ? '已逾期' : '即将到期' }} · {{ reminder.title }}
+            <span class="font-medium">{{ t('todo.reminder.prefix') }}</span>
+            {{ reminder.overdue ? t('todo.reminder.overdue') : t('todo.reminder.dueSoon') }} · {{ reminder.title }}
           </span>
           <div class="flex shrink-0 items-center gap-1">
             <button
@@ -867,14 +873,14 @@ onBeforeUnmount(() => {
               class="rounded px-1.5 py-0.5 transition-colors hover:bg-c-fill"
               @click="bucket = reminder?.overdue ? 'overdue' : 'today'"
             >
-              查看
+              {{ t('common.view') }}
             </button>
             <button
               type="button"
               class="rounded px-1.5 py-0.5 transition-colors hover:bg-c-fill"
               @click="reminder = null"
             >
-              关闭
+              {{ t('common.close') }}
             </button>
           </div>
         </div>
@@ -890,7 +896,7 @@ onBeforeUnmount(() => {
               @update:model-value="(v) => (bucket = v as TodoBucket)"
             />
             <span v-else class="font-display text-[12px] font-medium text-c-secondary">
-              按优先级分列 · 拖动卡片切换档位 · 列头「+」快速新增
+              {{ t('todo.board.toolbarHint') }}
             </span>
 
             <div class="ml-auto flex items-center gap-2">
@@ -901,7 +907,7 @@ onBeforeUnmount(() => {
                 :class="showDone ? 'is-on' : ''"
                 @click="showDone = !showDone"
               >
-                {{ showDone ? '隐藏已完成' : '显示已完成' }}
+                {{ showDone ? t('todo.board.hideDone') : t('todo.board.showDone') }}
               </button>
 
               <label class="todo-search">
@@ -911,7 +917,7 @@ onBeforeUnmount(() => {
                   v-model="keyword"
                   type="text"
                   spellcheck="false"
-                  placeholder="搜索标题 / 备注"
+                  :placeholder="t('todo.search.placeholder')"
                   class="min-w-0 flex-1 bg-transparent text-[11.5px] text-c-strong outline-none placeholder:text-c-placeholder"
                   @keydown.esc="keyword = ''"
                 />
@@ -919,7 +925,7 @@ onBeforeUnmount(() => {
               </label>
 
               <div v-if="viewMode === 'list'" class="relative">
-                <select v-model="sortBy" class="todo-select" title="排序方式">
+                <select v-model="sortBy" class="todo-select" :title="t('todo.sort.title')">
                   <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">
                     {{ opt.label }}
                   </option>
@@ -934,7 +940,7 @@ onBeforeUnmount(() => {
             v-if="viewMode === 'list' && allTags.length"
             class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-c-border-soft px-3 py-1.5"
           >
-            <span class="text-[10px] uppercase tracking-[0.1em] text-c-placeholder">标签</span>
+            <span class="text-[10px] uppercase tracking-[0.1em] text-c-placeholder">{{ t('todo.tags.label') }}</span>
             <button
               v-for="item in allTags"
               :key="item.tag"
@@ -952,7 +958,7 @@ onBeforeUnmount(() => {
               class="ml-0.5 text-[10.5px] text-brand-300 transition-colors hover:text-brand-200"
               @click="tagFilter = null"
             >
-              清除筛选
+              {{ t('todo.tags.clear') }}
             </button>
           </div>
 
@@ -967,14 +973,14 @@ onBeforeUnmount(() => {
               v-if="loading && tasks.length === 0"
               class="py-12 text-center text-[12px] text-c-placeholder"
             >
-              加载中…
+              {{ t('common.loading') }}
             </div>
 
             <div v-else-if="tasks.length === 0" class="todo-empty">
               <el-icon :size="26" class="text-c-placeholder"><List /></el-icon>
-              <p class="text-[12.5px] text-c-muted">还没有任务</p>
+              <p class="text-[12.5px] text-c-muted">{{ t('todo.empty.title') }}</p>
               <p class="text-[11px] text-c-placeholder">
-                在上方输入「明天下午3点交周报 #工作 !重要」，回车即可添加
+                {{ t('todo.empty.guide') }}
               </p>
             </div>
 
@@ -1022,7 +1028,7 @@ onBeforeUnmount(() => {
                   type="button"
                   class="todo-done-toggle"
                   :class="doneFlash ? 'is-flash' : ''"
-                  title="仅列出已完成的根任务，子任务随父任务折叠"
+                  :title="t('todo.section.doneTip')"
                   @click="showDone = !showDone"
                 >
                   <el-icon
@@ -1032,7 +1038,7 @@ onBeforeUnmount(() => {
                   >
                     <ArrowRight />
                   </el-icon>
-                  已完成
+                  {{ t('todo.section.done') }}
                   <!-- key 随计数变化重挂一次，完成一条时数字闪一下 -->
                   <span
                     :key="doneTasks.length"
@@ -1081,7 +1087,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="todo-done-toggle"
-                  title="挂起封存的任务，不计入完成度，可随时恢复"
+                  :title="t('todo.section.frozenTip')"
                   @click="showFrozen = !showFrozen"
                 >
                   <el-icon
@@ -1091,7 +1097,7 @@ onBeforeUnmount(() => {
                   >
                     <ArrowRight />
                   </el-icon>
-                  已冻结
+                  {{ t('todo.section.frozen') }}
                   <span class="font-mono text-[10px] tabular-nums">{{ frozenTasks.length }}</span>
                 </button>
 
@@ -1134,7 +1140,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="todo-done-toggle"
-                  title="中途不做了的任务，不计入完成度，可随时恢复"
+                  :title="t('todo.section.droppedTip')"
                   @click="showDropped = !showDropped"
                 >
                   <el-icon
@@ -1144,7 +1150,7 @@ onBeforeUnmount(() => {
                   >
                     <ArrowRight />
                   </el-icon>
-                  已放弃
+                  {{ t('todo.section.dropped') }}
                   <span class="font-mono text-[10px] tabular-nums">{{ droppedTasks.length }}</span>
                 </button>
 
@@ -1187,7 +1193,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="todo-done-toggle"
-                  title="计时到点仍未完成、被判定失败的任务，不计入完成度，可随时恢复"
+                  :title="t('todo.section.failedTip')"
                   @click="showFailed = !showFailed"
                 >
                   <el-icon
@@ -1197,7 +1203,7 @@ onBeforeUnmount(() => {
                   >
                     <ArrowRight />
                   </el-icon>
-                  已失败
+                  {{ t('todo.section.failed') }}
                   <span class="font-mono text-[10px] tabular-nums text-rose-300/80">
                     {{ failedTasks.length }}
                   </span>
@@ -1266,7 +1272,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="board-add"
-                    :title="`添加${col.meta.label}任务：预填优先级并聚焦录入条`"
+                    :title="t('todo.board.addToColTip', { label: col.meta.label })"
                     @click="onBoardAddTo(col.meta.value)"
                   >
                     +
@@ -1350,7 +1356,7 @@ onBeforeUnmount(() => {
 
                   <div v-if="col.nodes.length === 0" class="board-empty">
                     <el-icon :size="18" class="text-c-placeholder"><Tickets /></el-icon>
-                    <p class="text-[11px] text-c-placeholder">这一优先级还没有任务</p>
+                    <p class="text-[11px] text-c-placeholder">{{ t('todo.board.colEmpty') }}</p>
                   </div>
                 </div>
               </section>
@@ -1364,13 +1370,13 @@ onBeforeUnmount(() => {
             <span class="truncate">
               {{
                 viewMode === 'board'
-                  ? '拖动卡片到其它列即可改优先级 · 点卡片「详情」展开备注 / 子任务'
+                  ? t('todo.footer.board')
                   : draggableEnabled
-                    ? '拖动到目标的上 / 中 / 下三段：插到前面 / 成为子任务 / 插到后面'
-                    : '切到「手动排序」并清空搜索与标签筛选后可拖拽'
+                    ? t('todo.footer.listDraggable')
+                    : t('todo.footer.listLocked')
               }}
             </span>
-            <span class="shrink-0 font-mono">{{ pruned.length }} 根 · {{ status.total }} 项</span>
+            <span class="shrink-0 font-mono">{{ t('todo.footer.counts', { roots: pruned.length, total: status.total }) }}</span>
           </div>
         </div>
       </div>

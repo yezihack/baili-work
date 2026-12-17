@@ -20,6 +20,7 @@ import { Check, List, Plus, Refresh, Tickets } from '@element-plus/icons-vue'
 
 import StatsPanel from '@/components/todo/StatsPanel.vue'
 import TodoProgressRing from '@/components/todo/TodoProgressRing.vue'
+import { useI18n } from '@/i18n'
 import {
   addReward,
   fulfillRedemption,
@@ -36,6 +37,7 @@ import {
 import { dayKeyOf, dayLabel, timeLabel } from '@/utils/game-time'
 import { BADGE_GROUPS } from '@/utils/badge-rules'
 import { DONE_AWARDS, REALMS, STARTER_STONE } from '@/utils/game-rules'
+import { priorityMeta } from '@/utils/todo-priority'
 import type {
   BadgeCategory,
   BadgeStatus,
@@ -46,6 +48,36 @@ import type {
   GameReward,
   GameRewardIcon,
 } from '@/types/game'
+
+const { t, locale } = useI18n()
+
+function tOr(key: string, fallback: string): string {
+  const res = t(key)
+  return res === key ? fallback : res
+}
+
+function realmName(index: number | undefined, fallback = '—'): string {
+  if (typeof index === 'number' && index >= 0 && index < REALMS.length) {
+    return tOr(`game.realm.${index}`, fallback)
+  }
+  return fallback
+}
+
+function badgeName(item: BadgeStatus): string {
+  return tOr(`game.badge.${item.id}.name`, item.name)
+}
+
+function badgeDesc(item: BadgeStatus): string {
+  return tOr(`game.badge.${item.id}.desc`, item.description)
+}
+
+function badgeUnit(item: BadgeStatus): string {
+  return tOr(`game.badge.${item.id}.unit`, item.unit)
+}
+
+function badgeIcon(item: BadgeStatus): string {
+  return tOr(`game.badge.${item.id}.icon`, item.icon)
+}
 
 // ---------------------------------------------------------------------------
 // 状态与加载
@@ -89,9 +121,10 @@ async function refresh(): Promise<void> {
       const fresh = earnedIDs.filter((id) => !knownBadgeIDs.has(id))
       if (fresh.length > 0) {
         const names = fresh
-          .map((id) => bd.badges.find((b) => b.id === id)?.name)
-          .filter((name): name is string => !!name)
-        ElMessage.success(`获得新徽章：${names.join('、')}`)
+          .map((id) => bd.badges.find((b) => b.id === id))
+          .filter((b): b is BadgeStatus => !!b)
+          .map((b) => badgeName(b))
+        ElMessage.success(t('game.toast.newBadges', { names: names.join(t('game.listSep')) }))
       }
     }
     knownBadgeIDs = new Set(earnedIDs)
@@ -122,16 +155,19 @@ onBeforeUnmount(() => {
 
 const stone = computed(() => profile.value?.stone ?? 0)
 const realmPercent = computed(() => Math.round((profile.value?.realmProgress ?? 0) * 100))
+const currentRealmName = computed(() =>
+  profile.value ? realmName(profile.value.realmIndex, profile.value.realm) : '—',
+)
 const nextRealmText = computed(() => {
   const p = profile.value
   if (!p) return '—'
-  if (p.nextRealmAt <= 0) return '已登顶，修为只进不退'
-  return `距下一境界还需 ${Math.max(0, p.nextRealmAt - p.cultivation)} 修为`
+  if (p.nextRealmAt <= 0) return t('game.hero.maxRealm')
+  return t('game.hero.nextRealm', { need: Math.max(0, p.nextRealmAt - p.cultivation) })
 })
 
 /** 规则卡里的境界阶梯，直接由共享常量拼出，避免文案与数值分家 */
 const realmLadderText = computed(() =>
-  REALMS.map((r) => `${r.name} ${r.at}`).join(' → '),
+  REALMS.map((r, i) => `${realmName(i, r.name)} ${r.at}`).join(' → '),
 )
 
 function canAfford(cost: number): boolean {
@@ -190,37 +226,37 @@ try {
 // 奖励图标：后端只存语义键，前端映射到 Element Plus 图标
 // ---------------------------------------------------------------------------
 
-const ICON_OPTIONS: Array<{ value: GameRewardIcon; label: string; icon: string }> = [
-  { value: 'coffee', label: '休息', icon: 'Coffee' },
-  { value: 'video', label: '影音', icon: 'VideoPlay' },
-  { value: 'food', label: '美食', icon: 'Food' },
-  { value: 'sunrise', label: '自由时间', icon: 'Sunny' },
-  { value: 'gift', label: '礼物', icon: 'Present' },
-  { value: 'star', label: '特别奖励', icon: 'Star' },
+const ICON_SPECS: ReadonlyArray<{ value: GameRewardIcon; icon: string }> = [
+  { value: 'coffee', icon: 'Coffee' },
+  { value: 'video', icon: 'VideoPlay' },
+  { value: 'food', icon: 'Food' },
+  { value: 'sunrise', icon: 'Sunny' },
+  { value: 'gift', icon: 'Present' },
+  { value: 'star', icon: 'Star' },
 ]
 
+const iconOptions = computed(() =>
+  ICON_SPECS.map((o) => ({
+    value: o.value,
+    icon: o.icon,
+    label: t(`game.icon.${o.value}`),
+  })),
+)
+
 function iconName(key: GameRewardIcon): string {
-  return ICON_OPTIONS.find((o) => o.value === key)?.icon ?? 'Present'
+  return ICON_SPECS.find((o) => o.value === key)?.icon ?? 'Present'
 }
 
 // ---------------------------------------------------------------------------
 // 流水文案
 // ---------------------------------------------------------------------------
 
-const REASON_LABEL: Record<string, string> = {
-  task_done: '完成任务',
-  task_done_reversal: '重复奖励冲正',
-  focus: '专注奖励',
-  starter: '起步灵石',
-  redeem: '兑换奖励',
-}
-
 function reasonText(entry: GameLedgerEntry): string {
-  return REASON_LABEL[entry.reason] ?? entry.reason
+  return tOr(`game.reason.${entry.reason}`, entry.reason)
 }
 
 function currencyText(entry: GameLedgerEntry): string {
-  return entry.currency === 'stone' ? '灵石' : '修为'
+  return entry.currency === 'stone' ? t('game.rules.stoneUnit') : t('game.rules.cultivationUnit')
 }
 
 function amountText(entry: GameLedgerEntry): string {
@@ -241,12 +277,15 @@ const redemptionTitleByID = computed(() => {
 })
 
 function refText(entry: GameLedgerEntry): string {
-  if (entry.refType === 'todo' && entry.refId > 0) return `任务 #${entry.refId}`
+  if (entry.refType === 'todo' && entry.refId > 0) return t('game.ref.todo', { id: entry.refId })
   if (entry.refType === 'redemption' && entry.refId > 0) {
     const title = redemptionTitleByID.value.get(entry.refId)
-    return title ? `兑换「${title}」` : `兑换 #${entry.refId}`
+    return title
+      ? t('game.ref.redemptionTitle', { title })
+      : t('game.ref.redemptionId', { id: entry.refId })
   }
-  return '系统'
+  if (entry.refType === 'reward' && entry.refId > 0) return t('game.ref.reward', { id: entry.refId })
+  return t('game.ref.system')
 }
 
 interface LedgerGroup {
@@ -281,7 +320,7 @@ function errText(err: unknown): string {
 async function doRedeem(reward: GameReward): Promise<void> {
   try {
     await redeemReward(reward.id)
-    ElMessage.success(`已兑换「${reward.title}」，享受后记得标记兑现`)
+    ElMessage.success(t('game.toast.redeemed', { title: reward.title }))
   } catch (err) {
     ElMessage.error(errText(err))
   }
@@ -290,7 +329,7 @@ async function doRedeem(reward: GameReward): Promise<void> {
 async function doFulfill(redemption: GameRedemption): Promise<void> {
   try {
     await fulfillRedemption(redemption.id)
-    ElMessage.success('已标记兑现')
+    ElMessage.success(t('game.toast.fulfilled'))
   } catch (err) {
     ElMessage.error(errText(err))
   }
@@ -300,12 +339,12 @@ async function doFulfill(redemption: GameRedemption): Promise<void> {
 async function doReset(): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `将清空灵石、修为、全部流水与兑换记录，并重新发放 ${STARTER_STONE} 灵石；连续完成从今天重新计算。奖励商店与 TODO 任务不会删除，此操作不可撤销。`,
-      '重置修行进度',
+      t('game.confirm.resetMsg', { stone: STARTER_STONE }),
+      t('game.confirm.resetTitle'),
       {
         type: 'warning',
-        confirmButtonText: '确认重置',
-        cancelButtonText: '取消',
+        confirmButtonText: t('game.confirm.resetBtn'),
+        cancelButtonText: t('common.cancel'),
         confirmButtonClass: 'el-button--danger',
       },
     )
@@ -315,7 +354,7 @@ async function doReset(): Promise<void> {
   resetting.value = true
   try {
     await resetGame()
-    ElMessage.success('修行进度已重置')
+    ElMessage.success(t('game.toast.resetDone'))
     await refresh()
   } catch (err) {
     ElMessage.error(errText(err))
@@ -343,20 +382,20 @@ function openEdit(reward: GameReward): void {
 async function submitReward(): Promise<void> {
   const title = form.value.title.trim()
   if (!title) {
-    ElMessage.warning('请填写奖励名称')
+    ElMessage.warning(t('game.toast.nameRequired'))
     return
   }
   if (form.value.cost <= 0) {
-    ElMessage.warning('灵石代价必须大于 0')
+    ElMessage.warning(t('game.toast.costPositive'))
     return
   }
   try {
     if (editingID.value === null) {
       await addReward(title, form.value.cost, form.value.icon)
-      ElMessage.success('奖励已添加')
+      ElMessage.success(t('game.toast.rewardAdded'))
     } else {
       await updateReward(editingID.value, title, form.value.cost, form.value.icon, false)
-      ElMessage.success('奖励已更新')
+      ElMessage.success(t('game.toast.rewardUpdated'))
     }
     dialogVisible.value = false
   } catch (err) {
@@ -367,16 +406,16 @@ async function submitReward(): Promise<void> {
 async function archiveReward(reward: GameReward): Promise<void> {
   try {
     await ElMessageBox.confirm(
-      `归档后「${reward.title}」不再出现在商店，历史兑换记录仍然保留。`,
-      '归档奖励',
-      { type: 'warning', confirmButtonText: '归档', cancelButtonText: '取消' },
+      t('game.confirm.archiveMsg', { title: reward.title }),
+      t('game.confirm.archiveTitle'),
+      { type: 'warning', confirmButtonText: t('common.archive'), cancelButtonText: t('common.cancel') },
     )
   } catch {
     return
   }
   try {
     await updateReward(reward.id, reward.title, reward.cost, reward.icon, true)
-    ElMessage.success('已归档')
+    ElMessage.success(t('game.toast.archived'))
   } catch (err) {
     ElMessage.error(errText(err))
   }
@@ -390,18 +429,18 @@ async function archiveReward(reward: GameReward): Promise<void> {
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">修行</h1>
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">{{ t('game.title') }}</h1>
           <p class="mt-0.5 truncate text-[11px] text-c-placeholder">
-            完成任务积累灵石与修为，境界随修为提升；灵石可兑换奖励，兑现后落一笔流水。
+            {{ t('game.subtitle') }}
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <el-button size="small" type="danger" plain :loading="resetting" @click="doReset">
-            重置进度
+            {{ t('game.resetBtn') }}
           </el-button>
           <el-button size="small" :loading="loading" @click="refresh">
             <el-icon class="mr-1"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </div>
@@ -427,9 +466,9 @@ async function archiveReward(reward: GameReward): Promise<void> {
                 :label="`${realmPercent}%`"
               />
               <div class="min-w-0">
-                <p class="wb-eyebrow">当前境界</p>
+                <p class="wb-eyebrow">{{ t('game.hero.realm') }}</p>
                 <p class="mt-1 font-display text-2xl font-semibold leading-none text-c-strong">
-                  {{ profile?.realm ?? '—' }}
+                  {{ currentRealmName }}
                 </p>
                 <p class="mt-1.5 text-[11px] text-c-placeholder">{{ nextRealmText }}</p>
               </div>
@@ -438,28 +477,28 @@ async function archiveReward(reward: GameReward): Promise<void> {
             <div class="hidden h-12 w-px bg-c-divider sm:block" />
 
             <div>
-              <p class="wb-eyebrow">灵石余额</p>
+              <p class="wb-eyebrow">{{ t('game.hero.stone') }}</p>
               <p class="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums text-brand-400">
                 {{ stone }}
               </p>
-              <p class="mt-1.5 text-[10.5px] text-c-placeholder">可消费，用于兑换奖励</p>
+              <p class="mt-1.5 text-[10.5px] text-c-placeholder">{{ t('game.hero.stoneDesc') }}</p>
             </div>
 
             <div>
-              <p class="wb-eyebrow">修为</p>
+              <p class="wb-eyebrow">{{ t('game.hero.cultivation') }}</p>
               <p class="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums text-c-strong">
                 {{ profile?.cultivation ?? 0 }}
               </p>
-              <p class="mt-1.5 text-[10.5px] text-c-placeholder">只增不减，决定境界</p>
+              <p class="mt-1.5 text-[10.5px] text-c-placeholder">{{ t('game.hero.cultivationDesc') }}</p>
             </div>
 
             <div>
-              <p class="wb-eyebrow">连续完成</p>
+              <p class="wb-eyebrow">{{ t('game.hero.streak') }}</p>
               <p class="mt-1 font-mono text-2xl font-semibold leading-none tabular-nums text-c-strong">
-                {{ profile?.currentStreak ?? 0 }}<span class="ml-1 text-[12px] font-normal text-c-muted">天</span>
+                {{ profile?.currentStreak ?? 0 }}<span class="ml-1 text-[12px] font-normal text-c-muted">{{ t('game.hero.streakUnit') }}</span>
               </p>
               <p class="mt-1.5 text-[10.5px] text-c-placeholder">
-                最佳 {{ profile?.bestStreak ?? 0 }} 天 · 放弃/冻结/失败会中断
+                {{ t('game.hero.streakDesc', { best: profile?.bestStreak ?? 0 }) }}
               </p>
             </div>
           </div>
@@ -467,8 +506,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
 
         <!-- 二、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
         <StatsPanel
-          title="徽章墙"
-          :hint="`已获得 ${badges?.earned ?? 0} / ${badges?.total ?? 0} · 任务与打卡成就，获得后不回收`"
+          :title="t('game.badges.title')"
+          :hint="t('game.badges.hint', { earned: badges?.earned ?? 0, total: badges?.total ?? 0 })"
           :index="2"
           :skeleton="showSkeleton"
           :empty="!badges?.badges.length"
@@ -476,35 +515,35 @@ async function archiveReward(reward: GameReward): Promise<void> {
         >
           <div class="px-4 pb-4">
             <div class="flex justify-end pt-2">
-              <div class="badge-view-switch" role="tablist" aria-label="徽章视图">
+              <div class="badge-view-switch" role="tablist" :aria-label="t('game.badges.viewAria')">
                 <button
                   type="button"
                   role="tab"
                   :aria-selected="badgeView === 'list'"
                   :class="badgeView === 'list' ? 'is-on' : ''"
-                  title="列表视图：紧凑排列，一屏看全"
+                  :title="t('game.badges.listTip')"
                   @click="setBadgeView('list')"
                 >
                   <el-icon :size="12"><List /></el-icon>
-                  <span>列表</span>
+                  <span>{{ t('todo.view.list') }}</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   :aria-selected="badgeView === 'card'"
                   :class="badgeView === 'card' ? 'is-on' : ''"
-                  title="卡片视图：一枚徽章一张卡，展示达成进度"
+                  :title="t('game.badges.cardTip')"
                   @click="setBadgeView('card')"
                 >
                   <el-icon :size="12"><Tickets /></el-icon>
-                  <span>看板</span>
+                  <span>{{ t('todo.view.board') }}</span>
                 </button>
               </div>
             </div>
 
             <div v-for="group in BADGE_GROUPS" :key="group.key" class="mt-3 first:mt-1">
               <p class="mb-2 text-[11px] font-medium text-c-muted">
-                {{ group.label }}
+                {{ tOr(`game.badgeGroup.${group.key}`, group.label) }}
                 <span class="ml-1 text-[10px] font-normal text-c-placeholder">
                   {{ badgesOf(group.key).filter((b) => b.earned).length }} / {{ badgesOf(group.key).length }}
                 </span>
@@ -523,27 +562,28 @@ async function archiveReward(reward: GameReward): Promise<void> {
                 >
                   <div class="flex items-start justify-between gap-2">
                     <span
-                      class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display text-[18px]"
-                      :class="
-                        item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'
-                      "
+                      class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl font-display"
+                      :class="[
+                        locale === 'en' ? 'text-[14px] font-semibold' : 'text-[18px]',
+                        item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder',
+                      ]"
                       aria-hidden="true"
                     >
-                      {{ item.icon }}
+                      {{ badgeIcon(item) }}
                     </span>
                     <span
                       v-if="item.earned"
                       class="shrink-0 rounded bg-brand-400/15 px-1.5 py-0.5 text-[9px] text-brand-400"
                     >
-                      已获得
+                      {{ t('game.badges.earned') }}
                     </span>
                   </div>
-                  <p class="mt-2.5 truncate text-[13px] font-semibold text-c-strong">{{ item.name }}</p>
+                  <p class="mt-2.5 truncate text-[13px] font-semibold text-c-strong">{{ badgeName(item) }}</p>
                   <p
                     class="mt-1 line-clamp-2 min-h-[28px] text-[10.5px] leading-[14px] text-c-placeholder"
-                    :title="item.description"
+                    :title="badgeDesc(item)"
                   >
-                    {{ item.description }}
+                    {{ badgeDesc(item) }}
                   </p>
                   <div class="mt-auto pt-2.5">
                     <div class="h-1 overflow-hidden rounded-full bg-c-fill-faint">
@@ -556,8 +596,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
                     <p class="mt-1.5 font-mono text-[10px] tabular-nums text-c-placeholder">
                       {{
                         item.earned
-                          ? `达成于 ${dayLabel(item.earnedAt)}`
-                          : `${item.progress} / ${item.target} ${item.unit}`
+                          ? t('game.badges.earnedOn', { day: dayLabel(item.earnedAt) })
+                          : t('game.badges.progress', { progress: item.progress, target: item.target, unit: badgeUnit(item) })
                       }}
                     </p>
                   </div>
@@ -577,26 +617,27 @@ async function archiveReward(reward: GameReward): Promise<void> {
                   "
                 >
                   <span
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg font-display text-[16px]"
-                    :class="
-                      item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder'
-                    "
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg font-display"
+                    :class="[
+                      locale === 'en' ? 'text-[13px] font-semibold' : 'text-[16px]',
+                      item.earned ? 'bg-brand-400/15 text-brand-400' : 'bg-c-fill-faint text-c-placeholder',
+                    ]"
                     aria-hidden="true"
                   >
-                    {{ item.icon }}
+                    {{ badgeIcon(item) }}
                   </span>
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-1.5">
-                      <p class="truncate text-[12px] font-medium text-c-strong">{{ item.name }}</p>
+                      <p class="truncate text-[12px] font-medium text-c-strong">{{ badgeName(item) }}</p>
                       <span
                         v-if="item.earned"
                         class="shrink-0 rounded bg-brand-400/15 px-1 py-0.5 text-[9px] text-brand-400"
                       >
-                        已获得
+                        {{ t('game.badges.earned') }}
                       </span>
                     </div>
-                    <p class="mt-0.5 truncate text-[10.5px] text-c-placeholder" :title="item.description">
-                      {{ item.description }}
+                    <p class="mt-0.5 truncate text-[10.5px] text-c-placeholder" :title="badgeDesc(item)">
+                      {{ badgeDesc(item) }}
                     </p>
                     <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-c-fill-faint">
                       <div
@@ -608,8 +649,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
                     <p class="mt-1 font-mono text-[10px] tabular-nums text-c-placeholder">
                       {{
                         item.earned
-                          ? `达成于 ${dayLabel(item.earnedAt)}`
-                          : `${item.progress} / ${item.target} ${item.unit}`
+                          ? t('game.badges.earnedOn', { day: dayLabel(item.earnedAt) })
+                          : t('game.badges.progress', { progress: item.progress, target: item.target, unit: badgeUnit(item) })
                       }}
                     </p>
                   </div>
@@ -621,8 +662,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
 
         <!-- 三、奖励规则：写清一个任务到底发多少 -->
         <StatsPanel
-          title="奖励规则"
-          hint="一个任务发多少取决于优先级；灵石可花，修为只增"
+          :title="t('game.rules.title')"
+          :hint="t('game.rules.hint')"
           :index="3"
           :skeleton="showSkeleton"
           min-height="auto"
@@ -634,20 +675,22 @@ async function archiveReward(reward: GameReward): Promise<void> {
                 :key="rule.priority"
                 class="rounded-lg border border-c-border-soft bg-c-surface-2 px-3 py-2"
               >
-                <p class="text-[11px] text-c-muted">优先级 {{ rule.priority }} · {{ rule.label }}</p>
+                <p class="text-[11px] text-c-muted">
+                  {{ t('game.rules.tier', { priority: rule.priority, label: priorityMeta(rule.priority).label }) }}
+                </p>
                 <p class="mt-1 font-mono text-[12px] font-medium text-c-strong">
-                  {{ rule.stone }} 灵石 <span class="text-c-placeholder">+</span> {{ rule.cultivation }} 修为
+                  {{ rule.stone }} {{ t('game.rules.stoneUnit') }} <span class="text-c-placeholder">+</span> {{ rule.cultivation }} {{ t('game.rules.cultivationUnit') }}
                 </p>
               </div>
             </div>
             <ul class="mt-3 flex flex-col gap-1 text-[11px] leading-relaxed text-c-secondary">
-              <li>· 准时完成：灵石 ×1.2、修为不变；按勾选完成时刻与截止时间比较。</li>
-              <li>· 专注：跨会话累计每满 24 小时 +1 灵石 +1 修为，按任务与开始时刻去重。</li>
+              <li>{{ t('game.rules.bulletOnTime') }}</li>
+              <li>{{ t('game.rules.bulletFocus') }}</li>
               <li>
-                · 起步 {{ STARTER_STONE }} 灵石 / 0 修为；同一任务同一自然日只发一次，撤销完成不回收。
+                {{ t('game.rules.bulletStarter', { stone: STARTER_STONE }) }}
               </li>
               <li>
-                · 境界：{{ realmLadderText }}（修为，门槛按 ×4 → ×8 → ×16 递增）。放弃/冻结/失败只中断连续完成，已得奖励不扣回。
+                {{ t('game.rules.bulletRealm', { ladder: realmLadderText }) }}
               </li>
             </ul>
           </div>
@@ -656,8 +699,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
         <!-- 四、奖励商店 + 兑换记录 -->
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <StatsPanel
-            title="奖励商店"
-            hint="用灵石兑换想要的奖励；先待兑现，享受后标记兑现"
+            :title="t('game.shop.title')"
+            :hint="t('game.shop.hint')"
             :index="4"
             :skeleton="showSkeleton"
             min-height="320px"
@@ -666,7 +709,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
               <div class="flex shrink-0 justify-end px-4 pb-2">
                 <el-button size="small" @click="openCreate">
                   <el-icon class="mr-1"><Plus /></el-icon>
-                  新增奖励
+                  {{ t('game.shop.addBtn') }}
                 </el-button>
               </div>
               <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
@@ -675,7 +718,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
                   v-if="!rewards.length"
                   class="grid place-items-center py-10 text-xs text-c-placeholder"
                 >
-                  还没有奖励，先新增一个想兑换的吧
+                  {{ t('game.shop.empty') }}
                 </p>
                 <div v-else class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <article
@@ -694,8 +737,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
                           {{ reward.title }}
                         </p>
                         <p class="mt-0.5 text-[10.5px] text-c-placeholder">
-                          {{ reward.cost }} 灵石
-                          <span v-if="reward.preset"> · 预置</span>
+                          {{ t('game.shop.cost', { cost: reward.cost }) }}
+                          <span v-if="reward.preset">{{ t('game.shop.preset') }}</span>
                         </p>
                       </div>
                     </div>
@@ -706,15 +749,15 @@ async function archiveReward(reward: GameReward): Promise<void> {
                         :disabled="!canAfford(reward.cost)"
                         @click="doRedeem(reward)"
                       >
-                        兑换
+                        {{ t('game.shop.redeem') }}
                       </el-button>
-                      <el-button size="small" text @click="openEdit(reward)">编辑</el-button>
-                      <el-button size="small" text @click="archiveReward(reward)">归档</el-button>
+                      <el-button size="small" text @click="openEdit(reward)">{{ t('common.edit') }}</el-button>
+                      <el-button size="small" text @click="archiveReward(reward)">{{ t('common.archive') }}</el-button>
                       <span
                         v-if="!canAfford(reward.cost)"
                         class="ml-auto text-[10px] text-c-placeholder"
                       >
-                        还差 {{ shortfall(reward.cost) }}
+                        {{ t('game.shop.shortfall', { n: shortfall(reward.cost) }) }}
                       </span>
                     </div>
                   </article>
@@ -724,8 +767,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </StatsPanel>
 
           <StatsPanel
-            title="兑换记录"
-            :hint="pendingCount > 0 ? `${pendingCount} 项待兑现` : '兑换后在这里标记兑现'"
+            :title="t('game.redemptions.title')"
+            :hint="pendingCount > 0 ? t('game.redemptions.pendingHint', { count: pendingCount }) : t('game.redemptions.emptyHint')"
             :index="5"
             :skeleton="showSkeleton"
             :empty="!redemptions.length"
@@ -747,8 +790,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
                       {{ redemption.title }}
                     </p>
                     <p class="mt-0.5 text-[10.5px] text-c-placeholder">
-                      {{ redemption.cost }} 灵石 · {{ dayLabel(redemption.createdAt) }}
-                      {{ timeLabel(redemption.createdAt) }} 兑换
+                      {{ t('game.redemptions.meta', { cost: redemption.cost, day: dayLabel(redemption.createdAt), time: timeLabel(redemption.createdAt) }) }}
                     </p>
                   </div>
                   <el-button
@@ -757,9 +799,9 @@ async function archiveReward(reward: GameReward): Promise<void> {
                     @click="doFulfill(redemption)"
                   >
                     <el-icon class="mr-1"><Check /></el-icon>
-                    标记已兑现
+                    {{ t('game.redemptions.fulfill') }}
                   </el-button>
-                  <span v-else class="shrink-0 text-[10.5px] text-c-placeholder">已兑现</span>
+                  <span v-else class="shrink-0 text-[10.5px] text-c-placeholder">{{ t('game.redemptions.fulfilled') }}</span>
                 </li>
               </ul>
             </div>
@@ -768,8 +810,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
 
         <!-- 五、灵石流水 -->
         <StatsPanel
-          title="灵石流水"
-          hint="灵石与修为的每一笔变动，按时间倒序；除主动重置外流水只增不改"
+          :title="t('game.ledger.title')"
+          :hint="t('game.ledger.hint')"
           :index="6"
           :skeleton="showSkeleton"
           :empty="!ledger.length"
@@ -794,7 +836,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
                     {{ timeLabel(entry.at) }}
                   </span>
                   <span
-                    class="w-[104px] shrink-0 text-right font-mono text-[11.5px] tabular-nums"
+                    class="min-w-[104px] shrink-0 whitespace-nowrap text-right font-mono text-[11.5px] tabular-nums"
                     :class="amountClass(entry)"
                   >
                     {{ amountText(entry) }}
@@ -811,21 +853,21 @@ async function archiveReward(reward: GameReward): Promise<void> {
     <!-- 奖励新增 / 编辑 -->
     <el-dialog
       v-model="dialogVisible"
-      :title="editingID === null ? '新增奖励' : '编辑奖励'"
-      width="380px"
+      :title="editingID === null ? t('game.dialog.createTitle') : t('game.dialog.editTitle')"
+      width="400px"
       append-to-body
     >
-      <el-form label-width="64px" @submit.prevent>
-        <el-form-item label="名称">
-          <el-input v-model="form.title" maxlength="24" placeholder="例如：看一部电影" />
+      <el-form :label-width="locale === 'en' ? '104px' : '64px'" @submit.prevent>
+        <el-form-item :label="t('game.dialog.name')">
+          <el-input v-model="form.title" maxlength="24" :placeholder="t('game.dialog.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="灵石">
+        <el-form-item :label="t('game.dialog.cost')">
           <el-input-number v-model="form.cost" :min="1" :step="10" class="w-full" />
         </el-form-item>
-        <el-form-item label="图标">
+        <el-form-item :label="t('game.dialog.icon')">
           <el-select v-model="form.icon" class="w-full">
             <el-option
-              v-for="option in ICON_OPTIONS"
+              v-for="option in iconOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
@@ -834,8 +876,8 @@ async function archiveReward(reward: GameReward): Promise<void> {
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" @click="submitReward">保存</el-button>
+        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="submitReward">{{ t('common.save') }}</el-button>
       </template>
     </el-dialog>
   </div>

@@ -20,12 +20,14 @@ import {
 } from '@element-plus/icons-vue'
 
 import { musicLoginState } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { MUSIC_REASON, type MusicCredentialState } from '@/types/music'
 import { formatTime } from '@/utils/musicFormat'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
@@ -62,22 +64,22 @@ const progressPercent = computed(() => {
 /** 空态的短标题与说明：图标 + 文案，状态不只靠颜色表达 */
 const emptyTitle = computed(() => {
   switch (viewState.value) {
-    case 'checking': return '正在检查'
-    case 'invalid': return '凭证已失效'
-    case 'unavailable': return '暂不可用'
-    case 'logged-out': return '登录后开始聆听'
-    case 'no-track': return '还没有播放'
+    case 'checking': return t('music.np.checkingTitle')
+    case 'invalid': return t('music.np.invalidTitle')
+    case 'unavailable': return t('music.np.unavailableTitle')
+    case 'logged-out': return t('music.np.loggedOutTitle')
+    case 'no-track': return t('music.np.noTrackTitle')
     default: return ''
   }
 })
 
 const emptyDesc = computed(() => {
   switch (viewState.value) {
-    case 'checking': return '正在检查音乐登录状态…'
-    case 'invalid': return credential.value.message || '音乐凭证已失效，请重新扫码，其他模块不受影响'
-    case 'unavailable': return credential.value.message || '音乐登录状态暂不可用，请稍后重试'
-    case 'logged-out': return '尚未登录曲库服务，扫码后即可在仪表盘快捷控制播放'
-    case 'no-track': return '当前没有播放曲目，去音乐模块搜索一首开始聆听'
+    case 'checking': return t('music.np.checkingDesc')
+    case 'invalid': return credential.value.message || t('music.np.invalidDesc')
+    case 'unavailable': return credential.value.message || t('music.np.unavailableDesc')
+    case 'logged-out': return t('music.np.loggedOutDesc')
+    case 'no-track': return t('music.np.noTrackDesc')
     default: return ''
   }
 })
@@ -90,7 +92,7 @@ async function refreshCredential(): Promise<void> {
     credential.value = {
       logged_in: false,
       reason: MUSIC_REASON.UNAVAILABLE,
-      message: '音乐登录状态暂不可用，请稍后重试',
+      message: '',
       nickname: '',
       user_id: '',
     }
@@ -128,25 +130,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="np-card wb-panel" aria-label="正在播放">
+  <section class="np-card wb-panel" :aria-label="t('music.common.nowPlaying')">
     <!-- 封面取色辉光：与全局 --music-accent 同源，无封面/取色失败时回退品牌琥珀色 -->
     <div class="np-card__glow" aria-hidden="true" />
 
     <header class="np-card__head">
       <div class="np-card__heading">
         <el-icon :size="15" class="np-card__heading-icon"><Headset /></el-icon>
-        <h2 class="wb-section-title">正在播放</h2>
+        <h2 class="wb-section-title">{{ t('music.common.nowPlaying') }}</h2>
         <span
           v-if="viewState === 'track'"
           class="np-chip"
           :class="playing ? 'is-playing' : 'is-paused'"
         >
           <el-icon :size="11"><VideoPlay v-if="playing" /><VideoPause v-else /></el-icon>
-          {{ playing ? '播放中' : '已暂停' }}
+          {{ playing ? t('music.common.playing') : t('music.common.paused') }}
         </span>
       </div>
-      <button type="button" class="np-open" title="打开完整音乐模块" @click="openMusicModule">
-        <span>打开音乐</span>
+      <button type="button" class="np-open" :title="t('music.np.openMusicTip')" @click="openMusicModule">
+        <span>{{ t('music.np.openMusic') }}</span>
         <el-icon :size="13"><ArrowRight /></el-icon>
       </button>
     </header>
@@ -156,15 +158,15 @@ onBeforeUnmount(() => {
       <div class="np-cover">
         <img
           :src="player.coverURL"
-          :alt="`${player.currentTrack?.title || '当前曲目'} 专辑封面`"
+          :alt="t('music.common.albumCoverAlt', { title: player.currentTrack?.title || t('music.common.currentTrack') })"
         />
       </div>
       <div class="np-meta">
         <p class="np-title" :title="player.currentTrack?.title">
-          {{ player.currentTrack?.title || '未命名曲目' }}
+          {{ player.currentTrack?.title || t('music.common.untitledTrack') }}
         </p>
         <p class="np-artist" :title="player.currentTrack?.artist">
-          {{ player.currentTrack?.artist || '未知歌手' }}
+          {{ player.currentTrack?.artist || t('music.common.unknownArtist') }}
         </p>
         <div
           class="np-progress"
@@ -172,7 +174,7 @@ onBeforeUnmount(() => {
           :aria-valuenow="Math.round(progressPercent)"
           aria-valuemin="0"
           aria-valuemax="100"
-          aria-label="播放进度"
+          :aria-label="t('music.common.progress')"
         >
           <div class="np-progress__bar">
             <div class="np-progress__fill" :style="{ width: `${progressPercent}%` }" />
@@ -187,8 +189,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="np-btn np-btn--main"
-          :aria-label="playing ? '暂停' : '播放'"
-          :title="playing ? '暂停' : '播放'"
+          :aria-label="playing ? t('music.common.pause') : t('music.common.play')"
+          :title="playing ? t('music.common.pause') : t('music.common.play')"
           @click="player.togglePlay()"
         >
           <el-icon :size="18"><VideoPause v-if="playing" /><VideoPlay v-else /></el-icon>
@@ -196,8 +198,8 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="np-btn"
-          aria-label="下一首"
-          title="下一首"
+          :aria-label="t('music.common.next')"
+          :title="t('music.common.next')"
           :disabled="!player.hasNext"
           @click="player.next()"
         >
@@ -232,7 +234,7 @@ onBeforeUnmount(() => {
           class="np-action"
           @click="openLogin"
         >
-          <el-icon :size="13"><Setting /></el-icon>去登录
+          <el-icon :size="13"><Setting /></el-icon>{{ t('music.np.goLogin') }}
         </button>
         <button
           v-else-if="viewState === 'no-track'"
@@ -240,7 +242,7 @@ onBeforeUnmount(() => {
           class="np-action"
           @click="openMusicModule"
         >
-          <el-icon :size="13"><ArrowRight /></el-icon>去播放页
+          <el-icon :size="13"><ArrowRight /></el-icon>{{ t('music.np.goPlayer') }}
         </button>
         <button
           v-else-if="viewState === 'invalid'"
@@ -248,7 +250,7 @@ onBeforeUnmount(() => {
           class="np-action"
           @click="openLogin"
         >
-          <el-icon :size="13"><Setting /></el-icon>重新扫码
+          <el-icon :size="13"><Setting /></el-icon>{{ t('music.common.rescan') }}
         </button>
       </div>
     </div>

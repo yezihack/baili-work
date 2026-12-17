@@ -23,7 +23,8 @@ import {
   openExternal,
   logger,
 } from '@/api/backend'
-import { SOURCE_LABELS, type AddFavoriteByRefResult, type Favorite } from '@/types/favorites'
+import { getDateLocale, useI18n } from '@/i18n'
+import type { AddFavoriteByRefResult, Favorite } from '@/types/favorites'
 import type { TabItem } from '@/types/tab'
 import FavStamp from '@/components/baili-work/FavStamp.vue'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
@@ -32,6 +33,38 @@ import TrendViewSwitch from '@/components/trend/TrendViewSwitch.vue'
 import { trendViewMode } from '@/utils/trend-view-mode'
 
 defineProps<{ tab?: TabItem }>()
+
+const { t, locale } = useI18n()
+
+const KNOWN_SOURCES = new Set([
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+  'live-mentions',
+  'github-trending',
+  'manual',
+])
+
+const sortOptions = computed(
+  () =>
+    [
+      ['time', t('trend.fav.sort.time')],
+      ['stars', t('trend.fav.sort.stars')],
+      ['name', t('trend.fav.sort.name')],
+    ] as const,
+)
+
+function descFor(f: Favorite): { text: string; fallback: boolean } {
+  if (locale.value === 'zh-CN') {
+    return f.description_zh
+      ? { text: f.description_zh, fallback: false }
+      : { text: f.description, fallback: true }
+  }
+  return f.description
+    ? { text: f.description, fallback: false }
+    : { text: f.description_zh, fallback: true }
+}
 
 /** 浏览器预览模式（脱离 Wails 单独调界面）：数据来自 api/preview-trend.ts */
 const previewMode = !isWailsRuntime()
@@ -71,7 +104,7 @@ const filtered = computed<Favorite[]>(() => {
   const by = sortBy.value
   return list.toSorted((a, b) => {
     if (by === 'stars') return b.stars - a.stars
-    if (by === 'name') return a.repo.localeCompare(b.repo)
+    if (by === 'name') return a.repo.localeCompare(b.repo, getDateLocale())
     return b.created_at - a.created_at
   })
 })
@@ -82,7 +115,7 @@ const sourceChips = computed(() => {
   for (const it of items.value) map.set(it.source, (map.get(it.source) ?? 0) + 1)
   return [...map.entries()].map(([key, count]) => ({
     key,
-    label: SOURCE_LABELS[key] || key || '未知榜单',
+    label: sourceLabel(key),
     count,
   }))
 })
@@ -105,7 +138,7 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     if (previewMode) {
-      if (!import.meta.env.DEV) throw new Error('浏览器预览模式下无法读取收藏，请运行桌面应用。')
+      if (!import.meta.env.DEV) throw new Error(t('trend.fav.previewError'))
       const mod = await import('@/api/preview-trend')
       items.value = mod.previewFavorites()
     } else {
@@ -135,7 +168,7 @@ function openAddDialog(): void {
 async function submitAddRef(): Promise<void> {
   const raw = addRefInput.value.trim()
   if (!raw) {
-    ElMessage.warning('请输入仓库地址，例如 owner/name')
+    ElMessage.warning(t('trend.fav.msg.inputRequired'))
     return
   }
   addingRef.value = true
@@ -149,7 +182,7 @@ async function submitAddRef(): Promise<void> {
         .slice(0, 2)
         .join('/')
       if (repo.split('/').length !== 2 || !repo.trim()) {
-        ElMessage.error('地址格式不正确，应为 owner/name 或 GitHub 链接')
+        ElMessage.error(t('trend.fav.msg.invalidRef'))
         return
       }
       if (!items.value.some((it) => it.repo === repo)) {
@@ -172,19 +205,19 @@ async function submitAddRef(): Promise<void> {
           ...items.value,
         ]
       }
-      ElMessage.success(`已添加 ${repo}（预览模式，未持久化）`)
+      ElMessage.success(t('trend.fav.msg.previewAdded', { repo }))
       addDialogOpen.value = false
       return
     }
     const res = await addFavoriteByRef(raw)
     addResult.value = res
     await load()
-    ElMessage.success(`已添加收藏 ${res.repo}`)
+    ElMessage.success(t('trend.fav.msg.added', { repo: res.repo }))
     // 解读生成失败不关闭对话框，让用户看到提示并可稍后手动重试。
     if (!res.interpret_ok) return
     addDialogOpen.value = false
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '添加收藏失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.fav.msg.addFailed'))
   } finally {
     addingRef.value = false
   }
@@ -193,7 +226,7 @@ async function submitAddRef(): Promise<void> {
 function onOpen(f: Favorite): void {
   const url = f.repo_url || `https://github.com/${f.repo}`
   void openExternal(url).catch((err) => {
-    ElMessage.error(err instanceof Error ? err.message : '打开链接失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.fav.msg.openFailed'))
   })
 }
 
@@ -201,9 +234,9 @@ async function onRemove(f: Favorite): Promise<void> {
   try {
     if (!previewMode) await removeFavorite(f.repo)
     items.value = items.value.filter((it) => it.repo !== f.repo)
-    ElMessage.success(`已移除收藏 ${f.repo}`)
+    ElMessage.success(t('trend.fav.msg.removed', { repo: f.repo }))
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '移除收藏失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.fav.msg.removeFailed'))
   }
 }
 
@@ -222,10 +255,10 @@ async function saveNote(f: Favorite): Promise<void> {
   try {
     if (!previewMode) await setFavoriteNote(f.repo, draftNote.value)
     f.note = draftNote.value
-    ElMessage.success('备注已保存')
+    ElMessage.success(t('trend.fav.msg.noteSaved'))
     cancelEdit()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '保存备注失败')
+    ElMessage.error(err instanceof Error ? err.message : t('trend.fav.msg.noteSaveFailed'))
   } finally {
     savingNote.value = false
   }
@@ -234,7 +267,7 @@ async function saveNote(f: Favorite): Promise<void> {
 /** 千分位 */
 function fmt(v: number): string {
   if (!v) return '—'
-  return v.toLocaleString('en-US')
+  return v.toLocaleString(getDateLocale())
 }
 
 /** unix 秒 → YYYY-MM-DD HH:mm */
@@ -246,7 +279,8 @@ function fmtDate(ts: number): string {
 }
 
 function sourceLabel(s: string): string {
-  return SOURCE_LABELS[s] || s || '未知榜单'
+  if (KNOWN_SOURCES.has(s)) return t(`trend.board.${s}`)
+  return s || t('trend.board.unknown')
 }
 
 onMounted(() => {
@@ -261,17 +295,17 @@ onMounted(() => {
       <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="wb-eyebrow">Collection</span>
+            <span class="wb-eyebrow">{{ t('trend.fav.eyebrow') }}</span>
             <span class="h-2.5 w-px bg-c-border" aria-hidden="true" />
-            <span class="text-[10.5px] text-c-muted">本机保存 · 不随榜单更新丢失</span>
+            <span class="text-[10.5px] text-c-muted">{{ t('trend.fav.subtitle') }}</span>
           </div>
 
           <h1 class="mt-1.5 flex items-baseline gap-2.5">
             <span class="font-display text-[19px] font-semibold leading-tight tracking-[-0.01em] text-c-strong">
-              收藏
+              {{ t('trend.fav.title') }}
             </span>
             <span class="font-mono text-[11.5px] tabular-nums text-c-placeholder">
-              {{ stat.total }} 个仓库
+              {{ t('trend.fav.repoCount', { count: stat.total }) }}
             </span>
             <!-- 一枚页面铭牌：方印留在收藏页做身份标记，不再缩进行里和星标打架 -->
             <FavStamp :size="30" class="ml-0.5 self-center" />
@@ -279,15 +313,15 @@ onMounted(() => {
 
           <dl class="mt-2 flex flex-wrap items-baseline gap-x-5 gap-y-1">
             <div class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">覆盖榜单</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">{{ t('trend.fav.statSources') }}</dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">{{ stat.sources }}</dd>
             </div>
             <div class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">写过备注</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">{{ t('trend.fav.statNoted') }}</dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">{{ stat.noted }}</dd>
             </div>
             <div class="flex items-baseline gap-1.5">
-              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">最近收藏</dt>
+              <dt class="text-[10px] uppercase tracking-[0.12em] text-c-placeholder">{{ t('trend.fav.statLatest') }}</dt>
               <dd class="font-mono text-[11.5px] tabular-nums text-c-secondary">{{ stat.latest }}</dd>
             </div>
           </dl>
@@ -296,12 +330,12 @@ onMounted(() => {
         <div class="flex shrink-0 items-center gap-1.5">
           <el-button size="small" type="primary" plain @click="openAddDialog">
             <el-icon class="mr-1"><Plus /></el-icon>
-            添加仓库
+            {{ t('trend.fav.addRepo') }}
           </el-button>
           <el-input
             v-model="keyword"
             size="small"
-            placeholder="搜索仓库 / 简介 / 备注 / 标签"
+            :placeholder="t('trend.fav.searchPlaceholder')"
             clearable
             class="!w-60"
           >
@@ -311,7 +345,7 @@ onMounted(() => {
           </el-input>
           <el-button size="small" text :loading="loading" @click="load">
             <el-icon class="mr-1"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </div>
@@ -324,7 +358,7 @@ onMounted(() => {
           :class="sourceFilter === '' ? 'chip-on' : ''"
           @click="sourceFilter = ''"
         >
-          全部
+          {{ t('common.all') }}
           <span class="chip-count">{{ stat.total }}</span>
         </button>
         <button
@@ -340,9 +374,9 @@ onMounted(() => {
         </button>
 
         <span class="ml-auto flex items-center gap-1">
-          <span class="text-[10.5px] text-c-placeholder">排序</span>
+          <span class="text-[10.5px] text-c-placeholder">{{ t('trend.fav.sortLabel') }}</span>
           <button
-            v-for="opt in ([['time', '收藏时间'], ['stars', '星标'], ['name', '名称']] as const)"
+            v-for="opt in sortOptions"
             :key="opt[0]"
             type="button"
             class="chip chip-sort"
@@ -372,19 +406,15 @@ onMounted(() => {
 
       <div v-else-if="error" class="empty">
         <p class="text-[12.5px] text-c-secondary">{{ error }}</p>
-        <button type="button" class="chip mt-3" @click="load">重试</button>
+        <button type="button" class="chip mt-3" @click="load">{{ t('common.retry') }}</button>
       </div>
 
       <div v-else-if="filtered.length === 0" class="empty">
         <p class="text-[12.5px] text-c-secondary">
-          {{ items.length === 0 ? '还没有收藏任何仓库' : '没有匹配的收藏' }}
+          {{ items.length === 0 ? t('trend.fav.emptyNone') : t('trend.fav.emptyNoMatch') }}
         </p>
         <p class="mt-1 text-[11px] text-c-placeholder">
-          {{
-            items.length === 0
-              ? '在任意榜单的仓库行右侧点星标，就会收进这里；备注可以写「为什么留着它」。'
-              : '换个关键词，或把来源切片切回「全部」'
-          }}
+          {{ items.length === 0 ? t('trend.fav.emptyNoneHint') : t('trend.fav.emptyNoMatchHint') }}
         </p>
       </div>
 
@@ -416,18 +446,19 @@ onMounted(() => {
                   {{ fmt(f.stars) }}
                 </span>
                 <span v-if="f.forks" class="font-mono text-[10.5px] text-c-placeholder">
-                  Fork {{ fmt(f.forks) }}
+                  {{ t('trend.meta.forks', { count: fmt(f.forks) }) }}
                 </span>
 
               </div>
 
-              <!-- 中文简介 -->
-              <p v-if="f.description_zh" class="desc">{{ f.description_zh }}</p>
-              <p v-else-if="f.description" class="desc desc-en">{{ f.description }}</p>
+              <!-- 简介 -->
+              <p v-if="descFor(f).text" class="desc" :class="descFor(f).fallback ? 'desc-en' : ''">
+                {{ descFor(f).text }}
+              </p>
 
               <!-- 解决了什么：与榜单页同一种发丝分隔写法 -->
               <div v-if="f.problem_solved_zh" class="problem">
-                <span class="problem-label">解决了什么</span>
+                <span class="problem-label">{{ t('trend.row.problemSolved') }}</span>
                 <p class="problem-text">{{ f.problem_solved_zh }}</p>
               </div>
 
@@ -435,7 +466,7 @@ onMounted(() => {
               <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <span v-for="tag in f.tags" :key="tag" class="tag">#{{ tag }}</span>
                 <span class="ml-auto font-mono text-[10px] text-c-placeholder">
-                  收藏于 {{ fmtDate(f.created_at) }}
+                  {{ t('trend.fav.savedAt', { date: fmtDate(f.created_at) }) }}
                 </span>
               </div>
 
@@ -447,26 +478,26 @@ onMounted(() => {
                     type="textarea"
                     :rows="2"
                     size="small"
-                    placeholder="写点备注，比如为什么收藏、后续打算怎么用…"
+                    :placeholder="t('trend.fav.notePlaceholder')"
                     maxlength="500"
                     show-word-limit
                   />
                   <div class="mt-2 flex items-center gap-1.5">
                     <button type="button" class="chip chip-on" :disabled="savingNote" @click="saveNote(f)">
-                      {{ savingNote ? '保存中…' : '保存' }}
+                      {{ savingNote ? t('common.saving') : t('common.save') }}
                     </button>
-                    <button type="button" class="chip" @click="cancelEdit">取消</button>
+                    <button type="button" class="chip" @click="cancelEdit">{{ t('common.cancel') }}</button>
                   </div>
                 </template>
                 <template v-else>
                   <div class="flex items-baseline justify-between gap-2">
-                    <span class="note-label">备注</span>
+                    <span class="note-label">{{ t('trend.fav.noteLabel') }}</span>
                     <button type="button" class="chip chip-ghost" @click="startEdit(f)">
-                      {{ f.note ? '编辑' : '添加' }}
+                      {{ f.note ? t('common.edit') : t('trend.fav.noteAdd') }}
                     </button>
                   </div>
                   <p class="note-text" :class="f.note ? '' : 'note-empty'">
-                    {{ f.note || '还没有备注' }}
+                    {{ f.note || t('trend.fav.noteEmpty') }}
                   </p>
                 </template>
               </div>
@@ -474,19 +505,30 @@ onMounted(() => {
 
             <!-- 操作：hover 才现身，避免每行都是按钮墙 -->
             <div class="actions flex shrink-0 flex-col items-end gap-1">
-              <button type="button" class="act" title="在浏览器打开" @click="onOpen(f)">
+              <button
+                type="button"
+                class="act"
+                :title="t('trend.fav.openTip')"
+                :aria-label="t('trend.fav.openTip')"
+                @click="onOpen(f)"
+              >
                 <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
                 </svg>
               </button>
               <el-popconfirm
-                title="确定移除这条收藏？"
-                confirm-button-text="移除"
-                cancel-button-text="取消"
+                :title="t('trend.fav.removeConfirm')"
+                :confirm-button-text="t('trend.fav.removeConfirmBtn')"
+                :cancel-button-text="t('common.cancel')"
                 @confirm="onRemove(f)"
               >
                 <template #reference>
-                  <button type="button" class="act act-danger" title="移除收藏">
+                  <button
+                    type="button"
+                    class="act act-danger"
+                    :title="t('trend.fav.removeTip')"
+                    :aria-label="t('trend.fav.removeTip')"
+                  >
                     <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M5 7 H19 M9.2 7 V5.4 H14.8 V7 M6.6 7 L7.4 19 H16.6 L17.4 7" />
                       <path d="M10.5 10.6 V15.8 M13.5 10.6 V15.8" />
@@ -525,13 +567,14 @@ onMounted(() => {
 
           <!-- 简介 -->
           <div class="min-h-[38px] px-3.5">
-            <p v-if="f.description_zh" class="desc">{{ f.description_zh }}</p>
-            <p v-else-if="f.description" class="desc desc-en">{{ f.description }}</p>
+            <p v-if="descFor(f).text" class="desc" :class="descFor(f).fallback ? 'desc-en' : ''">
+              {{ descFor(f).text }}
+            </p>
           </div>
 
           <!-- 解决了什么 -->
           <div v-if="f.problem_solved_zh" class="problem mx-3.5">
-            <span class="problem-label">解决了什么</span>
+            <span class="problem-label">{{ t('trend.row.problemSolved') }}</span>
             <p class="problem-text">{{ f.problem_solved_zh }}</p>
           </div>
 
@@ -551,26 +594,26 @@ onMounted(() => {
                 type="textarea"
                 :rows="2"
                 size="small"
-                placeholder="写点备注，比如为什么收藏、后续打算怎么用…"
+                :placeholder="t('trend.fav.notePlaceholder')"
                 maxlength="500"
                 show-word-limit
               />
               <div class="mt-1.5 flex items-center gap-1.5">
                 <button type="button" class="chip chip-on" :disabled="savingNote" @click="saveNote(f)">
-                  {{ savingNote ? '保存中…' : '保存' }}
+                  {{ savingNote ? t('common.saving') : t('common.save') }}
                 </button>
-                <button type="button" class="chip" @click="cancelEdit">取消</button>
+                <button type="button" class="chip" @click="cancelEdit">{{ t('common.cancel') }}</button>
               </div>
             </template>
             <template v-else>
               <div class="flex items-baseline justify-between gap-2">
-                <span class="note-label">备注</span>
+                <span class="note-label">{{ t('trend.fav.noteLabel') }}</span>
                 <button type="button" class="chip chip-ghost" @click="startEdit(f)">
-                  {{ f.note ? '编辑' : '添加' }}
+                  {{ f.note ? t('common.edit') : t('trend.fav.noteAdd') }}
                 </button>
               </div>
               <p class="note-text" :class="f.note ? '' : 'note-empty'">
-                {{ f.note || '还没有备注' }}
+                {{ f.note || t('trend.fav.noteEmpty') }}
               </p>
             </template>
           </div>
@@ -579,16 +622,21 @@ onMounted(() => {
           <div class="fcard-actions mt-auto flex items-center gap-1 px-3.5 pb-3 pt-2.5">
             <button type="button" class="chip w-full" @click="onOpen(f)">
               <el-icon class="mr-1"><Link /></el-icon>
-              打开
+              {{ t('common.open') }}
             </button>
             <el-popconfirm
-              title="确定移除这条收藏？"
-              confirm-button-text="移除"
-              cancel-button-text="取消"
+              :title="t('trend.fav.removeConfirm')"
+              :confirm-button-text="t('trend.fav.removeConfirmBtn')"
+              :cancel-button-text="t('common.cancel')"
               @confirm="onRemove(f)"
             >
               <template #reference>
-                <button type="button" class="act act-danger" title="移除收藏">
+                <button
+                  type="button"
+                  class="act act-danger"
+                  :title="t('trend.fav.removeTip')"
+                  :aria-label="t('trend.fav.removeTip')"
+                >
                   <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M5 7 H19 M9.2 7 V5.4 H14.8 V7 M6.6 7 L7.4 19 H16.6 L17.4 7" />
                     <path d="M10.5 10.6 V15.8 M13.5 10.6 V15.8" />
@@ -604,7 +652,7 @@ onMounted(() => {
     <!-- 添加仓库对话框 -->
     <el-dialog
       v-model="addDialogOpen"
-      title="添加仓库到收藏"
+      :title="t('trend.fav.dialog.title')"
       width="min(92vw, 520px)"
       align-center
       :close-on-click-modal="false"
@@ -612,12 +660,12 @@ onMounted(() => {
     >
       <div class="add-dialog">
         <p class="add-lead">
-          粘贴 GitHub 仓库地址，或直接输入 <code>owner/name</code>。会自动补全信息并生成中文解读。
+          {{ t('trend.fav.dialog.leadPre') }} <code>owner/name</code>{{ t('trend.fav.dialog.leadPost') }}
         </p>
         <el-input
           v-model="addRefInput"
           size="large"
-          placeholder="https://github.com/owner/name  或  owner/name"
+          :placeholder="t('trend.fav.dialog.placeholder')"
           clearable
           autofocus
           :disabled="addingRef"
@@ -627,7 +675,7 @@ onMounted(() => {
           </template>
         </el-input>
         <div class="add-examples">
-          支持：
+          {{ t('trend.fav.dialog.examplesLabel') }}
           <code>https://github.com/anefzaoui/misterdownloadmanager/</code>
           <span class="add-sep">·</span>
           <code>anefzaoui/misterdownloadmanager</code>
@@ -642,10 +690,10 @@ onMounted(() => {
 
       <template #footer>
         <el-button size="small" :disabled="addingRef" @click="addDialogOpen = false">
-          {{ addResult && !addResult.interpret_ok ? '关闭' : '取消' }}
+          {{ addResult && !addResult.interpret_ok ? t('common.close') : t('common.cancel') }}
         </el-button>
         <el-button size="small" type="primary" :loading="addingRef" @click="submitAddRef">
-          {{ addingRef ? '添加中…' : '添加收藏' }}
+          {{ addingRef ? t('trend.fav.dialog.adding') : t('trend.fav.dialog.submit') }}
         </el-button>
       </template>
     </el-dialog>

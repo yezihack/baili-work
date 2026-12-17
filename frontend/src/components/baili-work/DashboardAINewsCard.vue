@@ -11,12 +11,14 @@ import { ArrowRight, Refresh } from '@element-plus/icons-vue'
 
 import { fetchAINewsHotTopics, openNewsLink } from '@/api/ainews'
 import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useAINewsStore } from '@/stores/ainews'
 import type { AINewsHotTopic } from '@/types/ainews'
 import type { AINewsResetAlert } from '@/types/workbench'
 import { formatNewsRelativeTime } from '@/utils/ainews'
 
 const newsStore = useAINewsStore()
+const { t, locale } = useI18n()
 
 const topics = ref<AINewsHotTopic[]>([])
 const loading = ref(false)
@@ -77,23 +79,23 @@ onBeforeUnmount(() => {
   <section class="dash-card rise" style="--i: 3">
     <header class="dash-head">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="dash-mark">讯</span>
-        <span class="wb-eyebrow">AI News · 热点速览</span>
+        <span class="dash-mark">{{ t('dashNews.mark') }}</span>
+        <span class="wb-eyebrow">{{ t('dashNews.eyebrow') }}</span>
         <span v-if="topics.length" class="dash-count">Top {{ topThree.length }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <button
           type="button"
           class="dash-icon-btn"
-          title="刷新 AI 热点"
-          aria-label="刷新 AI 热点"
+          :title="t('dashNews.refreshTip')"
+          :aria-label="t('dashNews.refreshTip')"
           :disabled="loading"
           @click="load(true)"
         >
           <el-icon :size="12" :class="loading ? 'is-loading' : ''"><Refresh /></el-icon>
         </button>
         <button type="button" class="dash-link" @click="goView('ainews-hot')">
-          <span>全部热点</span>
+          <span>{{ t('dashNews.allHot') }}</span>
           <el-icon :size="12"><ArrowRight /></el-icon>
         </button>
       </div>
@@ -104,24 +106,24 @@ onBeforeUnmount(() => {
       class="mt-2 flex items-center justify-between gap-2 rounded-lg border border-brand-500/35 bg-brand-500/10 px-2.5 py-1.5 text-[11.5px]"
     >
       <span class="min-w-0 truncate text-brand-300">
-        最新重置提醒：{{ latestAlert.providerName }} · {{ latestAlert.title }}
+        {{ t('dashNews.latestAlert', { provider: latestAlert.providerName, title: latestAlert.title }) }}
       </span>
       <button
         type="button"
         class="shrink-0 font-medium text-brand-300 hover:underline"
         @click="goView('ainews-resets')"
       >
-        查看
+        {{ t('common.view') }}
       </button>
     </div>
 
     <p v-if="error && !topThree.length" class="mt-2 text-[11.5px] text-c-warning">{{ error }}</p>
 
     <div v-if="loading && !topThree.length" class="mt-2.5 text-xs text-c-placeholder">
-      正在加载 AI 热点速览…
+      {{ t('dashNews.loading') }}
     </div>
     <div v-else-if="!topThree.length" class="mt-2.5 text-xs text-c-placeholder">
-      暂无热点数据，点击右上角刷新重试
+      {{ t('dashNews.empty') }}
     </div>
 
     <ul v-else class="mt-2.5 space-y-1">
@@ -134,19 +136,19 @@ onBeforeUnmount(() => {
             #{{ item.rank }}
           </span>
           <span class="row-title">{{ item.title }}</span>
-          <span class="row-chip">{{ item.sourceCount }} 信源</span>
-          <span class="row-time">{{ formatNewsRelativeTime(item.latestAt) }}</span>
+          <span class="row-chip">{{ t('dashNews.sources', { count: item.sourceCount }) }}</span>
+          <span class="row-time">{{ formatNewsRelativeTime(item.latestAt, undefined, locale) }}</span>
         </button>
       </li>
     </ul>
 
     <footer class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-c-border-soft pt-2.5 text-[11px]">
       <div class="flex flex-wrap items-center gap-1.5">
-        <button type="button" class="quick-pill" @click="goView('ainews-feed')">最新资讯</button>
-        <button type="button" class="quick-pill" @click="goView('ainews-reports')">今日简报</button>
-        <button type="button" class="quick-pill" @click="goView('ainews-resets')">额度重置监控</button>
+        <button type="button" class="quick-pill" @click="goView('ainews-feed')">{{ t('dashNews.quickFeed') }}</button>
+        <button type="button" class="quick-pill" @click="goView('ainews-reports')">{{ t('dashNews.quickReports') }}</button>
+        <button type="button" class="quick-pill" @click="goView('ainews-resets')">{{ t('dashNews.quickResets') }}</button>
       </div>
-      <span class="text-[10.5px] text-c-placeholder">数据来源：AIHOT</span>
+      <span class="text-[10.5px] text-c-placeholder">{{ t('dashNews.sourceFooter') }}</span>
     </footer>
   </section>
 </template>

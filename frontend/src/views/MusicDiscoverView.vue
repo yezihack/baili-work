@@ -10,6 +10,7 @@ import { computed, ref } from 'vue'
 import { ArrowLeft, Box, Headset, Refresh, VideoPlay, WarningFilled } from '@element-plus/icons-vue'
 
 import { musicDiscover, musicPlayAll, musicPlaylistDetail } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useTabsStore } from '@/stores/tabs'
 import MusicLikeButton from '@/components/MusicLikeButton.vue'
@@ -22,6 +23,7 @@ import {
 } from '@/types/music'
 import { formatDuration } from '@/utils/musicFormat'
 
+const { t, locale } = useI18n()
 const player = useMusicPlayerStore()
 const tabs = useTabsStore()
 
@@ -46,12 +48,20 @@ const hasError = computed(() => isMusicErrorReason(result.value.reason))
 const needLogin = computed(() => needsMusicLogin(result.value.reason))
 const dailyDate = computed(() => {
   const now = new Date()
-  const week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()]
+  const week = t(`music.weekday.${now.getDay()}`)
   return { week, day: now.getDate() }
 })
 
 function formatCount(count: number): string {
-  if (count >= 100_000_000) return `${(count / 100_000_000).toFixed(1)}亿`
+  const loc = locale.value
+  if (loc === 'en') {
+    if (count >= 1_000_000_000) return `${(count / 1_000_000_000).toFixed(1)}B`
+    if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`
+    if (count >= 1_000) return `${(count / 1_000).toFixed(1)}K`
+    return String(count)
+  }
+  const yi = loc === 'ja' ? '億' : '亿'
+  if (count >= 100_000_000) return `${(count / 100_000_000).toFixed(1)}${yi}`
   if (count >= 10_000) return `${(count / 10_000).toFixed(1)}万`
   return String(count)
 }
@@ -63,9 +73,9 @@ async function load(): Promise<void> {
   try {
     const res = await musicDiscover()
     result.value = res
-    if (hasError.value) errorText.value = res.message || '发现音乐加载失败，请稍后重试'
+    if (hasError.value) errorText.value = res.message || t('music.discover.loadFailed')
   } catch {
-    errorText.value = '发现音乐加载失败，请检查网络后重试'
+    errorText.value = t('music.discover.networkFailed')
     result.value = {
       hot_playlists: [], personal_playlists: [], daily_tracks: [], charts: [],
       reason: MUSIC_REASON.UNAVAILABLE, message: '',
@@ -87,9 +97,9 @@ async function openPlaylist(card: { id: string }): Promise<void> {
   try {
     const res = await musicPlaylistDetail(card.id)
     detail.value = res
-    if (res.reason !== MUSIC_REASON.OK) detailError.value = res.message || '歌单详情读取失败'
+    if (res.reason !== MUSIC_REASON.OK) detailError.value = res.message || t('music.discover.detailLoadFailed')
   } catch {
-    detailError.value = '歌单详情读取失败，请检查网络后重试'
+    detailError.value = t('music.discover.detailNetworkFailed')
   } finally {
     detailLoading.value = false
   }
@@ -102,13 +112,13 @@ async function playPlaylist(card: { id: string }): Promise<void> {
   try {
     const res = await musicPlayAll(card.id)
     if (res.reason !== MUSIC_REASON.OK) {
-      notice.value = res.message || '播放失败，请稍后重试'
+      notice.value = res.message || t('music.player.playFailed')
       return
     }
     await player.playAll(res.tracks)
     if (res.first.reason !== MUSIC_REASON.OK) notice.value = res.message
   } catch {
-    notice.value = '播放失败，请稍后重试'
+    notice.value = t('music.player.playFailed')
   } finally {
     playAllLoading.value = false
   }
@@ -125,20 +135,20 @@ function isCurrent(id: string): boolean {
 }
 
 function openSettings(): void {
-  tabs.open({ key: 'settings', viewKey: 'settings', title: '基础设置', icon: 'Tools' })
+  tabs.open({ key: 'settings', viewKey: 'settings', title: t('nav.view.settings'), icon: 'Tools' })
 }
 
 void load()
 </script>
 
 <template>
-  <div class="music-discover" aria-label="发现音乐">
+  <div class="music-discover" :aria-label="t('music.discover.title')">
     <header class="page-head">
       <div>
-        <h1 class="page-title">发现音乐</h1>
-        <p class="page-sub">热门推荐、个性化推荐与榜单一次看完；点击卡片查看曲目，点击播放直接加入本地队列。</p>
+        <h1 class="page-title">{{ t('music.discover.title') }}</h1>
+        <p class="page-sub">{{ t('music.discover.subtitle') }}</p>
       </div>
-      <button class="music-icon-btn refresh-btn" type="button" aria-label="刷新发现音乐" title="刷新" :disabled="loading" @click="load">
+      <button class="music-icon-btn refresh-btn" type="button" :aria-label="t('music.discover.refreshAria')" :title="t('common.refresh')" :disabled="loading" @click="load">
         <el-icon :size="17"><Refresh /></el-icon>
       </button>
     </header>
@@ -147,8 +157,8 @@ void load()
       <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
       <span>{{ errorText || result.message }}</span>
       <div class="notice-actions">
-        <el-button size="small" :icon="Refresh" @click="load">重试</el-button>
-        <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
+        <el-button size="small" :icon="Refresh" @click="load">{{ t('common.retry') }}</el-button>
+        <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">{{ t('music.common.goLogin') }}</el-button>
       </div>
     </div>
     <div v-else-if="notice" class="notice-card" role="alert" aria-live="polite">
@@ -158,31 +168,31 @@ void load()
 
     <!-- 歌单 / 榜单详情 -->
     <section v-if="detail" class="detail-view">
-      <button class="back-btn" type="button" aria-label="返回发现音乐" @click="backToSections">
+      <button class="back-btn" type="button" :aria-label="t('music.discover.back')" @click="backToSections">
         <el-icon :size="16"><ArrowLeft /></el-icon>
-        <span>返回发现音乐</span>
+        <span>{{ t('music.discover.back') }}</span>
       </button>
 
       <div v-if="detailLoading" class="state-card" aria-busy="true">
-        <p class="text-sm text-c-muted">正在加载歌单…</p>
+        <p class="text-sm text-c-muted">{{ t('music.common.loadingPlaylist') }}</p>
       </div>
 
       <template v-else>
         <div class="detail-hero music-glass">
           <div class="detail-cover music-cover">
-            <img v-if="detail.playlist.cover_url" :src="detail.playlist.cover_url" :alt="`${detail.playlist.name} 封面`" />
+            <img v-if="detail.playlist.cover_url" :src="detail.playlist.cover_url" :alt="t('music.common.coverAlt', { name: detail.playlist.name })" />
             <el-icon v-else :size="42" class="text-c-muted"><Headset /></el-icon>
           </div>
           <div class="min-w-0 detail-meta">
-            <p class="detail-kind">曲库歌单</p>
+            <p class="detail-kind">{{ t('music.discover.catalogPlaylist') }}</p>
             <h2 class="detail-title">{{ detail.playlist.name }}</h2>
-            <p class="detail-count">共 {{ detail.tracks.length }} 首曲目</p>
+            <p class="detail-count">{{ t('music.common.totalTracks', { count: detail.tracks.length }) }}</p>
             <div class="detail-actions">
               <button class="music-primary-btn" type="button" :disabled="!detail.tracks.length || playAllLoading" @click="playPlaylist(detail.playlist)">
                 <el-icon :size="15"><VideoPlay /></el-icon>
-                <span>{{ playAllLoading ? '播放中…' : '播放全部' }}</span>
+                <span>{{ playAllLoading ? t('music.common.playingAll') : t('music.common.playAll') }}</span>
               </button>
-              <span class="hint">队列仅在本机会话生效，不影响云端歌单</span>
+              <span class="hint">{{ t('music.common.localQueueHint') }}</span>
             </div>
           </div>
         </div>
@@ -190,7 +200,7 @@ void load()
         <div v-if="detailError" class="notice-card" role="alert" aria-live="polite">
           <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
           <span>{{ detailError }}</span>
-          <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">重试</el-button>
+          <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">{{ t('common.retry') }}</el-button>
         </div>
 
         <div v-if="detail.tracks.length" class="music-track-list detail-tracks" aria-live="polite">
@@ -201,23 +211,27 @@ void load()
             :class="{ 'is-current': isCurrent(track.id) }"
             role="button"
             tabindex="0"
-            :aria-label="`${isCurrent(track.id) ? '正在播放' : '播放'} ${track.title}，歌手 ${track.artist}`"
+            :aria-label="
+              isCurrent(track.id)
+                ? t('music.common.nowPlayingTrackAria', { title: track.title, artist: track.artist })
+                : t('music.common.playTrackAria', { title: track.title, artist: track.artist })
+            "
             @click="player.play(track)"
             @keydown.enter="player.play(track)"
             @keydown.space.prevent="player.play(track)"
           >
             <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
             <div class="track-cover music-cover">
-              <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
+              <img v-if="track.cover_url" :src="track.cover_url" :alt="t('music.common.albumCoverAlt', { title: track.title })" loading="lazy" />
               <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
             </div>
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-semibold text-c-strong">{{ track.title }}</p>
-              <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || '未知专辑' }}</p>
+              <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || t('music.common.unknownAlbum') }}</p>
             </div>
             <span v-if="isCurrent(track.id)" class="now-playing">
               <el-icon :size="14"><VideoPlay /></el-icon>
-              <span>正在播放</span>
+              <span>{{ t('music.common.nowPlaying') }}</span>
             </span>
             <MusicLikeButton :track="track" compact />
             <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
@@ -225,7 +239,7 @@ void load()
         </div>
         <div v-else-if="!detailError" class="state-card">
           <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
-          <p class="mt-3 text-sm text-c-strong">这张歌单还没有曲目</p>
+          <p class="mt-3 text-sm text-c-strong">{{ t('music.common.emptyPlaylist') }}</p>
         </div>
       </template>
     </section>
@@ -243,8 +257,8 @@ void load()
         <!-- 热门推荐 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="music-section-title">热门推荐</h2>
-            <span class="music-section-sub">曲库服务当前热门歌单</span>
+            <h2 class="music-section-title">{{ t('music.discover.hotTitle') }}</h2>
+            <span class="music-section-sub">{{ t('music.discover.hotSub') }}</span>
           </div>
           <div v-if="result.hot_playlists.length" class="card-grid">
             <div
@@ -253,33 +267,33 @@ void load()
               class="discover-card music-card"
               role="button"
               tabindex="0"
-              :aria-label="`打开歌单 ${card.name}`"
+              :aria-label="t('music.discover.openPlaylistAria', { name: card.name })"
               @click="openPlaylist(card)"
               @keydown.enter="openPlaylist(card)"
               @keydown.space.prevent="openPlaylist(card)"
             >
               <div class="card-cover music-cover">
-                <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
+                <img v-if="card.cover_url" :src="card.cover_url" :alt="t('music.common.coverAlt', { name: card.name })" loading="lazy" />
                 <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
                 <button
                   class="music-play-fab"
                   type="button"
-                  :aria-label="`播放歌单 ${card.name}`"
+                  :aria-label="t('music.discover.playPlaylistAria', { name: card.name })"
                   @click.stop="playPlaylist(card)"
                 ><el-icon :size="16"><VideoPlay /></el-icon></button>
               </div>
               <p class="card-name">{{ card.name }}</p>
-              <p class="card-meta">{{ formatCount(card.play_count) }} 次播放 · {{ card.track_count }} 首</p>
+              <p class="card-meta">{{ t('music.discover.cardMeta', { plays: formatCount(card.play_count), count: card.track_count }) }}</p>
             </div>
           </div>
-          <div v-else class="state-card small">热门推荐暂不可用</div>
+          <div v-else class="state-card small">{{ t('music.discover.hotUnavailable') }}</div>
         </section>
 
         <!-- 个性化推荐 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="music-section-title">个性化推荐</h2>
-            <span class="music-section-sub">根据账号收听口味生成</span>
+            <h2 class="music-section-title">{{ t('music.discover.personalTitle') }}</h2>
+            <span class="music-section-sub">{{ t('music.discover.personalSub') }}</span>
           </div>
           <div class="personal-layout">
             <div class="daily-column">
@@ -289,11 +303,11 @@ void load()
                   <strong>{{ dailyDate.day }}</strong>
                 </div>
                 <div class="min-w-0">
-                  <p class="daily-title">每日歌曲推荐</p>
-                  <p class="daily-desc">根据你的口味生成，每天更新</p>
+                  <p class="daily-title">{{ t('music.discover.dailyTitle') }}</p>
+                  <p class="daily-desc">{{ t('music.discover.dailyDesc') }}</p>
                   <button class="music-primary-btn daily-play" type="button" :disabled="!result.daily_tracks.length" @click="playDaily">
                     <el-icon :size="14"><VideoPlay /></el-icon>
-                    <span>播放全部</span>
+                    <span>{{ t('music.common.playAll') }}</span>
                   </button>
                 </div>
               </div>
@@ -307,13 +321,13 @@ void load()
                   :class="{ 'is-current': isCurrent(track.id) }"
                   role="button"
                   tabindex="0"
-                  :aria-label="`播放 ${track.title}`"
+                  :aria-label="t('music.common.playTitleAria', { title: track.title })"
                   @click="player.play(track)"
                   @keydown.enter="player.play(track)"
                   @keydown.space.prevent="player.play(track)"
                 >
                   <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
-                  <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
+                  <img v-if="track.cover_url" :src="track.cover_url" :alt="t('music.common.albumCoverAlt', { title: track.title })" loading="lazy" />
                   <div class="min-w-0 flex-1">
                     <p class="truncate text-xs font-semibold text-c-strong">{{ track.title }}</p>
                     <p class="truncate text-xs text-c-muted">{{ track.artist }}</p>
@@ -323,8 +337,8 @@ void load()
                 </div>
               </div>
               <div v-else class="state-card small">
-                <span>每日推荐暂不可用</span>
-                <el-button size="small" :icon="Refresh" :loading="loading" @click="load">重试</el-button>
+                <span>{{ t('music.discover.dailyUnavailable') }}</span>
+                <el-button size="small" :icon="Refresh" :loading="loading" @click="load">{{ t('common.retry') }}</el-button>
               </div>
             </div>
 
@@ -335,34 +349,34 @@ void load()
                 class="discover-card music-card"
                 role="button"
                 tabindex="0"
-                :aria-label="`打开歌单 ${card.name}`"
+                :aria-label="t('music.discover.openPlaylistAria', { name: card.name })"
                 @click="openPlaylist(card)"
                 @keydown.enter="openPlaylist(card)"
                 @keydown.space.prevent="openPlaylist(card)"
               >
                 <div class="card-cover music-cover">
-                  <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
+                  <img v-if="card.cover_url" :src="card.cover_url" :alt="t('music.common.coverAlt', { name: card.name })" loading="lazy" />
                   <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
                   <button
                     class="music-play-fab"
                     type="button"
-                    :aria-label="`播放歌单 ${card.name}`"
+                    :aria-label="t('music.discover.playPlaylistAria', { name: card.name })"
                     @click.stop="playPlaylist(card)"
                   ><el-icon :size="16"><VideoPlay /></el-icon></button>
                 </div>
                 <p class="card-name">{{ card.name }}</p>
-                <p class="card-meta">{{ card.description || `${card.track_count} 首曲目` }}</p>
+                <p class="card-meta">{{ card.description || t('music.common.trackCount', { count: card.track_count }) }}</p>
               </div>
             </div>
-            <div v-else class="state-card small">个性化歌单暂不可用</div>
+            <div v-else class="state-card small">{{ t('music.discover.personalUnavailable') }}</div>
           </div>
         </section>
 
         <!-- 榜单 -->
         <section class="discover-section">
           <div class="section-head">
-            <h2 class="music-section-title">榜单</h2>
-            <span class="music-section-sub">热门榜单随时查看与播放</span>
+            <h2 class="music-section-title">{{ t('music.discover.chartsTitle') }}</h2>
+            <span class="music-section-sub">{{ t('music.discover.chartsSub') }}</span>
           </div>
           <div v-if="result.charts.length" class="chart-grid">
             <div
@@ -371,29 +385,29 @@ void load()
               class="chart-card"
               role="button"
               tabindex="0"
-              :aria-label="`打开榜单 ${card.name}`"
+              :aria-label="t('music.discover.openChartAria', { name: card.name })"
               @click="openPlaylist(card)"
               @keydown.enter="openPlaylist(card)"
               @keydown.space.prevent="openPlaylist(card)"
             >
               <span class="chart-rank">{{ String(index + 1).padStart(2, '0') }}</span>
               <div class="chart-cover music-cover">
-                <img v-if="card.cover_url" :src="card.cover_url" :alt="`${card.name} 封面`" loading="lazy" />
+                <img v-if="card.cover_url" :src="card.cover_url" :alt="t('music.common.coverAlt', { name: card.name })" loading="lazy" />
                 <el-icon v-else :size="30" class="text-c-muted"><Headset /></el-icon>
               </div>
               <div class="min-w-0">
                 <p class="chart-name">{{ card.name }}</p>
-                <p class="chart-meta">{{ card.update_frequency || `${card.track_count} 首曲目` }}</p>
+                <p class="chart-meta">{{ card.update_frequency || t('music.common.trackCount', { count: card.track_count }) }}</p>
               </div>
               <button
                 class="music-play-fab chart-play"
                 type="button"
-                :aria-label="`播放榜单 ${card.name}`"
+                :aria-label="t('music.discover.playChartAria', { name: card.name })"
                 @click.stop="playPlaylist(card)"
               ><el-icon :size="14"><VideoPlay /></el-icon></button>
             </div>
           </div>
-          <div v-else class="state-card small">榜单暂不可用</div>
+          <div v-else class="state-card small">{{ t('music.discover.chartsUnavailable') }}</div>
         </section>
       </template>
     </div>

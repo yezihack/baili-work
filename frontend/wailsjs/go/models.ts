@@ -1845,6 +1845,8 @@ export namespace app {
 	    sidebarCollapsed: boolean;
 	    homeViewKey: string;
 	    theme: string;
+	    locale: string;
+	    systemLocale: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new UIPreferences(source);
@@ -1856,6 +1858,8 @@ export namespace app {
 	        this.sidebarCollapsed = source["sidebarCollapsed"];
 	        this.homeViewKey = source["homeViewKey"];
 	        this.theme = source["theme"];
+	        this.locale = source["locale"];
+	        this.systemLocale = source["systemLocale"];
 	    }
 	}
 	export class RuntimeInfo {
@@ -3517,6 +3521,258 @@ export namespace checkin {
 		    return a;
 		}
 	}
+
+}
+
+export namespace countdown {
+	
+	export class CalendarOccurrence {
+	    countdownId: number;
+	    title: string;
+	    category: string;
+	    date: string;
+	    timeOfDay: string;
+	    allDay: boolean;
+	    calendarType: string;
+	    lunarLabel: string;
+	    cycleNumber: number;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CalendarOccurrence(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.countdownId = source["countdownId"];
+	        this.title = source["title"];
+	        this.category = source["category"];
+	        this.date = source["date"];
+	        this.timeOfDay = source["timeOfDay"];
+	        this.allDay = source["allDay"];
+	        this.calendarType = source["calendarType"];
+	        this.lunarLabel = source["lunarLabel"];
+	        this.cycleNumber = source["cycleNumber"];
+	        this.note = source["note"];
+	    }
+	}
+	export class Reminder {
+	    preset?: string;
+	    value: number;
+	    unit: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Reminder(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.preset = source["preset"];
+	        this.value = source["value"];
+	        this.unit = source["unit"];
+	    }
+	}
+	export class RecurrenceRule {
+	    mode: string;
+	    freq?: string;
+	    interval?: number;
+	    weekdays?: number[];
+	    monthMode?: string;
+	    monthDays?: number[];
+	    yearMode?: string;
+	    yearMonths?: number[];
+	    nthWeek?: number;
+	    nthWeekday?: number;
+	    endType?: string;
+	    endUntil?: string;
+	    endCount?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RecurrenceRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.freq = source["freq"];
+	        this.interval = source["interval"];
+	        this.weekdays = source["weekdays"];
+	        this.monthMode = source["monthMode"];
+	        this.monthDays = source["monthDays"];
+	        this.yearMode = source["yearMode"];
+	        this.yearMonths = source["yearMonths"];
+	        this.nthWeek = source["nthWeek"];
+	        this.nthWeekday = source["nthWeekday"];
+	        this.endType = source["endType"];
+	        this.endUntil = source["endUntil"];
+	        this.endCount = source["endCount"];
+	    }
+	}
+	export class Detail {
+	    id: number;
+	    title: string;
+	    category: string;
+	    calendarType: string;
+	    allDay: boolean;
+	    targetYear: number;
+	    targetMonth: number;
+	    targetDay: number;
+	    targetLeap: boolean;
+	    timeOfDay: string;
+	    startSolarDate: string;
+	    recurrence: RecurrenceRule;
+	    reminders: Reminder[];
+	    pinned: boolean;
+	    note: string;
+	    createdAt: number;
+	    updatedAt: number;
+	    archivedAt: number;
+	    nextOccurrenceAt: number;
+	    nextSolarDate: string;
+	    nextLunarLabel: string;
+	    startLunarLabel: string;
+	    daysRemaining: number;
+	    elapsedDays: number;
+	    state: string;
+	    cycleNumber: number;
+	    occurrenceIndex: number;
+	    dashboardEligible: boolean;
+	    dashboardReason: string;
+	    earliestReminderAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Detail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.category = source["category"];
+	        this.calendarType = source["calendarType"];
+	        this.allDay = source["allDay"];
+	        this.targetYear = source["targetYear"];
+	        this.targetMonth = source["targetMonth"];
+	        this.targetDay = source["targetDay"];
+	        this.targetLeap = source["targetLeap"];
+	        this.timeOfDay = source["timeOfDay"];
+	        this.startSolarDate = source["startSolarDate"];
+	        this.recurrence = this.convertValues(source["recurrence"], RecurrenceRule);
+	        this.reminders = this.convertValues(source["reminders"], Reminder);
+	        this.pinned = source["pinned"];
+	        this.note = source["note"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.archivedAt = source["archivedAt"];
+	        this.nextOccurrenceAt = source["nextOccurrenceAt"];
+	        this.nextSolarDate = source["nextSolarDate"];
+	        this.nextLunarLabel = source["nextLunarLabel"];
+	        this.startLunarLabel = source["startLunarLabel"];
+	        this.daysRemaining = source["daysRemaining"];
+	        this.elapsedDays = source["elapsedDays"];
+	        this.state = source["state"];
+	        this.cycleNumber = source["cycleNumber"];
+	        this.occurrenceIndex = source["occurrenceIndex"];
+	        this.dashboardEligible = source["dashboardEligible"];
+	        this.dashboardReason = source["dashboardReason"];
+	        this.earliestReminderAt = source["earliestReminderAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class Input {
+	    title: string;
+	    category: string;
+	    calendarType: string;
+	    allDay: boolean;
+	    targetYear: number;
+	    targetMonth: number;
+	    targetDay: number;
+	    targetLeap: boolean;
+	    timeOfDay: string;
+	    recurrence: RecurrenceRule;
+	    reminders: Reminder[];
+	    pinned: boolean;
+	    note: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Input(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.title = source["title"];
+	        this.category = source["category"];
+	        this.calendarType = source["calendarType"];
+	        this.allDay = source["allDay"];
+	        this.targetYear = source["targetYear"];
+	        this.targetMonth = source["targetMonth"];
+	        this.targetDay = source["targetDay"];
+	        this.targetLeap = source["targetLeap"];
+	        this.timeOfDay = source["timeOfDay"];
+	        this.recurrence = this.convertValues(source["recurrence"], RecurrenceRule);
+	        this.reminders = this.convertValues(source["reminders"], Reminder);
+	        this.pinned = source["pinned"];
+	        this.note = source["note"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PreviewOccurrence {
+	    solarDate: string;
+	    timeOfDay: string;
+	    lunarLabel: string;
+	    cycleNumber: number;
+	    index: number;
+	    at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreviewOccurrence(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.solarDate = source["solarDate"];
+	        this.timeOfDay = source["timeOfDay"];
+	        this.lunarLabel = source["lunarLabel"];
+	        this.cycleNumber = source["cycleNumber"];
+	        this.index = source["index"];
+	        this.at = source["at"];
+	    }
+	}
+	
 
 }
 

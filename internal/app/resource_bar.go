@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
@@ -206,7 +205,7 @@ func (a *App) sampleResources() {
 	}
 	a.applyTaskbarLabel(r, cfg.TaskbarMetric)
 	// 托盘由 cli 层常驻启动；SetTooltip 在托盘未就绪时会暂存，不会丢数值。
-	tray.SetTooltip(formatResourceTooltip(r))
+	tray.SetTooltip(formatResourceTooltip(r, a.currentLocale()))
 }
 
 // taskbarLabel 生成任务栏按钮上的文字：
@@ -265,17 +264,13 @@ func (a *App) syncWindowTitle(suffix string) {
 	if a.ctx == nil {
 		return
 	}
-	base := "百里觅码工作台"
-	if a.cfg != nil {
-		if t := strings.TrimSpace(a.cfg.App.Title); t != "" {
-			base = t
-		}
-	}
+	base := a.currentAppTitle()
 	title := base
 	if suffix != "" {
 		title = suffix + " · " + base
 	}
 	a.titleMu.Lock()
+	a.windowTitleSuffix = suffix
 	same := a.windowTitle == title
 	a.windowTitle = title
 	a.titleMu.Unlock()
@@ -331,7 +326,7 @@ func metricPercent(r DashboardResources, metric string) (float64, bool) {
 	}
 }
 
-func formatResourceTooltip(r DashboardResources) string {
+func formatResourceTooltip(r DashboardResources, locale string) string {
 	cpu := "—"
 	if r.Available && !r.Warming {
 		cpu = fmt.Sprintf("%.1f%%", r.CPUPercent)
@@ -340,11 +335,27 @@ func formatResourceTooltip(r DashboardResources) string {
 	if r.Available {
 		mem = fmt.Sprintf("%s / %s", fmtBytes(r.MemoryBytes), fmtBytes(r.TotalMemoryBytes))
 	}
-	vram := "不可用"
+	na := "不可用"
+	memLabel := "内存"
+	vramLabel := "显存"
+	appName := defaultAppTitleZh
+	switch locale {
+	case LocaleEn:
+		na = "N/A"
+		memLabel = "Memory"
+		vramLabel = "VRAM"
+		appName = defaultAppTitleEn
+	case LocaleJa:
+		na = "利用不可"
+		memLabel = "メモリ"
+		vramLabel = "VRAM"
+		appName = defaultAppTitleJa
+	}
+	vram := na
 	if r.GpuAvailable && r.DedicatedTotalBytes > 0 {
 		vram = fmt.Sprintf("%s / %s", fmtBytes(r.DedicatedUsedBytes), fmtBytes(r.DedicatedTotalBytes))
 	}
-	return fmt.Sprintf("百里觅码工作台 · CPU %s · 内存 %s · 显存 %s", cpu, mem, vram)
+	return fmt.Sprintf("%s · CPU %s · %s %s · %s %s", appName, cpu, memLabel, mem, vramLabel, vram)
 }
 
 func fmtBytes(b uint64) string {

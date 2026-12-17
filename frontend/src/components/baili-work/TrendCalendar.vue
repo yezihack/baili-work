@@ -7,7 +7,10 @@
  * 也与项目里 GpuChart.vue 等手写组件风格一致。
  */
 import { computed, ref, watch } from 'vue'
+import { useI18n } from '@/i18n'
 import type { TrendCalendarDay } from '@/types/trendshift'
+
+const { t, dateLocale } = useI18n()
 
 const props = defineProps<{
   /** 有快照的日期列表（升序） */
@@ -20,7 +23,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: [date: string] }>()
 
-const weekLabels = ['一', '二', '三', '四', '五', '六', '日']
+const weekLabels = computed(() => [
+  t('trend.cal.wd.mon'),
+  t('trend.cal.wd.tue'),
+  t('trend.cal.wd.wed'),
+  t('trend.cal.wd.thu'),
+  t('trend.cal.wd.fri'),
+  t('trend.cal.wd.sat'),
+  t('trend.cal.wd.sun'),
+])
 
 function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n)
@@ -126,7 +137,11 @@ const cells = computed<Cell[]>(() => {
   return out
 })
 
-const monthLabel = computed(() => `${view.value.y} 年 ${view.value.m} 月`)
+const monthLabel = computed(() =>
+  new Intl.DateTimeFormat(dateLocale.value, { year: 'numeric', month: 'long' }).format(
+    new Date(view.value.y, view.value.m - 1, 1),
+  ),
+)
 const monthCount = computed(
   () => props.days.filter((d) => {
     const p = parseMonth(d.date)
@@ -180,27 +195,41 @@ function onPick(c: Cell): void {
     <!-- 月份导航 -->
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-0.5">
-        <button type="button" class="cal-nav" aria-label="上个月" @click="shiftMonth(-1)">
+        <button
+          type="button"
+          class="cal-nav"
+          :aria-label="t('trend.cal.prevMonth')"
+          :title="t('trend.cal.prevMonth')"
+          @click="shiftMonth(-1)"
+        >
           <el-icon><ArrowLeft /></el-icon>
         </button>
-        <span class="min-w-[104px] text-center font-display text-[13.5px] font-semibold text-c-strong">
+        <span class="min-w-[120px] px-1 text-center font-display text-[13.5px] font-semibold text-c-strong">
           {{ monthLabel }}
         </span>
-        <button type="button" class="cal-nav" aria-label="下个月" @click="shiftMonth(1)">
+        <button
+          type="button"
+          class="cal-nav"
+          :aria-label="t('trend.cal.nextMonth')"
+          :title="t('trend.cal.nextMonth')"
+          @click="shiftMonth(1)"
+        >
           <el-icon><ArrowRight /></el-icon>
         </button>
       </div>
       <div class="flex items-baseline gap-3">
         <span class="font-mono text-[10.5px] tabular-nums text-c-placeholder">
-          本月 {{ monthCount }} / 共 {{ days.length }} 天
+          {{ t('trend.cal.monthSummary', { month: monthCount, total: days.length }) }}
         </span>
-        <button type="button" class="cal-link" @click="goLatestMonth">回到最新月</button>
+        <button type="button" class="cal-link" @click="goLatestMonth">
+          {{ t('trend.cal.latestMonth') }}
+        </button>
       </div>
     </div>
 
     <!-- 星期表头 -->
     <div class="mt-2.5 grid grid-cols-7 gap-1">
-      <div v-for="w in weekLabels" :key="w" class="pb-1 text-center text-[10px] text-c-placeholder">
+      <div v-for="(w, idx) in weekLabels" :key="idx" class="pb-1 text-center text-[10px] text-c-placeholder">
         {{ w }}
       </div>
     </div>
@@ -218,7 +247,13 @@ function onPick(c: Cell): void {
           c.isToday && !c.isSelected ? 'cal-today' : '',
         ]"
         :disabled="c.blank || !c.hasData"
-        :title="c.blank ? '' : c.hasData ? `${c.date} · ${c.count} 条（点击查看）` : `${c.date} · 无快照`"
+        :title="
+          c.blank
+            ? ''
+            : c.hasData
+              ? t('trend.cal.cellWithData', { date: c.date, count: c.count })
+              : t('trend.cal.cellEmpty', { date: c.date })
+        "
         @click="onPick(c)"
       >
         <template v-if="!c.blank">
@@ -234,21 +269,21 @@ function onPick(c: Cell): void {
         <i class="cal-swatch cal-l1" />
         <i class="cal-swatch cal-l2" />
         <i class="cal-swatch cal-l3" />
-        条目少 → 多
+        {{ t('trend.cal.legendDensity') }}
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="cal-swatch cal-empty" />无快照
+        <i class="cal-swatch cal-empty" />{{ t('trend.cal.legendEmpty') }}
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="h-1.5 w-1.5 rounded-full bg-amber-400" />最新一天
+        <i class="h-1.5 w-1.5 rounded-full bg-amber-400" />{{ t('trend.cal.legendLatest') }}
       </span>
       <span class="flex items-center gap-1.5">
-        <i class="cal-swatch cal-selected" />当前查看
+        <i class="cal-swatch cal-selected" />{{ t('trend.cal.legendViewing') }}
       </span>
     </div>
 
     <p v-if="days.length <= 1" class="mt-2.5 text-[11px] leading-relaxed text-amber-300/80">
-      当前只有 1 天快照。历史榜单需要连续采集多天，日历上才会出现更多可选日期。
+      {{ t('trend.cal.singleDayTip') }}
     </p>
   </div>
 </template>

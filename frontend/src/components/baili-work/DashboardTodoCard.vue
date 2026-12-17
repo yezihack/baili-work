@@ -11,6 +11,7 @@ import { ArrowRight } from '@element-plus/icons-vue'
 
 import { logger } from '@/api/backend'
 import { loadTasks, subscribeTodoEvents } from '@/api/todo'
+import { useI18n } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import type { TodoTask } from '@/types/todo'
@@ -21,6 +22,7 @@ import { priorityMeta } from '@/utils/todo-priority'
 
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
+const { t } = useI18n()
 
 const tasks = ref<TodoTask[]>([])
 const loading = ref(false)
@@ -83,29 +85,29 @@ onBeforeUnmount(() => {
   <section class="dash-card rise" style="--i: 2">
     <header class="dash-head">
       <div class="flex min-w-0 items-center gap-2">
-        <span class="dash-mark">待</span>
-        <span class="wb-eyebrow">Tasks · 未完成任务</span>
+        <span class="dash-mark">{{ t('dashTodo.mark') }}</span>
+        <span class="wb-eyebrow">{{ t('dashTodo.eyebrow') }}</span>
         <span class="dash-count">{{ rows.length }}</span>
       </div>
-      <button type="button" class="dash-link" title="前往任务页查看与处理" @click="openPage">
-        <span>去任务页</span>
+      <button type="button" class="dash-link" :title="t('dashTodo.openTip')" @click="openPage">
+        <span>{{ t('dashTodo.openBtn') }}</span>
         <el-icon :size="12"><ArrowRight /></el-icon>
       </button>
     </header>
 
     <p v-if="error" class="dash-error">{{ error }}</p>
 
-    <div v-if="loading && !tasks.length" class="dash-empty">正在加载任务…</div>
+    <div v-if="loading && !tasks.length" class="dash-empty">{{ t('dashTodo.loading') }}</div>
     <div v-else-if="!rows.length" class="dash-empty">
-      {{ error ? '任务数据暂不可用' : '暂无未完成任务' }}
+      {{ error ? t('dashTodo.unavailable') : t('dashTodo.empty') }}
     </div>
     <ul v-else class="dash-list">
       <li v-for="row in rows" :key="row.id">
-        <button type="button" class="dash-row" title="前往任务页处理" @click="openPage">
+        <button type="button" class="dash-row" :title="t('dashTodo.rowTip')" @click="openPage">
           <span class="prio-dot" :class="priorityMeta(row.priority).dot" />
           <span class="row-title">{{ row.title }}</span>
-          <span v-if="row.parentId > 0" class="row-chip">子任务</span>
-          <span v-if="row.startedAt > 0" class="row-chip">进行中</span>
+          <span v-if="row.parentId > 0" class="row-chip">{{ t('dashTodo.subtask') }}</span>
+          <span v-if="row.startedAt > 0" class="row-chip">{{ t('dashTodo.focusing') }}</span>
           <span
             v-if="row.countdown"
             class="row-due"

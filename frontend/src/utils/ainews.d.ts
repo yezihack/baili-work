@@ -1,3 +1,5 @@
+import type { SupportedLocale } from './locale'
+
 export interface CategoryMeta {
   label: string
   tone: 'brand' | 'sky' | 'amber' | 'violet' | 'emerald' | 'rose' | 'neutral'
@@ -14,16 +16,30 @@ export interface StatusMeta {
   tone: 'success' | 'brand' | 'sky' | 'warning' | 'danger' | 'info'
 }
 
-export function categoryMeta(category: string | null | undefined): CategoryMeta
-export function validateSearchQuery(raw: string | null | undefined): SearchQueryValidation
+export function categoryMeta(
+  category: string | null | undefined,
+  locale?: SupportedLocale,
+): CategoryMeta
+export function validateSearchQuery(
+  raw: string | null | undefined,
+  locale?: SupportedLocale,
+): SearchQueryValidation
 export function safeNewsUrl(raw: string | null | undefined): string
-export function formatNewsRelativeTime(iso: string | null | undefined, nowMs?: number): string
+export function formatNewsRelativeTime(
+  iso: string | null | undefined,
+  nowMs?: number,
+  locale?: SupportedLocale,
+): string
 export function formatNewsDateTime(iso: string | null | undefined): string
 export function formatResetStatus(
   presentationStatus: string | null | undefined,
   fallbackStatus?: string | null | undefined,
+  locale?: SupportedLocale,
 ): StatusMeta
-export function formatMonitorStatus(status: string | null | undefined): StatusMeta
+export function formatMonitorStatus(
+  status: string | null | undefined,
+  locale?: SupportedLocale,
+): StatusMeta
 export function formatPeriodRange(
   start: string | null | undefined,
   end: string | null | undefined,

@@ -12,11 +12,13 @@ import { computed, onMounted, ref } from 'vue'
 import { Box, Headset, Refresh, StarFilled, VideoPlay } from '@element-plus/icons-vue'
 
 import { musicLikedList } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { MUSIC_REASON, type MusicLikedTrack, type MusicTrack } from '@/types/music'
 import { formatDuration } from '@/utils/musicFormat'
 import MusicLikeButton from '@/components/MusicLikeButton.vue'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 
 const loading = ref(false)
@@ -50,11 +52,11 @@ async function loadLiked(): Promise<void> {
       allTracks.value = res.tracks || []
     } else {
       allTracks.value = []
-      errorText.value = res.message || '读取我喜欢的音乐失败，请稍后重试'
+      errorText.value = res.message || t('music.liked.loadFailed')
     }
   } catch {
     allTracks.value = []
-    errorText.value = '读取我喜欢的音乐失败，请稍后重试'
+    errorText.value = t('music.liked.loadFailed')
   } finally {
     loading.value = false
   }
@@ -74,35 +76,35 @@ onMounted(loadLiked)
 </script>
 
 <template>
-  <div class="music-liked" aria-label="我喜欢的音乐">
+  <div class="music-liked" :aria-label="t('music.liked.title')">
     <header class="page-head">
       <div>
-        <h1 class="page-title">我喜欢的音乐</h1>
-        <p class="page-sub">红心曲目保存在本机，离线也能查看；登录曲库服务账号后会尽力同步到云端「我喜欢的音乐」。</p>
+        <h1 class="page-title">{{ t('music.liked.title') }}</h1>
+        <p class="page-sub">{{ t('music.liked.subtitle') }}</p>
       </div>
       <button class="music-primary-btn" type="button" :disabled="!hasTracks" @click="playAll">
         <el-icon :size="15"><VideoPlay /></el-icon>
-        <span>播放全部</span>
+        <span>{{ t('music.common.playAll') }}</span>
       </button>
     </header>
 
     <div class="liked-hero music-glass">
       <div class="hero-icon"><el-icon :size="38"><StarFilled /></el-icon></div>
       <div class="min-w-0">
-        <p class="hero-label">红心收藏</p>
-        <h2 class="hero-title">我喜欢的音乐</h2>
-        <p class="hero-count">{{ hasTracks ? `共 ${tracks.length} 首曲目 · 本地保存` : '还没有红心曲目' }}</p>
+        <p class="hero-label">{{ t('music.liked.heroLabel') }}</p>
+        <h2 class="hero-title">{{ t('music.liked.title') }}</h2>
+        <p class="hero-count">{{ hasTracks ? t('music.liked.countSaved', { count: tracks.length }) : t('music.liked.emptyCount') }}</p>
       </div>
     </div>
 
     <section v-if="loading" class="state-card" aria-busy="true">
-      <p class="text-sm text-c-muted">正在加载我喜欢的音乐…</p>
+      <p class="text-sm text-c-muted">{{ t('music.liked.loading') }}</p>
     </section>
 
     <section v-else-if="errorText" class="notice-card" role="alert">
       <el-icon :size="19" class="text-c-warning"><Box /></el-icon>
       <span>{{ errorText }}</span>
-      <el-button size="small" :icon="Refresh" @click="loadLiked">重试</el-button>
+      <el-button size="small" :icon="Refresh" @click="loadLiked">{{ t('common.retry') }}</el-button>
     </section>
 
     <section v-else-if="hasTracks" class="music-track-list liked-list" aria-live="polite">
@@ -113,23 +115,27 @@ onMounted(loadLiked)
         :class="{ 'is-current': isCurrent(item.track_id) }"
         role="button"
         tabindex="0"
-        :aria-label="`${isCurrent(item.track_id) ? '正在播放' : '播放'} ${item.title}，歌手 ${item.artist}`"
+        :aria-label="
+          isCurrent(item.track_id)
+            ? t('music.common.nowPlayingTrackAria', { title: item.title, artist: item.artist })
+            : t('music.common.playTrackAria', { title: item.title, artist: item.artist })
+        "
         @click="player.play(toTrack(item))"
         @keydown.enter="player.play(toTrack(item))"
         @keydown.space.prevent="player.play(toTrack(item))"
       >
         <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
         <div class="track-cover music-cover">
-          <img v-if="item.cover_url" :src="item.cover_url" :alt="`${item.title} 专辑封面`" loading="lazy" />
+          <img v-if="item.cover_url" :src="item.cover_url" :alt="t('music.common.albumCoverAlt', { title: item.title })" loading="lazy" />
           <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
         </div>
         <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-semibold text-c-strong">{{ item.title || '未知曲目' }}</p>
-          <p class="truncate text-xs text-c-muted">{{ item.artist || '未知歌手' }} · {{ item.album || '未知专辑' }}</p>
+          <p class="truncate text-sm font-semibold text-c-strong">{{ item.title || t('music.common.unknownTrack') }}</p>
+          <p class="truncate text-xs text-c-muted">{{ item.artist || t('music.common.unknownArtist') }} · {{ item.album || t('music.common.unknownAlbum') }}</p>
         </div>
         <span v-if="isCurrent(item.track_id)" class="now-playing">
           <el-icon :size="14"><VideoPlay /></el-icon>
-          <span>正在播放</span>
+          <span>{{ t('music.common.nowPlaying') }}</span>
         </span>
         <MusicLikeButton :track="toTrack(item)" compact />
         <span class="music-duration">{{ formatDuration(item.duration_ms) }}</span>
@@ -138,8 +144,8 @@ onMounted(loadLiked)
 
     <section v-else class="state-card">
       <el-icon :size="30" class="text-c-muted"><StarFilled /></el-icon>
-      <p class="mt-3 text-sm text-c-strong">还没有红心曲目</p>
-      <p class="mt-1 text-xs text-c-muted">在搜索、歌单或发现页点曲目旁的星标，喜欢的音乐会集中到这里。</p>
+      <p class="mt-3 text-sm text-c-strong">{{ t('music.liked.emptyCount') }}</p>
+      <p class="mt-1 text-xs text-c-muted">{{ t('music.liked.emptyDesc') }}</p>
     </section>
   </div>
 </template>

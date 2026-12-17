@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from '@/i18n'
 import type { TabItem } from '@/types/tab'
 
 /**
@@ -6,6 +7,8 @@ import type { TabItem } from '@/types/tab'
  * 任何未在 views/registry.ts 中登记的 viewKey 都会落到这里，保证不会白屏。
  */
 defineProps<{ tab?: TabItem }>()
+
+const { t, translateViewTitle, translateViewDescription } = useI18n()
 </script>
 
 <template>
@@ -18,17 +21,17 @@ defineProps<{ tab?: TabItem }>()
       </div>
       <div class="min-w-0">
         <h1 class="font-display text-lg font-semibold text-c-strong">
-          {{ tab?.title || '未命名页面' }}
+          {{ tab ? translateViewTitle(tab.viewKey, tab.title) : t('placeholder.untitled') }}
         </h1>
         <p class="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-c-muted">
-          <span v-if="tab?.groupLabel">分组：{{ tab.groupLabel }}</span>
+          <span v-if="tab?.groupLabel">{{ t('placeholder.group', { group: tab.groupLabel }) }}</span>
           <span class="font-mono">viewKey: {{ tab?.viewKey }}</span>
         </p>
       </div>
     </header>
 
     <p class="mt-4 text-sm leading-relaxed text-c-muted">
-      {{ tab?.description || '这是一个占位页面。' }}
+      {{ (tab ? translateViewDescription(tab.viewKey, tab.description) : '') || t('placeholder.defaultDesc') }}
     </p>
 
     <el-alert
@@ -36,8 +39,8 @@ defineProps<{ tab?: TabItem }>()
       type="warning"
       :closable="false"
       show-icon
-      title="该页面尚未实现"
-      description="在 frontend/src/views 下创建组件，并在 views/registry.ts 中按 viewKey 登记即可替换本占位页。"
+      :title="t('placeholder.alertTitle')"
+      :description="t('placeholder.alertDesc')"
     />
 
     <!-- 骨架占位，用于预览真实页面的排版节奏 -->

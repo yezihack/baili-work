@@ -12,13 +12,22 @@
  */
 import { computed } from 'vue'
 
+import { useI18n } from '@/i18n'
+
+const { t } = useI18n()
+
 const props = withDefaults(defineProps<{ label?: string; size?: number }>(), {
-  label: '已收藏',
+  label: undefined,
   size: 38,
 })
 
-/** 小印面装不下三个字，去掉「已」只留「收藏」；大印才盖全称 */
-const shownText = computed(() => (props.size <= 32 ? props.label.replace(/^已/, '') : props.label))
+/** 小印面装不下完整标签时自动用短版；自定义 label 保持原有裁剪规则 */
+const shownText = computed(() => {
+  if (props.label !== undefined) {
+    return props.size <= 32 ? props.label.replace(/^已/, '') : props.label
+  }
+  return props.size <= 32 ? t('trend.fav.stampShort') : t('trend.fav.stamp')
+})
 
 /** 字号按边长同比取，夹在 9~12 之间，保证任何尺寸下笔画都立得住 */
 const stampStyle = computed(() => {

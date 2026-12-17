@@ -11,9 +11,11 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import type { GpuPoint } from '@/types/gpu'
 import { useChartColors } from '@/utils/chartColors'
 
+const { t, locale } = useI18n()
 const colors = useChartColors()
 
 const props = defineProps<{
@@ -114,7 +116,7 @@ function draw(): void {
   const labels: { x: number; text: string; align: CanvasTextAlign }[] = [
     { x: 1, text: `-${props.windowSec}s`, align: 'left' },
     { x: w / 2, text: `-${Math.round(props.windowSec / 2)}s`, align: 'center' },
-    { x: w - 1, text: '现在', align: 'right' },
+    { x: w - 1, text: t('tools.gpu.chartNow'), align: 'right' },
   ]
   for (const l of labels) {
     ctx.textAlign = l.align
@@ -229,8 +231,8 @@ function handleMove(e: MouseEvent): void {
   const rawX = ((best.time - from) / spanMS) * rect.width
   // 水平夹紧，避免提示框在两端溢出卡片
   hoverX.value = Math.min(Math.max(rawX, 64), Math.max(64, rect.width - 64))
-  const clock = new Date(best.time).toLocaleTimeString('zh-CN', { hour12: false })
-  hoverText.value = `${props.format(props.pick(best))}　${clock}`
+  const clock = new Date(best.time).toLocaleTimeString(getDateLocale(), { hour12: false })
+  hoverText.value = `${props.format(props.pick(best))}  ${clock}`
   hoverVisible.value = true
   draw()
 }
@@ -260,8 +262,9 @@ onBeforeUnmount(() => {
 
 watch(() => props.points, draw, { flush: 'post' })
 watch(() => [props.windowSec, props.max, props.color], draw, { flush: 'post' })
-// 主题切换后网格线 / 刻度文字颜色变了，需要重绘 canvas
+// 主题 / 语言切换后网格线 / 刻度文字变了，需要重绘 canvas
 watch(() => colors.value, draw, { flush: 'post' })
+watch(locale, draw, { flush: 'post' })
 </script>
 
 <template>

@@ -16,15 +16,21 @@
  *
  * 写操作由 Go 侧广播 todo:updated，本页据此刷新；浏览器预览走本地 mock。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, ArrowRight, Refresh } from '@element-plus/icons-vue'
+import { loadCountdownOccurrences, subscribeCountdownEvents } from '@/api/countdown'
 import { loadTasks, subscribeTodoEvents, toggleTask } from '@/api/todo'
+import { openWorkbenchView } from '@/api/workbench'
+import { getDateLocale, useI18n } from '@/i18n'
 import { formatDueAt } from '@/utils/time'
 import { useNowTick } from '@/utils/now-tick'
 import { dayKeyOfDate } from '@/utils/todo-due'
 import { priorityMeta } from '@/utils/todo-priority'
 import { splitTags } from '@/utils/todo-tags'
+import { categoryStyle, formatCycleBadge } from '@/utils/countdown-format'
+import { formatYmd } from '@/utils/countdown-rules'
+import type { CountdownCalendarOccurrence } from '@/types/countdown'
 import type { TodoTask } from '@/types/todo'
 
 /** 日历里的一格任务块（预计算好要显示的文案与配色，模板里不再算） */
@@ -42,6 +48,13 @@ interface CalItem {
   tip: string
 }
 
+interface CalCountdown {
+  occ: CountdownCalendarOccurrence
+  dotStyle: string
+  badgeText: string
+  tip: string
+}
+
 interface CalCell {
   key: string
   day: number
@@ -51,18 +64,31 @@ interface CalCell {
   inMonth: boolean
   today: boolean
   items: CalItem[]
+  countdowns: CalCountdown[]
   /** 当天未完成任务数，格子右上角的小计数 */
   pending: number
 }
 
-const CAL_WEEK = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+const { t } = useI18n()
+
+const calWeek = computed(() => [
+  t('todoCal.week.mon'),
+  t('todoCal.week.tue'),
+  t('todoCal.week.wed'),
+  t('todoCal.week.thu'),
+  t('todoCal.week.fri'),
+  t('todoCal.week.sat'),
+  t('todoCal.week.sun'),
+])
 /** 行数固定 6 行：切月时网格高度不跳 */
 const CAL_ROWS = 6
 
 const tasks = ref<TodoTask[]>([])
+const countdownOccs = ref<CountdownCalendarOccurrence[]>([])
 const loading = ref(false)
 const error = ref('')
 const showDone = ref(true)
+const showCountdowns = ref(true)
 
 const now = useNowTick()
 
@@ -70,8 +96,8 @@ const now = useNowTick()
 const todayKey = computed(() => dayKeyOfDate(new Date(now.value)))
 const cursor = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
-const monthTitle = computed(
-  () => `${cursor.value.getFullYear()} 年 ${cursor.value.getMonth() + 1} 月`,
+const monthTitle = computed(() =>
+  new Intl.DateTimeFormat(getDateLocale(), { year: 'numeric', month: 'long' }).format(cursor.value),
 )
 /** 网格 key：换月时重挂一次，触发淡入 */
 const monthKey = computed(() => `${cursor.value.getFullYear()}-${cursor.value.getMonth()}`)
@@ -93,7 +119,10 @@ function toItem(task: TodoTask): CalItem {
     priorityLabel: meta.label,
     done,
     overdue: !done && task.dueAt * 1000 < now.value,
-    tip: `${meta.label} · 截止 ${formatDueAt(task.dueAt)}${done ? ' · 已完成' : ' · 点击标记完成'}`,
+    tip: t(done ? 'todoCal.itemTipDone' : 'todoCal.itemTipTodo', {
+      priority: meta.label,
+      due: formatDueAt(task.dueAt),
+    }),
   }
 }
 
@@ -117,6 +146,30 @@ const dayMap = computed(() => {
   return map
 })
 
+const countdownDayMap = computed(() => {
+  const map = new Map<string, CalCountdown[]>()
+  if (!showCountdowns.value) return map
+  for (const occ of countdownOccs.value) {
+    const st = categoryStyle(occ.category)
+    const cycle = formatCycleBadge({ category: occ.category, cycleNumber: occ.cycleNumber })
+    const dateDesc = occ.lunarLabel ? `${occ.date} · ${occ.lunarLabel}` : occ.date
+    const entry: CalCountdown = {
+      occ,
+      dotStyle: st.dotStyle,
+      badgeText: cycle || (occ.timeOfDay || ''),
+      tip: t('todoCal.countdownTip', {
+        category: st.label,
+        title: occ.title,
+        date: dateDesc,
+      }),
+    }
+    const list = map.get(occ.date)
+    if (list) list.push(entry)
+    else map.set(occ.date, [entry])
+  }
+  return map
+})
+
 const cells = computed<CalCell[]>(() => {
   const cur = cursor.value
   const year = cur.getFullYear()
@@ -129,6 +182,8 @@ const cells = computed<CalCell[]>(() => {
     const date = new Date(year, month, 1 - offset + i)
     const inMonth = date.getMonth() === month && date.getFullYear() === year
     const items = inMonth ? (dayMap.value.get(dayKeyOfDate(date)) ?? []) : []
+    const ymdStr = formatYmd(date.getFullYear(), date.getMonth() + 1, date.getDate())
+    const countdowns = inMonth ? (countdownDayMap.value.get(ymdStr) ?? []) : []
     return {
       key: `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`,
       day: date.getDate(),
@@ -137,6 +192,7 @@ const cells = computed<CalCell[]>(() => {
       inMonth,
       today: dayKeyOfDate(date) === todayKey.value,
       items,
+      countdowns,
       pending: items.filter((it) => !it.done).length,
     }
   })
@@ -176,11 +232,23 @@ function jumpTo(cell: CalCell): void {
 // ---------------------------------------------------------------------------
 // 数据
 // ---------------------------------------------------------------------------
+async function refreshCountdowns(): Promise<void> {
+  const y = cursor.value.getFullYear()
+  const m = cursor.value.getMonth() + 1
+  const lastDay = new Date(y, m, 0).getDate()
+  try {
+    countdownOccs.value = await loadCountdownOccurrences(formatYmd(y, m, 1), formatYmd(y, m, lastDay))
+  } catch {
+    countdownOccs.value = []
+  }
+}
+
 async function refresh(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    tasks.value = await loadTasks()
+    const [taskList] = await Promise.all([loadTasks(), refreshCountdowns()])
+    tasks.value = taskList
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)
   } finally {
@@ -188,13 +256,17 @@ async function refresh(): Promise<void> {
   }
 }
 
+watch(monthKey, () => {
+  void refreshCountdowns()
+})
+
 /** 点任务块即切换完成 —— 日历上最轻的一步操作，不跳页 */
 async function onToggle(task: TodoTask): Promise<void> {
   try {
     await toggleTask(task.id)
     await refresh()
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '操作失败')
+    ElMessage.error(err instanceof Error ? err.message : t('todo.err.action'))
   }
 }
 
@@ -202,6 +274,7 @@ async function onToggle(task: TodoTask): Promise<void> {
 // 事件驱动刷新 + 键盘
 // ---------------------------------------------------------------------------
 let unsubscribe: (() => void) | undefined
+let unsubscribeCountdown: (() => void) | undefined
 
 function onVisible(): void {
   if (document.visibilityState !== 'hidden') void refresh()
@@ -234,12 +307,14 @@ function onHotkey(e: KeyboardEvent): void {
 onMounted(() => {
   void refresh()
   unsubscribe = subscribeTodoEvents({ onUpdated: () => void refresh() })
+  unsubscribeCountdown = subscribeCountdownEvents({ onUpdated: () => void refreshCountdowns() })
   document.addEventListener('visibilitychange', onVisible)
   document.addEventListener('keydown', onHotkey)
 })
 
 onBeforeUnmount(() => {
   unsubscribe?.()
+  unsubscribeCountdown?.()
   document.removeEventListener('visibilitychange', onVisible)
   document.removeEventListener('keydown', onHotkey)
 })
@@ -251,18 +326,18 @@ onBeforeUnmount(() => {
       <div class="flex items-center justify-between gap-3">
         <div>
           <p class="wb-eyebrow">TODO</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">日历概览</h1>
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">{{ t('todoCal.title') }}</h1>
           <p class="mt-0.5 text-[11px] text-c-placeholder">
-            按截止日期铺到月历上 · 没有设置日期的任务不在此显示 · 点任务块即标记完成
+            {{ t('todoCal.subtitle') }}
           </p>
         </div>
         <div class="hidden items-center gap-3 text-[11px] text-c-placeholder sm:flex">
-          <span>本月 <strong class="font-mono text-c-secondary">{{ summary.month }}</strong></span>
+          <span>{{ t('todoCal.summary.month') }} <strong class="font-mono text-c-secondary">{{ summary.month }}</strong></span>
           <span class="text-c-divider">|</span>
-          <span>今天 <strong class="font-mono text-brand-300">{{ summary.today }}</strong></span>
+          <span>{{ t('todoCal.summary.today') }} <strong class="font-mono text-brand-300">{{ summary.today }}</strong></span>
           <span class="text-c-divider">|</span>
           <span>
-            逾期 <strong class="font-mono" :class="summary.overdue ? 'text-rose-300' : 'text-c-secondary'">{{ summary.overdue }}</strong>
+            {{ t('todoCal.summary.overdue') }} <strong class="font-mono" :class="summary.overdue ? 'text-rose-300' : 'text-c-secondary'">{{ summary.overdue }}</strong>
           </span>
         </div>
       </div>
@@ -275,36 +350,46 @@ onBeforeUnmount(() => {
         <!-- 月份工具条 -->
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-3 py-2">
           <div class="cal-nav">
-            <button type="button" class="cal-nav__btn" title="上个月（←）" @click="shiftMonth(-1)">
+            <button type="button" class="cal-nav__btn" :title="t('todoCal.prevMonthTip')" @click="shiftMonth(-1)">
               <el-icon :size="12"><ArrowLeft /></el-icon>
             </button>
             <span class="cal-nav__title">{{ monthTitle }}</span>
-            <button type="button" class="cal-nav__btn" title="下个月（→）" @click="shiftMonth(1)">
+            <button type="button" class="cal-nav__btn" :title="t('todoCal.nextMonthTip')" @click="shiftMonth(1)">
               <el-icon :size="12"><ArrowRight /></el-icon>
             </button>
           </div>
 
-          <button type="button" class="cal-chip" title="回到本月（t）" @click="goToday">今天</button>
+          <button type="button" class="cal-chip" :title="t('todoCal.todayTip')" @click="goToday">{{ t('todoCal.todayBtn') }}</button>
 
           <button
             type="button"
             class="cal-chip"
             :class="showDone ? 'is-on' : ''"
-            :title="showDone ? '隐藏已完成的任务' : '显示已完成的任务'"
+            :title="showDone ? t('todoCal.hideDoneTip') : t('todoCal.showDoneTip')"
             @click="showDone = !showDone"
           >
-            {{ showDone ? '已含完成' : '只看未完成' }}
+            {{ showDone ? t('todoCal.includingDone') : t('todoCal.pendingOnly') }}
+          </button>
+
+          <button
+            type="button"
+            class="cal-chip"
+            :class="showCountdowns ? 'is-on' : ''"
+            :title="t('todoCal.showCountdownsTip')"
+            @click="showCountdowns = !showCountdowns"
+          >
+            {{ t('todoCal.showCountdowns') }}
           </button>
 
           <div class="ml-auto flex items-center gap-2">
             <span class="hidden text-[10.5px] text-c-placeholder md:inline">
-              {{ summary.noDue }} 项无日期未在此页显示
+              {{ t('todoCal.undatedHidden', { count: summary.noDue }) }}
             </span>
             <button
               type="button"
               class="cal-nav__btn"
               :disabled="loading"
-              title="刷新"
+              :title="t('common.refresh')"
               @click="refresh"
             >
               <el-icon :size="12" :class="loading ? 'animate-spin' : ''"><Refresh /></el-icon>
@@ -314,7 +399,7 @@ onBeforeUnmount(() => {
 
         <!-- 周头 -->
         <div class="cal-week">
-          <span v-for="w in CAL_WEEK" :key="w">{{ w }}</span>
+          <span v-for="(w, wi) in calWeek" :key="wi">{{ w }}</span>
         </div>
 
         <!-- 月历网格 -->
@@ -332,12 +417,24 @@ onBeforeUnmount(() => {
           >
             <div class="cal-cell__head">
               <span class="cal-day">{{ cell.day }}</span>
-              <span v-if="cell.pending" class="cal-pending" :title="`${cell.pending} 项未完成`">
+              <span v-if="cell.pending" class="cal-pending" :title="t('todoCal.pendingCountTip', { count: cell.pending })">
                 {{ cell.pending }}
               </span>
             </div>
 
             <div class="cal-cell__body">
+              <button
+                v-for="(cd, cIdx) in cell.countdowns"
+                :key="`cd-${cd.occ.countdownId}-${cIdx}`"
+                type="button"
+                class="cal-countdown"
+                :title="cd.tip"
+                @click.stop="openWorkbenchView('todo-countdown')"
+              >
+                <span class="cal-countdown__dot" :style="cd.dotStyle" />
+                <span class="cal-task__text">{{ cd.occ.title }}</span>
+                <span v-if="cd.badgeText" class="cal-countdown__meta">{{ cd.badgeText }}</span>
+              </button>
               <button
                 v-for="item in cell.items"
                 :key="item.task.id"
@@ -358,8 +455,8 @@ onBeforeUnmount(() => {
         <div
           class="flex shrink-0 items-center justify-between gap-2 border-t border-c-border-soft px-3 py-1.5 text-[10.5px] text-c-placeholder"
         >
-          <span class="truncate">周一起始 · ←/→ 翻月 · t 回到今天 · 点任务块切换完成</span>
-          <span class="shrink-0 font-mono">{{ dated.length }} 项有日期</span>
+          <span class="truncate">{{ t('todoCal.footerGuide') }}</span>
+          <span class="shrink-0 font-mono">{{ t('todoCal.datedCount', { count: dated.length }) }}</span>
         </div>
       </div>
     </div>
@@ -597,6 +694,38 @@ onBeforeUnmount(() => {
 .cal-task.is-done .cal-task__text {
   color: var(--c-muted);
   text-decoration: line-through;
+}
+
+/* ----- 倒计时叠加块 ----- */
+.cal-countdown {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgb(var(--ac-brand-400) / 0.08);
+  border: 1px dashed rgb(var(--ac-brand-400) / 0.32);
+  padding: 2px 5px;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.cal-countdown:hover {
+  border-color: rgb(var(--ac-brand-400) / 0.6);
+  background: rgb(var(--ac-brand-400) / 0.14);
+}
+.cal-countdown__dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+.cal-countdown__meta {
+  flex-shrink: 0;
+  font-family: var(--wb-mono, monospace);
+  font-size: 9px;
+  color: rgb(var(--ac-brand-300));
 }
 
 @media (prefers-reduced-motion: reduce) {

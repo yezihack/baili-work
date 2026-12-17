@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 
 import { fetchBootstrap, isWailsRuntime, logger } from '@/api/backend'
 import { PREVIEW_BOOTSTRAP } from '@/api/preview'
+import { localizedAppTitle } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import type { Bootstrap, RuntimeInfo, UIPreferences } from '@/types/baili-work'
 import { clampSidebarWidth } from '@/utils/tab-cache'
@@ -59,7 +60,7 @@ export const useAppStore = defineStore('app', () => {
   const error = ref<string | null>(null)
   const commandPaletteOpen = ref(false)
 
-  const appTitle = computed(() => runtime.value.appTitle || '百里觅码工作台')
+  const appTitle = computed(() => localizedAppTitle(runtime.value.appTitle))
   const versionText = computed(() => `${runtime.value.version} (${runtime.value.commit})`)
 
   let booting: Promise<void> | null = null

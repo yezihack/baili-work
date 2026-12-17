@@ -10,7 +10,9 @@ import { registerElementPlus } from './plugins/element-plus'
 import './styles/index.css'
 
 import { logger } from '@/api/backend'
+import { installI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
+import { useLocaleStore } from '@/stores/locale'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useThemeStore } from '@/stores/theme'
@@ -18,16 +20,18 @@ import { useThemeStore } from '@/stores/theme'
 const app = createApp(App)
 
 app.use(createPinia())
+installI18n(app)
 registerElementPlus(app)
 
 /**
- * 启动流程：并行初始化引导数据与本地主题状态，避免串行等待原生窗口同步阻塞首屏挂载。
+ * 启动流程：并行初始化引导数据、语言与主题状态，避免串行等待原生窗口同步阻塞首屏挂载。
  */
 async function bootstrap(): Promise<void> {
   const appStore = useAppStore()
   const themeStore = useThemeStore()
+  const localeStore = useLocaleStore()
 
-  await Promise.all([appStore.bootstrap(), themeStore.init()])
+  await Promise.all([appStore.bootstrap(), themeStore.init(), localeStore.init()])
 
   const navStore = useNavigationStore()
   const tabsStore = useTabsStore()

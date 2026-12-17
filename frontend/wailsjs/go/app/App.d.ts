@@ -5,6 +5,7 @@ import {ainews} from '../models';
 import {favorites} from '../models';
 import {backup} from '../models';
 import {checkin} from '../models';
+import {countdown} from '../models';
 import {context} from '../models';
 import {badge} from '../models';
 import {game} from '../models';
@@ -67,6 +68,26 @@ export function CheckinUndo(arg1:number):Promise<void>;
 
 export function ClearAICooldowns():Promise<void>;
 
+export function CountdownAdd(arg1:countdown.Input):Promise<countdown.Detail>;
+
+export function CountdownArchive(arg1:number):Promise<void>;
+
+export function CountdownDashboard():Promise<Array<countdown.Detail>>;
+
+export function CountdownDelete(arg1:number):Promise<void>;
+
+export function CountdownList(arg1:boolean):Promise<Array<countdown.Detail>>;
+
+export function CountdownOccurrences(arg1:string,arg2:string):Promise<Array<countdown.CalendarOccurrence>>;
+
+export function CountdownPreview(arg1:countdown.Input):Promise<Array<countdown.PreviewOccurrence>>;
+
+export function CountdownSetPinned(arg1:number,arg2:boolean):Promise<void>;
+
+export function CountdownUnarchive(arg1:number):Promise<void>;
+
+export function CountdownUpdate(arg1:number,arg2:countdown.Input):Promise<countdown.Detail>;
+
 export function Ctx():Promise<context.Context>;
 
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
@@ -111,6 +132,8 @@ export function GetGpuSnapshot():Promise<gpu.Snapshot>;
 
 export function GetHardwareSpec():Promise<hardware.Spec>;
 
+export function GetLocale():Promise<string>;
+
 export function GetProcessMonitor(arg1:number):Promise<processes.MonitorData>;
 
 export function GetProcessNameStatus():Promise<app.ProcessNameStatus>;
@@ -120,6 +143,8 @@ export function GetProcessSnapshot():Promise<processes.Snapshot>;
 export function GetResourceOverview():Promise<app.ResourceOverview>;
 
 export function GetSettings():Promise<app.AppSettings>;
+
+export function GetSystemLocale():Promise<string>;
 
 export function GetTheme():Promise<string>;
 
@@ -248,6 +273,8 @@ export function SaveSettings(arg1:app.AppSettings):Promise<void>;
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
 
 export function SetGpuMonitor(arg1:number,arg2:number,arg3:number):Promise<gpu.MonitorState>;
+
+export function SetLocale(arg1:string):Promise<void>;
 
 export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<processes.MonitorState>;
 

@@ -12,6 +12,7 @@ import { CopyDocument, DocumentAdd, Link, Refresh, Search, Tickets, TopRight } f
 import AINewsCacheBar from '@/components/ainews/AINewsCacheBar.vue'
 import { copyNewsLink, listAINewsItems, openNewsLink } from '@/api/ainews'
 import { notifyActionError, saveDraftAsNote, saveDraftAsTodo } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useAINewsStore } from '@/stores/ainews'
 import { useNavigationStore } from '@/stores/navigation'
 import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
@@ -32,6 +33,7 @@ import {
 } from '@/utils/ainews'
 import { buildNoteFromAINews, buildTodoFromLink } from '@/utils/workbench-handoff'
 
+const { t, locale } = useI18n()
 const newsStore = useAINewsStore()
 const navStore = useNavigationStore()
 const handoff = useWorkbenchHandoffStore()
@@ -58,8 +60,15 @@ const notice = ref<AINewsNotice | null>(null)
 
 let loadSeq = 0
 
+const categories = computed(() =>
+  AINEWS_CATEGORIES.map((c) => ({
+    key: c.key,
+    label: c.key ? categoryMeta(c.key, locale.value).label : t('common.all'),
+  })),
+)
+
 const activeCategoryLabel = computed(
-  () => AINEWS_CATEGORIES.find((c) => c.key === category.value)?.label ?? '全部',
+  () => categories.value.find((c) => c.key === category.value)?.label ?? t('common.all'),
 )
 
 function toneClass(tone: string): string {
@@ -140,14 +149,14 @@ async function loadMore(): Promise<void> {
     nextCursor.value = res.page?.nextCursor ?? ''
     cache.value = res.cache ?? cache.value
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '加载更多失败')
+    ElMessage.error(err instanceof Error ? err.message : t('ainews.feed.loadMoreFailed'))
   } finally {
     loadingMore.value = false
   }
 }
 
 function submitSearch(): void {
-  const check = validateSearchQuery(keywordInput.value)
+  const check = validateSearchQuery(keywordInput.value, locale.value)
   if (!check.ok) {
     queryHint.value = check.error
     return
@@ -168,42 +177,47 @@ function clearSearch(): void {
 
 async function onOpenOriginal(item: AINewsItem): Promise<void> {
   const ok = await openNewsLink(item.links.original || item.links.aihot)
-  if (!ok) ElMessage.warning('该条目暂无可用原文链接')
+  if (!ok) ElMessage.warning(t('ainews.feed.noOriginalLink'))
 }
 
 async function onOpenAIHOT(item: AINewsItem): Promise<void> {
   const ok = await openNewsLink(item.links.aihot)
-  if (!ok) ElMessage.warning('该条目暂无可用 AIHOT 页面链接')
+  if (!ok) ElMessage.warning(t('ainews.feed.noAihotLink'))
 }
 
 async function onCopyLink(item: AINewsItem): Promise<void> {
   const ok = await copyNewsLink(item.links.original || item.links.aihot)
-  if (ok) ElMessage.success('链接已复制')
-  else ElMessage.warning('没有可复制的有效链接')
+  if (ok) ElMessage.success(t('ainews.feed.linkCopied'))
+  else ElMessage.warning(t('ainews.feed.noCopyLink'))
 }
 
 async function onToNote(item: AINewsItem): Promise<void> {
   try {
     await saveDraftAsNote(buildNoteFromAINews(item))
   } catch (err) {
-    notifyActionError('转存笔记失败', err)
+    notifyActionError(t('ainews.msg.toNoteFailed'), err)
   }
 }
 
 async function onToTodo(item: AINewsItem): Promise<void> {
   try {
     await saveDraftAsTodo(
-      buildTodoFromLink('关注：', item.title, item.summary || item.reason, item.links.original || item.links.aihot),
+      buildTodoFromLink(
+        t('ainews.handoff.feedTodoPrefix'),
+        item.title,
+        item.summary || item.reason,
+        item.links.original || item.links.aihot,
+      ),
     )
   } catch (err) {
-    notifyActionError('加入待办失败', err)
+    notifyActionError(t('ainews.msg.toTodoFailed'), err)
   }
 }
 
 function consumePendingSearch(): boolean {
   const pending = handoff.takePendingNewsQuery()
   if (!pending) return false
-  const check = validateSearchQuery(pending)
+  const check = validateSearchQuery(pending, locale.value)
   if (!check.ok) return false
   keywordInput.value = check.query
   activeQuery.value = check.query
@@ -211,6 +225,12 @@ function consumePendingSearch(): boolean {
   void load(false)
   return true
 }
+
+watch(locale, () => {
+  if (queryHint.value) {
+    queryHint.value = validateSearchQuery(keywordInput.value, locale.value).error
+  }
+})
 
 watch([mode, windowRange, sortBy, category, () => newsStore.lang], () => {
   void load(false)
@@ -236,10 +256,10 @@ onMounted(() => {
       <!-- 顶部标题栏 -->
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <p class="wb-eyebrow">AIHOT PUBLIC API · V1</p>
-          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">最新 AI 资讯</h1>
+          <p class="wb-eyebrow">{{ t('ainews.feed.eyebrow') }}</p>
+          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">{{ t('ainews.feed.title') }}</h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            追踪全球大模型、AI 产品、论文与行业动态，遵循 ETag 条件缓存与限流降级保护。
+            {{ t('ainews.feed.subtitle') }}
           </p>
         </div>
 
@@ -247,7 +267,7 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-surface p-0.5 text-xs"
             role="group"
-            aria-label="切换阅读语言"
+            :aria-label="t('ainews.lang.switchAria')"
           >
             <button
               type="button"
@@ -260,7 +280,7 @@ onMounted(() => {
               "
               @click="newsStore.setLang('zh')"
             >
-              中文
+              {{ t('ainews.lang.zh') }}
             </button>
             <button
               type="button"
@@ -273,25 +293,25 @@ onMounted(() => {
               "
               @click="newsStore.setLang('en')"
             >
-              EN
+              {{ t('ainews.lang.en') }}
             </button>
           </div>
 
           <el-button size="small" :loading="loading" @click="load(true)">
             <el-icon class="mr-1" aria-hidden="true"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </header>
 
       <!-- 筛选与检索工具条 -->
-      <section class="wb-card space-y-3 p-4" aria-label="筛选与检索">
+      <section class="wb-card space-y-3 p-4" :aria-label="t('ainews.feed.filterAria')">
         <div class="flex flex-wrap items-center gap-2.5">
           <!-- 精选 / 全部 -->
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-bg p-0.5 text-xs"
             role="group"
-            aria-label="资讯范围"
+            :aria-label="t('ainews.feed.scopeAria')"
           >
             <button
               type="button"
@@ -304,7 +324,7 @@ onMounted(() => {
               "
               @click="mode = 'selected'"
             >
-              编辑精选
+              {{ t('ainews.feed.modeSelected') }}
             </button>
             <button
               type="button"
@@ -317,7 +337,7 @@ onMounted(() => {
               "
               @click="mode = 'all'"
             >
-              全部动态
+              {{ t('ainews.feed.modeAll') }}
             </button>
           </div>
 
@@ -325,7 +345,7 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-bg p-0.5 text-xs"
             role="group"
-            aria-label="时间范围"
+            :aria-label="t('ainews.feed.windowAria')"
           >
             <button
               type="button"
@@ -338,7 +358,7 @@ onMounted(() => {
               "
               @click="windowRange = '24h'"
             >
-              近 24 小时
+              {{ t('ainews.feed.window24h') }}
             </button>
             <button
               type="button"
@@ -351,14 +371,14 @@ onMounted(() => {
               "
               @click="windowRange = '7d'"
             >
-              近 7 天
+              {{ t('ainews.feed.window7d') }}
             </button>
           </div>
 
           <!-- 排序方式 -->
-          <el-select v-model="sortBy" size="small" class="!w-32" aria-label="排序方式">
-            <el-option label="按入库时间" value="timeline" />
-            <el-option label="按发布时间" value="published" />
+          <el-select v-model="sortBy" size="small" class="!w-36" :aria-label="t('ainews.feed.sortAria')">
+            <el-option :label="t('ainews.feed.sortTimeline')" value="timeline" />
+            <el-option :label="t('ainews.feed.sortPublished')" value="published" />
           </el-select>
 
           <!-- 搜索框 -->
@@ -370,15 +390,17 @@ onMounted(() => {
               v-model="keywordInput"
               size="small"
               clearable
-              placeholder="搜索公司、模型或话题（至少 2 字，回车检索）"
-              aria-label="搜索 AI 资讯关键词"
+              :placeholder="t('ainews.feed.searchPlaceholder')"
+              :aria-label="t('ainews.feed.searchAria')"
               @clear="clearSearch"
             >
               <template #prefix>
                 <el-icon aria-hidden="true"><Search /></el-icon>
               </template>
             </el-input>
-            <el-button size="small" type="primary" plain native-type="submit">搜索</el-button>
+            <el-button size="small" type="primary" plain native-type="submit">
+              {{ t('common.search') }}
+            </el-button>
           </form>
         </div>
 
@@ -387,9 +409,9 @@ onMounted(() => {
         </p>
 
         <!-- 分类胶囊 -->
-        <div class="ainews-pill-row flex flex-wrap items-center gap-1.5" role="group" aria-label="内容分类">
+        <div class="ainews-pill-row flex flex-wrap items-center gap-1.5" role="group" :aria-label="t('ainews.feed.categoryAria')">
           <button
-            v-for="cat in AINEWS_CATEGORIES"
+            v-for="cat in categories"
             :key="cat.key"
             type="button"
             :aria-pressed="category === cat.key"
@@ -410,17 +432,17 @@ onMounted(() => {
       <AINewsCacheBar :cache="cache" :notice="notice" source-url="https://aihot.news">
         <div class="flex items-center gap-2 text-[11.5px] text-c-placeholder">
           <span v-if="activeQuery" class="inline-flex items-center gap-1 rounded bg-brand-500/15 px-2 py-0.5 text-brand-300">
-            关键词：{{ activeQuery }}
+            {{ t('ainews.feed.activeQuery', { q: activeQuery }) }}
             <button
               type="button"
               class="ml-0.5 text-brand-200 hover:text-c-strong"
-              aria-label="清除搜索关键词"
+              :aria-label="t('ainews.feed.clearQueryAria')"
               @click="clearSearch"
             >
               ×
             </button>
           </span>
-          <span>{{ activeCategoryLabel }} · 已加载 {{ items.length }} 条</span>
+          <span>{{ t('ainews.feed.loadedSummary', { category: activeCategoryLabel, count: items.length }) }}</span>
         </div>
       </AINewsCacheBar>
 
@@ -431,7 +453,7 @@ onMounted(() => {
         class="wb-card flex flex-wrap items-center justify-between gap-3 border-rose-500/35 p-4 text-xs text-rose-400"
       >
         <span>{{ error }}</span>
-        <el-button size="small" type="primary" plain @click="load(true)">重试</el-button>
+        <el-button size="small" type="primary" plain @click="load(true)">{{ t('common.retry') }}</el-button>
       </div>
 
       <!-- 骨架屏 -->
@@ -443,14 +465,14 @@ onMounted(() => {
 
       <!-- 空态 -->
       <div v-else-if="!loading && !error && items.length === 0" class="wb-card py-12 text-center">
-        <p class="text-sm font-medium text-c-secondary">当前筛选条件下暂无 AI 资讯</p>
+        <p class="text-sm font-medium text-c-secondary">{{ t('ainews.feed.emptyTitle') }}</p>
         <p class="mt-1 text-xs text-c-placeholder">
-          可尝试切换为「全部动态」、放宽时间范围为「近 7 天」或清空关键词。
+          {{ t('ainews.feed.emptyHint') }}
         </p>
       </div>
 
       <!-- 资讯流卡片列表 -->
-      <section v-else class="space-y-3" aria-label="资讯列表">
+      <section v-else class="space-y-3" :aria-label="t('ainews.feed.listAria')">
         <article
           v-for="item in items"
           :key="item.id"
@@ -460,23 +482,23 @@ onMounted(() => {
             <div class="flex flex-wrap items-center gap-1.5">
               <span
                 class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium"
-                :class="toneClass(categoryMeta(item.category).tone)"
+                :class="toneClass(categoryMeta(item.category, locale).tone)"
               >
-                {{ categoryMeta(item.category).label }}
+                {{ categoryMeta(item.category, locale).label }}
               </span>
               <span
                 v-if="item.score !== null && item.score !== undefined"
                 class="inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[11px]"
                 :class="scoreClass(item.score)"
-                title="AIHOT 综合评分"
+                :title="t('ainews.feed.scoreTip')"
               >
-                {{ Math.round(item.score) }} 分
+                {{ t('ainews.feed.scoreValue', { score: Math.round(item.score) }) }}
               </span>
               <span
                 v-if="item.selected && mode === 'all'"
                 class="inline-flex items-center rounded-md border border-brand-500/35 bg-brand-500/10 px-1.5 py-0.5 text-[10.5px] font-medium text-brand-300"
               >
-                精选
+                {{ t('ainews.feed.selectedBadge') }}
               </span>
               <span class="text-c-muted">{{ item.source?.name }}</span>
             </div>
@@ -486,7 +508,7 @@ onMounted(() => {
               :datetime="item.publishedAt || item.discoveredAt"
               :title="formatNewsDateTime(item.publishedAt || item.discoveredAt)"
             >
-              {{ formatNewsRelativeTime(item.publishedAt || item.discoveredAt) }}
+              {{ formatNewsRelativeTime(item.publishedAt || item.discoveredAt, undefined, locale) }}
             </time>
           </header>
 
@@ -516,42 +538,42 @@ onMounted(() => {
             v-if="item.reason"
             class="mt-2.5 rounded-lg border-l-2 border-brand-500/70 bg-c-bg/80 px-3 py-2 text-xs leading-relaxed text-c-muted"
           >
-            <span class="font-medium text-brand-300">推荐理由：</span>{{ item.reason }}
+            <span class="font-medium text-brand-300">{{ t('ainews.feed.reasonLabel') }}</span>{{ item.reason }}
           </div>
 
           <footer class="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-c-border-soft pt-2.5">
             <button
               v-if="canSaveNote"
               type="button"
-              :aria-label="`转存为笔记：${item.title}`"
+              :aria-label="t('ainews.action.toNoteAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-brand-300"
               @click="onToNote(item)"
             >
               <el-icon :size="13" aria-hidden="true"><DocumentAdd /></el-icon>
-              <span>转笔记</span>
+              <span>{{ t('ainews.action.toNote') }}</span>
             </button>
             <button
               v-if="canAddTodo"
               type="button"
-              :aria-label="`加入待办：${item.title}`"
+              :aria-label="t('ainews.action.toTodoAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-brand-300"
               @click="onToTodo(item)"
             >
               <el-icon :size="13" aria-hidden="true"><Tickets /></el-icon>
-              <span>转待办</span>
+              <span>{{ t('ainews.action.toTodo') }}</span>
             </button>
             <button
               type="button"
-              :aria-label="`阅读原文：${item.title}`"
+              :aria-label="t('ainews.action.readOriginalAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-c-secondary transition-colors hover:bg-c-fill hover:text-brand-300"
               @click="onOpenOriginal(item)"
             >
               <el-icon :size="13" aria-hidden="true"><TopRight /></el-icon>
-              <span>阅读原文</span>
+              <span>{{ t('ainews.action.readOriginal') }}</span>
             </button>
             <button
               type="button"
-              :aria-label="`在 AIHOT 查看：${item.title}`"
+              :aria-label="t('ainews.action.viewAihotAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-c-text"
               @click="onOpenAIHOT(item)"
             >
@@ -560,12 +582,12 @@ onMounted(() => {
             </button>
             <button
               type="button"
-              :aria-label="`复制链接：${item.title}`"
+              :aria-label="t('ainews.action.copyLinkAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2.5 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-c-text"
               @click="onCopyLink(item)"
             >
               <el-icon :size="13" aria-hidden="true"><CopyDocument /></el-icon>
-              <span>复制链接</span>
+              <span>{{ t('ainews.action.copyLink') }}</span>
             </button>
           </footer>
         </article>
@@ -574,7 +596,7 @@ onMounted(() => {
       <!-- 加载更多 -->
       <div v-if="hasMore && items.length > 0" class="flex justify-center pt-1 pb-4">
         <el-button :loading="loadingMore" @click="loadMore">
-          {{ loadingMore ? '加载中…' : '加载更多资讯' }}
+          {{ loadingMore ? t('common.loading') : t('ainews.feed.loadMore') }}
         </el-button>
       </div>
     </div>

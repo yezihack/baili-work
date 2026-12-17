@@ -12,8 +12,11 @@
 import { computed, ref } from 'vue'
 
 import { ArrowRight, Close, Cpu, Grid, Monitor, Platform } from '@element-plus/icons-vue'
+import { useI18n } from '@/i18n'
 import type { HardwareMemoryModule, HardwareSpec } from '@/types/hardware'
 import type { ProcessHost } from '@/types/processes'
+
+const { t } = useI18n()
 
 const props = defineProps<{
   spec: HardwareSpec | null
@@ -47,14 +50,14 @@ function moduleSpeed(m: HardwareMemoryModule): number {
 
 function moduleLabel(m: HardwareMemoryModule): string {
   const speed = moduleSpeed(m)
-  return `${m.type || '代数未识别'}${speed > 0 ? `-${speed}` : ''}${m.typeInferred ? '（推测）' : ''}`
+  return `${m.type || t('tools.hw.genUnknown')}${speed > 0 ? `-${speed}` : ''}${m.typeInferred ? t('tools.hw.inferred') : ''}`
 }
 
 /** SMBIOS 常把厂商写成 JEDEC 十六进制 ID（如 0x0B92），标清楚避免被当成型号 */
 function moduleVendorText(m: HardwareMemoryModule): string {
   const raw = (m.manufacturer || '').trim()
-  const vendor = /^0x[0-9a-f]{4}$/i.test(raw) ? `厂商 ID ${raw}` : raw
-  return [vendor, (m.partNumber || '').trim()].filter(Boolean).join(' · ') || '厂商 / 型号未提供'
+  const vendor = /^0x[0-9a-f]{4}$/i.test(raw) ? t('tools.hw.vendorId', { id: raw }) : raw
+  return [vendor, (m.partNumber || '').trim()].filter(Boolean).join(' · ') || t('tools.hw.vendorUnknown')
 }
 
 const cpu = computed(() => props.spec?.cpu ?? null)
@@ -62,15 +65,15 @@ const mem = computed(() => props.spec?.memory ?? null)
 const gpu = computed(() => props.spec?.gpu ?? null)
 const sys = computed(() => props.spec?.system ?? null)
 
-const cpuTitle = computed(() => cleanModel(cpu.value?.model ?? '') || '型号未识别')
+const cpuTitle = computed(() => cleanModel(cpu.value?.model ?? '') || t('tools.hw.unknownModel'))
 const logicalCores = computed(
   () => cpu.value?.logicalCores || props.host?.logicalCpus || 0,
 )
 const coreText = computed(() => {
   if (!logicalCores.value) return '—'
   return cpu.value?.physicalCores
-    ? `${cpu.value.physicalCores} 核 / ${logicalCores.value} 线程`
-    : `${logicalCores.value} 逻辑核`
+    ? t('tools.hw.coresThreads', { cores: cpu.value.physicalCores, threads: logicalCores.value })
+    : t('tools.proc.logicalCoresTag', { count: logicalCores.value })
 })
 const clockText = computed(() =>
   cpu.value?.nominalMHz ? `${(cpu.value.nominalMHz / 1000).toFixed(2)} GHz` : '',
@@ -91,28 +94,34 @@ const memSub = computed(() => {
   const modules = mem.value?.modules ?? []
   if (modules.length > 0) {
     const caps = new Set(modules.map((m) => fmtSize(m.capacityBytes)))
-    parts.push(caps.size === 1 ? `${modules.length} × ${[...caps][0]}` : `${modules.length} 条内存`)
+    parts.push(
+      caps.size === 1
+        ? `${modules.length} × ${[...caps][0]}`
+        : t('tools.hw.memModulesCount', { count: modules.length }),
+    )
   }
-  if (mem.value?.slotsTotal) parts.push(`${mem.value.slotsUsed}/${mem.value.slotsTotal} 插槽`)
-  if (!parts.length) parts.push('内存条规格未识别')
+  if (mem.value?.slotsTotal) {
+    parts.push(t('tools.hw.slotsUsed', { used: mem.value.slotsUsed, total: mem.value.slotsTotal }))
+  }
+  if (!parts.length) parts.push(t('tools.hw.memSpecUnknown'))
   return parts.join(' · ')
 })
 
-const gpuTitle = computed(() => gpu.value?.name || props.host?.gpuName || '未识别显卡')
+const gpuTitle = computed(() => gpu.value?.name || props.host?.gpuName || t('tools.proc.unknownGpu'))
 const gpuVram = computed(
   () => gpu.value?.dedicatedTotalBytes || props.host?.dedicatedTotalBytes || 0,
 )
 const gpuSub = computed(() => {
   const parts: string[] = []
-  if (gpuVram.value) parts.push(`专用显存 ${fmtSize(gpuVram.value)}`)
+  if (gpuVram.value) parts.push(t('tools.hw.gpuVramLabel', { size: fmtSize(gpuVram.value) }))
   if (gpu.value?.vendor) parts.push(gpu.value.vendor)
-  return parts.join(' · ') || '显存容量未识别'
+  return parts.join(' · ') || t('tools.hw.vramUnknown')
 })
 
 const cells = computed(() => [
   {
     key: 'cpu',
-    label: '处理器',
+    label: t('tools.hw.cpu'),
     icon: Cpu,
     accent: 'text-amber-400',
     title: cpuTitle.value,
@@ -121,7 +130,7 @@ const cells = computed(() => [
   },
   {
     key: 'memory',
-    label: '内存',
+    label: t('tools.hw.memory'),
     icon: Grid,
     accent: 'text-sky-300',
     title: memTitle.value,
@@ -130,7 +139,7 @@ const cells = computed(() => [
   },
   {
     key: 'gpu',
-    label: '显卡',
+    label: t('tools.hw.gpu'),
     icon: Monitor,
     accent: 'text-violet-300',
     title: gpuTitle.value,
@@ -143,38 +152,38 @@ type Row = { label: string; value: string; mono?: boolean }
 const DASH = '—'
 
 const cpuRows = computed<Row[]>(() => [
-  { label: '型号', value: cpu.value?.model || DASH },
-  { label: '厂商', value: cpu.value?.vendor || DASH },
-  { label: '核心 / 线程', value: coreText.value, mono: true },
-  { label: '参考主频', value: clockText.value || DASH, mono: true },
-  { label: '指令集架构', value: archLabel(cpu.value?.architecture ?? ''), mono: true },
+  { label: t('tools.hw.rowModel'), value: cpu.value?.model || DASH },
+  { label: t('tools.hw.rowVendor'), value: cpu.value?.vendor || DASH },
+  { label: t('tools.hw.rowCoresThreads'), value: coreText.value, mono: true },
+  { label: t('tools.hw.rowBaseClock'), value: clockText.value || DASH, mono: true },
+  { label: t('tools.hw.rowArch'), value: archLabel(cpu.value?.architecture ?? ''), mono: true },
 ])
 
 const memRows = computed<Row[]>(() => [
-  { label: '代数', value: mem.value?.type || DASH },
-  { label: '运行频率', value: mem.value?.speedMTs ? `${mem.value.speedMTs} MT/s` : DASH, mono: true },
-  { label: '已安装', value: fmtSize(mem.value?.installedBytes ?? 0), mono: true },
-  { label: '系统可见', value: fmtSize(mem.value?.totalBytes || props.host?.totalMemoryBytes || 0), mono: true },
+  { label: t('tools.hw.rowGen'), value: mem.value?.type || DASH },
+  { label: t('tools.hw.rowSpeed'), value: mem.value?.speedMTs ? `${mem.value.speedMTs} MT/s` : DASH, mono: true },
+  { label: t('tools.hw.rowInstalled'), value: fmtSize(mem.value?.installedBytes ?? 0), mono: true },
+  { label: t('tools.hw.rowOsVisible'), value: fmtSize(mem.value?.totalBytes || props.host?.totalMemoryBytes || 0), mono: true },
   {
-    label: '插槽占用',
+    label: t('tools.hw.rowSlots'),
     value: mem.value?.slotsTotal ? `${mem.value.slotsUsed} / ${mem.value.slotsTotal}` : DASH,
     mono: true,
   },
 ])
 
 const gpuRows = computed<Row[]>(() => [
-  { label: '名称', value: gpuTitle.value },
-  { label: '厂商', value: gpu.value?.vendor || DASH },
-  { label: '专用显存', value: fmtSize(gpuVram.value), mono: true },
-  { label: '共享显存上限', value: fmtSize(gpu.value?.sharedTotalBytes || 0), mono: true },
+  { label: t('tools.hw.rowName'), value: gpuTitle.value },
+  { label: t('tools.hw.rowVendor'), value: gpu.value?.vendor || DASH },
+  { label: t('tools.hw.rowDedicatedVram'), value: fmtSize(gpuVram.value), mono: true },
+  { label: t('tools.hw.rowSharedVramCap'), value: fmtSize(gpu.value?.sharedTotalBytes || 0), mono: true },
 ])
 
 const sysRows = computed<Row[]>(() => [
-  { label: '操作系统', value: sys.value?.os || DASH },
-  { label: '主板厂商', value: sys.value?.boardVendor || DASH },
-  { label: '主板型号', value: sys.value?.boardModel || DASH },
-  { label: 'BIOS 厂商', value: sys.value?.biosVendor || DASH },
-  { label: 'BIOS 版本', value: sys.value?.biosVersion || DASH, mono: true },
+  { label: t('tools.hw.rowOs'), value: sys.value?.os || DASH },
+  { label: t('tools.hw.rowBoardVendor'), value: sys.value?.boardVendor || DASH },
+  { label: t('tools.hw.rowBoardModel'), value: sys.value?.boardModel || DASH },
+  { label: t('tools.hw.rowBiosVendor'), value: sys.value?.biosVendor || DASH },
+  { label: t('tools.hw.rowBiosVersion'), value: sys.value?.biosVersion || DASH, mono: true },
 ])
 </script>
 
@@ -183,7 +192,7 @@ const sysRows = computed<Row[]>(() => [
   <section class="wb-hardware-strip wb-panel flex shrink-0 flex-col gap-2 px-3 py-2.5 lg:flex-row lg:items-center lg:gap-0">
     <div v-if="!spec" class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-xs text-c-muted">
       <el-icon :size="16"><Platform /></el-icon>
-      正在读取本机硬件规格…
+      {{ t('tools.hw.loading') }}
     </div>
 
     <div
@@ -212,7 +221,7 @@ const sysRows = computed<Row[]>(() => [
     </div>
 
     <div class="flex shrink-0 items-center justify-between gap-2 lg:ml-3 lg:justify-end">
-      <span class="text-[10px] text-c-placeholder lg:hidden">本机硬件 · 静态规格</span>
+      <span class="text-[10px] text-c-placeholder lg:hidden">{{ t('tools.hw.stripCaption') }}</span>
       <button
         type="button"
         class="flex items-center gap-1 rounded-lg border border-c-border-soft px-2.5 py-1.5 text-[11px] text-c-secondary transition-colors hover:bg-c-hover"
@@ -220,7 +229,7 @@ const sysRows = computed<Row[]>(() => [
         :class="{ 'opacity-50': !spec }"
         @click="drawerOpen = true"
       >
-        规格详情
+        {{ t('tools.hw.detailsBtn') }}
         <el-icon :size="12"><ArrowRight /></el-icon>
       </button>
     </div>
@@ -240,12 +249,12 @@ const sysRows = computed<Row[]>(() => [
         <div class="min-w-0">
           <h2 class="flex items-center gap-2 text-lg font-semibold text-c-strong">
             <el-icon :size="18" class="text-c-secondary"><Platform /></el-icon>
-            本机硬件规格
+            {{ t('tools.hw.drawerTitle') }}
           </h2>
-          <p class="mt-1 text-xs text-c-muted">静态配置 · 打开页面时读取一次，不随资源占用刷新</p>
+          <p class="mt-1 text-xs text-c-muted">{{ t('tools.hw.drawerSubtitle') }}</p>
         </div>
         <el-button size="small" @click="drawerOpen = false">
-          <el-icon class="mr-1"><Close /></el-icon>关闭
+          <el-icon class="mr-1"><Close /></el-icon>{{ t('common.close') }}
         </el-button>
       </header>
 
@@ -262,12 +271,12 @@ const sysRows = computed<Row[]>(() => [
         <section class="wb-panel px-4 py-3.5">
           <div class="flex items-center gap-2">
             <el-icon :size="16" class="text-amber-400"><Cpu /></el-icon>
-            <h3 class="wb-section-title">处理器</h3>
+            <h3 class="wb-section-title">{{ t('tools.hw.cpu') }}</h3>
             <span class="ml-auto truncate text-[11px] text-c-placeholder" :title="coreText">
               {{ coreText }}
             </span>
           </div>
-          <dl class="mt-3 grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+          <dl class="mt-3 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
             <template v-for="row in cpuRows" :key="row.label">
               <dt class="text-c-muted">{{ row.label }}</dt>
               <dd class="min-w-0 break-words text-c-secondary" :class="{ 'font-mono': row.mono }">
@@ -281,12 +290,12 @@ const sysRows = computed<Row[]>(() => [
         <section class="wb-panel px-4 py-3.5">
           <div class="flex items-center gap-2">
             <el-icon :size="16" class="text-sky-300"><Grid /></el-icon>
-            <h3 class="wb-section-title">内存</h3>
+            <h3 class="wb-section-title">{{ t('tools.hw.memory') }}</h3>
             <span class="ml-auto truncate text-[11px] text-c-placeholder" :title="memTitle">
               {{ memTitle }}
             </span>
           </div>
-          <dl class="mt-3 grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+          <dl class="mt-3 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
             <template v-for="row in memRows" :key="row.label">
               <dt class="text-c-muted">{{ row.label }}</dt>
               <dd class="min-w-0 break-words text-c-secondary" :class="{ 'font-mono': row.mono }">
@@ -297,8 +306,8 @@ const sysRows = computed<Row[]>(() => [
 
           <div v-if="mem?.modules?.length" class="mt-3 border-t border-c-border-soft pt-3">
             <div class="mb-2 flex items-baseline justify-between">
-              <span class="text-[11px] font-medium text-c-muted">内存条明细</span>
-              <span class="text-[10.5px] text-c-placeholder">共 {{ mem.modules.length }} 根</span>
+              <span class="text-[11px] font-medium text-c-muted">{{ t('tools.hw.dimmList') }}</span>
+              <span class="text-[10.5px] text-c-placeholder">{{ t('tools.hw.dimmCount', { count: mem.modules.length }) }}</span>
             </div>
             <div class="space-y-1.5">
               <div
@@ -309,7 +318,7 @@ const sysRows = computed<Row[]>(() => [
                 <span class="w-6 shrink-0 font-mono text-[11px] text-c-placeholder">#{{ i + 1 }}</span>
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-xs font-medium text-c-strong" :title="m.slot">
-                    {{ m.slot || '未标注插槽' }}
+                    {{ m.slot || t('tools.hw.unnamedSlot') }}
                   </div>
                   <div
                     class="truncate text-[10.5px] text-c-muted"
@@ -333,12 +342,12 @@ const sysRows = computed<Row[]>(() => [
         <section class="wb-panel px-4 py-3.5">
           <div class="flex items-center gap-2">
             <el-icon :size="16" class="text-violet-300"><Monitor /></el-icon>
-            <h3 class="wb-section-title">显卡</h3>
+            <h3 class="wb-section-title">{{ t('tools.hw.gpu') }}</h3>
             <span class="ml-auto truncate text-[11px] text-c-placeholder" :title="gpuSub">
-              {{ fmtSize(gpuVram) }} 专用显存
+              {{ t('tools.hw.gpuVramHeader', { size: fmtSize(gpuVram) }) }}
             </span>
           </div>
-          <dl class="mt-3 grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+          <dl class="mt-3 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
             <template v-for="row in gpuRows" :key="row.label">
               <dt class="text-c-muted">{{ row.label }}</dt>
               <dd class="min-w-0 break-words text-c-secondary" :class="{ 'font-mono': row.mono }">
@@ -352,9 +361,9 @@ const sysRows = computed<Row[]>(() => [
         <section class="wb-panel px-4 py-3.5">
           <div class="flex items-center gap-2">
             <el-icon :size="16" class="text-emerald-300"><Platform /></el-icon>
-            <h3 class="wb-section-title">主板与系统</h3>
+            <h3 class="wb-section-title">{{ t('tools.hw.boardAndSys') }}</h3>
           </div>
-          <dl class="mt-3 grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
+          <dl class="mt-3 grid grid-cols-[112px_minmax(0,1fr)] gap-x-3 gap-y-2 text-xs">
             <template v-for="row in sysRows" :key="row.label">
               <dt class="text-c-muted">{{ row.label }}</dt>
               <dd class="min-w-0 break-words text-c-secondary" :class="{ 'font-mono': row.mono }">
@@ -365,10 +374,7 @@ const sysRows = computed<Row[]>(() => [
         </section>
 
         <p class="pb-2 text-[10.5px] leading-relaxed text-c-placeholder">
-          数据来源：CPU 型号与参考主频取自系统注册表，核心 / 线程取自处理器拓扑 API，
-          内存条规格、主板与 BIOS 取自 SMBIOS 固件表，显卡信息取自 WDDM 设备枚举
-          （NVIDIA 显卡补充 nvidia-smi 的物理显存）。虚拟机或非标准固件可能缺少部分字段；
-          显示「—」表示该字段未识别，不影响资源监控。
+          {{ t('tools.hw.sourceNote') }}
         </p>
       </div>
     </div>

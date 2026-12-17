@@ -6,22 +6,40 @@
  *
  * 依赖时间的地方一律把 now 作为入参传进来，方便复用共享时钟（useNowTick）与单测。
  */
+import { t } from '@/i18n'
 import type { TodoTask } from '@/types/todo'
+
+const EXTEND_SPECS: ReadonlyArray<{ key: string; sec: number }> = [
+  { key: '30m', sec: 30 * 60 },
+  { key: '1h', sec: 60 * 60 },
+  { key: '2h', sec: 2 * 60 * 60 },
+  { key: '4h', sec: 4 * 60 * 60 },
+  { key: '8h', sec: 8 * 60 * 60 },
+  { key: '16h', sec: 16 * 60 * 60 },
+  { key: '24h', sec: 24 * 60 * 60 },
+  { key: '48h', sec: 48 * 60 * 60 },
+]
 
 /**
  * 单次追加的时长档位（秒）：30 分钟 → 48 小时，共 8 档。
  * 弹窗里的滑块按索引取值（0..7），label 同时用于刻度与确认按钮文案。
  */
-export const FOCUS_EXTEND_OPTIONS: Array<{ label: string; sec: number }> = [
-  { label: '30 分钟', sec: 30 * 60 },
-  { label: '1 小时', sec: 60 * 60 },
-  { label: '2 小时', sec: 2 * 60 * 60 },
-  { label: '4 小时', sec: 4 * 60 * 60 },
-  { label: '8 小时', sec: 8 * 60 * 60 },
-  { label: '16 小时', sec: 16 * 60 * 60 },
-  { label: '24 小时', sec: 24 * 60 * 60 },
-  { label: '48 小时', sec: 48 * 60 * 60 },
-]
+export const FOCUS_EXTEND_OPTIONS: Array<{ label: string; sec: number }> = EXTEND_SPECS.map(
+  (spec) => ({
+    sec: spec.sec,
+    get label() {
+      return t(`todo.focus.extend.${spec.key}`)
+    },
+  }),
+)
+
+/** 响应式返回当前语言的追加时长档位 */
+export function getFocusExtendOptions(): Array<{ label: string; sec: number }> {
+  return EXTEND_SPECS.map((spec) => ({
+    sec: spec.sec,
+    label: t(`todo.focus.extend.${spec.key}`),
+  }))
+}
 
 export interface TodoFocusProgress {
   /** 已用秒数（可能大于计划时长） */
@@ -60,12 +78,12 @@ export function focusProgress(t: TodoTask, now: number): TodoFocusProgress | nul
 /** 计划时长的人话：「45 分钟」「1 小时 20 分」 */
 export function focusSpanText(sec: number): string {
   if (sec <= 0) return '—'
-  if (sec < 60) return `${Math.round(sec)} 秒`
+  if (sec < 60) return t('todo.duration.sec', { s: Math.round(sec) })
   const mins = Math.round(sec / 60)
-  if (mins < 60) return `${mins} 分钟`
+  if (mins < 60) return t('todo.duration.min', { m: mins })
   const h = Math.floor(mins / 60)
   const m = mins % 60
-  return m ? `${h} 小时 ${m} 分` : `${h} 小时`
+  return m ? t('todo.duration.hourMin', { h, m }) : t('todo.duration.hour', { h })
 }
 
 /**
@@ -83,10 +101,10 @@ export function focusRemainText(sec: number): string {
 
 /** 已用时长：给卡片副标题用（「已用 20 分钟 / 计划 45 分钟」） */
 export function focusElapsedText(sec: number): string {
-  if (sec < 60) return '不到 1 分钟'
+  if (sec < 60) return t('time.lessThanMin')
   const mins = Math.floor(sec / 60)
-  if (mins < 60) return `${mins} 分钟`
+  if (mins < 60) return t('todo.duration.min', { m: mins })
   const h = Math.floor(mins / 60)
   const m = mins % 60
-  return m ? `${h} 小时 ${m} 分` : `${h} 小时`
+  return m ? t('todo.duration.hourMin', { h, m }) : t('todo.duration.hour', { h })
 }

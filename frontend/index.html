@@ -9,7 +9,7 @@
     <title>百里觅码工作台</title>
     <script>
         // 首屏防闪烁：在 body 绘制前按「已缓存主题 → 自动(缓存昼夜/本地时段)」决定明暗，
-        // 提前给 <html> 落 dark 类、colorScheme 与精准中性底色，消除白/暗跳变。
+        // 同时提前落 <html lang>，消除白/暗与字体渲染跳变。
         (function () {
             try {
                 var m = localStorage.getItem('wb-theme');
@@ -29,6 +29,15 @@
                 el.style.colorScheme = dark ? 'dark' : 'light';
                 el.style.background = dark ? '#0c0d10' : '#f7f7f8';
                 el.style.color = dark ? '#e4e6eb' : '#1f2329';
+
+                var locMode = (localStorage.getItem('wb-locale') || 'auto').toLowerCase();
+                var rawLang = locMode === 'auto'
+                    ? (localStorage.getItem('wb-locale-system') || (navigator.languages && navigator.languages[0]) || navigator.language || 'en')
+                    : locMode;
+                var lower = String(rawLang).replace('_', '-').toLowerCase();
+                var resolved = lower.indexOf('zh') === 0 ? 'zh-CN' : lower.indexOf('ja') === 0 ? 'ja' : 'en';
+                el.lang = resolved;
+                document.title = resolved === 'en' ? 'Baili Workbench' : resolved === 'ja' ? '百里ワークベンチ' : '百里觅码工作台';
             } catch (e) {}
         })();
     </script>
@@ -37,7 +46,10 @@
         html { background: #0c0d10; color-scheme: dark light; }
         #app { height: 100%; }
         body {
-            font-family: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', system-ui, -apple-system, sans-serif;
+            font-family: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Hiragino Sans GB', 'Yu Gothic UI', 'Meiryo', system-ui, -apple-system, sans-serif;
+        }
+        html:lang(ja) body {
+            font-family: 'Segoe UI Variable', 'Segoe UI', 'Yu Gothic UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', system-ui, -apple-system, sans-serif;
         }
     </style>
 </head>

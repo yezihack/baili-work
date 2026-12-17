@@ -3,8 +3,11 @@ import { computed } from 'vue'
 import { Link, WarningFilled } from '@element-plus/icons-vue'
 
 import { openNewsLink } from '@/api/ainews'
+import { useI18n } from '@/i18n'
 import type { AINewsCacheMeta, AINewsNotice } from '@/types/ainews'
 import { formatNewsDateTime, formatNewsRelativeTime } from '@/utils/ainews'
+
+const { t, locale } = useI18n()
 
 const props = defineProps<{
   cache?: AINewsCacheMeta | null
@@ -15,10 +18,10 @@ const props = defineProps<{
 const freshnessText = computed(() => {
   const c = props.cache
   if (!c?.fetchedAt) return ''
-  const rel = formatNewsRelativeTime(c.fetchedAt)
-  if (c.stale) return `陈旧缓存 · ${rel}`
-  if (c.fromCache) return `本地缓存 · ${rel}`
-  return `实时同步 · ${rel}`
+  const rel = formatNewsRelativeTime(c.fetchedAt, undefined, locale.value)
+  if (c.stale) return t('ainews.cache.stale', { rel })
+  if (c.fromCache) return t('ainews.cache.local', { rel })
+  return t('ainews.cache.live', { rel })
 })
 
 const fetchedFull = computed(() =>
@@ -46,12 +49,12 @@ function openNoticeUrl(): void {
           @click="openSource"
         >
           <el-icon :size="12" aria-hidden="true"><Link /></el-icon>
-          <span>数据来源：AIHOT</span>
+          <span>{{ t('ainews.cache.source') }}</span>
         </button>
         <span v-if="freshnessText" class="text-c-border-strong" aria-hidden="true">·</span>
         <span
           v-if="freshnessText"
-          :title="fetchedFull ? `同步时间：${fetchedFull}` : undefined"
+          :title="fetchedFull ? t('ainews.cache.syncedAt', { time: fetchedFull }) : undefined"
           class="inline-flex items-center gap-1.5"
           :class="cache?.stale ? 'text-amber-400' : 'text-c-placeholder'"
         >
@@ -91,7 +94,7 @@ function openNoticeUrl(): void {
         class="shrink-0 font-medium text-brand-400 hover:underline"
         @click="openNoticeUrl"
       >
-        查看详情
+        {{ t('ainews.cache.viewDetail') }}
       </button>
     </div>
   </div>

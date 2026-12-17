@@ -6,6 +6,8 @@
  * 全部按本地时区计算：与后端 time.Unix(...).Format("2006-01-02") 的口径一致。
  */
 
+import { t } from '@/i18n'
+
 /** 本地自然日 00:00（unix 秒） */
 export function dayStartOf(ts: number): number {
   const d = new Date(ts * 1000)
@@ -35,10 +37,10 @@ function isSameDay(a: Date, b: Date): boolean {
 export function dayLabel(ts: number): string {
   const d = new Date(ts * 1000)
   const now = new Date()
-  if (isSameDay(d, now)) return '今天'
+  if (isSameDay(d, now)) return t('todo.date.today')
   const yesterday = new Date(now)
   yesterday.setDate(yesterday.getDate() - 1)
-  if (isSameDay(d, yesterday)) return '昨天'
+  if (isSameDay(d, yesterday)) return t('time.yesterday')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 

@@ -12,6 +12,7 @@ import { ArrowLeft, Connection, DocumentAdd, Link, Refresh, Tickets, TopRight } 
 import AINewsCacheBar from '@/components/ainews/AINewsCacheBar.vue'
 import { fetchAINewsHotTopics, fetchAINewsStory, openNewsLink } from '@/api/ainews'
 import { notifyActionError, saveDraftAsNote, saveDraftAsTodo } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useAINewsStore } from '@/stores/ainews'
 import { useNavigationStore } from '@/stores/navigation'
 import type {
@@ -27,6 +28,7 @@ import {
 } from '@/utils/ainews'
 import { buildNoteFromAIStory, buildTodoFromLink } from '@/utils/workbench-handoff'
 
+const { t, locale } = useI18n()
 const newsStore = useAINewsStore()
 const navStore = useNavigationStore()
 const canSaveNote = computed(() => !!navStore.findByViewKey('notes'))
@@ -73,7 +75,7 @@ async function loadTopics(forceRefresh = false): Promise<void> {
 
 async function openStory(publicId: string, pushHistory = false, forceRefresh = false): Promise<void> {
   if (!publicId) {
-    ElMessage.info('该热点暂无事件脉络页面')
+    ElMessage.info(t('ainews.hot.noStory'))
     return
   }
   if (pushHistory && story.value?.publicId && story.value.publicId !== publicId) {
@@ -115,7 +117,7 @@ async function onStoryToNote(): Promise<void> {
   try {
     await saveDraftAsNote(buildNoteFromAIStory(story.value))
   } catch (err) {
-    notifyActionError('转存笔记失败', err)
+    notifyActionError(t('ainews.msg.toNoteFailed'), err)
   }
 }
 
@@ -123,10 +125,15 @@ async function onStoryToTodo(): Promise<void> {
   if (!story.value) return
   try {
     await saveDraftAsTodo(
-      buildTodoFromLink('跟进事件：', story.value.title, story.value.digest || story.value.latest, story.value.links.aihot),
+      buildTodoFromLink(
+        t('ainews.handoff.hotTodoPrefix'),
+        story.value.title,
+        story.value.digest || story.value.latest,
+        story.value.links.aihot,
+      ),
     )
   } catch (err) {
-    notifyActionError('加入待办失败', err)
+    notifyActionError(t('ainews.msg.toTodoFailed'), err)
   }
 }
 
@@ -150,10 +157,10 @@ onMounted(() => {
     <div class="mx-auto max-w-6xl space-y-4 px-6 py-5">
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <p class="wb-eyebrow">MULTI-SOURCE TOP 10</p>
-          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">AI 热点事件</h1>
+          <p class="wb-eyebrow">{{ t('ainews.hot.eyebrow') }}</p>
+          <h1 class="mt-0.5 text-lg font-semibold text-c-strong">{{ t('ainews.hot.title') }}</h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            按跨媒体与社区讨论信号聚合的实时热点 Top 10，点击「查看脉络」可阅读 AI 综述与一手报道时间线。
+            {{ t('ainews.hot.subtitle') }}
           </p>
         </div>
 
@@ -161,7 +168,7 @@ onMounted(() => {
           <div
             class="inline-flex rounded-lg border border-c-border bg-c-surface p-0.5 text-xs"
             role="group"
-            aria-label="切换阅读语言"
+            :aria-label="t('ainews.lang.switchAria')"
           >
             <button
               type="button"
@@ -174,7 +181,7 @@ onMounted(() => {
               "
               @click="newsStore.setLang('zh')"
             >
-              中文
+              {{ t('ainews.lang.zh') }}
             </button>
             <button
               type="button"
@@ -187,18 +194,18 @@ onMounted(() => {
               "
               @click="newsStore.setLang('en')"
             >
-              EN
+              {{ t('ainews.lang.en') }}
             </button>
           </div>
           <el-button size="small" :loading="loading" @click="loadTopics(true)">
             <el-icon class="mr-1" aria-hidden="true"><Refresh /></el-icon>
-            刷新
+            {{ t('common.refresh') }}
           </el-button>
         </div>
       </header>
 
       <AINewsCacheBar :cache="cache" :notice="notice" source-url="https://aihot.news/hot">
-        <span class="text-[11.5px] text-c-placeholder">共 {{ topics.length }} 个热点事件</span>
+        <span class="text-[11.5px] text-c-placeholder">{{ t('ainews.hot.totalCount', { count: topics.length }) }}</span>
       </AINewsCacheBar>
 
       <div
@@ -207,7 +214,7 @@ onMounted(() => {
         class="wb-card flex items-center justify-between gap-3 border-rose-500/35 p-4 text-xs text-rose-400"
       >
         <span>{{ error }}</span>
-        <el-button size="small" type="primary" plain @click="loadTopics(true)">重试</el-button>
+        <el-button size="small" type="primary" plain @click="loadTopics(true)">{{ t('common.retry') }}</el-button>
       </div>
 
       <div v-if="loading && topics.length === 0" class="ainews-hot-grid">
@@ -217,10 +224,10 @@ onMounted(() => {
       </div>
 
       <div v-else-if="!loading && !error && topics.length === 0" class="wb-card py-12 text-center text-xs text-c-muted">
-        当前暂无多信源热点事件
+        {{ t('ainews.hot.empty') }}
       </div>
 
-      <section v-else class="ainews-hot-grid" aria-label="热点事件榜单">
+      <section v-else class="ainews-hot-grid" :aria-label="t('ainews.hot.listAria')">
         <article
           v-for="item in topics"
           :key="item.id"
@@ -244,10 +251,10 @@ onMounted(() => {
                 </button>
               </h2>
               <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-c-placeholder">
-                <span>首发：{{ item.source?.name }}</span>
+                <span>{{ t('ainews.hot.firstSource', { name: item.source?.name || '—' }) }}</span>
                 <span aria-hidden="true">·</span>
                 <time :datetime="item.latestAt" :title="formatNewsDateTime(item.latestAt)">
-                  更新于 {{ formatNewsRelativeTime(item.latestAt) }}
+                  {{ t('ainews.hot.updatedAt', { rel: formatNewsRelativeTime(item.latestAt, undefined, locale) }) }}
                 </time>
               </div>
             </div>
@@ -257,15 +264,15 @@ onMounted(() => {
           <div class="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-c-border-soft bg-c-bg/70 px-3 py-2 text-center">
             <div>
               <div class="font-mono text-sm font-semibold text-c-strong">{{ item.sourceCount }}</div>
-              <div class="text-[10.5px] text-c-placeholder">报道信源</div>
+              <div class="text-[10.5px] text-c-placeholder">{{ t('ainews.hot.metricSources') }}</div>
             </div>
             <div>
               <div class="font-mono text-sm font-semibold text-brand-300">{{ item.signalCount }}</div>
-              <div class="text-[10.5px] text-c-placeholder">讨论信号</div>
+              <div class="text-[10.5px] text-c-placeholder">{{ t('ainews.hot.metricSignals') }}</div>
             </div>
             <div>
               <div class="font-mono text-sm font-semibold text-sky-300">{{ item.participantCount }}</div>
-              <div class="text-[10.5px] text-c-placeholder">参与方</div>
+              <div class="text-[10.5px] text-c-placeholder">{{ t('ainews.hot.metricParticipants') }}</div>
             </div>
           </div>
 
@@ -291,28 +298,28 @@ onMounted(() => {
             <button
               v-if="item.storyPublicId"
               type="button"
-              :aria-label="`查看事件脉络：${item.title}`"
+              :aria-label="t('ainews.hot.openStoryAria', { title: item.title })"
               class="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-brand-500/35 bg-brand-500/12 px-2.5 py-1 text-xs font-medium text-brand-300 transition-colors hover:bg-brand-500/20"
               @click="openStory(item.storyPublicId)"
             >
               <el-icon :size="13" aria-hidden="true"><Connection /></el-icon>
-              <span>查看来龙去脉</span>
+              <span>{{ t('ainews.hot.viewStory') }}</span>
             </button>
-            <span v-else class="text-[11px] text-c-placeholder">暂无事件脉络</span>
+            <span v-else class="text-[11px] text-c-placeholder">{{ t('ainews.hot.noStoryShort') }}</span>
 
             <div class="flex items-center gap-1">
               <button
                 type="button"
-                :aria-label="`打开原文：${item.title}`"
+                :aria-label="t('ainews.action.openOriginalAria', { title: item.title })"
                 class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-c-text"
                 @click="openExternalSafe(item.links.original)"
               >
                 <el-icon :size="13" aria-hidden="true"><TopRight /></el-icon>
-                <span>原文</span>
+                <span>{{ t('ainews.action.originalShort') }}</span>
               </button>
               <button
                 type="button"
-                :aria-label="`在 AIHOT 查看：${item.title}`"
+                :aria-label="t('ainews.action.viewAihotAria', { title: item.title })"
                 class="inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 py-1 text-xs text-c-muted transition-colors hover:bg-c-fill hover:text-c-text"
                 @click="openExternalSafe(item.links.story || item.links.aihot)"
               >
@@ -337,14 +344,14 @@ onMounted(() => {
           <button
             v-if="storyHistory.length > 0"
             type="button"
-            aria-label="返回上一个事件"
+            :aria-label="t('ainews.hot.drawer.backAria')"
             class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-c-border text-c-secondary hover:bg-c-fill"
             @click="goBackStory"
           >
             <el-icon :size="14" aria-hidden="true"><ArrowLeft /></el-icon>
           </button>
           <span class="truncate text-sm font-semibold text-c-strong">
-            {{ story?.title || '事件脉络' }}
+            {{ story?.title || t('ainews.hot.drawer.defaultTitle') }}
           </span>
         </div>
       </template>
@@ -373,34 +380,38 @@ onMounted(() => {
                     : 'border-c-border bg-c-fill-faint text-c-muted'
                 "
               >
-                {{ story.status === 'active' ? '持续发酵' : '已趋稳定' }}
+                {{
+                  story.status === 'active'
+                    ? t('ainews.hot.drawer.statusActive')
+                    : t('ainews.hot.drawer.statusSettled')
+                }}
               </span>
               <span class="text-c-muted">
-                {{ story.sourceCount }} 家信源 · {{ story.reportCount }} 篇报道
+                {{ t('ainews.hot.drawer.coverage', { sources: story.sourceCount, reports: story.reportCount }) }}
               </span>
               <span class="text-c-placeholder">
-                首报 {{ formatNewsDateTime(story.firstReportAt) }}
+                {{ t('ainews.hot.drawer.firstReport', { time: formatNewsDateTime(story.firstReportAt) }) }}
               </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-1.5">
               <el-button v-if="canSaveNote" size="small" plain @click="onStoryToNote">
                 <el-icon class="mr-1" aria-hidden="true"><DocumentAdd /></el-icon>
-                转笔记
+                {{ t('ainews.action.toNote') }}
               </el-button>
               <el-button v-if="canAddTodo" size="small" plain @click="onStoryToTodo">
                 <el-icon class="mr-1" aria-hidden="true"><Tickets /></el-icon>
-                转待办
+                {{ t('ainews.action.toTodo') }}
               </el-button>
               <el-button
                 size="small"
                 :loading="storyLoading"
                 @click="openStory(story.publicId, false, true)"
               >
-                刷新
+                {{ t('common.refresh') }}
               </el-button>
               <el-button size="small" plain @click="openExternalSafe(story.links.aihot)">
-                AIHOT 专题
+                {{ t('ainews.hot.drawer.aihotTopic') }}
               </el-button>
             </div>
           </div>
@@ -410,9 +421,9 @@ onMounted(() => {
           <!-- AI 事件综述 -->
           <section v-if="digestParagraphs.length" class="rounded-xl border border-brand-500/25 bg-c-surface-2 p-4">
             <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-semibold tracking-wide text-brand-300">AI 事件综述</h3>
+              <h3 class="text-xs font-semibold tracking-wide text-brand-300">{{ t('ainews.hot.drawer.digestTitle') }}</h3>
               <span v-if="story.digestUpdatedAt" class="text-[11px] text-c-placeholder">
-                更新于 {{ formatNewsDateTime(story.digestUpdatedAt) }}
+                {{ t('ainews.hot.drawer.digestUpdated', { time: formatNewsDateTime(story.digestUpdatedAt) }) }}
               </span>
             </div>
             <div class="mt-2.5 space-y-2.5 text-[13px] leading-relaxed text-c-text">
@@ -425,7 +436,7 @@ onMounted(() => {
             v-if="story.storyline?.length || story.related?.length"
             class="space-y-2.5 rounded-xl border border-c-border bg-c-bg p-3.5"
           >
-            <h3 class="text-xs font-semibold text-c-secondary">前后脉络与关联事件</h3>
+            <h3 class="text-xs font-semibold text-c-secondary">{{ t('ainews.hot.drawer.relatedTitle') }}</h3>
             <div class="flex flex-wrap gap-2">
               <button
                 v-for="nb in [...(story.storyline ?? []), ...(story.related ?? [])]"
@@ -445,7 +456,7 @@ onMounted(() => {
           <!-- 报道时间线 -->
           <section class="space-y-3">
             <h3 class="text-xs font-semibold text-c-secondary">
-              报道时间线（{{ story.reports?.length ?? 0 }}）
+              {{ t('ainews.hot.drawer.timelineTitle', { count: story.reports?.length ?? 0 }) }}
             </h3>
             <ol class="relative space-y-3 border-l border-c-border pl-4">
               <li v-for="rep in story.reports" :key="rep.id" class="relative">
@@ -461,7 +472,7 @@ onMounted(() => {
                         v-if="rep.source?.firstParty"
                         class="rounded border border-emerald-500/35 bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300"
                       >
-                        一手信源
+                        {{ t('ainews.hot.drawer.firstParty') }}
                       </span>
                       <span class="font-medium text-c-secondary">{{ rep.source?.name }}</span>
                     </div>
@@ -482,7 +493,7 @@ onMounted(() => {
                       class="text-brand-400 hover:underline"
                       @click="openExternalSafe(rep.links.original)"
                     >
-                      阅读原文
+                      {{ t('ainews.action.readOriginal') }}
                     </button>
                     <button
                       v-if="rep.links.aihot"

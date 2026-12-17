@@ -6,6 +6,7 @@
  */
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
 
+import { t } from '@/i18n'
 import PlaceholderView from './PlaceholderView.vue'
 
 const ViewLoadingState = defineComponent({
@@ -24,7 +25,7 @@ const ViewLoadingState = defineComponent({
             class:
               'inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-c-border-strong border-t-brand-400',
           }),
-          h('span', '正在加载视图…'),
+          h('span', t('view.loading')),
         ],
       )
   },
@@ -37,7 +38,7 @@ const ViewErrorState = defineComponent({
       h(
         'div',
         { class: 'flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-c-muted' },
-        [h('p', { class: 'text-c-danger font-medium' }, '视图模块加载失败，请切换标签重试。')],
+        [h('p', { class: 'text-c-danger font-medium' }, t('view.loadError'))],
       )
   },
 })
@@ -79,6 +80,7 @@ const registry: Record<string, Component> = {
   todo: TodoAsync,
   'todo-board': TodoAsync,
   'todo-checkin': lazyView(() => import('./CheckinView.vue')),
+  'todo-countdown': lazyView(() => import('./CountdownView.vue')),
   'todo-calendar': lazyView(() => import('./TodoCalendarView.vue')),
   'todo-stats': lazyView(() => import('./TodoStatsView.vue')),
   'todo-game': lazyView(() => import('./TodoGameView.vue')),

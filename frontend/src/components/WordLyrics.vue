@@ -10,16 +10,25 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Document, EditPen, Headset, WarningFilled } from '@element-plus/icons-vue'
 
 import { musicLyrics } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { MUSIC_REASON, type MusicLyricLine, type MusicLyricWord, type MusicLyrics } from '@/types/music'
 
 type LyricMode = 'word' | 'plain'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 
 const lyrics = ref<MusicLyrics | null>(null)
 const loading = ref(false)
-const emptyMessage = ref('')
+const emptyBackendMessage = ref('')
+const loadFailed = ref(false)
+const emptyMessage = computed(() => {
+  if (emptyBackendMessage.value) return emptyBackendMessage.value
+  if (loadFailed.value) return t('music.lyrics.loadFailed')
+  if (track.value && !loading.value && !hasLines.value) return t('music.lyrics.emptyRelax')
+  return ''
+})
 const mode = ref<LyricMode>('word')
 const scrollRef = ref<HTMLElement | null>(null)
 const lineRefs = ref<HTMLElement[]>([])
@@ -103,20 +112,22 @@ function setLineRef(el: unknown, index: number): void {
 
 async function loadLyrics(trackID: string): Promise<void> {
   loading.value = true
-  emptyMessage.value = ''
+  emptyBackendMessage.value = ''
+  loadFailed.value = false
   lyrics.value = null
   try {
     const res = await musicLyrics(trackID)
     // 切歌竞态：只接受最近一次请求的结果。
     if (player.currentTrack?.id !== trackID) return
     if (res.reason !== MUSIC_REASON.OK || !res.lines?.length) {
-      emptyMessage.value = res.message || '该曲目暂无歌词，先安心听歌吧'
+      emptyBackendMessage.value = res.message || ''
+      loadFailed.value = res.reason !== MUSIC_REASON.OK && res.reason !== MUSIC_REASON.EMPTY
       return
     }
     lyrics.value = res
   } catch {
     if (player.currentTrack?.id !== trackID) return
-    emptyMessage.value = '逐字歌词加载失败，播放不受影响'
+    loadFailed.value = true
   } finally {
     if (player.currentTrack?.id === trackID) loading.value = false
   }
@@ -128,7 +139,8 @@ watch(
     lineRefs.value = []
     if (!id) {
       lyrics.value = null
-      emptyMessage.value = ''
+      emptyBackendMessage.value = ''
+      loadFailed.value = false
       return
     }
     void loadLyrics(id)
@@ -142,15 +154,15 @@ watch(activeLineIndex, () => {
 </script>
 
 <template>
-  <section class="word-lyrics music-glass" aria-label="逐字歌词">
+  <section class="word-lyrics music-glass" :aria-label="t('music.lyrics.aria')">
     <header class="lyrics-head">
       <div class="min-w-0">
-        <h2 class="music-section-title">歌词</h2>
+        <h2 class="music-section-title">{{ t('music.lyrics.title') }}</h2>
         <p v-if="track" class="lyrics-subtitle">
           {{ track.title }} · {{ track.artist }}
         </p>
       </div>
-      <div class="music-segment" role="group" aria-label="歌词显示方式">
+      <div class="music-segment" role="group" :aria-label="t('music.lyrics.modeGroupAria')">
         <button
           type="button"
           class="music-segment-btn"
@@ -159,7 +171,7 @@ watch(activeLineIndex, () => {
           @click="mode = 'word'"
         >
           <el-icon :size="13"><EditPen /></el-icon>
-          <span>逐字</span>
+          <span>{{ t('music.lyrics.modeWord') }}</span>
         </button>
         <button
           type="button"
@@ -169,7 +181,7 @@ watch(activeLineIndex, () => {
           @click="mode = 'plain'"
         >
           <el-icon :size="13"><Document /></el-icon>
-          <span>普通</span>
+          <span>{{ t('music.lyrics.modePlain') }}</span>
         </button>
       </div>
     </header>
@@ -183,15 +195,15 @@ watch(activeLineIndex, () => {
     <div v-else-if="!track || showEmpty" class="lyrics-empty" role="status" aria-live="polite">
       <div class="empty-art" aria-hidden="true">
         <el-icon :size="26">
-          <WarningFilled v-if="emptyMessage && emptyMessage.includes('失败')" />
+          <WarningFilled v-if="loadFailed" />
           <Headset v-else />
         </el-icon>
       </div>
-      <p class="empty-title">{{ !track ? '播放一首曲目即可查看歌词' : emptyMessage || '该曲目暂无歌词' }}</p>
-      <p v-if="track && emptyMessage" class="empty-hint">歌词不可用不影响当前播放</p>
+      <p class="empty-title">{{ !track ? t('music.lyrics.noTrack') : emptyMessage || t('music.lyrics.empty') }}</p>
+      <p v-if="track && emptyMessage" class="empty-hint">{{ t('music.lyrics.unavailableHint') }}</p>
     </div>
 
-    <div v-else ref="scrollRef" class="lyrics-scroll" tabindex="0" aria-label="歌词列表，点击行可跳转播放位置">
+    <div v-else ref="scrollRef" class="lyrics-scroll" tabindex="0" :aria-label="t('music.lyrics.listAria')">
       <div
         v-for="(line, index) in lines"
         :key="`${line.start_ms}-${index}`"
@@ -200,7 +212,7 @@ watch(activeLineIndex, () => {
         :class="{ 'is-active': index === activeLineIndex, 'is-passed': index < activeLineIndex }"
         role="button"
         tabindex="0"
-        :aria-label="`跳转到 ${(line.start_ms / 1000).toFixed(0)} 秒：${lineText(line)}`"
+        :aria-label="t('music.lyrics.jumpAria', { sec: (line.start_ms / 1000).toFixed(0), text: lineText(line) })"
         @click="jumpTo(line)"
         @keydown.enter="jumpTo(line)"
         @keydown.space.prevent="jumpTo(line)"
@@ -217,7 +229,7 @@ watch(activeLineIndex, () => {
       </div>
     </div>
 
-    <p class="lyrics-tip">点击歌词行可跳转到对应播放位置</p>
+    <p class="lyrics-tip">{{ t('music.lyrics.footerTip') }}</p>
   </section>
 </template>
 

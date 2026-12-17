@@ -36,6 +36,7 @@ import {
   VideoPlay,
 } from '@element-plus/icons-vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
+import { getDateLocale, useI18n } from '@/i18n'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import type {
   TodoDragHint,
@@ -55,17 +56,21 @@ import {
 import { useNowTick } from '@/utils/now-tick'
 import { focusProgress, focusRemainText } from '@/utils/todo-focus'
 import {
-  DUE_PRESETS,
   dayKeyOfDate,
   dueAtFromDate,
   dueAtFromDayOffset,
+  getDuePresets,
   presetOfDueAt,
 } from '@/utils/todo-due'
-import { TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
+import { getTodoPriorities, priorityMeta } from '@/utils/todo-priority'
 import { awardForPriority, awardRuleOf } from '@/utils/game-rules'
 import { splitTags } from '@/utils/todo-tags'
 import { copyText } from '@/utils/clipboard'
 import { TODO_ADD_SUB_KEY, type TodoAddSubRequest } from '@/utils/todo-shortcuts'
+
+const { t, locale } = useI18n()
+const priorities = computed(() => getTodoPriorities())
+const duePresets = computed(() => getDuePresets())
 
 const MAX_NOTE = 32 * 1024
 const NOTE_PREVIEW_LIMIT = 240
@@ -138,11 +143,11 @@ const doneChildren = computed(() => props.node.children.filter((c) => c.status =
 const closedLabel = computed(() => {
   switch (props.node.status) {
     case 'frozen':
-      return '已冻结'
+      return t('todo.status.frozen')
     case 'failed':
-      return '已失败'
+      return t('todo.status.failed')
     default:
-      return '已放弃'
+      return t('todo.status.dropped')
   }
 })
 const closedAt = computed(() => {
@@ -165,16 +170,24 @@ const meta = computed(() => priorityMeta(props.node.priority))
 const rewardRule = computed(() => awardRuleOf(props.node.priority))
 const rewardBase = computed(() => awardForPriority(props.node.priority))
 const rewardOnTime = computed(() => awardForPriority(props.node.priority, true))
-const rewardShort = computed(
-  () => `${rewardBase.value.stone} 灵石 · ${rewardBase.value.cultivation} 修为`,
+const rewardShort = computed(() =>
+  t('todo.node.rewardShort', {
+    stone: rewardBase.value.stone,
+    cultivation: rewardBase.value.cultivation,
+  }),
 )
 const rewardHint = computed(() => {
-  const base = `优先级 ${rewardRule.value.priority}（${rewardRule.value.label}）完成后可得 ${rewardBase.value.stone} 灵石 + ${rewardBase.value.cultivation} 修为`
-  const bonus =
-    props.node.dueAt > 0
-      ? `；准时完成灵石 ×1.2，即 ${rewardOnTime.value.stone} 灵石 + ${rewardOnTime.value.cultivation} 修为`
-      : '；没有截止时间，不享准时加成'
-  return `${base}${bonus}。同一任务同一自然日只发一次，撤销完成不回收。`
+  const params = {
+    priority: rewardRule.value.priority,
+    label: priorityMeta(rewardRule.value.priority).label,
+    stone: rewardBase.value.stone,
+    cultivation: rewardBase.value.cultivation,
+    onTimeStone: rewardOnTime.value.stone,
+    onTimeCultivation: rewardOnTime.value.cultivation,
+  }
+  return props.node.dueAt > 0
+    ? t('todo.node.rewardHintWithDue', params)
+    : t('todo.node.rewardHintNoDue', params)
 })
 
 const noteCount = computed(() => Array.from(noteDraft.value).length)
@@ -219,13 +232,19 @@ const focusRemain = computed(() => (focus.value ? focusRemainText(focus.value.re
  * 历经时长：自然时长（创建 → 现在 / 完成 / 失败 / 放弃 / 冻结）与累计专注并列。
  * 在办任务随共享时钟每秒走字，已结束的任务定格在各自的结束时刻。
  */
-const elapsedText = computed(() => formatDuration(naturalElapsedSec(props.node, now.value)))
-const focusText = computed(() => formatDuration(focusElapsedSec(props.node, now.value)))
+const elapsedText = computed(() =>
+  formatDuration(naturalElapsedSec(props.node, now.value), locale.value),
+)
+const focusText = computed(() =>
+  formatDuration(focusElapsedSec(props.node, now.value), locale.value),
+)
 /** 看板紧凑卡片用不带空格的短文案，避免把卡片撑宽 */
 const elapsedCompact = computed(() =>
-  formatDurationCompact(naturalElapsedSec(props.node, now.value)),
+  formatDurationCompact(naturalElapsedSec(props.node, now.value), locale.value),
 )
-const focusCompact = computed(() => formatDurationCompact(focusElapsedSec(props.node, now.value)))
+const focusCompact = computed(() =>
+  formatDurationCompact(focusElapsedSec(props.node, now.value), locale.value),
+)
 
 /** 当前截止落在今天 / 明天 / 后天 中的哪一档；更远的日子或已过期都不点亮 */
 const activePreset = computed(() =>
@@ -269,7 +288,7 @@ const childAncestorTitles = computed(() => [
 /** 复制按钮提示：把将落到剪贴板的完整路径直接展示出来 */
 const copyPathHint = computed(() => {
   const parts = [...childAncestorTitles.value]
-  return `复制任务名称：${parts.join(' - ')}`
+  return t('todo.node.copyPathHint', { path: parts.join(' - ') })
 })
 
 /** 复制到剪贴板的完整路径：祖先标题（根 → 父）+ 自身，去掉 #标签，用「 - 」连接 */
@@ -277,9 +296,9 @@ async function onCopyPath(): Promise<void> {
   const parts = childAncestorTitles.value
   try {
     await copyText(parts.join(' - '))
-    ElMessage.success({ message: '已复制任务名称', duration: 1600 })
+    ElMessage.success({ message: t('todo.node.copiedPath'), duration: 1600 })
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '复制失败')
+    ElMessage.error(err instanceof Error ? err.message : t('common.copyFailed'))
   }
 }
 
@@ -379,13 +398,23 @@ interface CalCell {
   disabled: boolean
 }
 
-const CAL_WEEK = ['日', '一', '二', '三', '四', '五', '六']
+const calWeek = computed(() => [
+  t('todo.weekShort.sun'),
+  t('todo.weekShort.mon'),
+  t('todo.weekShort.tue'),
+  t('todo.weekShort.wed'),
+  t('todo.weekShort.thu'),
+  t('todo.weekShort.fri'),
+  t('todo.weekShort.sat'),
+])
 
 /** 日历当前翻到哪个月的 1 号（只用到年月，日恒为 1） */
 const calCursor = ref(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
-const calTitle = computed(
-  () => `${calCursor.value.getFullYear()} 年 ${calCursor.value.getMonth() + 1} 月`,
+const calTitle = computed(() =>
+  new Intl.DateTimeFormat(getDateLocale(), { year: 'numeric', month: 'long' }).format(
+    calCursor.value,
+  ),
 )
 /** 不允许往前翻到本月之前 */
 const canPrevMonth = computed(() => {
@@ -570,7 +599,7 @@ function onDragEnd(): void {
 
       <!-- 中段 -> 虚线框 + 角标 -->
       <div v-if="hintPosition === 'inside'" class="todo-dropzone" aria-hidden="true">
-        <span class="todo-dropzone__label">成为子任务</span>
+        <span class="todo-dropzone__label">{{ t('todo.node.dropInside') }}</span>
       </div>
 
       <!-- 勾选框：封存任务不可直接勾选，需先恢复 -->
@@ -580,7 +609,7 @@ function onDragEnd(): void {
         :class="[node.done ? 'is-done' : '', pulse ? 'is-pulse' : '', isClosed ? 'is-disabled' : '']"
         :aria-pressed="node.done"
         :disabled="isClosed"
-        :title="isClosed ? `${closedLabel}，先恢复再勾选` : node.done ? '标记为未完成' : '标记为完成'"
+        :title="isClosed ? t('todo.node.checkClosedTip', { status: closedLabel }) : node.done ? t('todo.node.markUndone') : t('todo.node.markDone')"
         @click="onToggle"
       >
         <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -614,7 +643,7 @@ function onDragEnd(): void {
               node.done ? 'is-done' : '',
               node.status === 'dropped' || node.status === 'failed' ? 'is-dropped' : '',
             ]"
-            title="双击可改名"
+            :title="t('todo.node.dblClickRename')"
             @dblclick="startEditTitle"
           >
             {{ parsedTitle.clean || node.title }}
@@ -636,14 +665,14 @@ function onDragEnd(): void {
             class="hidden shrink-0 items-center whitespace-nowrap rounded-full bg-c-fill-faint px-1.5 py-px font-mono text-[10px] text-c-muted sm:inline-flex"
             :title="rewardHint"
           >
-            可得 {{ rewardShort }}
+            {{ t('todo.node.earnPrefix', { reward: rewardShort }) }}
           </span>
 
           <span
             v-if="countdown"
             class="shrink-0 rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums"
             :class="countdownClass"
-            :title="`截止 ${dueLabel}`"
+            :title="t('todo.node.dueTip', { due: dueLabel })"
           >
             {{ countdown.text }}
           </span>
@@ -661,7 +690,7 @@ function onDragEnd(): void {
             <button
               type="button"
               class="todo-inline-action"
-              title="添加子任务（鼠标悬停此任务时按回车也可）"
+              :title="t('todo.node.addSubTip')"
               @click.stop="startAdd"
             >
               <el-icon :size="11"><Plus /></el-icon>
@@ -675,24 +704,24 @@ function onDragEnd(): void {
             type="button"
             class="todo-focus-pill"
             :class="focus.expired ? 'is-expired' : focus.urgent ? 'is-urgent' : ''"
-            :title="`进行中 · ${focus.expired ? '计划时间已到' : `剩余 ${focusRemain}`} · 点击暂停`"
+            :title="t('todo.node.focusingPillTip', { state: focus.expired ? t('todo.node.focusExpired') : t('todo.focus.remain', { time: focusRemain }) })"
             @click.stop="onStopFocus"
           >
             <span class="todo-focus-pill__dot" aria-hidden="true" />
-            <span>进行中</span>
+            <span>{{ t('todo.focus.label') }}</span>
             <span class="font-mono tabular-nums opacity-75">
-              {{ focus.expired ? '已到点' : focusRemain }}
+              {{ focus.expired ? t('todo.node.focusExpiredShort') : focusRemain }}
             </span>
           </button>
           <button
             v-else-if="!isClosed && !node.done"
             type="button"
             class="todo-start"
-            title="开始计时：进入「进行中」，按到截止的剩余时间倒计时"
+            :title="t('todo.node.startFocusTip')"
             @click.stop="onStartFocus"
           >
             <el-icon :size="10"><VideoPlay /></el-icon>
-            开始
+            {{ t('todo.node.start') }}
           </button>
 
           <!-- 紧凑态：点开才展开备注 / 子任务 / 截止 / 操作区 -->
@@ -700,13 +729,13 @@ function onDragEnd(): void {
             v-if="compact"
             type="button"
             class="todo-expand"
-            :title="expanded ? '收起详情' : '展开详情：备注 / 子任务 / 截止 / 优先级'"
+            :title="expanded ? t('todo.node.collapseDetails') : t('todo.node.expandDetails')"
             @click.stop="expanded = !expanded"
           >
             <el-icon :size="11" class="transition-transform duration-200" :class="expanded ? 'rotate-90' : ''">
               <ArrowRight />
             </el-icon>
-            <span>{{ expanded ? '收起' : '详情' }}</span>
+            <span>{{ expanded ? t('common.collapse') : t('todo.node.details') }}</span>
           </button>
         </div>
 
@@ -723,28 +752,28 @@ function onDragEnd(): void {
         <!-- 紧凑态常驻：优先级三色点就地切换（看板看法的精髓，展开/收起都在） -->
         <div v-if="compact && !expanded" class="mt-1.5 flex flex-wrap items-center gap-1">
           <button
-            v-for="p in TODO_PRIORITIES"
+            v-for="p in priorities"
             :key="p.value"
             type="button"
             class="h-2.5 w-2.5 shrink-0 rounded-full transition-transform hover:scale-125"
             :class="[p.dot, node.priority === p.value ? 'scale-125 opacity-100' : 'opacity-30']"
-            :title="`设为${p.label} · ${p.hint}`"
+            :title="t('todo.node.setPriorityTip', { label: p.label, hint: p.hint })"
             @click.stop="onChangePriority(p.value)"
           />
           <span v-if="activeChildren.length" class="ml-1 text-[10px] text-c-placeholder">
-            {{ activeChildren.length }} 子项
+            {{ t('todo.node.subCount', { count: activeChildren.length }) }}
           </span>
           <span
             class="text-[10px] text-c-placeholder"
-            :title="`创建于 ${relativeTime(node.createdAt)}，历经 ${elapsedText}`"
+            :title="t('todo.node.elapsedTip', { created: relativeTime(node.createdAt), elapsed: elapsedText })"
           >
-            历经 {{ elapsedCompact }}
+            {{ t('todo.node.elapsedShort', { val: elapsedCompact }) }}
           </span>
           <span
             class="text-[10px] text-c-placeholder"
-            :title="`累计专注 ${focusText}（含当前进行中会话）`"
+            :title="t('todo.node.focusTip', { focus: focusText })"
           >
-            专注 {{ focusCompact }}
+            {{ t('todo.node.focusShort', { val: focusCompact }) }}
           </span>
         </div>
 
@@ -757,7 +786,7 @@ function onDragEnd(): void {
             :key="tag"
             type="button"
             class="todo-tag"
-            :title="`按标签筛选 #${tag}`"
+            :title="t('todo.node.filterByTag', { tag })"
             @click.stop="emit('tag', tag)"
           >
             #{{ tag }}
@@ -774,7 +803,7 @@ function onDragEnd(): void {
                   ? 'bg-rose-400/[0.12] text-rose-300'
                   : 'bg-c-fill text-c-muted'
             "
-            :title="`${closedLabel}于 ${relativeTime(closedAt)}`"
+            :title="t('todo.node.closedAtTip', { status: closedLabel, time: relativeTime(closedAt) })"
           >
             {{ closedLabel }}
           </span>
@@ -784,31 +813,31 @@ function onDragEnd(): void {
             type="button"
             class="inline-flex items-center gap-1 rounded px-1 py-px transition-colors duration-150 hover:bg-c-fill"
             :class="overdue ? 'text-rose-300' : node.dueAt ? 'text-brand-300/90' : ''"
-            :title="node.dueAt ? `截止 ${dueLabel} · 点击修改` : '点击设置截止时间'"
+            :title="node.dueAt ? t('todo.node.dueEditTip', { due: dueLabel }) : t('todo.node.dueSetTip')"
             @click="startEditDue"
           >
             <el-icon :size="11"><Calendar /></el-icon>
-            {{ node.dueAt ? dueLabel : '设截止' }}
+            {{ node.dueAt ? dueLabel : t('todo.node.setDue') }}
           </button>
 
           <span>{{ relativeTime(node.createdAt) }}</span>
           <span
             class="text-c-secondary"
-            :title="`创建于 ${relativeTime(node.createdAt)}，${isClosed || node.done ? '至此' : '至今'} ${elapsedText}`"
+            :title="t('todo.node.elapsedFullTip', { created: relativeTime(node.createdAt), until: isClosed || node.done ? t('todo.node.untilEnd') : t('todo.node.untilNow'), elapsed: elapsedText })"
           >
-            历经 {{ elapsedText }}
+            {{ t('todo.node.elapsedShort', { val: elapsedText }) }}
           </span>
           <span
             class="text-c-secondary"
-            :title="`累计专注 ${focusText}（含当前进行中会话）`"
+            :title="t('todo.node.focusTip', { focus: focusText })"
           >
-            专注 {{ focusText }}
+            {{ t('todo.node.focusShort', { val: focusText }) }}
           </span>
           <span v-if="node.done && node.doneAt" class="text-emerald-400/80">
-            完成于 {{ relativeTime(node.doneAt) }}
+            {{ t('todo.node.doneAt', { time: relativeTime(node.doneAt) }) }}
           </span>
           <span v-if="activeChildren.length" class="font-mono">
-            {{ activeChildren.length }} 子项
+            {{ t('todo.node.subCount', { count: activeChildren.length }) }}
           </span>
         </div>
 
@@ -820,12 +849,12 @@ function onDragEnd(): void {
         >
           <div class="todo-due-bar">
             <button
-              v-for="p in DUE_PRESETS"
+              v-for="p in duePresets"
               :key="p.key"
               type="button"
               class="todo-due-pill"
               :class="activePreset === p.key ? 'is-on' : ''"
-              :title="`截止到${p.label} 23:59`"
+              :title="t('todo.node.duePresetTip', { label: p.label })"
               @click="applyDuePreset(p.days)"
             >
               {{ p.label }}
@@ -835,10 +864,10 @@ function onDragEnd(): void {
               type="button"
               class="todo-due-pill"
               :class="[pickingDate ? 'is-open' : '', dueFromCalendar ? 'is-on' : '']"
-              :title="node.dueAt ? `当前截止 ${dueLabel} · 点开日历改选` : '点开日历挑具体某天'"
+              :title="node.dueAt ? t('todo.node.pickDateCurrentTip', { due: dueLabel }) : t('todo.node.pickDateTip')"
               @click="togglePicker"
             >
-              选择日期
+              {{ t('todo.node.pickDate') }}
               <el-icon
                 class="todo-due-caret"
                 :class="pickingDate ? 'is-up' : ''"
@@ -853,10 +882,10 @@ function onDragEnd(): void {
               class="todo-due-pill is-solid"
               :class="node.dueAt ? '' : 'is-idle'"
               :disabled="!node.dueAt"
-              :title="node.dueAt ? '清除截止日期' : '当前没有截止日期'"
+              :title="node.dueAt ? t('todo.node.clearDueTip') : t('todo.node.noDueTip')"
               @click="clearDue"
             >
-              没有日期
+              {{ t('todo.node.clearDue') }}
             </button>
           </div>
 
@@ -867,19 +896,19 @@ function onDragEnd(): void {
                 type="button"
                 class="todo-cal__nav"
                 :disabled="!canPrevMonth"
-                title="上个月"
+                :title="t('todo.node.prevMonth')"
                 @click="shiftMonth(-1)"
               >
                 <el-icon :size="11"><ArrowLeft /></el-icon>
               </button>
               <span class="todo-cal__title">{{ calTitle }}</span>
-              <button type="button" class="todo-cal__nav" title="下个月" @click="shiftMonth(1)">
+              <button type="button" class="todo-cal__nav" :title="t('todo.node.nextMonth')" @click="shiftMonth(1)">
                 <el-icon :size="11"><ArrowRight /></el-icon>
               </button>
             </div>
 
             <div class="todo-cal__week">
-              <span v-for="w in CAL_WEEK" :key="w">{{ w }}</span>
+              <span v-for="(w, wi) in calWeek" :key="wi">{{ w }}</span>
             </div>
 
             <div class="todo-cal__grid">
@@ -909,11 +938,11 @@ function onDragEnd(): void {
             ref="subInputEl"
             v-model="subTitle"
             type="text"
-            placeholder="子任务标题，回车添加"
+            :placeholder="t('todo.node.subPlaceholder')"
             class="todo-inline-input"
             @keydown="(e) => { if (isPlainEnter(e)) { e.preventDefault(); submitSub() } else if (e.key === 'Escape') { cancelSub() } }"
           />
-          <button type="button" class="todo-btn is-primary" @click="submitSub">添加</button>
+          <button type="button" class="todo-btn is-primary" @click="submitSub">{{ t('todo.composer.add') }}</button>
         </div>
 
         <!-- 备注预览（长文默认折叠） -->
@@ -930,7 +959,7 @@ function onDragEnd(): void {
               class="ml-1 shrink-0 text-[11px] text-brand-300 hover:text-brand-200"
               @click="noteExpanded = !noteExpanded"
             >
-              {{ noteExpanded ? '收起' : '展开' }}
+              {{ noteExpanded ? t('common.collapse') : t('common.expand') }}
             </button>
           </div>
         </div>
@@ -941,21 +970,21 @@ function onDragEnd(): void {
             v-model="noteDraft"
             rows="3"
             class="todo-textarea"
-            placeholder="写点备注…（最多 32K 字）"
+            :placeholder="t('todo.node.notePlaceholder')"
           />
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10.5px]" :class="noteTooLong ? 'text-rose-400' : 'text-c-placeholder'">
-              {{ noteCount }} / {{ MAX_NOTE }} 字<span v-if="noteTooLong"> · 已超限</span>
+              {{ t('todo.node.noteCount', { count: noteCount, max: MAX_NOTE }) }}<span v-if="noteTooLong">{{ t('todo.node.noteOverLimit') }}</span>
             </span>
             <div class="flex items-center gap-1.5">
-              <button type="button" class="todo-btn" @click="cancelNote">取消</button>
+              <button type="button" class="todo-btn" @click="cancelNote">{{ t('common.cancel') }}</button>
               <button
                 type="button"
                 class="todo-btn is-primary"
                 :disabled="noteTooLong"
                 @click="submitNote"
               >
-                保存
+                {{ t('common.save') }}
               </button>
             </div>
           </div>
@@ -968,7 +997,7 @@ function onDragEnd(): void {
           type="button"
           class="todo-icon"
           :class="node.note ? 'text-brand-300' : ''"
-          :title="node.note ? '编辑备注' : '添加备注'"
+          :title="node.note ? t('todo.node.editNote') : t('todo.node.addNote')"
           @click="startEditNote"
         >
           <el-icon :size="14"><EditPen /></el-icon>
@@ -977,7 +1006,7 @@ function onDragEnd(): void {
           v-if="!isClosed && !node.done"
           type="button"
           class="todo-icon"
-          title="冻结（挂起封存，不计入完成度，可恢复）"
+          :title="t('todo.node.freezeTip')"
           @click="onFreeze"
         >
           <el-icon :size="14"><VideoPause /></el-icon>
@@ -986,7 +1015,7 @@ function onDragEnd(): void {
           v-if="!isClosed && !node.done"
           type="button"
           class="todo-icon"
-          title="放弃（中途不做了，不计入完成度，可恢复）"
+          :title="t('todo.node.dropTip')"
           @click="onDropTask"
         >
           <el-icon :size="14"><CircleClose /></el-icon>
@@ -995,7 +1024,7 @@ function onDragEnd(): void {
           v-if="isClosed"
           type="button"
           class="todo-icon is-restore"
-          title="恢复为待办（同状态的子任务一并恢复）"
+          :title="t('todo.node.restoreTip')"
           @click="onRestore"
         >
           <el-icon :size="14"><RefreshLeft /></el-icon>
@@ -1003,7 +1032,7 @@ function onDragEnd(): void {
         <button
           type="button"
           class="todo-icon is-danger"
-          title="删除任务及其子任务"
+          :title="t('todo.node.deleteTip')"
           @click="onRemove"
         >
           <el-icon :size="14"><Delete /></el-icon>
@@ -1054,7 +1083,7 @@ function onDragEnd(): void {
       <button
         type="button"
         class="todo-subdone-toggle"
-        :title="showDoneChildren ? '收起已完成子任务' : '展开查看已完成子任务，点勾选可恢复为待办'"
+        :title="showDoneChildren ? t('todo.node.doneSubHideTip') : t('todo.node.doneSubShowTip')"
         @click="showDoneChildren = !showDoneChildren"
       >
         <el-icon
@@ -1064,7 +1093,7 @@ function onDragEnd(): void {
         >
           <ArrowRight />
         </el-icon>
-        已完成子任务
+        {{ t('todo.node.doneSubTitle') }}
         <span class="todo-subdone-count font-mono tabular-nums">{{ doneChildren.length }}</span>
       </button>
 

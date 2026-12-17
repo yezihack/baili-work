@@ -43,29 +43,59 @@ export function focusElapsedSec(task, nowMs) {
 }
 
 /** 时长文案：按量级自适应，最多两段，避免把任务行撑宽。 */
-export function formatDuration(sec) {
+export function formatDuration(sec, locale = 'zh-CN') {
   const s = Math.max(0, Math.floor(sec || 0))
-  if (s < 60) return `${s} 秒`
   const mins = Math.floor(s / 60)
-  if (mins < 60) return `${mins} 分钟`
   const hours = Math.floor(mins / 60)
   const restMin = mins % 60
-  if (hours < 24) return restMin ? `${hours} 小时 ${restMin} 分` : `${hours} 小时`
   const days = Math.floor(hours / 24)
   const restHour = hours % 24
+
+  if (locale === 'en') {
+    if (s < 60) return `${s}s`
+    if (mins < 60) return `${mins} min`
+    if (hours < 24) return restMin ? `${hours}h ${restMin}m` : `${hours}h`
+    return restHour ? `${days}d ${restHour}h` : `${days}d`
+  }
+
+  if (locale === 'ja') {
+    if (s < 60) return `${s}秒`
+    if (mins < 60) return `${mins}分`
+    if (hours < 24) return restMin ? `${hours}時間${restMin}分` : `${hours}時間`
+    return restHour ? `${days}日${restHour}時間` : `${days}日`
+  }
+
+  if (s < 60) return `${s} 秒`
+  if (mins < 60) return `${mins} 分钟`
+  if (hours < 24) return restMin ? `${hours} 小时 ${restMin} 分` : `${hours} 小时`
   return restHour ? `${days} 天 ${restHour} 小时` : `${days} 天`
 }
 
 /** 看板紧凑文案：不带空格，如「3天4时」「1时20分」。 */
-export function formatDurationCompact(sec) {
+export function formatDurationCompact(sec, locale = 'zh-CN') {
   const s = Math.max(0, Math.floor(sec || 0))
-  if (s < 60) return `${s}秒`
   const mins = Math.floor(s / 60)
-  if (mins < 60) return `${mins}分`
   const hours = Math.floor(mins / 60)
   const restMin = mins % 60
-  if (hours < 24) return restMin ? `${hours}时${restMin}分` : `${hours}时`
   const days = Math.floor(hours / 24)
   const restHour = hours % 24
+
+  if (locale === 'en') {
+    if (s < 60) return `${s}s`
+    if (mins < 60) return `${mins}m`
+    if (hours < 24) return restMin ? `${hours}h${restMin}m` : `${hours}h`
+    return restHour ? `${days}d${restHour}h` : `${days}d`
+  }
+
+  if (locale === 'ja') {
+    if (s < 60) return `${s}秒`
+    if (mins < 60) return `${mins}分`
+    if (hours < 24) return restMin ? `${hours}時間${restMin}分` : `${hours}時間`
+    return restHour ? `${days}日${restHour}時間` : `${days}日`
+  }
+
+  if (s < 60) return `${s}秒`
+  if (mins < 60) return `${mins}分`
+  if (hours < 24) return restMin ? `${hours}时${restMin}分` : `${hours}时`
   return restHour ? `${days}天${restHour}时` : `${days}天`
 }

@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { Close, Lock } from '@element-plus/icons-vue'
 
+import { useI18n } from '@/i18n'
 import type { TabItem } from '@/types/tab'
+
+const { t, translateViewTitle, translateViewDescription } = useI18n()
 
 const props = defineProps<{
   tab: TabItem
@@ -48,7 +51,7 @@ function onClose(event: MouseEvent): void {
       'is-dragging': dragging,
       'is-drag-over': dragOver,
     }"
-    :title="tab.description || tab.title"
+    :title="translateViewDescription(tab.viewKey, tab.description) || translateViewTitle(tab.viewKey, tab.title)"
     :draggable="!tab.pinned"
     @click="emit('activate', tab.key)"
     @contextmenu="onContextMenu"
@@ -62,7 +65,7 @@ function onClose(event: MouseEvent): void {
       <component :is="tab.icon" />
     </el-icon>
 
-    <span class="wb-tab__title">{{ tab.title }}</span>
+    <span class="wb-tab__title">{{ translateViewTitle(tab.viewKey, tab.title) }}</span>
 
     <el-icon v-if="tab.pinned" :size="11" class="wb-tab__pin">
       <Lock />
@@ -73,8 +76,8 @@ function onClose(event: MouseEvent): void {
       type="button"
       class="wb-tab__close"
       :class="{ 'is-visible': active }"
-      title="关闭 (Ctrl+W)"
-      aria-label="关闭选项卡"
+      :title="t('tabs.closeTip')"
+      :aria-label="t('tabs.closeAria')"
       @click="onClose"
       @mousedown.stop
     >

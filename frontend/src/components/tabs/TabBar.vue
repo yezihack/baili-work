@@ -4,10 +4,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import TabContextMenu from '@/components/tabs/TabContextMenu.vue'
 import TabStripItem from '@/components/tabs/TabItem.vue'
+import { useI18n } from '@/i18n'
 import { useTabsStore } from '@/stores/tabs'
 import type { ContextMenuItem } from '@/types/contextMenu'
 
 const tabsStore = useTabsStore()
+const { t, translateViewTitle } = useI18n()
 
 const listRef = ref<HTMLElement | null>(null)
 const allTabsPopoverRef = ref<HTMLElement | null>(null)
@@ -39,34 +41,34 @@ const menuItems = computed<ContextMenuItem[]>(() => {
   return [
     {
       key: 'close-current',
-      label: '关闭当前',
+      label: t('tabs.closeCurrent'),
       icon: 'Close',
       shortcut: 'Ctrl+W',
       disabled: !tab?.closable,
     },
     {
       key: 'close-others',
-      label: '关闭其他',
+      label: t('tabs.closeOthers'),
       icon: 'CircleClose',
       disabled: !key || !tabsStore.canCloseOthers(key),
     },
     {
       key: 'close-all',
-      label: '关闭所有',
+      label: t('tabs.closeAll'),
       icon: 'Delete',
       disabled: !tabsStore.canCloseAll(),
       danger: true,
     },
     {
       key: 'close-left',
-      label: '关闭左侧',
+      label: t('tabs.closeLeft'),
       icon: 'DArrowLeft',
       disabled: !key || !tabsStore.canCloseLeft(key),
       divided: true,
     },
     {
       key: 'close-right',
-      label: '关闭右侧',
+      label: t('tabs.closeRight'),
       icon: 'DArrowRight',
       disabled: !key || !tabsStore.canCloseRight(key),
     },
@@ -201,8 +203,8 @@ function onDragOver(key: string): void {
       v-if="canScrollLeft"
       type="button"
       class="wb-tabbar__scroll"
-      title="向左滚动标签"
-      aria-label="向左滚动标签"
+      :title="t('tabs.scrollLeft')"
+      :aria-label="t('tabs.scrollLeft')"
       @click="scrollTabs(-1)"
     >
       <el-icon :size="13"><ArrowLeft /></el-icon>
@@ -235,8 +237,8 @@ function onDragOver(key: string): void {
       v-if="canScrollRight"
       type="button"
       class="wb-tabbar__scroll"
-      title="向右滚动标签"
-      aria-label="向右滚动标签"
+      :title="t('tabs.scrollRight')"
+      :aria-label="t('tabs.scrollRight')"
       @click="scrollTabs(1)"
     >
       <el-icon :size="13"><ArrowRight /></el-icon>
@@ -247,8 +249,8 @@ function onDragOver(key: string): void {
         type="button"
         class="wb-tabbar__action"
         popovertarget="wb-all-tabs-popover"
-        title="已打开的全部选项卡"
-        aria-label="已打开的全部选项卡"
+        :title="t('tabs.allTabs')"
+        :aria-label="t('tabs.allTabs')"
         @click="positionAllTabsFallback"
       >
         <el-icon :size="14"><ArrowDown /></el-icon>
@@ -269,15 +271,15 @@ function onDragOver(key: string): void {
           @click="pickFromAllTabs(tab.key)"
         >
           <el-icon v-if="tab.icon" :size="13"><component :is="tab.icon" /></el-icon>
-          <span class="min-w-0 flex-1 truncate">{{ tab.title }}</span>
+          <span class="min-w-0 flex-1 truncate">{{ translateViewTitle(tab.viewKey, tab.title) }}</span>
         </button>
       </div>
 
-      <el-tooltip content="关闭所有选项卡" placement="bottom" :show-after="280">
+      <el-tooltip :content="t('tabs.closeAllTip')" placement="bottom" :show-after="280">
         <button
           type="button"
           class="wb-tabbar__action wb-tabbar__action--danger"
-          aria-label="关闭所有选项卡"
+          :aria-label="t('tabs.closeAllTip')"
           :disabled="!tabsStore.canCloseAll()"
           @click="tabsStore.closeAll()"
         >

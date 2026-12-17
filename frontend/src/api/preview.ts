@@ -39,6 +39,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '独立打卡：为习惯设定时限，按日打卡并查看年度贡献热力图。',
       },
       {
+        id: 'page.todo.countdown',
+        label: '倒计时',
+        icon: 'AlarmClock',
+        kind: 'page',
+        viewKey: 'todo-countdown',
+        description: '日程、纪念日、生日与倒数日管理，支持公农历、自定义重复、多档提醒与仪表盘临期上墙。',
+      },
+      {
         id: 'page.todo.calendar',
         label: '日历',
         icon: 'Calendar',
@@ -231,6 +239,8 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
     sidebarCollapsed: false,
     homeViewKey: 'home',
     theme: 'auto',
+    locale: 'auto',
+    systemLocale: '',
   },
   menu: PREVIEW_MENU,
 }

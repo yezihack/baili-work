@@ -24,10 +24,13 @@ import {
   setGpuMonitor,
   stopGpuMonitor,
 } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { GpuCapabilities, GpuDevice, GpuMonitorPoint, GpuMonitorState } from '@/types/gpu'
 import { useChartColors } from '@/utils/chartColors'
 import { downsampleSeries } from '@/utils/series-downsample'
+
+const { t, locale } = useI18n()
 
 /** 图表绘制点上限：原始点全留在前端供峰值/悬停使用，仅绘制时抽稀 */
 const CHART_MAX_POINTS = 600
@@ -48,22 +51,22 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 
 const POLL_UI_MS = 1000
 
-const INTERVAL_OPTIONS = [
-  { label: '1 秒', value: 1000 },
-  { label: '2 秒', value: 2000 },
-  { label: '5 秒', value: 5000 },
-  { label: '10 秒', value: 10000 },
-  { label: '30 秒', value: 30000 },
-  { label: '60 秒', value: 60000 },
-]
-const WINDOW_OPTIONS = [
-  { label: '5 分钟', value: 300 },
-  { label: '15 分钟', value: 900 },
-  { label: '30 分钟', value: 1800 },
-  { label: '1 小时', value: 3600 },
-  { label: '2 小时', value: 7200 },
-  { label: '6 小时', value: 21600 },
-]
+const intervalOptions = computed(() => [
+  { label: t('tools.interval.sec', { n: 1 }), value: 1000 },
+  { label: t('tools.interval.sec', { n: 2 }), value: 2000 },
+  { label: t('tools.interval.sec', { n: 5 }), value: 5000 },
+  { label: t('tools.interval.sec', { n: 10 }), value: 10000 },
+  { label: t('tools.interval.sec', { n: 30 }), value: 30000 },
+  { label: t('tools.interval.sec', { n: 60 }), value: 60000 },
+])
+const windowOptions = computed(() => [
+  { label: t('tools.window.min', { n: 5 }), value: 300 },
+  { label: t('tools.window.min', { n: 15 }), value: 900 },
+  { label: t('tools.window.min', { n: 30 }), value: 1800 },
+  { label: t('tools.window.hour', { n: 1 }), value: 3600 },
+  { label: t('tools.window.hour', { n: 2 }), value: 7200 },
+  { label: t('tools.window.hour', { n: 6 }), value: 21600 },
+])
 
 const colors = useChartColors()
 const LABEL = computed(() => colors.value.label)
@@ -158,10 +161,10 @@ const drawerOpen = computed({
 const chartVisible = computed(() => props.open && pageVisible.value)
 
 const windowLabel = computed(
-  () => WINDOW_OPTIONS.find((o) => o.value === windowSec.value)?.label ?? `${windowSec.value} 秒`,
+  () => windowOptions.value.find((o) => o.value === windowSec.value)?.label ?? t('tools.interval.sec', { n: windowSec.value }),
 )
 const intervalLabel = computed(
-  () => INTERVAL_OPTIONS.find((o) => o.value === intervalMs.value)?.label ?? `${intervalMs.value / 1000} 秒`,
+  () => intervalOptions.value.find((o) => o.value === intervalMs.value)?.label ?? t('tools.interval.sec', { n: intervalMs.value / 1000 }),
 )
 
 const monName = computed(() => state.value?.name || props.name || `PID ${props.pid}`)
@@ -227,35 +230,37 @@ const bars = computed<MetricBar[]>(() => {
     const memPct = memoryTotal.value > 0 && c ? (c.procMemoryBytes / memoryTotal.value) * 100 : 0
     push({
       key: 'gpu',
-      title: 'GPU 使用率',
+      title: t('tools.gpu.metricUtil'),
       value: c ? c.procGpuPercent : 0,
       color: colors.value.brand,
-      caption: c ? `整卡 ${fmtPct(c.gpuPercent)}` : '等待采样',
+      caption: c ? t('tools.gpu.drawer.deviceCaption', { pct: fmtPct(c.gpuPercent) }) : t('tools.gpu.drawer.waitingSample'),
     })
     push({
       key: 'vram',
-      title: '专用显存',
+      title: t('tools.gpu.metricDedicated'),
       value: vramPct,
       color: colors.value.violet,
       caption: c && dedicatedTotal.value > 0
         ? `${fmtSize(c.procDedicatedBytes)} / ${fmtSize(dedicatedTotal.value)}`
-        : '总量未知',
+        : t('tools.common.totalUnknown'),
     })
     push({
       key: 'cpu',
-      title: 'CPU 占用',
+      title: t('tools.gpu.drawer.cpuUsage'),
       value: c ? c.procCpuPercent : 0,
       color: colors.value.amber,
-      caption: logicalCpus.value > 0 ? `共 ${logicalCpus.value} 逻辑核` : '占全部逻辑核',
+      caption: logicalCpus.value > 0
+        ? t('tools.gpu.drawer.logicalCoresCount', { count: logicalCpus.value })
+        : t('tools.gpu.drawer.allLogicalCores'),
     })
     push({
       key: 'mem',
-      title: '内存（工作集）',
+      title: t('tools.gpu.drawer.memWorkingSet'),
       value: memPct,
       color: colors.value.sky,
       caption: c && memoryTotal.value > 0
         ? `${fmtSize(c.procMemoryBytes)} / ${fmtSize(memoryTotal.value)}`
-        : '总量未知',
+        : t('tools.common.totalUnknown'),
     })
     return list
   }
@@ -264,54 +269,54 @@ const bars = computed<MetricBar[]>(() => {
   const candidates: { key: string; title: string; value: number; color: string; caption: string; show: boolean }[] = [
     {
       key: 'gpu',
-      title: 'GPU 使用率',
+      title: t('tools.gpu.metricUtil'),
       value: c ? c.gpuPercent : 0,
       color: colors.value.brand,
-      caption: '显卡全局',
+      caption: t('tools.gpu.drawer.gpuGlobal'),
       show: true,
     },
     {
       key: 'vram',
-      title: '专用显存',
+      title: t('tools.gpu.metricDedicated'),
       value: c && dedicatedTotal.value > 0 ? (c.dedicatedUsedBytes / dedicatedTotal.value) * 100 : 0,
       color: colors.value.violet,
       caption: c && dedicatedTotal.value > 0
         ? `${fmtSize(c.dedicatedUsedBytes)} / ${fmtSize(dedicatedTotal.value)}`
-        : '总量未知',
+        : t('tools.common.totalUnknown'),
       show: props.gpuReady,
     },
     {
       key: 'shared',
-      title: '共享显存',
+      title: t('tools.gpu.metricShared'),
       value: c && sharedTotal.value > 0 ? (c.sharedUsedBytes / sharedTotal.value) * 100 : 0,
       color: colors.value.cyan,
       caption: c && sharedTotal.value > 0
         ? `${fmtSize(c.sharedUsedBytes)} / ${fmtSize(sharedTotal.value)}`
-        : '总量未知',
+        : t('tools.common.totalUnknown'),
       show: props.gpuReady,
     },
     {
       key: 'power',
-      title: '功耗',
+      title: t('tools.gpu.metricPower'),
       value: c && c.powerLimitW > 0 ? (c.powerW / c.powerLimitW) * 100 : 0,
       color: colors.value.purple,
-      caption: c && c.powerLimitW > 0 ? `${c.powerW.toFixed(1)} / ${c.powerLimitW.toFixed(0)} W` : '不可读',
+      caption: c && c.powerLimitW > 0 ? `${c.powerW.toFixed(1)} / ${c.powerLimitW.toFixed(0)} W` : t('tools.common.unreadable'),
       show: caps.value.power && hasSignal((p) => p.powerW),
     },
     {
       key: 'temp',
-      title: '温度',
+      title: t('tools.gpu.metricTemp'),
       value: c ? c.tempC : 0,
       color: colors.value.rose,
-      caption: c ? `${c.tempC.toFixed(0)} °C` : '不可读',
+      caption: c ? `${c.tempC.toFixed(0)} °C` : t('tools.common.unreadable'),
       show: caps.value.temperature && hasSignal((p) => p.tempC),
     },
     {
       key: 'fan',
-      title: '风扇转速',
+      title: t('tools.gpu.metricFan'),
       value: c ? c.fanPercent : 0,
       color: colors.value.emerald,
-      caption: c ? `${c.fanPercent.toFixed(0)} %` : '不可读',
+      caption: c ? `${c.fanPercent.toFixed(0)} %` : t('tools.common.unreadable'),
       show: caps.value.fan && hasSignal((p) => p.fanPercent),
     },
   ]
@@ -345,8 +350,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
     list.push(
       {
         key: 'proc-gpu',
-        title: 'GPU 使用率',
-        note: '本进程',
+        title: t('tools.gpu.metricUtil'),
+        note: t('tools.gpu.drawer.noteProc'),
         color: colors.value.brand,
         unit: 'pct',
         pick: (p) => p.procGpuPercent,
@@ -354,8 +359,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'proc-vram',
-        title: '专用显存',
-        note: '本进程',
+        title: t('tools.gpu.metricDedicated'),
+        note: t('tools.gpu.drawer.noteProc'),
         color: colors.value.violet,
         unit: 'bytes',
         pick: (p) => p.procDedicatedBytes,
@@ -363,8 +368,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'proc-shared',
-        title: '共享显存',
-        note: '本进程',
+        title: t('tools.gpu.metricShared'),
+        note: t('tools.gpu.drawer.noteProc'),
         color: colors.value.cyan,
         unit: 'bytes',
         pick: (p) => p.procSharedBytes,
@@ -372,8 +377,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'proc-cpu',
-        title: 'CPU 占用',
-        note: '本进程',
+        title: t('tools.gpu.drawer.cpuUsage'),
+        note: t('tools.gpu.drawer.noteProc'),
         color: colors.value.amber,
         unit: 'pct',
         pick: (p) => p.procCpuPercent,
@@ -381,8 +386,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'proc-mem',
-        title: '内存（工作集）',
-        note: '本进程',
+        title: t('tools.gpu.drawer.memWorkingSet'),
+        note: t('tools.gpu.drawer.noteProc'),
         color: colors.value.sky,
         unit: 'bytes',
         pick: (p) => p.procMemoryBytes,
@@ -393,8 +398,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
     list.push(
       {
         key: 'dev-gpu',
-        title: 'GPU 使用率',
-        note: '整卡',
+        title: t('tools.gpu.metricUtil'),
+        note: t('tools.gpu.drawer.noteDevice'),
         color: colors.value.brand,
         unit: 'pct',
         pick: (p) => p.gpuPercent,
@@ -402,8 +407,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'dev-vram',
-        title: '专用显存',
-        note: '整卡',
+        title: t('tools.gpu.metricDedicated'),
+        note: t('tools.gpu.drawer.noteDevice'),
         color: colors.value.violet,
         unit: 'bytes',
         pick: (p) => p.dedicatedUsedBytes,
@@ -411,8 +416,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
       },
       {
         key: 'dev-shared',
-        title: '共享显存',
-        note: '整卡',
+        title: t('tools.gpu.metricShared'),
+        note: t('tools.gpu.drawer.noteDevice'),
         color: colors.value.cyan,
         unit: 'bytes',
         pick: (p) => p.sharedUsedBytes,
@@ -425,8 +430,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
   list.push(
     {
       key: 'dev-power',
-      title: '功耗',
-      note: '整卡',
+      title: t('tools.gpu.metricPower'),
+      note: t('tools.gpu.drawer.noteDevice'),
       color: colors.value.purple,
       unit: 'w',
       pick: (p) => p.powerW,
@@ -434,8 +439,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
     },
     {
       key: 'dev-temp',
-      title: '温度',
-      note: '整卡',
+      title: t('tools.gpu.metricTemp'),
+      note: t('tools.gpu.drawer.noteDevice'),
       color: colors.value.rose,
       unit: 'c',
       pick: (p) => p.tempC,
@@ -443,8 +448,8 @@ const stripSpecs = computed<StripSpec[]>(() => {
     },
     {
       key: 'dev-fan',
-      title: '风扇转速',
-      note: '整卡',
+      title: t('tools.gpu.metricFan'),
+      note: t('tools.gpu.drawer.noteDevice'),
       color: colors.value.emerald,
       unit: 'pct',
       pick: (p) => p.fanPercent,
@@ -459,6 +464,9 @@ function lineOption(spec: StripSpec, maxVal: number, maxTs: number): EChartsCore
   if (!chartVisible.value) return null
   const list = points.value
   if (list.length === 0) return null
+  void locale.value
+  const exitedTooltip = t('tools.gpu.drawer.exitedTooltip')
+  const peakLabel = t('tools.common.peak')
 
   const end = list[list.length - 1].ts
   const start = end - windowSec.value * 1000
@@ -492,7 +500,7 @@ function lineOption(spec: StripSpec, maxVal: number, maxTs: number): EChartsCore
         const first = arr[0] as { axisValue?: number; value?: [number, number | null] } | undefined
         const ts = Number(first?.axisValue ?? first?.value?.[0] ?? end)
         const v = first?.value?.[1]
-        const text = v === null || v === undefined ? '—（进程已退出）' : fmtValue(Number(v), spec.unit)
+        const text = v === null || v === undefined ? exitedTooltip : fmtValue(Number(v), spec.unit)
         return `<div style="line-height:1.7"><b style="color:${spec.color};font-size:12px">${text}</b><br/><span style="color:${LABEL.value};font-size:11px">${fmtDateTime(ts)}</span></div>`
       },
     },
@@ -559,7 +567,7 @@ function lineOption(spec: StripSpec, maxVal: number, maxTs: number): EChartsCore
             fontSize: 10,
             formatter: () => fmtValue(maxVal, spec.unit),
           },
-          data: maxTs > 0 ? [{ coord: [maxTs, maxVal], value: maxVal, name: '峰值' }] : [],
+          data: maxTs > 0 ? [{ coord: [maxTs, maxVal], value: maxVal, name: peakLabel }] : [],
         },
       },
     ],
@@ -659,7 +667,7 @@ async function loop(gen: number): Promise<void> {
     await pull()
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `监控采样失败：${msg}`
+    error.value = t('tools.gpu.drawer.pollFailed', { error: msg })
     logger.error('GPU 监控采样失败', msg)
   }
   if (disposed || gen !== generation || !props.open) return
@@ -690,11 +698,11 @@ async function start(): Promise<void> {
         props.pid, props.name, intervalMs.value, windowSec.value, points.value.length,
       )
     } else {
-      error.value = '浏览器预览模式下无法监控真实进程，请运行桌面应用。'
+      error.value = t('tools.gpu.drawer.previewError')
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `启动监控失败：${msg}`
+    error.value = t('tools.gpu.drawer.startFailed', { error: msg })
     logger.error('启动 GPU 监控失败', msg)
   }
   if (!disposed && gen === generation && props.open) void loop(gen)
@@ -725,7 +733,7 @@ async function restart(): Promise<void> {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       logger.warn('重置 GPU 监控历史失败', msg)
-      error.value = `清空监控历史失败：${msg}`
+      error.value = t('tools.gpu.drawer.resetFailed', { error: msg })
     }
   }
   if (!disposed && gen === generation && props.open) void loop(gen)
@@ -747,7 +755,7 @@ async function applySettings(): Promise<void> {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `应用设置失败：${msg}`
+    error.value = t('tools.common.applySettingsFailed', { error: msg })
     logger.error('更新 GPU 监控设置失败', msg)
   }
 }
@@ -796,42 +804,41 @@ onBeforeUnmount(() => {
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="truncate text-lg font-semibold text-c-strong">
-                GPU 监控 · {{ monName }}
+                {{ t('tools.gpu.drawer.title', { name: monName }) }}
               </h2>
               <el-tag size="small" effect="plain" type="info">PID {{ pid }}</el-tag>
               <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
-                {{ state?.active ? '监控中' : '已暂停' }}
+                {{ state?.active ? t('tools.gpu.monitoringTag') : t('tools.common.paused') }}
               </el-tag>
-              <el-tag v-if="procStopped" size="small" effect="light" type="warning">进程已退出</el-tag>
+              <el-tag v-if="procStopped" size="small" effect="light" type="warning">{{ t('tools.gpu.drawer.procExited') }}</el-tag>
             </div>
             <p class="mt-1 text-xs text-c-placeholder">
-              每 {{ intervalLabel }} 采样 · 有效区间 {{ windowLabel }} ·
-              {{ points.length }} 个点 · 最近 {{ lastSampleText }}
+              {{ t('tools.gpu.drawer.metaSummary', { interval: intervalLabel, window: windowLabel, count: points.length, last: lastSampleText }) }}
               <span v-if="deviceName"> · {{ deviceName }}</span>
               <span v-if="state?.message"> · {{ state.message }}</span>
             </p>
           </div>
-          <el-button size="small" @click="drawerOpen = false">关闭</el-button>
+          <el-button size="small" @click="drawerOpen = false">{{ t('common.close') }}</el-button>
         </div>
       </header>
 
       <!-- 采样设置 -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-c-border-soft px-6 py-3">
-        <span class="text-[11px] text-c-muted">采样间隔</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.sampleInterval') }}</span>
         <el-select v-model="intervalMs" size="small" class="!w-28">
-          <el-option v-for="o in INTERVAL_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-option v-for="o in intervalOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-c-muted">有效区间</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.timeWindow') }}</span>
         <el-select v-model="windowSec" size="small" class="!w-32">
-          <el-option v-for="o in WINDOW_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-option v-for="o in windowOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-c-muted">监控对象</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.monitorTarget') }}</span>
         <el-radio-group v-model="scope" size="small">
-          <el-radio-button value="proc">本进程</el-radio-button>
-          <el-radio-button value="device">整卡 GPU</el-radio-button>
+          <el-radio-button value="proc">{{ t('tools.gpu.drawer.scopeProc') }}</el-radio-button>
+          <el-radio-button value="device">{{ t('tools.gpu.drawer.scopeDevice') }}</el-radio-button>
         </el-radio-group>
         <el-button size="small" class="ml-auto" @click="restart">
-          <el-icon class="mr-1"><Refresh /></el-icon>重新采样
+          <el-icon class="mr-1"><Refresh /></el-icon>{{ t('tools.common.resample') }}
         </el-button>
       </div>
 
@@ -864,13 +871,13 @@ onBeforeUnmount(() => {
           </section>
         </div>
         <div v-else class="wb-panel flex h-24 items-center justify-center text-sm text-c-placeholder">
-          正在等待第一帧 GPU 数据…
+          {{ t('tools.common.waitingFirstGpu') }}
         </div>
 
         <div class="mb-2 mt-5 flex items-baseline justify-between">
-          <h3 class="wb-section-title">变化趋势</h3>
+          <h3 class="wb-section-title">{{ t('tools.common.trendHeading') }}</h3>
           <span class="text-[10.5px] text-c-placeholder">
-            悬停折线查看「数值 + 时间」 · 峰值已标注 · 单位互不相同故分图展示
+            {{ t('tools.common.trendHint') }}
           </span>
         </div>
 
@@ -888,11 +895,11 @@ onBeforeUnmount(() => {
               </span>
               <span class="flex items-baseline gap-3 text-[10.5px] text-c-placeholder">
                 <span>
-                  当前
+                  {{ t('tools.common.current') }}
                   <span class="font-mono" :style="{ color: s.color }">{{ fmtValue(s.latest, s.unit) }}</span>
                 </span>
                 <span>
-                  峰值
+                  {{ t('tools.common.peak') }}
                   <span class="font-mono">{{ fmtValue(s.max, s.unit) }}</span>
                 </span>
               </span>
@@ -900,19 +907,14 @@ onBeforeUnmount(() => {
             <div class="min-h-0 flex-1">
               <EChart v-if="s.option" :option="s.option" merge />
               <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
-                等待采样数据…
+                {{ t('tools.common.waitingSamples') }}
               </div>
             </div>
           </section>
         </div>
 
         <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-c-placeholder">
-          采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉只暂停采样，
-          历史按进程保留到退出应用，重新打开或切回来都能接着看。
-          「本进程」的 GPU 使用率与显存来自 WDDM 计数器按 PID 的读数，CPU 为占全部逻辑核的百分比，
-          内存为工作集；功耗 / 温度 / 风扇只有整卡口径，两种视角下都标注为「整卡」。
-          进程退出后当前值归零、进程级折线断开，区间峰值仍保留退出前的历史最大值。
-          更改间隔 / 区间会保留已采到的点，只有点「重新采样」或退出应用才清空。
+          {{ t('tools.gpu.drawer.footerNote') }}
         </p>
       </div>
     </div>

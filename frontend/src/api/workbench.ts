@@ -15,6 +15,7 @@ import {
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime, noteCreate, noteUpdate } from '@/api/backend'
 import { addTask, setTaskNote } from '@/api/todo'
+import { t } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
@@ -60,7 +61,7 @@ export async function exportWorkbenchBackup(
   includeSecrets: boolean,
 ): Promise<BackupExportResult | null> {
   if (!isWailsRuntime()) {
-    throw new Error('浏览器预览模式下无法导出本地备份，请在桌面端使用')
+    throw new Error(t('common.previewUnsupported'))
   }
   const raw = await BackupExport(includeSecrets)
   return (raw as unknown as BackupExportResult | null) ?? null
@@ -68,7 +69,7 @@ export async function exportWorkbenchBackup(
 
 export async function selectAndInspectBackup(): Promise<BackupInspectResult | null> {
   if (!isWailsRuntime()) {
-    throw new Error('浏览器预览模式下无法导入本地备份，请在桌面端使用')
+    throw new Error(t('common.previewUnsupported'))
   }
   const raw = await BackupSelectAndInspect()
   return (raw as unknown as BackupInspectResult | null) ?? null
@@ -76,7 +77,7 @@ export async function selectAndInspectBackup(): Promise<BackupInspectResult | nu
 
 export async function stageWorkbenchRestore(zipPath: string): Promise<BackupPendingInfo> {
   if (!isWailsRuntime()) {
-    throw new Error('浏览器预览模式下无法恢复本地备份，请在桌面端使用')
+    throw new Error(t('common.previewUnsupported'))
   }
   const raw = await BackupStageRestore(zipPath)
   return raw as unknown as BackupPendingInfo
@@ -116,7 +117,7 @@ export async function saveDraftAsNote(draft: NoteDraftPayload): Promise<number> 
 
   const handoff = useWorkbenchHandoffStore()
   ElNotification({
-    title: '已转存为笔记',
+    title: t('workbench.savedAsNote', { title: '' }).replace(/[：:]\s*$/, ''),
     type: 'success',
     duration: 4500,
     message: h('div', { class: 'flex items-center justify-between gap-3 text-xs' }, [
@@ -131,7 +132,7 @@ export async function saveDraftAsNote(draft: NoteDraftPayload): Promise<number> 
             openWorkbenchView('notes')
           },
         },
-        '立即查看',
+        t('common.view'),
       ),
     ]),
   })
@@ -148,7 +149,7 @@ export async function saveDraftAsTodo(draft: TodoDraftPayload): Promise<number> 
   }
 
   ElNotification({
-    title: '已加入待办',
+    title: t('workbench.savedAsTodo', { title: '' }).replace(/[：:]\s*$/, ''),
     type: 'success',
     duration: 4500,
     message: h('div', { class: 'flex items-center justify-between gap-3 text-xs' }, [
@@ -162,7 +163,7 @@ export async function saveDraftAsTodo(draft: TodoDraftPayload): Promise<number> 
             openWorkbenchView('todo')
           },
         },
-        '立即查看',
+        t('common.view'),
       ),
     ]),
   })
@@ -171,5 +172,10 @@ export async function saveDraftAsTodo(draft: TodoDraftPayload): Promise<number> 
 
 /** 快捷保存反馈（无跳转按钮的轻提示） */
 export function notifyActionError(prefix: string, err: unknown): void {
-  ElMessage.error(`${prefix}：${err instanceof Error ? err.message : String(err)}`)
+  ElMessage.error(
+    t('workbench.actionFailed', {
+      action: prefix,
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  )
 }

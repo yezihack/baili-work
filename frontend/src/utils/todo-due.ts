@@ -9,6 +9,8 @@
  * 「明天」晚同一时刻，两个按钮的差别说不清，也和列表的今日分桶口径对不上。
  */
 
+import { t } from '@/i18n'
+
 export interface DuePreset {
   /** 稳定标识，用于高亮当前档位 */
   key: string
@@ -18,12 +20,29 @@ export interface DuePreset {
   days: number
 }
 
-/** 三档快捷截止，顺序即展示顺序 */
-export const DUE_PRESETS: DuePreset[] = [
-  { key: 'today', label: '今天', days: 0 },
-  { key: 'tomorrow', label: '明天', days: 1 },
-  { key: 'dayAfter', label: '后天', days: 2 },
+const DUE_PRESET_SPECS: ReadonlyArray<{ key: string; days: number }> = [
+  { key: 'today', days: 0 },
+  { key: 'tomorrow', days: 1 },
+  { key: 'dayAfter', days: 2 },
 ]
+
+/** 三档快捷截止，顺序即展示顺序（通过 getter 实时反映当前语言） */
+export const DUE_PRESETS: DuePreset[] = DUE_PRESET_SPECS.map((spec) => ({
+  key: spec.key,
+  days: spec.days,
+  get label() {
+    return t(`todo.due.preset.${spec.key}`)
+  },
+}))
+
+/** 响应式返回当前语言的快捷截止档位 */
+export function getDuePresets(): DuePreset[] {
+  return DUE_PRESET_SPECS.map((spec) => ({
+    key: spec.key,
+    days: spec.days,
+    label: t(`todo.due.preset.${spec.key}`),
+  }))
+}
 
 /** 把某个日期压到当天 23:59:59，返回 unix 秒 */
 function endOfDay(d: Date): number {

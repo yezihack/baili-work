@@ -8,7 +8,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, Plus, Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
+import { Plus, Refresh, Search, Star, StarFilled } from '@element-plus/icons-vue'
 
 import {
   listStocks,
@@ -21,6 +21,7 @@ import {
   refreshStocks,
   setWatch,
 } from '@/api/stockMarket'
+import { getDateLocale, useI18n } from '@/i18n'
 import { useDraftsStore } from '@/stores/drafts'
 import { useInvestHandoffStore } from '@/stores/investHandoff'
 import { useNavigationStore } from '@/stores/navigation'
@@ -48,6 +49,7 @@ const drafts = useDraftsStore()
 const handoff = useInvestHandoffStore()
 const navigation = useNavigationStore()
 const tabs = useTabsStore()
+const { t, locale } = useI18n()
 
 type ViewMode = 'list' | 'atlas'
 
@@ -76,27 +78,61 @@ const loading = ref(false)
 const refreshing = ref(false)
 const atlasLoading = ref(false)
 const error = ref('')
-const notice = ref('')
+const noticeRaw = ref('')
+const noticeRefresh = ref<{ count: number; fetchedAt: number } | null>(null)
+const notice = computed(() => {
+  if (noticeRaw.value) return noticeRaw.value
+  if (noticeRefresh.value) {
+    return t('stock.refresh.done', {
+      count: noticeRefresh.value.count,
+      time: new Date(noticeRefresh.value.fetchedAt * 1000).toLocaleString(getDateLocale(), { hour12: false }),
+    })
+  }
+  return ''
+})
+function clearNotice(): void {
+  noticeRaw.value = ''
+  noticeRefresh.value = null
+}
 const watchedCodes = ref<Set<string>>(new Set())
 const detailVisible = ref(false)
 const detail = ref<StockRow | null>(null)
 const detailLoading = ref(false)
+
+const EXCHANGE_KEYS = new Set<string>(STOCK_EXCHANGES.map((e) => e.key))
+function exchangeName(key: string): string {
+  if (EXCHANGE_KEYS.has(key)) return t(`stock.exchange.${key}`)
+  return STOCK_EXCHANGES.find((e) => e.key === key)?.name ?? key
+}
+
+const BOARD_KEYS = new Set<string>(STOCK_BOARDS.map((b) => b.key))
+function boardName(key: string): string {
+  if (BOARD_KEYS.has(key)) return t(`stock.board.${key}`)
+  return STOCK_BOARDS.find((b) => b.key === key)?.name ?? key
+}
+
+function industryDisplayName(raw: string): string {
+  if (!raw || raw === STOCK_INDUSTRY_UNKNOWN_LABEL || raw === STOCK_INDUSTRY_UNKNOWN) {
+    return t('stock.industry.unknown')
+  }
+  return raw
+}
 
 const boardsForExchange = computed(() =>
   STOCK_BOARDS.filter((b) => !b.exchange || b.exchange === exchange.value),
 )
 
 const industryOptions = computed(() => [
-  { key: 'all', label: '全部行业' },
+  { key: 'all', label: t('stock.filter.allIndustries') },
   ...industries.value.map((group) => ({
     key: group.name === STOCK_INDUSTRY_UNKNOWN_LABEL ? STOCK_INDUSTRY_UNKNOWN : group.name,
-    label: group.name,
+    label: industryDisplayName(group.name),
   })),
 ])
 
 const cacheTime = computed(() => {
   const ts = Number(overview.value?.fetchedAt || 0)
-  return ts > 0 ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : '尚未加载'
+  return ts > 0 ? new Date(ts * 1000).toLocaleString(getDateLocale(), { hour12: false }) : t('stock.cache.notLoaded')
 })
 
 const staleQuote = computed(() => {
@@ -136,15 +172,18 @@ function changeClass(v: number): string {
   return ''
 }
 
-function boardName(key: string): string {
-  return STOCK_BOARDS.find((b) => b.key === key)?.name ?? key
-}
-
 function bigNumber(v: number): string {
   if (!v || v <= 0) return '—'
-  if (v >= 1e12) return `${(v / 1e12).toFixed(2)} 万亿`
-  if (v >= 1e8) return `${(v / 1e8).toFixed(1)} 亿`
-  if (v >= 1e4) return `${(v / 1e4).toFixed(1)} 万`
+  if (locale.value === 'en') {
+    if (v >= 1e12) return t('stock.unit.trillion', { n: (v / 1e12).toFixed(2) })
+    if (v >= 1e9) return t('stock.unit.billion', { n: (v / 1e9).toFixed(2) })
+    if (v >= 1e6) return t('stock.unit.million', { n: (v / 1e6).toFixed(1) })
+    if (v >= 1e3) return t('stock.unit.thousand', { n: (v / 1e3).toFixed(1) })
+    return String(Math.round(v))
+  }
+  if (v >= 1e12) return t('stock.unit.trillion', { n: (v / 1e12).toFixed(2) })
+  if (v >= 1e8) return t('stock.unit.hundredMillion', { n: (v / 1e8).toFixed(1) })
+  if (v >= 1e4) return t('stock.unit.tenThousand', { n: (v / 1e4).toFixed(1) })
   return String(Math.round(v))
 }
 
@@ -210,11 +249,15 @@ async function loadOverview(): Promise<void> {
 
 async function refresh(): Promise<void> {
   refreshing.value = true
-  notice.value = ''
+  clearNotice()
   error.value = ''
   try {
     const result = await refreshStocks()
-    notice.value = result.message || `已更新 ${result.total} 只股票（${new Date(result.fetchedAt * 1000).toLocaleString('zh-CN', { hour12: false })}）`
+    if (result.message) {
+      noticeRaw.value = result.message
+    } else {
+      noticeRefresh.value = { count: result.total, fetchedAt: result.fetchedAt }
+    }
     await loadOverview()
     await loadIndustries()
     await load()
@@ -254,10 +297,10 @@ async function addToHolding(row: StockRow): Promise<void> {
     const prefill = await prefillForHolding(row.code)
     handoff.setPrefill(prefill)
     const node = navigation.findByViewKey('invest-ledger')
-    if (node) tabs.openFromNode(node, '投资管理')
+    if (node) tabs.openFromNode(node, t('nav.id.group.invest'))
     else tabs.activate('invest-ledger')
     detailVisible.value = false
-    ElMessage.success(`已预填「${row.name}」，请在持仓表单确认本金等信息`)
+    ElMessage.success(t('stock.toast.prefilled', { name: row.name }))
   } catch (err) {
     ElMessage.error(err instanceof Error ? err.message : String(err))
   }
@@ -303,6 +346,7 @@ function backToIndustries(): void {
 }
 
 const atlasOption = computed<EChartsCoreOption>(() => {
+  void locale.value
   const data = drillIndustry.value
     ? atlasRows.value.map((row) => ({
         name: `${row.code} ${row.name}`,
@@ -311,7 +355,8 @@ const atlasOption = computed<EChartsCoreOption>(() => {
         itemStyle: { color: changeColor(row.changePct) },
       }))
     : industries.value.map((group) => ({
-        name: group.name,
+        name: industryDisplayName(group.name),
+        rawName: group.name,
         value: group.count,
         itemStyle: { color: changeColor(group.avgChange) },
       }))
@@ -322,10 +367,24 @@ const atlasOption = computed<EChartsCoreOption>(() => {
       formatter: (params: any) => {
         if (drillIndustry.value) {
           const row = atlasRows.value.find((item) => item.code === params?.data?.code)
-          return row ? `${row.name}（${row.code}）<br/>总市值 ${bigNumber(row.marketCap)}<br/>涨跌 ${change(row.changePct)}` : ''
+          return row
+            ? t('stock.atlas.stockTip', {
+                name: row.name,
+                code: row.code,
+                marketCap: bigNumber(row.marketCap),
+                change: change(row.changePct),
+              })
+            : ''
         }
-        const group = industries.value.find((item) => item.name === params?.name)
-        return group ? `${group.name}<br/>${group.count} 只股票<br/>平均涨跌 ${change(group.avgChange)}` : ''
+        const rawName = params?.data?.rawName ?? params?.name
+        const group = industries.value.find((item) => item.name === rawName)
+        return group
+          ? t('stock.atlas.industryTip', {
+              name: industryDisplayName(group.name),
+              count: group.count,
+              change: change(group.avgChange),
+            })
+          : ''
       },
     },
     series: [
@@ -356,13 +415,13 @@ const atlasOption = computed<EChartsCoreOption>(() => {
 })
 
 function onChartClick(params: unknown): void {
-  const data = (params as { data?: { code?: string; name?: string } } | null)?.data
+  const data = (params as { data?: { code?: string; name?: string; rawName?: string } } | null)?.data
   if (!data) return
   if (drillIndustry.value) {
     const row = atlasRows.value.find((item) => item.code === data.code)
     if (row) openDetail(row)
-  } else if (typeof data.name === 'string') {
-    drillInto(data.name)
+  } else if (typeof (data.rawName ?? data.name) === 'string') {
+    drillInto((data.rawName ?? data.name) as string)
   }
 }
 
@@ -414,22 +473,22 @@ onMounted(async () => {
   <div class="stock-market-page">
     <div class="page-head">
       <div>
-        <h2>股票市场</h2>
-        <p class="sub">上交所 · 深交所 · 北交所全部在市 A 股，按交易所、板块与行业分类，点击即可浏览。</p>
+        <h2>{{ t('stock.title') }}</h2>
+        <p class="sub">{{ t('stock.subtitle') }}</p>
       </div>
       <div class="head-actions">
-        <div class="view-switch" aria-label="浏览视图">
-          <button type="button" :class="{ active: view === 'list' }" @click="view = 'list'">清单</button>
-          <button type="button" :class="{ active: view === 'atlas' }" @click="view = 'atlas'">行业图谱</button>
+        <div class="view-switch" :aria-label="t('stock.view.ariaLabel')">
+          <button type="button" :class="{ active: view === 'list' }" @click="view = 'list'">{{ t('stock.view.list') }}</button>
+          <button type="button" :class="{ active: view === 'atlas' }" @click="view = 'atlas'">{{ t('stock.view.atlas') }}</button>
         </div>
-        <el-button :icon="Refresh" :loading="refreshing" @click="refresh">刷新股票清单</el-button>
+        <el-button :icon="Refresh" :loading="refreshing" @click="refresh">{{ t('stock.action.refresh') }}</el-button>
       </div>
     </div>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon class="mb-4">{{ error }}</el-alert>
-    <el-alert v-if="notice" type="info" :closable="true" show-icon class="mb-4" @close="notice = ''">{{ notice }}</el-alert>
+    <el-alert v-if="notice" type="info" :closable="true" show-icon class="mb-4" @close="clearNotice">{{ notice }}</el-alert>
     <el-alert v-if="staleQuote" type="warning" :closable="false" show-icon class="mb-4">
-      行情时间不是当日，当前排行与分类基于上次缓存；请点击「刷新股票清单」补齐。
+      {{ t('stock.alert.stale') }}
     </el-alert>
 
     <template v-if="overview && overview.hasCache">
@@ -442,42 +501,42 @@ onMounted(async () => {
           :class="{ 'is-active': exchange === item.key }"
           @click="exchange = item.key"
         >
-          <span class="exchange-name">{{ item.name }}</span>
+          <span class="exchange-name">{{ exchangeName(item.key) }}</span>
           <strong>{{ item.key === 'all' ? overview.total : (overview.exchanges.find((e) => e.key === item.key)?.count ?? 0) }}</strong>
-          <span class="exchange-unit">只股票</span>
+          <span class="exchange-unit">{{ t('stock.exchange.unit') }}</span>
         </button>
       </div>
 
       <div class="cache-line">
-        <span>行情时间：{{ cacheTime }}</span>
-        <span class="cache-hint">检索与排序只读取本地缓存；关注清单只存代码，不缓存价格。</span>
+        <span>{{ t('stock.cache.time', { time: cacheTime }) }}</span>
+        <span class="cache-hint">{{ t('stock.cache.hint') }}</span>
       </div>
       <el-alert v-if="fieldsMissing" type="warning" :closable="false" show-icon class="mb-4">
-        当前缓存由旧版本生成，行业 / 市值 / PE 等扩展字段尚未补齐，因此显示为「—」。请点击「刷新股票清单」更新（不会自动联网）。
+        {{ t('stock.alert.fieldsMissing') }}
       </el-alert>
 
       <el-card shadow="never" class="filter-card">
         <div class="filter-row">
-          <el-select v-model="industry" size="small" class="industry-select" aria-label="行业">
+          <el-select v-model="industry" size="small" class="industry-select" :aria-label="t('stock.filter.industry')">
             <el-option v-for="item in industryOptions" :key="item.key" :label="item.label" :value="item.key" />
           </el-select>
-          <el-select v-model="board" size="small" class="board-select" aria-label="市场板块">
-            <el-option v-for="item in boardsForExchange" :key="item.key" :label="item.name" :value="item.key" />
+          <el-select v-model="board" size="small" class="board-select" :aria-label="t('stock.filter.board')">
+            <el-option v-for="item in boardsForExchange" :key="item.key" :label="boardName(item.key)" :value="item.key" />
           </el-select>
           <el-input
             v-model="keyword"
             size="small"
             class="search-input"
             :prefix-icon="Search"
-            placeholder="搜索代码 / 名称 / 行业"
+            :placeholder="t('stock.filter.searchPh')"
             clearable
           />
-          <el-select v-model="sortBy" size="small" class="sort-select" aria-label="排序方式">
-            <el-option v-for="item in SORT_OPTIONS" :key="item.key" :label="item.label" :value="item.key" />
+          <el-select v-model="sortBy" size="small" class="sort-select" :aria-label="t('stock.filter.sort')">
+            <el-option v-for="item in SORT_OPTIONS" :key="item.key" :label="t(`stock.sort.${item.key}`)" :value="item.key" />
           </el-select>
         </div>
         <div class="filter-row chip-row">
-          <span class="chip-label">市值</span>
+          <span class="chip-label">{{ t('stock.filter.cap') }}</span>
           <button
             v-for="item in CAP_TIERS"
             :key="item.key"
@@ -485,9 +544,9 @@ onMounted(async () => {
             class="chip"
             :class="{ active: capTier === item.key }"
             @click="capTier = item.key"
-          >{{ item.label }}</button>
+          >{{ t(`stock.cap.${item.key}`) }}</button>
           <span class="chip-divider" />
-          <span class="chip-label">涨跌</span>
+          <span class="chip-label">{{ t('stock.filter.move') }}</span>
           <button
             v-for="item in MOVE_TIERS"
             :key="item.key"
@@ -495,11 +554,11 @@ onMounted(async () => {
             class="chip"
             :class="{ active: moveTier === item.key }"
             @click="moveTier = item.key"
-          >{{ item.label }}</button>
+          >{{ t(`stock.move.${item.key}`) }}</button>
           <span class="chip-divider" />
           <button type="button" class="chip watch-chip" :class="{ active: onlyWatched }" @click="onlyWatched = !onlyWatched">
             <el-icon><StarFilled v-if="onlyWatched" /><Star v-else /></el-icon>
-            只看关注
+            {{ t('stock.filter.onlyWatched') }}
           </button>
         </div>
       </el-card>
@@ -507,8 +566,8 @@ onMounted(async () => {
       <el-card v-if="view === 'list'" shadow="never" class="list-card">
         <template #header>
           <div class="list-toolbar">
-            <span class="result-count">共 {{ total }} 只 · 点击任意行查看详情</span>
-            <span class="list-hint">涨红跌绿 · 星标加入关注清单</span>
+            <span class="result-count">{{ t('stock.list.countHint', { total }) }}</span>
+            <span class="list-hint">{{ t('stock.list.legendHint') }}</span>
           </div>
         </template>
 
@@ -521,42 +580,49 @@ onMounted(async () => {
           class="stock-table"
           @row-click="openDetail"
         >
-          <el-table-column prop="code" label="代码" width="100" />
-          <el-table-column label="名称" min-width="140" show-overflow-tooltip>
+          <el-table-column prop="code" :label="t('stock.col.code')" width="100" />
+          <el-table-column :label="t('stock.col.name')" min-width="140" show-overflow-tooltip>
             <template #default="{ row }: { row: StockRow }">
               <span class="stock-name">{{ row.name }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="行业" width="120" show-overflow-tooltip>
-            <template #default="{ row }: { row: StockRow }">{{ row.industry || STOCK_INDUSTRY_UNKNOWN_LABEL }}</template>
+          <el-table-column :label="t('stock.col.industry')" width="120" show-overflow-tooltip>
+            <template #default="{ row }: { row: StockRow }">{{ industryDisplayName(row.industry) }}</template>
           </el-table-column>
-          <el-table-column label="板块" width="130">
+          <el-table-column :label="t('stock.col.board')" :width="locale === 'en' ? 148 : 138">
             <template #default="{ row }: { row: StockRow }">{{ boardName(row.board) }}</template>
           </el-table-column>
-          <el-table-column label="最新价" width="100" align="right">
+          <el-table-column :label="t('stock.col.price')" width="100" align="right">
             <template #default="{ row }: { row: StockRow }">{{ price(row.price) }}</template>
           </el-table-column>
-          <el-table-column label="涨跌幅" width="100" align="right">
+          <el-table-column :label="t('stock.col.changePct')" width="100" align="right">
             <template #default="{ row }: { row: StockRow }">
               <span :class="changeClass(row.changePct)">{{ change(row.changePct) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="总市值" width="110" align="right">
+          <el-table-column :label="t('stock.col.marketCap')" width="110" align="right">
             <template #default="{ row }: { row: StockRow }">{{ bigNumber(row.marketCap) }}</template>
           </el-table-column>
-          <el-table-column label="换手" width="90" align="right">
+          <el-table-column :label="t('stock.col.turnover')" width="96" align="right">
             <template #default="{ row }: { row: StockRow }">{{ row.turnover > 0 ? `${row.turnover.toFixed(2)}%` : '—' }}</template>
           </el-table-column>
-          <el-table-column label="关注" width="70" align="center">
+          <el-table-column :label="t('stock.col.watch')" width="70" align="center">
             <template #default="{ row }: { row: StockRow }">
-              <el-button link :type="row.watched ? 'warning' : 'info'" size="small" @click.stop="toggleWatch(row)">
+              <el-button
+                link
+                :type="row.watched ? 'warning' : 'info'"
+                size="small"
+                :aria-label="row.watched ? t('stock.action.unwatch') : t('stock.action.watch')"
+                :title="row.watched ? t('stock.action.unwatch') : t('stock.action.watch')"
+                @click.stop="toggleWatch(row)"
+              >
                 <el-icon><StarFilled v-if="row.watched" /><Star v-else /></el-icon>
               </el-button>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="105" align="right">
+          <el-table-column :label="t('stock.col.actions')" :width="locale === 'en' ? 142 : locale === 'ja' ? 132 : 105" align="right">
             <template #default="{ row }: { row: StockRow }">
-              <el-button link type="primary" size="small" :icon="Plus" @click.stop="addToHolding(row)">加入持仓</el-button>
+              <el-button link type="primary" size="small" :icon="Plus" @click.stop="addToHolding(row)">{{ t('stock.action.addHolding') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -578,65 +644,64 @@ onMounted(async () => {
         <template #header>
           <div class="list-toolbar">
             <div class="atlas-crumb">
-              <button type="button" class="crumb-link" @click="backToIndustries">行业总览</button>
+              <button type="button" class="crumb-link" @click="backToIndustries">{{ t('stock.atlas.overview') }}</button>
               <template v-if="drillIndustry">
                 <span class="crumb-sep">/</span>
-                <span class="crumb-current">{{ drillIndustry }}</span>
+                <span class="crumb-current">{{ industryDisplayName(drillIndustry) }}</span>
               </template>
             </div>
             <span class="list-hint">
-              {{ drillIndustry ? `显示 ${atlasRows.length} 只 · 点击方块查看详情` : `显示 ${industries.length} 个行业 · 点击行业下钻` }}
+              {{ drillIndustry ? t('stock.atlas.stocksHint', { count: atlasRows.length }) : t('stock.atlas.industriesHint', { count: industries.length }) }}
             </span>
           </div>
         </template>
         <div v-loading="atlasLoading" class="atlas-canvas">
           <EChart v-if="drillIndustry ? atlasRows.length > 0 : industries.length > 0" :option="atlasOption" @chart-click="onChartClick" />
-          <el-empty v-else description="当前筛选条件下没有可展示的股票" />
+          <el-empty v-else :description="t('stock.atlas.empty')" />
         </div>
         <div class="atlas-legend">
-          <span><i class="legend-dot up" />上涨</span>
-          <span><i class="legend-dot down" />下跌</span>
+          <span><i class="legend-dot up" />{{ t('stock.move.up') }}</span>
+          <span><i class="legend-dot down" />{{ t('stock.move.down') }}</span>
           <span>
-            {{ drillIndustry ? '方块大小 = 总市值' : '方块大小 = 股票数' }} · 颜色深浅 = 涨跌幅
+            {{ drillIndustry ? t('stock.atlas.legendStock') : t('stock.atlas.legendIndustry') }}
           </span>
         </div>
       </el-card>
     </template>
 
     <el-card v-else shadow="never" class="empty-card">
-      <el-empty description="股票清单尚未加载，点击右上角「刷新股票清单」首次拉取。">
-        <el-button type="primary" :loading="refreshing" :icon="Refresh" @click="refresh">首次加载</el-button>
+      <el-empty :description="t('stock.empty.noCache')">
+        <el-button type="primary" :loading="refreshing" :icon="Refresh" @click="refresh">{{ t('stock.action.firstLoad') }}</el-button>
       </el-empty>
     </el-card>
 
-    <el-drawer v-model="detailVisible" size="420px" :title="detail ? `${detail.name} ${detail.code}` : '股票详情'">
+    <el-drawer v-model="detailVisible" size="420px" :title="detail ? `${detail.name} ${detail.code}` : t('stock.detail.title')">
       <div v-if="detail" class="detail-body">
         <div class="detail-tags">
-          <span class="detail-tag">{{ detail.industry || STOCK_INDUSTRY_UNKNOWN_LABEL }}</span>
+          <span class="detail-tag">{{ industryDisplayName(detail.industry) }}</span>
           <span class="detail-tag">{{ boardName(detail.board) }}</span>
-          <span class="detail-tag">{{ STOCK_EXCHANGES.find((e) => e.key === detail?.exchange)?.name ?? detail?.exchange }}</span>
+          <span class="detail-tag">{{ exchangeName(detail.exchange) }}</span>
         </div>
         <div class="detail-price">
           <strong>{{ price(detail.price) }}</strong>
           <span :class="changeClass(detail.changePct)">{{ change(detail.changePct) }}</span>
         </div>
         <div class="detail-grid">
-          <div><span>总市值</span><strong>{{ bigNumber(detail.marketCap) }}</strong></div>
-          <div><span>市盈率</span><strong>{{ detail.pe > 0 ? detail.pe.toFixed(2) : '—' }}</strong></div>
-          <div><span>市净率</span><strong>{{ detail.pb > 0 ? detail.pb.toFixed(2) : '—' }}</strong></div>
-          <div><span>成交额</span><strong>{{ bigNumber(detail.amount) }}</strong></div>
-          <div><span>换手率</span><strong>{{ detail.turnover > 0 ? `${detail.turnover.toFixed(2)}%` : '—' }}</strong></div>
-          <div><span>上市日期</span><strong>{{ listedDate(detail.listedAt) }}</strong></div>
+          <div><span>{{ t('stock.detail.marketCap') }}</span><strong>{{ bigNumber(detail.marketCap) }}</strong></div>
+          <div><span>{{ t('stock.detail.pe') }}</span><strong>{{ detail.pe > 0 ? detail.pe.toFixed(2) : '—' }}</strong></div>
+          <div><span>{{ t('stock.detail.pb') }}</span><strong>{{ detail.pb > 0 ? detail.pb.toFixed(2) : '—' }}</strong></div>
+          <div><span>{{ t('stock.detail.amount') }}</span><strong>{{ bigNumber(detail.amount) }}</strong></div>
+          <div><span>{{ t('stock.detail.turnover') }}</span><strong>{{ detail.turnover > 0 ? `${detail.turnover.toFixed(2)}%` : '—' }}</strong></div>
+          <div><span>{{ t('stock.detail.listedDate') }}</span><strong>{{ listedDate(detail.listedAt) }}</strong></div>
         </div>
         <p class="detail-note">
-          {{ detailFieldsMissing ? '当前缓存缺少行业 / 市值等扩展字段，可点「同步数据」拉取最新清单后查看。' : '' }}
-          行情来自本地缓存快照，仅作浏览参考，不构成投资建议。
+          {{ detailFieldsMissing ? `${t('stock.detail.fieldsMissingNote')}${locale === 'en' ? ' ' : ''}` : '' }}{{ t('stock.detail.disclaimer') }}
         </p>
         <div class="detail-actions">
-          <el-button :icon="Refresh" :loading="refreshing || detailLoading" @click="refreshFromDetail">同步数据</el-button>
-          <el-button type="primary" :icon="Plus" @click="addToHolding(detail)">加入持仓</el-button>
+          <el-button :icon="Refresh" :loading="refreshing || detailLoading" @click="refreshFromDetail">{{ t('stock.action.syncData') }}</el-button>
+          <el-button type="primary" :icon="Plus" @click="addToHolding(detail)">{{ t('stock.action.addHolding') }}</el-button>
           <el-button :icon="detail.watched ? StarFilled : Star" @click="toggleWatch(detail)">
-            {{ detail.watched ? '取消关注' : '加入关注' }}
+            {{ detail.watched ? t('stock.action.unwatch') : t('stock.action.watch') }}
           </el-button>
         </div>
       </div>
@@ -689,9 +754,9 @@ onMounted(async () => {
 .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-width: 0; }
 .filter-row + .filter-row { margin-top: 10px; }
 .industry-select { width: 150px; }
-.board-select { width: 140px; }
+.board-select { width: 156px; }
 .search-input { width: 220px; }
-.sort-select { width: 125px; }
+.sort-select { width: 156px; }
 .chip-row { gap: 6px; width: 100%; min-width: 0; }
 .chip-label { font-size: 12px; color: var(--el-text-color-secondary); margin-right: 2px; }
 .chip-divider { width: 1px; height: 16px; background: var(--el-border-color-lighter); margin: 0 6px; }

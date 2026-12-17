@@ -15,6 +15,7 @@ import {
   musicLoginState,
   musicClearCredential,
 } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import {
   MUSIC_REASON,
   MUSIC_QR_STATUS,
@@ -23,6 +24,8 @@ import {
   type MusicQRSession,
   type MusicCredentialState,
 } from '@/types/music'
+
+const { t } = useI18n()
 
 const state = ref<MusicCredentialState>({
   logged_in: false,
@@ -63,7 +66,7 @@ async function refreshState(): Promise<void> {
     state.value = {
       logged_in: false,
       reason: MUSIC_REASON.UNAVAILABLE,
-      message: '音乐登录状态读取失败：' + errText(err),
+      message: t('music.login.readStateFailed', { error: errText(err) }),
       nickname: '',
       user_id: '',
     }
@@ -86,7 +89,7 @@ async function startLogin(): Promise<void> {
       if (countdown.value > 0) countdown.value--
     }, 1000)
   } catch (err) {
-    ElMessage.error('发起扫码登录失败：' + errText(err))
+    ElMessage.error(t('music.login.startFailed', { error: errText(err) }))
   } finally {
     loadingState.value = false
   }
@@ -101,16 +104,16 @@ async function poll(): Promise<void> {
       stopTimers()
       dialogVisible.value = false
       await refreshState()
-      ElMessage.success('音乐模块登录成功')
+      ElMessage.success(t('music.login.success'))
       return
     }
     if (progress.status === MUSIC_QR_STATUS.EXPIRED) {
       stopTimers()
-      statusText.value = '二维码已过期，请重新生成'
+      statusText.value = t('music.login.qrExpired')
     }
   } catch (err) {
     stopTimers()
-    statusText.value = '查询扫码状态失败，请重新生成：' + errText(err)
+    statusText.value = t('music.login.pollFailed', { error: errText(err) })
   }
 }
 
@@ -123,9 +126,9 @@ async function logout(): Promise<void> {
   try {
     await musicClearCredential()
     await refreshState()
-    ElMessage.success('已清除本机音乐凭证')
+    ElMessage.success(t('music.login.logoutSuccess'))
   } catch (err) {
-    ElMessage.error('清除音乐凭证失败：' + errText(err))
+    ElMessage.error(t('music.login.logoutFailed', { error: errText(err) }))
   } finally {
     loadingState.value = false
   }
@@ -136,12 +139,12 @@ onUnmounted(stopTimers)
 </script>
 
 <template>
-  <section class="wb-card p-5" aria-label="音乐凭证登录">
+  <section class="wb-card p-5" :aria-label="t('music.login.sectionAria')">
     <div class="flex items-start justify-between gap-3">
       <div>
-        <h2 class="text-sm font-semibold text-c-strong">音乐凭证</h2>
+        <h2 class="text-sm font-semibold text-c-strong">{{ t('music.login.title') }}</h2>
         <p class="mt-1 text-xs text-c-muted">
-          扫码登录后即可在本机安全访问曲库服务；凭证加密存储，与 AI 密钥分键，互不影响。
+          {{ t('music.login.desc') }}
         </p>
       </div>
       <el-button
@@ -149,14 +152,14 @@ onUnmounted(stopTimers)
         size="small"
         :loading="loadingState"
         @click="logout"
-      >退出登录</el-button>
+      >{{ t('music.login.logout') }}</el-button>
       <el-button
         v-else
         type="primary"
         size="small"
         :loading="loadingState"
         @click="startLogin"
-      >扫码登录</el-button>
+      >{{ t('music.login.scanLogin') }}</el-button>
     </div>
 
     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs" role="status" aria-live="polite">
@@ -166,7 +169,11 @@ onUnmounted(stopTimers)
       </el-icon>
       <el-icon v-else><Loading /></el-icon>
       <span class="text-c-strong">
-        {{ state.logged_in ? `已登录：${state.nickname || state.user_id}` : state.message }}
+        {{
+          state.logged_in
+            ? t('music.login.loggedInAs', { name: state.nickname || state.user_id })
+            : state.message || t('music.login.loggedOutDefault')
+        }}
       </span>
       <el-button
         v-if="needsMusicLogin(state.reason)"
@@ -174,22 +181,22 @@ onUnmounted(stopTimers)
         type="primary"
         size="small"
         @click="startLogin"
-      >重新扫码</el-button>
+      >{{ t('music.common.rescan') }}</el-button>
     </div>
 
-    <el-dialog v-model="dialogVisible" title="音乐模块扫码登录" width="380px" align-center>
+    <el-dialog v-model="dialogVisible" :title="t('music.login.dialogTitle')" width="380px" align-center>
       <div class="flex flex-col items-center gap-3">
         <div class="qr-frame">
           <img
             v-if="session?.qr_image"
             :src="session.qr_image"
-            alt="音乐模块扫码登录二维码"
+            :alt="t('music.login.qrAlt')"
             class="h-48 w-48"
           />
         </div>
         <p class="text-xs text-c-strong" role="status" aria-live="polite">{{ statusText }}</p>
-        <p class="text-xs text-c-muted">二维码有效期剩余 {{ countdown }} 秒</p>
-        <el-button size="small" :icon="Refresh" @click="regenerate">重新生成二维码</el-button>
+        <p class="text-xs text-c-muted">{{ t('music.login.countdown', { sec: countdown }) }}</p>
+        <el-button size="small" :icon="Refresh" @click="regenerate">{{ t('music.login.regenerate') }}</el-button>
       </div>
     </el-dialog>
   </section>

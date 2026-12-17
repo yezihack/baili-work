@@ -17,6 +17,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Headset, List, Minus, SwitchButton } from '@element-plus/icons-vue'
 
 import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '@/api/backend'
+import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
+import { getDateLocale, useI18n } from '@/i18n'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
 import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
@@ -36,11 +38,14 @@ const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const focusStore = useTodoFocusStore()
 const player = useMusicPlayerStore()
+const { t, translateViewTitle } = useI18n()
 
 /** 状态栏播放模式按钮的图标与文案，与播放器条、播放页共用同一映射 */
 const modeMeta = computed(() => playModeMeta(player.playMode))
 /** 播放模式切换的悬停说明：当前模式 + 行为，点击循环到下一种 */
-const modeHint = computed(() => `播放模式：${modeMeta.value.label} · ${modeMeta.value.hint}（点击切换）`)
+const modeHint = computed(() =>
+  t('statusBar.playModeHint', { label: modeMeta.value.label, hint: modeMeta.value.hint }),
+)
 
 const previewMode = !isWailsRuntime()
 const overview = ref<ResourceOverview | null>(null)
@@ -55,9 +60,15 @@ const DEFAULT_SETTINGS: ResourceBarSettings = {
   taskbarMetric: '',
 }
 
-const activeTitle = computed(() => tabsStore.activeTab?.title ?? '未打开任何页面')
+const activeTitle = computed(() =>
+  tabsStore.activeTab
+    ? translateViewTitle(tabsStore.activeTab.viewKey, tabsStore.activeTab.title)
+    : t('statusBar.noActiveView'),
+)
 const settings = computed<ResourceBarSettings>(() => overview.value?.settings ?? DEFAULT_SETTINGS)
-const minimizeLabel = computed(() => (overview.value?.trayAvailable ? '最小化到系统托盘' : '最小化窗口'))
+const minimizeLabel = computed(() =>
+  overview.value?.trayAvailable ? t('statusBar.minimizeToTray') : t('statusBar.minimizeWindow'),
+)
 const res = computed<DashboardResources | null>(() => overview.value?.resources ?? null)
 const hasValues = computed(
   () => settings.value.showCpu || settings.value.showMemory || settings.value.showVram,
@@ -100,7 +111,7 @@ const focusUrgent = computed(() => focusNext.value?.progress.urgent ?? false)
 const focusTimeText = computed(() => {
   const s = focusNext.value
   if (!s) return ''
-  return s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)
+  return s.progress.expired ? t('statusBar.focusExpired') : focusRemainText(s.progress.remainSec)
 })
 
 /** 悬停时把全部进行中任务列出来，状态栏本身只放一条不占宽度 */
@@ -108,9 +119,9 @@ const focusHint = computed(() => {
   const list = focusStore.sessions
   if (!list.length) return ''
   const lines = list.map(
-    (s) => `· ${s.task.title}  ${s.progress.expired ? '时间到' : focusRemainText(s.progress.remainSec)}`,
+    (s) => `· ${s.task.title}  ${s.progress.expired ? t('statusBar.focusExpired') : focusRemainText(s.progress.remainSec)}`,
   )
-  return `进行中 ${list.length} 个任务（点击打开 TODO）\n${lines.join('\n')}`
+  return `${t('statusBar.focusHintHeader', { count: list.length })}\n${lines.join('\n')}`
 })
 
 const focusDotClass = computed(() => {
@@ -139,7 +150,7 @@ function previewOverview(): ResourceOverview {
       available: true,
       message: '',
       warming: false,
-      generatedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      generatedAt: new Date().toLocaleTimeString(getDateLocale(), { hour12: false }),
       cpuPercent: 7.2 + Math.abs(Math.sin(t / 3)) * 12.4,
       logicalCpus: 16,
       appCount: 42,
@@ -177,26 +188,28 @@ async function tick(): Promise<void> {
 
 async function onMinimize(): Promise<void> {
   if (previewMode) {
-    ElMessage.info('浏览器预览模式无法最小化窗口（桌面端可用）')
+    ElMessage.info(t('statusBar.previewMinimize'))
     return
   }
   try {
     await minimizeToTray()
   } catch (err) {
-    ElMessage.error('最小化失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('statusBar.minimizeFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
 async function onQuit(): Promise<void> {
   if (previewMode) {
-    ElMessage.info('浏览器预览模式无法退出应用（桌面端可用）')
+    ElMessage.info(t('statusBar.previewQuit'))
     return
   }
   // 退出按钮位于状态栏、尺寸很小，先二次确认避免误触直接关掉应用。
   try {
-    await ElMessageBox.confirm('确定退出百里觅码工作台吗？', '退出', {
-      confirmButtonText: '退出',
-      cancelButtonText: '取消',
+    await ElMessageBox.confirm(t('statusBar.quitConfirmMsg'), t('statusBar.quitConfirmTitle'), {
+      confirmButtonText: t('statusBar.quitConfirmTitle'),
+      cancelButtonText: t('common.cancel'),
       type: 'warning',
       confirmButtonClass: 'el-button--danger',
     })
@@ -206,7 +219,9 @@ async function onQuit(): Promise<void> {
   try {
     await quitApp()
   } catch (err) {
-    ElMessage.error('退出失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('statusBar.quitFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -231,12 +246,16 @@ onBeforeUnmount(() => {
           class="h-1.5 w-1.5 rounded-full"
           :class="appStore.previewMode ? 'bg-brand-400' : 'bg-emerald-500'"
         />
-        {{ appStore.previewMode ? '浏览器预览模式' : 'Go 后端已连接' }}
+        {{ appStore.previewMode ? t('statusBar.previewMode') : t('statusBar.connected') }}
       </span>
       <span class="hidden text-c-divider sm:inline">|</span>
-      <span class="hidden truncate sm:inline">当前视图：{{ activeTitle }}</span>
+      <span class="hidden truncate sm:inline">{{ t('statusBar.currentView', { title: activeTitle }) }}</span>
       <span class="hidden text-c-divider lg:inline">|</span>
-      <span class="hidden shrink-0 lg:inline">已打开 {{ tabsStore.tabs.length }} 个选项卡</span>
+      <span class="hidden shrink-0 lg:inline">{{
+        tabsStore.tabs.length === 1
+          ? t('statusBar.openTabSingular')
+          : t('statusBar.openTabs', { count: tabsStore.tabs.length })
+      }}</span>
 
       <!-- 进行中摘要：计数 + 最该关注的一条 + 倒计时，点击进 TODO 页 -->
       <template v-if="focusCount">
@@ -249,7 +268,7 @@ onBeforeUnmount(() => {
         >
           <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="focusDotClass" />
           <span class="shrink-0" :class="focusExpired ? 'text-rose-300' : 'text-c-muted'">
-            进行中 {{ focusCount }}
+            {{ t('statusBar.focusing', { count: focusCount }) }}
           </span>
           <span v-if="focusNext" class="hidden min-w-0 max-w-[140px] truncate text-c-secondary sm:inline">
             {{ focusNext?.task.title }}
@@ -268,11 +287,11 @@ onBeforeUnmount(() => {
           <span class="ml-1 font-medium text-brand-400">{{ cpuText }}</span>
         </span>
         <span v-if="settings.showMemory" class="whitespace-nowrap font-mono tabular-nums">
-          <span class="text-c-placeholder">内存</span>
+          <span class="text-c-placeholder">{{ t('statusBar.mem') }}</span>
           <span class="ml-1 font-medium text-sky-300">{{ memText }}</span>
         </span>
         <span v-if="settings.showVram" class="whitespace-nowrap font-mono tabular-nums">
-          <span class="text-c-placeholder">显存</span>
+          <span class="text-c-placeholder">{{ t('statusBar.vram') }}</span>
           <span class="ml-1 font-medium text-violet-300">{{ vramText }}</span>
         </span>
         <span v-if="hasValues" class="text-c-divider">|</span>
@@ -298,7 +317,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
-            aria-label="播放队列"
+            :aria-label="t('statusBar.playQueue')"
           >
             <el-icon :size="12"><List /></el-icon>
           </button>
@@ -308,7 +327,7 @@ onBeforeUnmount(() => {
 
       <!-- 播放器条显示开关：隐藏只收起界面、播放不中断；状态栏常驻保证随时可恢复 -->
       <el-tooltip
-        :content="player.barVisible ? '隐藏播放器条（播放不中断）' : '显示播放器条'"
+        :content="player.barVisible ? t('statusBar.hidePlayerBar') : t('statusBar.showPlayerBar')"
         placement="top"
         :show-after="300"
       >
@@ -316,7 +335,7 @@ onBeforeUnmount(() => {
           type="button"
           class="sb-bar-toggle relative grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
           :class="{ 'is-bar-hidden': !player.barVisible }"
-          :aria-label="player.barVisible ? '隐藏播放器条' : '显示播放器条'"
+          :aria-label="player.barVisible ? t('statusBar.hidePlayerBarAria') : t('statusBar.showPlayerBar')"
           :aria-pressed="player.barVisible"
           @click="player.toggleBarVisibility()"
         >
@@ -324,6 +343,10 @@ onBeforeUnmount(() => {
           <span v-if="!player.barVisible" class="sb-bar-off" aria-hidden="true" />
         </button>
       </el-tooltip>
+
+      <!-- 语言快速切换入口（中 / EN / 日本語 / 跟随系统） -->
+      <span class="text-c-divider" aria-hidden="true">|</span>
+      <LanguageSwitcher variant="status-bar" />
 
       <el-tooltip
         v-if="settings.showMinimize"
@@ -341,11 +364,11 @@ onBeforeUnmount(() => {
         </button>
       </el-tooltip>
 
-      <el-tooltip content="退出工作台" placement="top" :show-after="300">
+      <el-tooltip :content="t('statusBar.quitWorkbench')" placement="top" :show-after="300">
         <button
           type="button"
           class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-rose-400"
-          aria-label="退出工作台"
+          :aria-label="t('statusBar.quitWorkbench')"
           @click="onQuit"
         >
           <el-icon :size="12"><SwitchButton /></el-icon>

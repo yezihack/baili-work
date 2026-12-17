@@ -14,6 +14,7 @@ import {
 } from '../../wailsjs/go/app/App'
 import { ainews as GoAINewsModels } from '../../wailsjs/go/models'
 import { copyText, isWailsRuntime, openExternal } from '@/api/backend'
+import { t } from '@/i18n'
 import type {
   AINewsDailiesResult,
   AINewsDailyResult,
@@ -36,7 +37,7 @@ function previewCacheMeta() {
     stale: false,
     fetchedAt: now,
     expiresAt: now,
-    warning: '浏览器预览模式：当前展示本地样例数据，运行桌面应用即可实时拉取 AIHOT 接口。',
+    warning: t('ainews.preview.warning'),
   }
 }
 
@@ -55,9 +56,9 @@ export async function listAINewsItems(opts: AINewsListItemsOptions = {}): Promis
       items: [
         {
           id: 'preview-1',
-          title: 'AIHOT 公共 REST API 2.0 预览样例条目',
+          title: t('ainews.preview.itemTitle'),
           originalTitle: 'AIHOT Public REST API 2.0 Preview Sample',
-          summary: '当前为浏览器独立预览模式，在 Wails 桌面端中将通过 Go 后端实时接入 https://aihot.news 并自动处理 gzip 压缩、ETag 条件缓存与限流降级。',
+          summary: t('ainews.preview.itemSummary'),
           source: { name: 'AIHOT' },
           links: { aihot: 'https://aihot.news', original: 'https://aihot.news/agent?tab=api' },
           publishedAt: new Date().toISOString(),
@@ -65,7 +66,7 @@ export async function listAINewsItems(opts: AINewsListItemsOptions = {}): Promis
           category: 'ai-products',
           score: 88,
           selected: true,
-          reason: '浏览器预览样例，用于校验版式与主题对比度。',
+          reason: t('ainews.preview.itemReason'),
           attribution: { name: 'AIHOT', url: 'https://aihot.news' },
         },
       ],
@@ -101,7 +102,7 @@ export async function fetchAINewsHotTopics(
           rank: 1,
           id: 'preview-hot-1',
           storyPublicId: 'preview-story-1',
-          title: '热点事件预览样例（请在桌面端查看 AIHOT 实时 Top 10）',
+          title: t('ainews.preview.hotTitle'),
           source: { name: 'AIHOT' },
           links: {
             aihot: 'https://aihot.news/hot',
@@ -132,14 +133,14 @@ export async function fetchAINewsStory(
       schemaVersion: 1,
       story: {
         publicId,
-        title: '热点事件脉络预览样例',
+        title: t('ainews.preview.storyTitle'),
         status: 'active',
         sourceCount: 3,
         reportCount: 4,
         firstReportAt: new Date(Date.now() - 86400_000).toISOString(),
         latestAt: new Date().toISOString(),
-        latest: '最新动态摘要',
-        digest: '这是一段预览用的 AI 事件综述。\n\n在桌面端中会展示完整多信源综述与报道时间线。',
+        latest: t('ainews.preview.storyLatest'),
+        digest: t('ainews.preview.storyDigest'),
         digestUpdatedAt: new Date().toISOString(),
         links: { aihot: 'https://aihot.news/hot' },
         reports: [],
@@ -167,8 +168,8 @@ export async function listAINewsDailies(
         {
           date: today,
           generatedAt: new Date().toISOString(),
-          leadTitle: 'AIHOT 日报预览样例',
-          leadParagraph: '在桌面端中自动加载最近 30 期中文日报。',
+          leadTitle: t('ainews.preview.dailyTitle'),
+          leadParagraph: t('ainews.preview.dailyListLead'),
           links: { aihot: 'https://aihot.news/daily' },
         },
       ],
@@ -195,8 +196,8 @@ export async function fetchAINewsDaily(
         windowEnd: new Date().toISOString(),
         links: { aihot: 'https://aihot.news/daily' },
         lead: {
-          title: 'AIHOT 日报预览样例',
-          leadParagraph: '浏览器预览模式展示样例，运行桌面端可查看完整今日看点、分类摘要与快讯。',
+          title: t('ainews.preview.dailyTitle'),
+          leadParagraph: t('ainews.preview.dailyLead'),
         },
         sections: [],
         flashes: [],
@@ -246,8 +247,8 @@ export async function fetchAINewsPeriod(
         windowStart: '',
         windowEnd: '',
         links: { aihot: 'https://aihot.news' },
-        headline: '周期简报预览样例',
-        overview: '请在桌面端查看实时周报与月报。',
+        headline: t('ainews.preview.periodHeadline'),
+        overview: t('ainews.preview.periodOverview'),
         sections: [],
       },
       cache: previewCacheMeta(),

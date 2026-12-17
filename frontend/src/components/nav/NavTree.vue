@@ -2,7 +2,9 @@
 import { ArrowDown } from '@element-plus/icons-vue'
 import { computed, ref } from 'vue'
 
+import { useI18n } from '@/i18n'
 import type { MenuNode } from '@/types/baili-work'
+import { aliasesForView } from '@/utils/command-palette'
 
 /**
  * 轻量自研语义化导航（替代 Element Plus el-tree）：
@@ -21,9 +23,18 @@ const emit = defineEmits<{
   (e: 'collapse', id: string): void
 }>()
 
+const { t, translateNavLabel, translateNavDescription } = useI18n()
 const listRef = ref<HTMLElement | null>(null)
 
 const normalizedKeyword = computed(() => props.keyword.trim().toLowerCase())
+
+function matchesNode(node: MenuNode, kw: string): boolean {
+  const translated = translateNavLabel(node).toLowerCase()
+  const raw = node.label.toLowerCase()
+  const vk = (node.viewKey ?? '').toLowerCase()
+  const aliases = node.viewKey ? aliasesForView(node.viewKey).toLowerCase() : ''
+  return translated.includes(kw) || raw.includes(kw) || vk.includes(kw) || aliases.includes(kw)
+}
 
 const visibleNodes = computed<MenuNode[]>(() => {
   const kw = normalizedKeyword.value
@@ -31,18 +42,13 @@ const visibleNodes = computed<MenuNode[]>(() => {
   const out: MenuNode[] = []
   for (const node of props.nodes) {
     if (node.kind === 'page') {
-      if (node.label.toLowerCase().includes(kw) || (node.viewKey ?? '').toLowerCase().includes(kw)) {
+      if (matchesNode(node, kw)) {
         out.push(node)
       }
       continue
     }
-    const groupHit = node.label.toLowerCase().includes(kw)
-    const matchedChildren = (node.children ?? []).filter(
-      (c) =>
-        groupHit ||
-        c.label.toLowerCase().includes(kw) ||
-        (c.viewKey ?? '').toLowerCase().includes(kw),
-    )
+    const groupHit = matchesNode(node, kw)
+    const matchedChildren = (node.children ?? []).filter((c) => groupHit || matchesNode(c, kw))
     if (matchedChildren.length > 0) {
       out.push({ ...node, children: matchedChildren })
     }
@@ -98,7 +104,7 @@ defineExpose({ collapseAll })
 <template>
   <nav
     ref="listRef"
-    aria-label="主导航"
+    :aria-label="t('nav.aria')"
     class="flex flex-col gap-0.5 px-2 py-1"
     @keydown="onListKeydown"
   >
@@ -111,13 +117,13 @@ defineExpose({ collapseAll })
         class="wb-nav-item"
         :class="{ 'is-active': currentId === node.id }"
         :aria-current="currentId === node.id ? 'page' : undefined"
-        :title="node.description || node.label"
+        :title="translateNavDescription(node) || translateNavLabel(node)"
         @click="onSelect(node)"
       >
         <el-icon :size="14" class="wb-nav-icon">
           <component :is="node.icon || 'Document'" />
         </el-icon>
-        <span class="min-w-0 flex-1 truncate">{{ node.label }}</span>
+        <span class="min-w-0 flex-1 truncate">{{ translateNavLabel(node) }}</span>
         <span v-if="node.badge" class="wb-nav-badge">{{ node.badge }}</span>
       </button>
 
@@ -133,7 +139,7 @@ defineExpose({ collapseAll })
           <el-icon :size="13" class="shrink-0 opacity-75">
             <component :is="node.icon || 'Folder'" />
           </el-icon>
-          <span class="min-w-0 flex-1 truncate text-left">{{ node.label }}</span>
+          <span class="min-w-0 flex-1 truncate text-left">{{ translateNavLabel(node) }}</span>
           <span class="wb-fold-chev" :class="{ 'is-folded': !isExpanded(node.id) }">
             <el-icon :size="11"><ArrowDown /></el-icon>
           </span>
@@ -149,13 +155,13 @@ defineExpose({ collapseAll })
             :class="{ 'is-active': currentId === child.id }"
             :aria-current="currentId === child.id ? 'page' : undefined"
             :disabled="child.disabled"
-            :title="child.description || child.label"
+            :title="translateNavDescription(child) || translateNavLabel(child)"
             @click="onSelect(child)"
           >
             <el-icon :size="13.5" class="wb-nav-icon">
               <component :is="child.icon || 'Document'" />
             </el-icon>
-            <span class="min-w-0 flex-1 truncate">{{ child.label }}</span>
+            <span class="min-w-0 flex-1 truncate">{{ translateNavLabel(child) }}</span>
             <span v-if="child.badge" class="wb-nav-badge">{{ child.badge }}</span>
           </button>
         </div>
@@ -166,7 +172,7 @@ defineExpose({ collapseAll })
       v-if="visibleNodes.length === 0"
       class="px-3 py-6 text-center text-[11.5px] text-c-placeholder"
     >
-      未找到匹配导航项
+      {{ t('nav.noMatch') }}
     </div>
   </nav>
 </template>

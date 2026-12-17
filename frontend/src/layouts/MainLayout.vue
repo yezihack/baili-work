@@ -2,7 +2,9 @@
 import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
+import { subscribeCountdownEvents } from '@/api/countdown'
 import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
+import { t } from '@/i18n'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
@@ -36,6 +38,7 @@ const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
 
 let offResetAlert: (() => void) | null = null
+let offCountdownRemind: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
   const action = resolveGlobalShortcut(event)
@@ -92,16 +95,39 @@ onMounted(() => {
             class: 'font-medium text-brand-400 hover:underline',
             onClick: () => openWorkbenchView('ainews-resets'),
           },
-          '前往额度重置页查看',
+          t('layout.openResetsAction'),
         ),
       ]),
     })
+  })
+  offCountdownRemind = subscribeCountdownEvents({
+    onRemind: (ev) => {
+      ElNotification({
+        title: ev.notifTitle,
+        type: 'warning',
+        duration: 8000,
+        message: h('div', { class: 'space-y-1 text-xs' }, [
+          h('div', ev.notifBody),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'font-medium text-brand-400 hover:underline',
+              onClick: () => openWorkbenchView('todo-countdown'),
+            },
+            t('layout.openCountdownAction'),
+          ),
+        ]),
+      })
+    },
   })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   offResetAlert?.()
   offResetAlert = null
+  offCountdownRemind?.()
+  offCountdownRemind = null
 })
 </script>
 

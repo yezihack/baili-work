@@ -155,6 +155,25 @@ if (/<TodoFocusCard[^>]*v-show=/.test(sidebarVue)) {
   note('ui: AppSidebar.vue must hide TodoFocusCard via :hidden prop (multi-root fragment ignores v-show)')
 }
 
+// 9. Countdown module boundary guardrail (ADR-0010):
+//    internal/countdown must stay strictly decoupled from internal/todo, internal/game, and internal/checkin.
+const countdownDir = join(ROOT, 'internal/countdown')
+if (existsSync(countdownDir)) {
+  for (const file of readdirSync(countdownDir).filter((f) => f.endsWith('.go'))) {
+    const src = read(join('internal/countdown', file))
+    if (/baili-work\/internal\/(todo|game|checkin)"/.test(src)) {
+      note(`boundary: internal/countdown/${file} must not import internal/todo, internal/game, or internal/checkin (ADR-0010)`)
+    }
+  }
+}
+const dashCountdownVue = join(ROOT, 'frontend/src/components/baili-work/DashboardCountdownCard.vue')
+if (existsSync(dashCountdownVue)) {
+  const src = read('frontend/src/components/baili-work/DashboardCountdownCard.vue')
+  if (/repeat\(\s*auto-fill\s*,\s*minmax\(/.test(src)) {
+    note('ui: DashboardCountdownCard.vue must use auto-fit (>=290px) rather than auto-fill so 1-2 imminent items do not crowd and truncate')
+  }
+}
+
 if (errors.length) {
   console.error(`check-conventions: ${errors.length} violation(s)`)
   for (const e of errors) console.error(`  - ${e}`)

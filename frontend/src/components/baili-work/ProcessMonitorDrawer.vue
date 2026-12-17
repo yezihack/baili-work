@@ -27,6 +27,7 @@ import {
   setProcessMonitor,
   stopProcessMonitor,
 } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import type { EChartsCoreOption } from 'echarts/core'
 import type {
   ProcessHost,
@@ -35,6 +36,8 @@ import type {
 } from '@/types/processes'
 import { useChartColors } from '@/utils/chartColors'
 import { downsampleSeries } from '@/utils/series-downsample'
+
+const { t, locale } = useI18n()
 
 /** 图表绘制点上限：原始点全留在前端供峰值/悬停使用，仅绘制时抽稀 */
 const CHART_MAX_POINTS = 600
@@ -52,22 +55,22 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 
 const POLL_UI_MS = 1000
 
-const INTERVAL_OPTIONS = [
-  { label: '1 秒', value: 1000 },
-  { label: '2 秒', value: 2000 },
-  { label: '5 秒', value: 5000 },
-  { label: '10 秒', value: 10000 },
-  { label: '30 秒', value: 30000 },
-  { label: '60 秒', value: 60000 },
-]
-const WINDOW_OPTIONS = [
-  { label: '5 分钟', value: 300 },
-  { label: '15 分钟', value: 900 },
-  { label: '30 分钟', value: 1800 },
-  { label: '1 小时', value: 3600 },
-  { label: '2 小时', value: 7200 },
-  { label: '6 小时', value: 21600 },
-]
+const intervalOptions = computed(() => [
+  { label: t('tools.interval.sec', { n: 1 }), value: 1000 },
+  { label: t('tools.interval.sec', { n: 2 }), value: 2000 },
+  { label: t('tools.interval.sec', { n: 5 }), value: 5000 },
+  { label: t('tools.interval.sec', { n: 10 }), value: 10000 },
+  { label: t('tools.interval.sec', { n: 30 }), value: 30000 },
+  { label: t('tools.interval.sec', { n: 60 }), value: 60000 },
+])
+const windowOptions = computed(() => [
+  { label: t('tools.window.min', { n: 5 }), value: 300 },
+  { label: t('tools.window.min', { n: 15 }), value: 900 },
+  { label: t('tools.window.min', { n: 30 }), value: 1800 },
+  { label: t('tools.window.hour', { n: 1 }), value: 3600 },
+  { label: t('tools.window.hour', { n: 2 }), value: 7200 },
+  { label: t('tools.window.hour', { n: 6 }), value: 21600 },
+])
 
 const colors = useChartColors()
 const LABEL = computed(() => colors.value.label)
@@ -172,10 +175,10 @@ const drawerOpen = computed({
 const chartVisible = computed(() => props.open && pageVisible.value)
 
 const windowLabel = computed(
-  () => WINDOW_OPTIONS.find((o) => o.value === windowSec.value)?.label ?? `${windowSec.value} 秒`,
+  () => windowOptions.value.find((o) => o.value === windowSec.value)?.label ?? t('tools.interval.sec', { n: windowSec.value }),
 )
 const intervalLabel = computed(
-  () => INTERVAL_OPTIONS.find((o) => o.value === intervalMs.value)?.label ?? `${intervalMs.value / 1000} 秒`,
+  () => intervalOptions.value.find((o) => o.value === intervalMs.value)?.label ?? t('tools.interval.sec', { n: intervalMs.value / 1000 }),
 )
 const lastSampleText = computed(() => {
   const ts = state.value?.lastSampleAt || (points.value.length ? points.value[points.value.length - 1].ts : 0)
@@ -190,7 +193,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
   return [
     {
       key: 'cpu',
-      title: 'CPU 占用',
+      title: t('tools.gpu.drawer.cpuUsage'),
       color: colors.value.brand,
       unit: 'pct',
       pick: (p) => (app ? p.cpuPercent : p.totalCpuPercent),
@@ -200,7 +203,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
     },
     {
       key: 'mem',
-      title: '物理内存（工作集）',
+      title: t('tools.proc.drawer.memWorkingSet'),
       color: colors.value.sky,
       unit: 'bytes',
       pick: (p) => (app ? p.memoryBytes : p.totalMemoryBytes),
@@ -210,7 +213,7 @@ const metricSpecs = computed<MetricSpec[]>(() => {
     },
     {
       key: 'vram',
-      title: '专用显存',
+      title: t('tools.gpu.metricDedicated'),
       color: colors.value.violet,
       unit: 'bytes',
       pick: (p) => (app ? p.dedicatedUsedBytes : p.totalDedicatedBytes),
@@ -226,6 +229,9 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
   if (!chartVisible.value) return null
   const list = points.value
   if (list.length === 0) return null
+  void locale.value
+  const exitedTooltip = t('tools.proc.drawer.exitedTooltip')
+  const peakLabel = t('tools.common.peak')
 
   const end = list[list.length - 1].ts
   const start = end - windowSec.value * 1000
@@ -258,7 +264,7 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
         const first = arr[0] as { axisValue?: number; value?: [number, number | null] } | undefined
         const ts = Number(first?.axisValue ?? first?.value?.[0] ?? end)
         const v = first?.value?.[1]
-        const text = v === null || v === undefined ? '—（软件已退出）' : spec.fmt(Number(v))
+        const text = v === null || v === undefined ? exitedTooltip : spec.fmt(Number(v))
         return `<div style="line-height:1.7"><b style="color:${spec.color};font-size:12px">${text}</b><br/><span style="color:${LABEL.value};font-size:11px">${fmtDateTime(ts)}</span></div>`
       },
     },
@@ -324,7 +330,7 @@ function lineOption(spec: MetricSpec, maxVal: number, maxTs: number): EChartsCor
             formatter: () => spec.fmt(maxVal),
           },
           data: maxTs > 0
-            ? [{ coord: [maxTs, maxVal], value: maxVal, name: '峰值' }]
+            ? [{ coord: [maxTs, maxVal], value: maxVal, name: peakLabel }]
             : [],
         },
       },
@@ -367,11 +373,15 @@ const cards = computed<MetricCard[]>(() => {
       : 0
     let usageText: string
     if (spec.key === 'cpu') {
-      usageText = cpus > 0 ? `共 ${cpus} 逻辑核` : '占全部逻辑核'
+      usageText = cpus > 0
+        ? t('tools.gpu.drawer.logicalCoresCount', { count: cpus })
+        : t('tools.gpu.drawer.allLogicalCores')
     } else if (spec.total > 0) {
-      usageText = `${spec.key === 'mem' ? '占整机' : '占显存'} ${percent.toFixed(1)}%`
+      usageText = spec.key === 'mem'
+        ? t('tools.proc.drawer.shareOfHost', { pct: percent.toFixed(1) })
+        : t('tools.proc.drawer.shareOfVram', { pct: percent.toFixed(1) })
     } else {
-      usageText = '总量未知'
+      usageText = t('tools.common.totalUnknown')
     }
     return {
       ...spec,
@@ -452,7 +462,7 @@ async function loop(gen: number): Promise<void> {
     await pull()
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `监听采样失败：${msg}`
+    error.value = t('tools.proc.drawer.pollFailed', { error: msg })
     logger.error('进程监听失败', msg)
   }
   if (disposed || gen !== generation || !props.open) return
@@ -484,11 +494,11 @@ async function start(): Promise<void> {
         props.appKey, props.appName, intervalMs.value, windowSec.value, points.value.length,
       )
     } else {
-      error.value = '浏览器预览模式下无法监听真实进程，请运行桌面应用。'
+      error.value = t('tools.proc.drawer.previewError')
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `启动监听失败：${msg}`
+    error.value = t('tools.proc.drawer.startFailed', { error: msg })
     logger.error('启动进程监听失败', msg)
   }
   if (!disposed && gen === generation && props.open) void loop(gen)
@@ -519,7 +529,7 @@ async function restart(): Promise<void> {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       logger.warn('重置监听失败', msg)
-      error.value = `清空监听历史失败：${msg}`
+      error.value = t('tools.proc.drawer.resetFailed', { error: msg })
     }
   }
   if (!disposed && gen === generation && props.open) void loop(gen)
@@ -541,7 +551,7 @@ async function applySettings(): Promise<void> {
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    error.value = `应用设置失败：${msg}`
+    error.value = t('tools.common.applySettingsFailed', { error: msg })
     logger.error('更新监听设置失败', msg)
   }
 }
@@ -591,40 +601,39 @@ onBeforeUnmount(() => {
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <h2 class="truncate text-lg font-semibold text-c-strong">
-                资源监听 · {{ appName || appKey }}
+                {{ t('tools.proc.drawer.title', { name: appName || appKey }) }}
               </h2>
               <el-tag size="small" effect="light" :type="state?.active ? 'success' : 'info'">
-                {{ state?.active ? '监听中' : '已暂停' }}
+                {{ state?.active ? t('tools.proc.monitoringTag') : t('tools.common.paused') }}
               </el-tag>
-              <el-tag v-if="appStopped" size="small" effect="light" type="warning">软件已退出</el-tag>
+              <el-tag v-if="appStopped" size="small" effect="light" type="warning">{{ t('tools.proc.drawer.appExited') }}</el-tag>
             </div>
             <p class="mt-1 text-xs text-c-placeholder">
-              每 {{ intervalLabel }} 采样 · 有效区间 {{ windowLabel }} ·
-              {{ points.length }} 个点 · 最近 {{ lastSampleText }}
+              {{ t('tools.gpu.drawer.metaSummary', { interval: intervalLabel, window: windowLabel, count: points.length, last: lastSampleText }) }}
               <span v-if="state?.message"> · {{ state.message }}</span>
             </p>
           </div>
-          <el-button size="small" @click="drawerOpen = false">关闭</el-button>
+          <el-button size="small" @click="drawerOpen = false">{{ t('common.close') }}</el-button>
         </div>
       </header>
 
       <!-- 采样设置 -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-c-border-soft px-6 py-3">
-        <span class="text-[11px] text-c-muted">采样间隔</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.sampleInterval') }}</span>
         <el-select v-model="intervalMs" size="small" class="!w-28">
-          <el-option v-for="o in INTERVAL_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-option v-for="o in intervalOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-c-muted">有效区间</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.timeWindow') }}</span>
         <el-select v-model="windowSec" size="small" class="!w-32">
-          <el-option v-for="o in WINDOW_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
+          <el-option v-for="o in windowOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
-        <span class="text-[11px] text-c-muted">监控对象</span>
+        <span class="text-[11px] text-c-muted">{{ t('tools.common.monitorTarget') }}</span>
         <el-radio-group v-model="scope" size="small">
-          <el-radio-button value="app">本软件</el-radio-button>
-          <el-radio-button value="host">整机汇总</el-radio-button>
+          <el-radio-button value="app">{{ t('tools.proc.drawer.scopeApp') }}</el-radio-button>
+          <el-radio-button value="host">{{ t('tools.proc.drawer.scopeHost') }}</el-radio-button>
         </el-radio-group>
         <el-button size="small" class="ml-auto" @click="restart">
-          <el-icon class="mr-1"><Refresh /></el-icon>重新采样
+          <el-icon class="mr-1"><Refresh /></el-icon>{{ t('tools.common.resample') }}
         </el-button>
       </div>
 
@@ -636,7 +645,7 @@ onBeforeUnmount(() => {
           <section v-for="c in cards" :key="c.key" class="wb-panel px-4 py-3">
             <div class="flex items-center justify-between gap-2">
               <div class="text-[11px] tracking-wide text-c-muted">{{ c.title }}</div>
-              <el-tag v-if="c.stopped" size="small" effect="plain" type="info">软件已退出</el-tag>
+              <el-tag v-if="c.stopped" size="small" effect="plain" type="info">{{ t('tools.proc.drawer.appExited') }}</el-tag>
             </div>
             <div
               class="mt-1 font-mono text-lg font-semibold"
@@ -658,16 +667,16 @@ onBeforeUnmount(() => {
               />
             </div>
             <div class="mt-1.5 flex items-baseline justify-between gap-2 text-[10.5px] text-c-placeholder">
-              <span>区间峰值 <span class="font-mono text-c-secondary">{{ c.fmt(c.max) }}</span></span>
+              <span>{{ t('tools.common.rangePeak') }} <span class="font-mono text-c-secondary">{{ c.fmt(c.max) }}</span></span>
               <span class="shrink-0 font-mono text-c-muted">{{ c.usageText }}</span>
             </div>
           </section>
         </div>
 
         <div class="mb-2 mt-5 flex items-baseline justify-between">
-          <h3 class="wb-section-title">变化趋势</h3>
+          <h3 class="wb-section-title">{{ t('tools.common.trendHeading') }}</h3>
           <span class="text-[10.5px] text-c-placeholder">
-            悬停折线查看「数值 + 时间」 · 峰值已标注 · 单位互不相同故分图展示
+            {{ t('tools.common.trendHint') }}
           </span>
         </div>
 
@@ -681,7 +690,7 @@ onBeforeUnmount(() => {
             <div class="flex shrink-0 items-baseline justify-between">
               <span class="text-[11px] font-medium text-c-muted">{{ c.title }}</span>
               <span class="text-[10.5px] text-c-placeholder">
-                {{ scope === 'app' ? '本软件' : '整机' }} · 峰值
+                {{ scope === 'app' ? t('tools.proc.drawer.scopeApp') : t('tools.proc.drawer.scopeHostShort') }} · {{ t('tools.common.peak') }}
                 <span class="font-mono" :style="{ color: c.color }">{{ c.fmt(c.max) }}</span>
               </span>
             </div>
@@ -692,18 +701,14 @@ onBeforeUnmount(() => {
                 merge
               />
               <div v-else class="flex h-full items-center justify-center text-xs text-c-placeholder">
-                {{ c.key === 'vram' && !gpuReady ? 'GPU 计数器不可用，无法监听专用显存' : '等待采样数据…' }}
+                {{ c.key === 'vram' && !gpuReady ? t('tools.proc.drawer.vramUnavailable') : t('tools.common.waitingSamples') }}
               </div>
             </div>
           </section>
         </div>
 
         <p class="mt-4 pb-1 text-[10.5px] leading-relaxed text-c-placeholder">
-          采样在桌面应用后台进行，切走选项卡或隐藏窗口不会断档；关闭抽屉只暂停采样，
-          历史按软件保留到退出应用，重新打开或切回来都能接着看。
-          CPU 为占全部逻辑核的百分比，内存为工作集，专用显存来自 GPU 计数器；「/ 总量」与占比分别以
-          本机物理内存、显卡专用显存总量为分母。软件退出后当前值归零，区间峰值仍保留退出前的历史最大值。
-          更改间隔 / 区间会保留已采到的点，只有点「重新采样」或退出应用才清空。
+          {{ t('tools.proc.drawer.footerNote') }}
         </p>
       </div>
     </div>

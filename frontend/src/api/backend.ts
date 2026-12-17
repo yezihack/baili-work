@@ -58,6 +58,9 @@ import {
   GetTheme as GetThemeRaw,
   SetTheme as SetThemeRaw,
   GetAutoTheme as GetAutoThemeRaw,
+  GetLocale as GetLocaleRaw,
+  GetSystemLocale as GetSystemLocaleRaw,
+  SetLocale as SetLocaleRaw,
   MusicDiscover,
   MusicQRStart,
   MusicQRCheck,
@@ -94,6 +97,7 @@ import {
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
 
 import { PREVIEW_APP_INFO } from '@/api/preview'
+import { t } from '@/i18n'
 
 import type {
   MusicDiscoveryResult,
@@ -373,7 +377,7 @@ export async function musicLoginState(): Promise<MusicCredentialState> {
     return {
       logged_in: false,
       reason: 'logged_out',
-      message: '浏览器预览模式未连接曲库服务',
+      message: t('common.previewUnsupported'),
       nickname: '',
       user_id: '',
     }
@@ -844,6 +848,25 @@ export interface AutoThemeInfo {
 /** 读取后端按经纬度与当前时刻算出的自动主题状态 */
 export async function GetAutoTheme(): Promise<AutoThemeInfo> {
   return (await GetAutoThemeRaw()) as AutoThemeInfo
+}
+
+// ---------------------------------------------------------------------------
+// 界面语言（跟随系统 / 中 / 英 / 日）
+// ---------------------------------------------------------------------------
+
+/** 读取已持久化的界面语言模式：'auto' | 'zh-CN' | 'en' | 'ja' */
+export async function GetLocale(): Promise<string> {
+  return (await GetLocaleRaw()) as string
+}
+
+/** 读取由操作系统探测到的系统显示语言（'zh-CN' | 'en' | 'ja' 或空串） */
+export async function GetSystemLocale(): Promise<string> {
+  return (await GetSystemLocaleRaw()) as string
+}
+
+/** 切换并持久化界面语言模式，同时更新原生窗口标题与系统托盘文案 */
+export async function SetLocale(locale: string): Promise<void> {
+  await SetLocaleRaw(locale)
 }
 
 // ---------------------------------------------------------------------------

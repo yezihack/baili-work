@@ -30,10 +30,49 @@ import {
   openExternal,
   removeFavorite,
 } from '@/api/backend'
-import { SOURCE_LABELS } from '@/types/trendshift'
+import { useI18n } from '@/i18n'
 import type { TrendAtlas, TrendAtlasRepo, TrendRepoDetail, ZreadBrief } from '@/types/trendshift'
 import type { FavoriteInput } from '@/types/favorites'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
+
+const { t, locale } = useI18n()
+
+const KNOWN_BOARDS = new Set([
+  'daily',
+  'weekly',
+  'monthly',
+  'yearly',
+  'live-mentions',
+  'github-trending',
+  'manual',
+])
+
+const KNOWN_TOPICS = new Set([
+  'multimodal',
+  'llm',
+  'skills',
+  'coding',
+  'agent',
+  'automation',
+  'engineering',
+  'game',
+  'other',
+])
+
+function boardName(src: string): string {
+  if (KNOWN_BOARDS.has(src)) return t(`trend.board.${src}`)
+  return src || t('trend.board.unknown')
+}
+
+function localizedTopicLabel(key: string, fallback?: string): string {
+  if (KNOWN_TOPICS.has(key)) return t(`trend.atlas.topic.${key}.label`)
+  return fallback || key
+}
+
+function localizedTopicDesc(key: string, fallback?: string): string {
+  if (KNOWN_TOPICS.has(key)) return t(`trend.atlas.topic.${key}.desc`)
+  return fallback || ''
+}
 
 /** 浏览器预览模式（脱离 Wails 单独调界面）：数据来自 api/preview-trend.ts */
 const previewMode = !isWailsRuntime()
@@ -105,7 +144,7 @@ async function load(): Promise<void> {
       atlas.value = await fetchTrendAtlas()
     }
   } catch (err) {
-    error.value = `读取工作台库中的仓库失败：${String(err)}`
+    error.value = t('trend.atlas.loadError', { error: String(err) })
     logger.warn('读取仓库星图失败', String(err))
   } finally {
     loading.value = false
@@ -136,11 +175,18 @@ onMounted(() => {
 const tabs = computed<TopicTab[]>(() => {
   const all: TopicTab = {
     key: 'all',
-    label: '全部',
-    description: '工作台库里出现过的所有仓库',
+    label: t('common.all'),
+    description: t('trend.atlas.topic.all.desc'),
     count: atlas.value?.total ?? 0,
   }
-  return [all, ...(atlas.value?.topics ?? []).filter((t) => t.count > 0)]
+  const rest = (atlas.value?.topics ?? [])
+    .filter((tp) => tp.count > 0)
+    .map((tp) => ({
+      ...tp,
+      label: localizedTopicLabel(tp.key, tp.label),
+      description: localizedTopicDesc(tp.key, tp.description),
+    }))
+  return [all, ...rest]
 })
 
 const activeTab = computed(() => tabs.value.find((t) => t.key === activeTopic.value) ?? tabs.value[0])
@@ -164,10 +210,16 @@ function topicColor(key: string): string {
 }
 
 function topicLabel(key: string): string {
-  return atlas.value?.topics.find((t) => t.key === key)?.label ?? key
+  const fallback = atlas.value?.topics.find((tp) => tp.key === key)?.label ?? key
+  return localizedTopicLabel(key, fallback)
 }
 
 function formatStars(stars: number): string {
+  if (locale.value === 'en') {
+    if (stars >= 1_000_000) return `${(stars / 1_000_000).toFixed(1)}M`
+    if (stars >= 1000) return `${(stars / 1000).toFixed(1)}k`
+    return String(stars)
+  }
   if (stars >= 10000) return `${(stars / 10000).toFixed(1)}万`
   if (stars >= 1000) return `${(stars / 1000).toFixed(1)}k`
   return String(stars)
@@ -270,6 +322,7 @@ function buildGraph(list: TrendAtlasRepo[], topicKey: string): { nodes: GraphNod
 }
 
 const option = computed<EChartsCoreOption | null>(() => {
+  void locale.value
   const list = filtered.value
   if (!atlas.value || list.length === 0) return null
   const { nodes, links } = buildGraph(list, activeTopic.value)
@@ -285,19 +338,28 @@ const option = computed<EChartsCoreOption | null>(() => {
         const p = params as { dataType?: string; data?: GraphNode }
         if (p.dataType !== 'node' || !p.data) return ''
         if (p.data.kind === 'hub') {
-          return `<b>${escapeHtml(p.data.hubLabel ?? '')}</b><br/>${p.data.count ?? 0} 个仓库 · 点击只看这一主题`
+          return `<b>${escapeHtml(p.data.hubLabel ?? '')}</b><br/>${escapeHtml(t('trend.atlas.tip.hub', { count: p.data.count ?? 0 }))}`
         }
         const repo = p.data.repo
         if (!repo) return ''
-        const intro = repo.description_zh || repo.description || '暂无简介'
+        const intro =
+          locale.value === 'zh-CN'
+            ? repo.description_zh || repo.description || t('trend.atlas.noDesc')
+            : repo.description || repo.description_zh || t('trend.atlas.noDesc')
         const langs = repo.language ? ` · ${escapeHtml(repo.language)}` : ''
-        const sourceLabels = repo.sources.map((s) => SOURCE_LABELS[s] ?? s).join('、')
+        const sourceLabels = repo.sources.map((s) => boardName(s)).join(t('trend.atlas.listSep'))
         return [
           `<b>${escapeHtml(repo.repo)}</b>`,
-          `主题：${escapeHtml(topicLabel(repo.topic))}${langs}`,
-          `★ ${formatStars(repo.stars)} · 上榜 ${repo.times_listed} 次 · ${escapeHtml(sourceLabels)}`,
+          `${escapeHtml(t('trend.atlas.tip.topic', { topic: topicLabel(repo.topic) }))}${langs}`,
+          escapeHtml(
+            t('trend.atlas.tip.stats', {
+              stars: formatStars(repo.stars),
+              times: repo.times_listed,
+              sources: sourceLabels,
+            }),
+          ),
           `<span style="opacity:.8">${escapeHtml(intro.slice(0, 110))}</span>`,
-          '<span style="opacity:.55">点击查看详情</span>',
+          `<span style="opacity:.55">${escapeHtml(t('trend.atlas.tip.clickDetail'))}</span>`,
         ].join('<br/>')
       },
     },
@@ -381,7 +443,7 @@ async function openRepo(repo: TrendAtlasRepo): Promise<void> {
       await fillInterpretation(true)
     }
   } catch (err) {
-    ElMessage.error(`读取仓库详情失败：${String(err)}`)
+    ElMessage.error(t('trend.atlas.detailError', { error: String(err) }))
   } finally {
     detailLoading.value = false
   }
@@ -406,7 +468,7 @@ async function fillInterpretation(silent = false): Promise<void> {
       repo.description_zh = text
     }
   } catch (err) {
-    if (!silent) ElMessage.warning(`AI 补充解读失败：${String(err)}`)
+    if (!silent) ElMessage.warning(t('trend.atlas.aiError', { error: String(err) }))
     logger.warn('AI 补充解读失败', String(err))
   } finally {
     interpreting.value = false
@@ -472,7 +534,7 @@ async function toggleFav(): Promise<void> {
     if (wasFav) rollback.add(repo.repo)
     else rollback.delete(repo.repo)
     favSet.value = rollback
-    ElMessage.error(`切换收藏失败：${String(err)}`)
+    ElMessage.error(t('trend.atlas.favError', { error: String(err) }))
   } finally {
     favBusy.value = ''
   }
@@ -496,19 +558,26 @@ function openRepoLink(): void {
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex items-center justify-between gap-3">
         <div>
-          <p class="wb-eyebrow">GitHub 榜单</p>
-          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">仓库星图</h1>
+          <p class="wb-eyebrow">{{ t('nav.id.group.trendshift') }}</p>
+          <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">{{ t('trend.atlas.title') }}</h1>
           <p class="mt-0.5 text-[11px] text-c-placeholder">
-            工作台库里出现过的全部仓库 · 跨榜单跨快照按仓库名去重 · 按主题聚成星座
+            {{ t('trend.atlas.subtitle') }}
           </p>
         </div>
         <div class="flex items-center gap-3 text-[11px] text-c-placeholder">
           <span v-if="atlas">
-            收录 <strong class="font-mono text-c-strong">{{ atlas.total }}</strong> 个仓库
+            <span class="font-mono text-c-strong">{{ t('trend.atlas.statTotal', { count: atlas.total }) }}</span>
             <span class="mx-1.5 text-c-divider">|</span>
-            数据截至 <strong class="font-mono text-c-secondary">{{ atlas.latest_date || '—' }}</strong>
+            <span class="font-mono text-c-secondary">{{ t('trend.atlas.statLatest', { date: atlas.latest_date || '—' }) }}</span>
           </span>
-          <button type="button" class="atlas-icon-btn" title="重新读取工作台库" :disabled="loading" @click="load">
+          <button
+            type="button"
+            class="atlas-icon-btn"
+            :title="t('trend.atlas.reloadTip')"
+            :aria-label="t('trend.atlas.reloadTip')"
+            :disabled="loading"
+            @click="load"
+          >
             <el-icon :size="12" :class="loading ? 'animate-spin' : ''"><Refresh /></el-icon>
           </button>
         </div>
@@ -538,27 +607,27 @@ function openRepoLink(): void {
           </div>
           <label class="atlas-search">
             <el-icon :size="13"><Search /></el-icon>
-            <input v-model="keyword" type="search" placeholder="搜仓库名、语言或简介" />
+            <input v-model="keyword" type="search" :placeholder="t('trend.atlas.searchPlaceholder')" />
           </label>
         </div>
 
         <!-- 星图画布 -->
         <div class="atlas-canvas">
           <EChart v-if="option" :option="option" @chart-click="onChartClick" />
-          <div v-else-if="loading" class="atlas-hint">正在读取工作台库…</div>
+          <div v-else-if="loading" class="atlas-hint">{{ t('trend.atlas.loading') }}</div>
           <div v-else class="atlas-hint">
-            {{ atlas ? '当前筛选条件下没有仓库' : '暂无榜单数据' }}
+            {{ atlas ? t('trend.atlas.emptyFiltered') : t('trend.atlas.emptyAll') }}
           </div>
-          <div v-if="loading && atlas" class="atlas-loading">刷新中…</div>
+          <div v-if="loading && atlas" class="atlas-loading">{{ t('trend.atlas.refreshing') }}</div>
         </div>
 
         <!-- 底部提示：让「连线」与「节点大小」的含义一眼可读 -->
         <div class="atlas-foot">
-          <span>连线：仓库 → 所属主题</span>
+          <span>{{ t('trend.atlas.foot.link') }}</span>
           <span class="text-c-divider">|</span>
-          <span>节点越大 stars 越多</span>
+          <span>{{ t('trend.atlas.foot.size') }}</span>
           <span class="text-c-divider">|</span>
-          <span>滚轮缩放 · 拖拽平移 · 点中心只看该主题</span>
+          <span>{{ t('trend.atlas.foot.interact') }}</span>
           <span class="ml-auto font-mono">{{ filtered.length }} / {{ atlas?.total ?? 0 }}</span>
         </div>
       </section>
@@ -566,7 +635,7 @@ function openRepoLink(): void {
       <!-- 右侧列表：星图看分布，列表负责精确查找 -->
       <aside class="wb-panel atlas-rail hidden xl:flex">
         <div class="atlas-rail__head">
-          <p class="wb-eyebrow">当前主题</p>
+          <p class="wb-eyebrow">{{ t('trend.atlas.rail.eyebrow') }}</p>
           <h2 class="mt-0.5 text-sm font-semibold text-c-strong">{{ activeTab?.label }}</h2>
           <p class="mt-1 text-[11px] leading-relaxed text-c-muted">{{ activeTab?.description }}</p>
         </div>
@@ -587,7 +656,7 @@ function openRepoLink(): void {
             <span class="shrink-0 font-mono text-[10px] text-c-secondary">★ {{ formatStars(repo.stars) }}</span>
           </button>
           <p v-if="filtered.length > LIST_LIMIT" class="px-2 py-3 text-center text-[10px] text-c-placeholder">
-            列表仅显示前 {{ LIST_LIMIT }} 条，星图包含全部 {{ filtered.length }} 个节点
+            {{ t('trend.atlas.rail.limitHint', { limit: LIST_LIMIT, total: filtered.length }) }}
           </p>
         </div>
       </aside>
@@ -599,11 +668,16 @@ function openRepoLink(): void {
         <div class="shrink-0 border-b border-c-border-soft px-5 py-4">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
-              <p class="wb-eyebrow">仓库详情</p>
+              <p class="wb-eyebrow">{{ t('trend.atlas.drawer.eyebrow') }}</p>
               <h2 class="mt-1 break-all text-base font-semibold text-c-strong">{{ selectedRepo.repo }}</h2>
             </div>
             <div class="flex shrink-0 items-center gap-1.5">
-              <button type="button" class="atlas-action" title="在 zread.ai 阅读完整解读" @click="openZread">
+              <button
+                type="button"
+                class="atlas-action"
+                :title="t('trend.atlas.drawer.zreadTip')"
+                @click="openZread"
+              >
                 <span>zread</span>
               </button>
               <button
@@ -611,13 +685,19 @@ function openRepoLink(): void {
                 class="atlas-action"
                 :class="isFav(selectedRepo.repo) ? 'is-fav' : ''"
                 :disabled="favBusy === selectedRepo.repo"
-                :title="isFav(selectedRepo.repo) ? '取消收藏' : '收藏这个仓库'"
+                :title="isFav(selectedRepo.repo) ? t('trend.fav.remove') : t('trend.atlas.drawer.favAddTip')"
                 @click="toggleFav"
               >
                 <el-icon :size="12"><Star /></el-icon>
-                <span>{{ isFav(selectedRepo.repo) ? '已收藏' : '收藏' }}</span>
+                <span>{{ isFav(selectedRepo.repo) ? t('trend.fav.saved') : t('trend.fav.add') }}</span>
               </button>
-              <button type="button" class="atlas-icon-btn" title="在浏览器打开 GitHub 仓库" @click="openRepoLink">
+              <button
+                type="button"
+                class="atlas-icon-btn"
+                :title="t('trend.atlas.drawer.openGithubTip')"
+                :aria-label="t('trend.atlas.drawer.openGithubTip')"
+                @click="openRepoLink"
+              >
                 <el-icon :size="13"><LinkIcon /></el-icon>
               </button>
             </div>
@@ -628,7 +708,9 @@ function openRepoLink(): void {
             </span>
             <span class="atlas-badge">★ {{ formatStars(selectedRepo.stars) }}</span>
             <span v-if="selectedRepo.language" class="atlas-badge">{{ selectedRepo.language }}</span>
-            <span class="atlas-badge">上榜 {{ selectedRepo.times_listed }} 次</span>
+            <span class="atlas-badge">
+              {{ t('trend.atlas.drawer.timesListed', { count: selectedRepo.times_listed }) }}
+            </span>
             <button
               v-if="!detailLoading && !selectedRepo.description_zh && !previewMode"
               type="button"
@@ -636,34 +718,38 @@ function openRepoLink(): void {
               :disabled="interpreting"
               @click="fillInterpretation()"
             >
-              {{ interpreting ? 'AI 补写中…' : 'AI 补充解读' }}
+              {{ interpreting ? t('trend.atlas.drawer.aiFilling') : t('trend.atlas.drawer.aiFill') }}
             </button>
           </div>
         </div>
 
         <div class="atlas-detail">
-          <div v-if="detailLoading" class="py-8 text-center text-xs text-c-muted">读取跨榜记录…</div>
+          <div v-if="detailLoading" class="py-8 text-center text-xs text-c-muted">
+            {{ t('trend.atlas.drawer.loadingRecords') }}
+          </div>
           <template v-else-if="detail">
             <section v-if="detail.description_zh" class="atlas-detail__section">
-              <h3>中文解读</h3>
+              <h3>{{ t('trend.atlas.drawer.sectionZh') }}</h3>
               <p class="whitespace-pre-wrap leading-relaxed text-c-secondary">{{ detail.description_zh }}</p>
             </section>
             <section v-if="zreadLoading || zreadBrief" class="atlas-detail__section atlas-brief">
               <div class="atlas-brief__head">
-                <h3>Zread 速览</h3>
-                <button type="button" class="atlas-link-btn" @click="openZread">阅读全文 →</button>
+                <h3>{{ t('trend.atlas.drawer.sectionZread') }}</h3>
+                <button type="button" class="atlas-link-btn" @click="openZread">
+                  {{ t('trend.atlas.drawer.readFull') }}
+                </button>
               </div>
-              <p v-if="zreadLoading" class="text-xs text-c-muted">正在读取 zread.ai 要点…</p>
+              <p v-if="zreadLoading" class="text-xs text-c-muted">{{ t('trend.atlas.drawer.zreadLoading') }}</p>
               <template v-else-if="zreadBrief">
                 <p v-if="zreadBrief.overview" class="leading-relaxed text-c-secondary">{{ zreadBrief.overview }}</p>
                 <div v-if="zreadBrief.highlights?.length" class="mt-3">
-                  <p class="atlas-mini-title">核心亮点</p>
+                  <p class="atlas-mini-title">{{ t('trend.atlas.drawer.zreadHighlights') }}</p>
                   <ul class="atlas-points">
                     <li v-for="(point, i) in zreadBrief.highlights" :key="`h-${i}`">{{ point }}</li>
                   </ul>
                 </div>
                 <div v-if="zreadBrief.latest?.length" class="mt-3">
-                  <p class="atlas-mini-title">最新进展</p>
+                  <p class="atlas-mini-title">{{ t('trend.atlas.drawer.zreadLatest') }}</p>
                   <ul class="atlas-points">
                     <li v-for="(point, i) in zreadBrief.latest" :key="`l-${i}`">{{ point }}</li>
                   </ul>
@@ -671,20 +757,20 @@ function openRepoLink(): void {
               </template>
             </section>
             <section v-if="detail.description" class="atlas-detail__section">
-              <h3>原简介</h3>
+              <h3>{{ t('trend.atlas.drawer.sectionOrig') }}</h3>
               <p class="leading-relaxed text-c-secondary">{{ detail.description }}</p>
             </section>
             <section v-if="detail.tags?.length" class="atlas-detail__section">
-              <h3>标签</h3>
+              <h3>{{ t('trend.atlas.drawer.sectionTags') }}</h3>
               <div class="flex flex-wrap gap-1.5">
                 <span v-for="tag in detail.tags" :key="tag" class="atlas-badge">{{ tag }}</span>
               </div>
             </section>
             <section v-if="detail.records?.length" class="atlas-detail__section">
-              <h3>上榜记录</h3>
+              <h3>{{ t('trend.atlas.drawer.sectionRecords') }}</h3>
               <div class="atlas-record" v-for="rec in detail.records" :key="`${rec.source}-${rec.last_seen_date}`">
-                <span class="font-medium text-c-strong">{{ SOURCE_LABELS[rec.source] ?? rec.source }}</span>
-                <span class="text-c-muted">第 {{ rec.rank || '—' }} 名</span>
+                <span class="font-medium text-c-strong">{{ boardName(rec.source) }}</span>
+                <span class="text-c-muted">{{ t('trend.atlas.drawer.rank', { rank: rec.rank || '—' }) }}</span>
                 <span class="ml-auto font-mono text-c-secondary">★ {{ formatStars(rec.stars) }}</span>
                 <span class="text-c-placeholder">{{ rec.last_seen_date }}</span>
               </div>

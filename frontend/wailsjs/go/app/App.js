@@ -102,6 +102,46 @@ export function ClearAICooldowns() {
   return window['go']['app']['App']['ClearAICooldowns']();
 }
 
+export function CountdownAdd(arg1) {
+  return window['go']['app']['App']['CountdownAdd'](arg1);
+}
+
+export function CountdownArchive(arg1) {
+  return window['go']['app']['App']['CountdownArchive'](arg1);
+}
+
+export function CountdownDashboard() {
+  return window['go']['app']['App']['CountdownDashboard']();
+}
+
+export function CountdownDelete(arg1) {
+  return window['go']['app']['App']['CountdownDelete'](arg1);
+}
+
+export function CountdownList(arg1) {
+  return window['go']['app']['App']['CountdownList'](arg1);
+}
+
+export function CountdownOccurrences(arg1, arg2) {
+  return window['go']['app']['App']['CountdownOccurrences'](arg1, arg2);
+}
+
+export function CountdownPreview(arg1) {
+  return window['go']['app']['App']['CountdownPreview'](arg1);
+}
+
+export function CountdownSetPinned(arg1, arg2) {
+  return window['go']['app']['App']['CountdownSetPinned'](arg1, arg2);
+}
+
+export function CountdownUnarchive(arg1) {
+  return window['go']['app']['App']['CountdownUnarchive'](arg1);
+}
+
+export function CountdownUpdate(arg1, arg2) {
+  return window['go']['app']['App']['CountdownUpdate'](arg1, arg2);
+}
+
 export function Ctx() {
   return window['go']['app']['App']['Ctx']();
 }
@@ -190,6 +230,10 @@ export function GetHardwareSpec() {
   return window['go']['app']['App']['GetHardwareSpec']();
 }
 
+export function GetLocale() {
+  return window['go']['app']['App']['GetLocale']();
+}
+
 export function GetProcessMonitor(arg1) {
   return window['go']['app']['App']['GetProcessMonitor'](arg1);
 }
@@ -208,6 +252,10 @@ export function GetResourceOverview() {
 
 export function GetSettings() {
   return window['go']['app']['App']['GetSettings']();
+}
+
+export function GetSystemLocale() {
+  return window['go']['app']['App']['GetSystemLocale']();
 }
 
 export function GetTheme() {
@@ -464,6 +512,10 @@ export function SetFavoriteNote(arg1, arg2) {
 
 export function SetGpuMonitor(arg1, arg2, arg3) {
   return window['go']['app']['App']['SetGpuMonitor'](arg1, arg2, arg3);
+}
+
+export function SetLocale(arg1) {
+  return window['go']['app']['App']['SetLocale'](arg1);
 }
 
 export function SetProcessMonitor(arg1, arg2, arg3) {

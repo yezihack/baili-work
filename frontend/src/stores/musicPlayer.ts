@@ -23,6 +23,7 @@ import {
   type MusicDLNAResult,
   type PlayMode,
 } from '@/types/music'
+import { t } from '@/i18n'
 import { pickNextIndexForMode } from '@/utils/musicAdvance'
 import { insertAfterCurrent } from '@/utils/musicQueue'
 
@@ -224,7 +225,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   /** 把 Go 侧的投屏结果同步到界面状态；失败时返回 false 由调用方决定降级动作。 */
   function applyDLNA(result: MusicDLNAResult): boolean {
     if (!result || !result.ok) {
-      dlnaMessage.value = result?.message || '投屏操作失败，请重试'
+      dlnaMessage.value = result?.message || t('music.player.dlnaOpFailed')
       return false
     }
     dlnaMessage.value = ''
@@ -329,7 +330,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       const result = await musicPlay(track.id)
       if (result.reason !== MUSIC_REASON.OK) {
         reason.value = result.reason
-        message.value = result.message || '播放失败，请稍后重试'
+        message.value = result.message || t('music.player.playFailed')
         return false
       }
       let base = proxyBase.value
@@ -339,7 +340,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       }
       if (!base) {
         reason.value = MUSIC_REASON.UNAVAILABLE
-        message.value = '音频转发服务未就绪，请重启工作台后重试'
+        message.value = t('music.player.proxyNotReady')
         return false
       }
       // 点击曲目入队：必须在切换 currentTrack 之前锁定当前曲目 id，
@@ -370,7 +371,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       const el = audioEl.value
       if (!el) {
         reason.value = MUSIC_REASON.UNAVAILABLE
-        message.value = '播放器尚未就绪，请稍后重试'
+        message.value = t('music.player.audioNotReady')
         return false
       }
       el.src = `${base}/stream/${encodeURIComponent(track.id)}`
@@ -387,12 +388,12 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       } catch {
         // 自动播放被拒时保留就绪状态，用户点一下播放按钮即可开始。
         isPlaying.value = false
-        message.value = '播放已就绪，请点击播放按钮开始'
+        message.value = t('music.player.readyClickPlay')
       }
       return true
     } catch (err) {
       reason.value = MUSIC_REASON.UNAVAILABLE
-      message.value = err instanceof Error ? err.message : '播放失败，请稍后重试'
+      message.value = err instanceof Error ? err.message : t('music.player.playFailed')
       return false
     } finally {
       loading.value = false
@@ -412,7 +413,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
         await el.play()
         message.value = ''
       } catch {
-        message.value = '播放失败，请重试'
+        message.value = t('music.player.playRetry')
       }
     } else {
       el.pause()
@@ -504,7 +505,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
           ? pickUntriedRandomIndex(tried)
           : pickUntriedSequentialIndex(index, tried, playMode.value === 'repeat-all')
     }
-    if (tried.size) message.value = '队列中的曲目暂时都无法播放，请稍后重试'
+    if (tried.size) message.value = t('music.player.allQueueFailed')
   }
 
   function next(): void {
@@ -664,10 +665,10 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     const ok = await play(track, { startTime: resumeAt, autoPlay: shouldResume })
     if (!ok) {
       reason.value = ''
-      message.value = '已恢复上次的播放队列，点击播放可重新连接曲库'
+      message.value = t('music.player.restoredQueueReconnect')
       return
     }
-    if (!shouldResume && resumeAt > 0) message.value = '已恢复到上次的播放位置，点击播放继续'
+    if (!shouldResume && resumeAt > 0) message.value = t('music.player.restoredPositionResume')
   }
 
   // ---------------------------------------------------------------------------
@@ -717,15 +718,15 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       const res = await musicDLNADevices()
       dlnaDevices.value = res.devices || []
       if (res.reason !== MUSIC_REASON.OK) {
-        dlnaMessage.value = res.message || '搜索设备失败'
+        dlnaMessage.value = res.message || t('music.player.dlnaScanFailed')
       } else if (!dlnaDevices.value.length) {
-        dlnaMessage.value = res.message || '没有搜到设备，请确认音箱已开启 DLNA 音乐播放'
+        dlnaMessage.value = res.message || t('music.player.dlnaNoDevices')
       }
       if (dlnaDevices.value.length && !dlnaDevices.value.some((d) => d.id === dlnaDeviceID.value)) {
         dlnaDeviceID.value = dlnaDevices.value[0].id
       }
     } catch (err) {
-      dlnaMessage.value = err instanceof Error ? err.message : '搜索设备失败'
+      dlnaMessage.value = err instanceof Error ? err.message : t('music.player.dlnaScanFailed')
     } finally {
       dlnaScanning.value = false
     }
@@ -735,7 +736,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
   async function startCast(deviceID: string): Promise<void> {
     const track = currentTrack.value
     if (!track) {
-      dlnaMessage.value = '请先选择一首曲目'
+      dlnaMessage.value = t('music.player.dlnaSelectTrackFirst')
       return
     }
     dlnaScanning.value = true
@@ -744,14 +745,14 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       // 与本地播放共用播放地址前置校验，凭证失效时给出统一提示。
       const prepared = await musicPlay(track.id)
       if (prepared.reason !== MUSIC_REASON.OK) {
-        dlnaMessage.value = prepared.message || '投屏失败，请重试'
+        dlnaMessage.value = prepared.message || t('music.player.dlnaCastFailed')
         return
       }
       duration.value = (prepared.duration_ms || track.duration_ms || 0) / 1000
       const result = await musicDLNACast(deviceID, track.id)
       if (applyDLNA(result)) audioEl.value?.pause()
     } catch (err) {
-      dlnaMessage.value = err instanceof Error ? err.message : '投屏失败，请重试'
+      dlnaMessage.value = err instanceof Error ? err.message : t('music.player.dlnaCastFailed')
     } finally {
       dlnaScanning.value = false
     }
@@ -765,9 +766,9 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
     }
     try {
       const result = await musicDLNADisconnect()
-      dlnaMessage.value = result.ok ? '' : result.message || '结束投屏失败'
+      dlnaMessage.value = result.ok ? '' : result.message || t('music.player.dlnaStopFailed')
     } catch (err) {
-      dlnaMessage.value = err instanceof Error ? err.message : '结束投屏失败'
+      dlnaMessage.value = err instanceof Error ? err.message : t('music.player.dlnaStopFailed')
     }
     dlnaCasting.value = false
     dlnaDeviceID.value = ''
@@ -845,7 +846,7 @@ export const useMusicPlayerStore = defineStore('musicPlayer', () => {
       likeMessage.value = res.cloud_message || res.message || ''
     } catch {
       likedIDs.value = previous
-      likeMessage.value = '红心操作失败，请稍后重试'
+      likeMessage.value = t('music.player.likeFailed')
     }
   }
 

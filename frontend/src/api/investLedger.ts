@@ -19,6 +19,7 @@ import {
 } from '../../wailsjs/go/app/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
+import { t } from '@/i18n'
 import type {
   Analysis,
   AssetLookup,
@@ -126,8 +127,8 @@ function previewAnalysis(item: PreviewHolding): Analysis {
   const peak = Math.max(...item.snapshots.map((s) => s.balance), 0)
   const trough = Math.min(...item.snapshots.map((s) => s.balance), peak)
   const upDays = returns.filter((r) => r > 0).length
-  observations.push(`共 ${item.snapshots.length} 个历史快照，上涨日 ${upDays} 天。`)
-  observations.push('预览模式仅做本地演示，完整分析请在桌面端运行。')
+  observations.push(t('invest.preview.obsSnapshots', { total: item.snapshots.length, upDays }))
+  observations.push(t('invest.preview.obsNote'))
   return {
     sampleDays: item.snapshots.length,
     startDate: item.snapshots[0]?.date ?? '',
@@ -157,7 +158,12 @@ export async function lookupAsset(code: string, assetType: string): Promise<Asse
   const clean = code.trim()
   return {
     code: clean,
-    name: clean ? `${assetType === 'stock' ? '股票' : '基金'} ${clean}（预览）` : '',
+    name: clean
+      ? t('invest.preview.lookupName', {
+          kind: assetType === 'stock' ? t('invest.assetType.stock') : t('invest.preview.fundKind'),
+          code: clean,
+        })
+      : '',
     assetType,
     nav: 0,
     navDate: '',
@@ -256,13 +262,13 @@ export async function addSnapshot(id: number, input: SnapshotInput): Promise<voi
 
 export async function refreshDaily(): Promise<RefreshResult> {
   if (isWailsRuntime()) return (await LedgerRefreshDaily()) as unknown as RefreshResult
-  return { updated: 0, skipped: 0, latestDate: today(), errors: ['浏览器预览模式不抓取行情，请在桌面端使用刷新。'] }
+  return { updated: 0, skipped: 0, latestDate: today(), errors: [t('invest.preview.refreshUnsupported')] }
 }
 
 export async function loadHistory(id: number, limit = 0): Promise<HistoryResult> {
   if (isWailsRuntime()) return (await LedgerHistory(id, limit)) as unknown as HistoryResult
   const item = readPreview().find((h) => h.id === id)
-  if (!item) throw new Error('持仓不存在')
+  if (!item) throw new Error(t('invest.preview.holdingNotFound'))
   const { snapshots: _s, reports: _r, ...holding } = item
   return { holding, snapshots: item.snapshots, analysis: previewAnalysis(item) }
 }
@@ -270,13 +276,19 @@ export async function loadHistory(id: number, limit = 0): Promise<HistoryResult>
 export async function generateReport(id: number, withAI: boolean, focus: string): Promise<Report> {
   if (isWailsRuntime()) return (await LedgerGenerateReport(id, withAI, focus)) as unknown as Report
   const item = readPreview().find((h) => h.id === id)
-  if (!item) throw new Error('持仓不存在')
+  if (!item) throw new Error(t('invest.preview.holdingNotFound'))
   const report: Report = {
     id: Date.now(),
     holdingId: id,
     kind: withAI ? 'ai' : 'data',
-    title: `${item.name} ${withAI ? 'AI 分析' : '数据分析'}（预览）`,
-    content: `# ${item.name}\n\n预览模式仅生成本地演示报告：\n\n- 本金 ${item.principal}\n- 当前余额 ${item.currentBalance}\n- 累计收益 ${item.totalProfit}\n${focus ? `- 关注点：${focus}\n` : ''}`,
+    title: t(withAI ? 'invest.preview.reportTitleAi' : 'invest.preview.reportTitleData', { name: item.name }),
+    content:
+      t('invest.preview.reportBody', {
+        name: item.name,
+        principal: item.principal,
+        balance: item.currentBalance,
+        profit: item.totalProfit,
+      }) + (focus ? t('invest.preview.reportFocusLine', { focus }) : ''),
     createdAt: Date.now(),
   }
   item.reports.unshift(report)

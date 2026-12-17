@@ -25,6 +25,7 @@ import (
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
 	"github.com/yezihack/baili-work/internal/config"
+	"github.com/yezihack/baili-work/internal/countdown"
 	"github.com/yezihack/baili-work/internal/favorites"
 	"github.com/yezihack/baili-work/internal/game"
 	"github.com/yezihack/baili-work/internal/gpu"
@@ -74,6 +75,8 @@ type App struct {
 	game *game.Service
 	// checkin 独立打卡服务（不关联 TODO 任务），复用工作台库共享连接。
 	checkin *checkin.Service
+	// countdown 独立倒计时服务（不关联 TODO 任务与修行体系），复用工作台库共享连接。
+	countdown *countdown.Service
 	// badge 任务与打卡的荣誉服务，复用工作台库共享连接；与修行账本平行，不写流水。
 	badge *badge.Service
 	// fav 仓库收藏服务，复用 store 的共享连接。为 nil 时收藏功能不可用。
@@ -159,8 +162,13 @@ type App struct {
 	// windowTitle 记录最近一次写进窗口标题的字符串：任务栏按钮在不合并模式下
 	// 直接显示窗口标题，2 秒刷新一次时只有内容真的变了才调 SetWindowText，
 	// 否则会让任务栏按钮无谓重绘。
-	titleMu     sync.Mutex
-	windowTitle string
+	titleMu           sync.Mutex
+	windowTitle       string
+	windowTitleSuffix string
+
+	// 当前生效的界面语言（"zh-CN" / "en" / "ja"），用于原生窗口标题、托盘菜单与系统通知。
+	localeMu       sync.RWMutex
+	resolvedLocale string
 
 	// 自动主题的经纬度缓存：命中后不再重复请求 IP 定位服务；首次定位异步进行，
 	// 不阻塞首屏。mu 保护缓存与「正在定位」标志，跨进程复用 store 的缓存。
@@ -183,6 +191,7 @@ func New(
 	todoSvc *todo.Service,
 	gameSvc *game.Service,
 	checkinSvc *checkin.Service,
+	countdownSvc *countdown.Service,
 	badgeSvc *badge.Service,
 	favSvc *favorites.Service,
 	ledgerSvc *investledger.Service,
@@ -204,6 +213,7 @@ func New(
 		todo:         todoSvc,
 		game:         gameSvc,
 		checkin:      checkinSvc,
+		countdown:    countdownSvc,
 		badge:        badgeSvc,
 		fav:          favSvc,
 		ledger:       ledgerSvc,
@@ -317,8 +327,9 @@ func (a *App) Startup(ctx context.Context) {
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
 	a.startResourceBar()
 
-	// 应用已持久化的主题（含原生窗口标题栏/边框明暗）；窗口创建后由 Wails 调用本回调，
-	// 此时 FindMainWindow 可定位到主窗口。前端 init 会再次调用以兜底窗口就绪时序。
+	// 应用已持久化的主题（含原生窗口标题栏/边框明暗）与界面语言（原生窗口标题/托盘菜单）。
+	// 窗口创建后由 Wails 调用本回调，此时 FindMainWindow 可定位到主窗口。
+	a.applyLocale(a.GetLocale())
 	a.SetTheme(a.GetTheme())
 }
 
@@ -364,6 +375,11 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.todo != nil {
 		if err := a.todo.Close(); err != nil {
 			a.log.Warn().Err(err).Msg("关闭 TODO 服务失败")
+		}
+	}
+	if a.countdown != nil {
+		if err := a.countdown.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("关闭倒计时服务失败")
 		}
 	}
 	if a.fav != nil {
@@ -439,6 +455,8 @@ type UIPreferences struct {
 	SidebarCollapsed bool   `json:"sidebarCollapsed"`
 	HomeViewKey      string `json:"homeViewKey"`
 	Theme            string `json:"theme"`
+	Locale           string `json:"locale"`
+	SystemLocale     string `json:"systemLocale"`
 }
 
 // Bootstrap 启动引导数据，一次性返回前端初始化所需的全部内容。
@@ -466,6 +484,8 @@ func (a *App) GetBootstrap() Bootstrap {
 			SidebarCollapsed: a.cfg.UI.SidebarCollapsed,
 			HomeViewKey:      a.cfg.UI.HomeViewKey,
 			Theme:            a.GetTheme(),
+			Locale:           a.GetLocale(),
+			SystemLocale:     a.GetSystemLocale(),
 		},
 		Menu: a.visibleTree(),
 	}

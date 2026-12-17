@@ -64,6 +64,8 @@ const (
 	SettingResourceBar = "resourceBar"
 	// SettingTheme 存放界面主题模式（"dark" / "light" / "auto"；旧值 "system" 读取时映射为 auto）。
 	SettingTheme = "theme"
+	// SettingLocale 存放界面语言模式（"auto" / "zh-CN" / "en" / "ja"）。
+	SettingLocale = "locale"
 	// SettingGeoLocation 缓存「自动」主题的经纬度定位结果（JSON：latitude/longitude/source）。
 	SettingGeoLocation = "theme.autoLocation"
 	// SettingTrendLastUpdate 记录最近一次「成功采集榜单」的自然日（YYYY-MM-DD，本地时区）。

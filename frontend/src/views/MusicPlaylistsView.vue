@@ -10,6 +10,7 @@ import { computed, ref, watch } from 'vue'
 import { ArrowLeft, Box, Headset, Refresh, VideoPlay, WarningFilled } from '@element-plus/icons-vue'
 
 import { musicPlayAll, musicPlaylistDetail, musicPlaylists } from '@/api/backend'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import MusicLikeButton from '@/components/MusicLikeButton.vue'
 import { useTabsStore } from '@/stores/tabs'
@@ -26,14 +27,15 @@ import {
 import { extractCoverAccent } from '@/utils/musicAccent'
 import { formatDuration } from '@/utils/musicFormat'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const tabs = useTabsStore()
 const theme = useThemeStore()
 
-const kinds = [
-  { value: MUSIC_PLAYLIST_KIND.CREATED, label: '我创建的' },
-  { value: MUSIC_PLAYLIST_KIND.COLLECTED, label: '我收藏的' },
-]
+const kinds = computed(() => [
+  { value: MUSIC_PLAYLIST_KIND.CREATED, label: t('music.playlists.created') },
+  { value: MUSIC_PLAYLIST_KIND.COLLECTED, label: t('music.playlists.collected') },
+])
 
 const kind = ref<string>(MUSIC_PLAYLIST_KIND.CREATED)
 const loading = ref(false)
@@ -71,9 +73,9 @@ async function loadPlaylists(): Promise<void> {
   try {
     const res = await musicPlaylists(kind.value)
     listResult.value = res
-    if (showListError.value) errorText.value = res.message || '歌单读取失败，请稍后重试'
+    if (showListError.value) errorText.value = res.message || t('music.playlists.loadFailed')
   } catch {
-    errorText.value = '歌单读取失败，请检查网络后重试'
+    errorText.value = t('music.playlists.networkFailed')
     listResult.value = { playlists: [], reason: MUSIC_REASON.UNAVAILABLE, message: '' }
   } finally {
     loading.value = false
@@ -92,15 +94,16 @@ async function openPlaylist(playlist: MusicPlaylist): Promise<void> {
   try {
     const res = await musicPlaylistDetail(playlist.id)
     detail.value = res
-    if (showDetailError.value) detailError.value = res.message || '歌单详情读取失败'
+    if (showDetailError.value) detailError.value = res.message || t('music.discover.detailLoadFailed')
   } catch {
+    const fallbackMsg = t('music.discover.detailNetworkFailed')
     detail.value = {
       playlist,
       tracks: [],
       reason: MUSIC_REASON.UNAVAILABLE,
-      message: '歌单详情读取失败，请检查网络后重试',
+      message: fallbackMsg,
     }
-    detailError.value = '歌单详情读取失败，请检查网络后重试'
+    detailError.value = fallbackMsg
   } finally {
     detailLoading.value = false
   }
@@ -120,13 +123,13 @@ async function playAllTracks(): Promise<void> {
   try {
     const res = await musicPlayAll(id)
     if (res.reason !== MUSIC_REASON.OK) {
-      detailError.value = res.message || '播放失败，请稍后重试'
+      detailError.value = res.message || t('music.player.playFailed')
       return
     }
     await player.playAll(res.tracks)
     if (res.first.reason !== MUSIC_REASON.OK) detailError.value = res.message
   } catch {
-    detailError.value = '播放失败，请稍后重试'
+    detailError.value = t('music.player.playFailed')
   } finally {
     playAllLoading.value = false
   }
@@ -137,20 +140,20 @@ function isCurrent(id: string): boolean {
 }
 
 function openSettings(): void {
-  tabs.open({ key: 'settings', viewKey: 'settings', title: '基础设置', icon: 'Tools' })
+  tabs.open({ key: 'settings', viewKey: 'settings', title: t('nav.view.settings'), icon: 'Tools' })
 }
 
 void loadPlaylists()
 </script>
 
 <template>
-  <div class="music-playlists" aria-label="音乐歌单">
+  <div class="music-playlists" :aria-label="t('music.playlists.aria')">
     <header class="page-head">
       <div>
-        <h1 class="page-title">歌单</h1>
-        <p class="page-sub">浏览账号歌单，按云端顺序播放全部曲目；队列调整只在本机生效。</p>
+        <h1 class="page-title">{{ t('music.playlists.title') }}</h1>
+        <p class="page-sub">{{ t('music.playlists.subtitle') }}</p>
       </div>
-      <div v-if="!detail" class="music-segment" role="group" aria-label="歌单归属">
+      <div v-if="!detail" class="music-segment" role="group" :aria-label="t('music.playlists.kindAria')">
         <button
           v-for="opt in kinds"
           :key="opt.value"
@@ -165,13 +168,13 @@ void loadPlaylists()
 
     <!-- 详情视图 -->
     <section v-if="detail" class="detail-view" :style="{ '--card-accent': cardAccent || undefined }">
-      <button class="back-btn" type="button" aria-label="返回歌单列表" @click="backToList">
+      <button class="back-btn" type="button" :aria-label="t('music.playlists.back')" @click="backToList">
         <el-icon :size="16"><ArrowLeft /></el-icon>
-        <span>返回歌单列表</span>
+        <span>{{ t('music.playlists.back') }}</span>
       </button>
 
       <div v-if="detailLoading" class="state-card" aria-busy="true">
-        <p class="text-sm text-c-muted">正在加载歌单…</p>
+        <p class="text-sm text-c-muted">{{ t('music.common.loadingPlaylist') }}</p>
       </div>
 
       <template v-else>
@@ -180,20 +183,22 @@ void loadPlaylists()
             <img
               v-if="detail.playlist.cover_url"
               :src="detail.playlist.cover_url"
-              :alt="`${detail.playlist.name} 歌单封面`"
+              :alt="t('music.common.playlistCoverAlt', { name: detail.playlist.name })"
             />
             <el-icon v-else :size="44" class="text-c-muted"><Headset /></el-icon>
           </div>
           <div class="min-w-0 detail-meta">
-            <p class="detail-kind">{{ detail.playlist.ownership === 'collected' ? '我收藏的歌单' : '我创建的歌单' }}</p>
+            <p class="detail-kind">
+              {{ detail.playlist.ownership === 'collected' ? t('music.playlists.collectedFull') : t('music.playlists.createdFull') }}
+            </p>
             <h2 class="detail-title">{{ detail.playlist.name }}</h2>
-            <p class="detail-count">共 {{ detail.tracks.length }} 首曲目</p>
+            <p class="detail-count">{{ t('music.common.totalTracks', { count: detail.tracks.length }) }}</p>
             <div class="detail-actions">
               <button class="music-primary-btn" type="button" :disabled="!detail.tracks.length || playAllLoading" @click="playAllTracks">
                 <el-icon :size="15"><VideoPlay /></el-icon>
-                <span>{{ playAllLoading ? '播放中…' : '播放全部' }}</span>
+                <span>{{ playAllLoading ? t('music.common.playingAll') : t('music.common.playAll') }}</span>
               </button>
-              <span class="hint">队列仅在本机会话生效，不影响云端歌单</span>
+              <span class="hint">{{ t('music.common.localQueueHint') }}</span>
             </div>
           </div>
         </div>
@@ -202,8 +207,8 @@ void loadPlaylists()
           <el-icon :size="19" class="text-c-warning"><WarningFilled /></el-icon>
           <span>{{ detailError }}</span>
           <div class="notice-actions">
-            <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">重试</el-button>
-            <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
+            <el-button size="small" :icon="Refresh" @click="openPlaylist(detail.playlist)">{{ t('common.retry') }}</el-button>
+            <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">{{ t('music.common.goLogin') }}</el-button>
           </div>
         </div>
 
@@ -215,23 +220,27 @@ void loadPlaylists()
             :class="{ 'is-current': isCurrent(track.id) }"
             role="button"
             tabindex="0"
-            :aria-label="`${isCurrent(track.id) ? '正在播放' : '播放'} ${track.title}，歌手 ${track.artist}`"
+            :aria-label="
+              isCurrent(track.id)
+                ? t('music.common.nowPlayingTrackAria', { title: track.title, artist: track.artist })
+                : t('music.common.playTrackAria', { title: track.title, artist: track.artist })
+            "
             @click="player.play(track)"
             @keydown.enter="player.play(track)"
             @keydown.space.prevent="player.play(track)"
           >
             <span class="music-track-index">{{ String(index + 1).padStart(2, '0') }}</span>
             <div class="track-cover music-cover">
-              <img v-if="track.cover_url" :src="track.cover_url" :alt="`${track.title} 专辑封面`" loading="lazy" />
+              <img v-if="track.cover_url" :src="track.cover_url" :alt="t('music.common.albumCoverAlt', { title: track.title })" loading="lazy" />
               <el-icon v-else :size="18" class="text-c-muted"><Headset /></el-icon>
             </div>
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-semibold text-c-strong">{{ track.title }}</p>
-              <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || '未知专辑' }}</p>
+              <p class="truncate text-xs text-c-muted">{{ track.artist }} · {{ track.album || t('music.common.unknownAlbum') }}</p>
             </div>
             <span v-if="isCurrent(track.id)" class="now-playing">
               <el-icon :size="14"><VideoPlay /></el-icon>
-              <span>正在播放</span>
+              <span>{{ t('music.common.nowPlaying') }}</span>
             </span>
             <MusicLikeButton :track="track" compact />
             <span class="music-duration">{{ formatDuration(track.duration_ms) }}</span>
@@ -239,7 +248,7 @@ void loadPlaylists()
         </div>
         <div v-else-if="!detailError" class="state-card">
           <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
-          <p class="mt-3 text-sm text-c-strong">这张歌单还没有曲目</p>
+          <p class="mt-3 text-sm text-c-strong">{{ t('music.common.emptyPlaylist') }}</p>
         </div>
       </template>
     </section>
@@ -258,8 +267,8 @@ void loadPlaylists()
         <el-icon :size="28" class="text-c-warning"><WarningFilled /></el-icon>
         <p class="mt-3 text-sm text-c-strong">{{ errorText }}</p>
         <div class="notice-actions centered">
-          <el-button size="small" :icon="Refresh" @click="loadPlaylists">重试</el-button>
-          <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">前往登录</el-button>
+          <el-button size="small" :icon="Refresh" @click="loadPlaylists">{{ t('common.retry') }}</el-button>
+          <el-button v-if="needLogin" size="small" type="primary" @click="openSettings">{{ t('music.common.goLogin') }}</el-button>
         </div>
       </div>
 
@@ -269,23 +278,30 @@ void loadPlaylists()
           :key="playlist.id"
           class="playlist-card music-card"
           type="button"
-          :aria-label="`打开歌单 ${playlist.name}，共 ${playlist.track_count} 首`"
+          :aria-label="t('music.playlists.openAria', { name: playlist.name, count: playlist.track_count })"
           @click="openPlaylist(playlist)"
         >
           <div class="card-cover music-cover">
-            <img v-if="playlist.cover_url" :src="playlist.cover_url" :alt="`${playlist.name} 歌单封面`" loading="lazy" />
+            <img v-if="playlist.cover_url" :src="playlist.cover_url" :alt="t('music.common.playlistCoverAlt', { name: playlist.name })" loading="lazy" />
             <el-icon v-else :size="32" class="text-c-muted"><Headset /></el-icon>
             <span class="card-play" aria-hidden="true"><el-icon :size="18"><VideoPlay /></el-icon></span>
           </div>
           <p class="card-name">{{ playlist.name }}</p>
-          <p class="card-meta">{{ playlist.track_count }} 首 · {{ playlist.ownership === 'collected' ? '我收藏的' : '我创建的' }}</p>
+          <p class="card-meta">
+            {{
+              t('music.playlists.cardMeta', {
+                count: playlist.track_count,
+                kind: playlist.ownership === 'collected' ? t('music.playlists.collected') : t('music.playlists.created'),
+              })
+            }}
+          </p>
         </button>
       </div>
 
       <div v-else class="state-card">
         <el-icon :size="28" class="text-c-muted"><Box /></el-icon>
-        <p class="mt-3 text-sm text-c-strong">这里还没有歌单</p>
-        <p class="mt-1 text-xs text-c-muted">去曲库服务里创建或收藏一张，再回来看看。</p>
+        <p class="mt-3 text-sm text-c-strong">{{ t('music.playlists.emptyTitle') }}</p>
+        <p class="mt-1 text-xs text-c-muted">{{ t('music.playlists.emptyDesc') }}</p>
       </div>
     </section>
   </div>

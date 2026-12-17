@@ -19,9 +19,11 @@ import EChart from '@/components/baili-work/EChart.vue'
 import PoemCard from '@/components/baili-work/PoemCard.vue'
 import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
 import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
+import DashboardCountdownCard from '@/components/baili-work/DashboardCountdownCard.vue'
 import DashboardAINewsCard from '@/components/baili-work/DashboardAINewsCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import { useNavigationStore } from '@/stores/navigation'
 import type { EChartsCoreOption } from 'echarts/core'
 import type { Dashboard, DashboardCount } from '@/types/dashboard'
@@ -38,7 +40,9 @@ import { describeLunarDay } from '@/utils/lunar-calendar'
 defineProps<{ tab?: TabItem }>()
 
 const navStore = useNavigationStore()
+const { t, locale } = useI18n()
 const showAINewsCard = computed(() => !!navStore.findByViewKey('ainews-feed'))
+const showCountdownCard = computed(() => !!navStore.findByViewKey('todo-countdown'))
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -69,7 +73,7 @@ function alpha(hex: string, a: number): string {
 }
 
 function fmtNum(v: number): string {
-  return Number(v ?? 0).toLocaleString('zh-CN')
+  return Number(v ?? 0).toLocaleString(getDateLocale())
 }
 
 function shortText(s: string, n: number): string {
@@ -193,7 +197,7 @@ function trendLineOption(items: DashboardCount[]): EChartsCoreOption {
     ...(base() as unknown as RawOption),
     grid: { left: 8, right: 20, top: 28, bottom: 8, containLabel: true },
     xAxis: catXAxis(items.map((i) => i.name.slice(5)), 0, Math.max(0, Math.floor(items.length / 6))),
-    yAxis: valueAxis('条目'),
+    yAxis: valueAxis(t('home.chart.entriesAxis')),
     tooltip: { ...TOOLTIP.value, trigger: 'axis', axisPointer: { type: 'line', lineStyle: { color: AXIS.value } } },
     series: [{
       type: 'line', smooth: true, showSymbol: false, symbolSize: 6,
@@ -256,7 +260,8 @@ function calendarOption(items: DashboardCount[]): EChartsCoreOption {
     ...(base() as unknown as RawOption),
     tooltip: {
       ...TOOLTIP.value, trigger: 'item',
-      formatter: (p: { value: [string, number] }) => `${p.value[0]}<br/>上榜条目 <b>${fmtNum(p.value[1])}</b>`,
+      formatter: (p: { value: [string, number] }) =>
+        t('home.chart.calendarTip', { date: p.value[0], count: fmtNum(p.value[1]) }),
     },
     visualMap: {
       min: 0, max: maxV, calculable: false, orient: 'horizontal',
@@ -269,8 +274,17 @@ function calendarOption(items: DashboardCount[]): EChartsCoreOption {
       left: 36, right: 18, top: 26, bottom: 42,
       itemStyle: { color: colors.value.surface2, borderColor: colors.value.borderSoft, borderWidth: 1 },
       yearLabel: { show: false },
-      monthLabel: { color: LABEL.value, fontSize: 10, nameMap: 'cn' },
-      dayLabel: { color: LABEL.value, fontSize: 9, firstDay: 1, nameMap: 'cn' },
+      monthLabel: {
+        color: LABEL.value,
+        fontSize: 10,
+        nameMap: locale.value === 'en' ? 'en' : locale.value === 'ja' ? ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'] : 'cn',
+      },
+      dayLabel: {
+        color: LABEL.value,
+        fontSize: 9,
+        firstDay: 1,
+        nameMap: locale.value === 'en' ? 'en' : locale.value === 'ja' ? ['日', '月', '火', '水', '木', '金', '土'] : 'cn',
+      },
       splitLine: { show: false },
     },
     series: [{
@@ -355,7 +369,7 @@ async function tick(): Promise<void> {
         const mod = await import('@/api/preview-dashboard')
         data.value = mod.previewDashboard()
       } else {
-        throw new Error('浏览器预览模式下无法读取仪表盘数据，请运行桌面应用。')
+        throw new Error(t('home.previewError'))
       }
     } else {
       data.value = await fetchDashboard()
@@ -400,7 +414,7 @@ const selfPid = computed(() => data.value?.self.pid ?? 0)
 const warnings = computed<string[]>(() => {
   const list = [...(data.value?.warnings ?? [])]
   if (previewMode && import.meta.env.DEV) {
-    list.unshift('当前展示的是浏览器预览样例数据，非真实采集结果')
+    list.unshift(t('home.previewNotice'))
   }
   return list
 })
@@ -411,14 +425,14 @@ const liveState = computed(() => {
 })
 
 const liveLabel = computed(() => {
-  if (error.value) return '采集中断'
-  return autoRefresh.value ? '实时' : '已暂停'
+  if (error.value) return t('home.state.error')
+  return autoRefresh.value ? t('home.state.live') : t('home.state.paused')
 })
 
 const healthLabel = computed(() => {
-  if (error.value) return '采集中断'
-  if (warnings.value.length) return `${warnings.value.length} 项降级`
-  return '运行正常'
+  if (error.value) return t('home.state.error')
+  if (warnings.value.length) return t('home.health.degraded', { count: warnings.value.length })
+  return t('home.health.ok')
 })
 
 // ---------------------------------------------------------------------------
@@ -433,22 +447,27 @@ const currentClock = computed(() => {
 
 const todayKey = computed(() => currentClock.value.slice(0, 10))
 
-const lunarText = computed(() =>
-  /^\d{4}-\d{2}-\d{2}$/.test(todayKey.value)
-    ? describeLunarDay(new Date(`${todayKey.value}T00:00:00`))
-    : '',
-)
+const lunarText = computed(() => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKey.value)) return ''
+  const dateObj = new Date(`${todayKey.value}T00:00:00`)
+  if (locale.value === 'zh-CN') return describeLunarDay(dateObj)
+  return dateObj.toLocaleDateString(getDateLocale(), {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  })
+})
 
 const currentUptime = computed(() => {
   if (!uptimeBase.value) return '—'
   const elapsed = Math.max(0, Math.floor((nowMs.value - uptimeBase.value.at) / 1000))
-  return fmtUptime(uptimeBase.value.sec + elapsed)
+  return fmtUptime(uptimeBase.value.sec + elapsed, locale.value)
 })
 
 const pulse = computed(() => {
   const d = data.value
   if (!d) return null
-  const freshness = snapshotFreshness(d.trend.latestDate, todayKey.value)
+  const freshness = snapshotFreshness(d.trend.latestDate, todayKey.value, locale.value)
   return {
     clock: currentClock.value,
     lunar: lunarText.value,
@@ -466,14 +485,21 @@ const pulse = computed(() => {
 const metrics = computed(() => {
   const d = data.value
   if (!d) return []
-  const t = d.trend
+  const tData = d.trend
   const coverage =
-    t.totalRepos > 0 ? `${((t.profiledZh / t.totalRepos) * 100).toFixed(1)}% 覆盖` : '覆盖率待确认'
+    tData.totalRepos > 0
+      ? t('home.metric.coverage', { pct: ((tData.profiledZh / tData.totalRepos) * 100).toFixed(1) })
+      : t('home.metric.coveragePending')
   return [
-    { key: 'repos', label: '榜单仓库', value: fmtNum(t.totalRepos), note: '跨榜去重' },
-    { key: 'new', label: '今日新增', value: fmtNum(t.newCount), note: '最新一天' },
-    { key: 'zh', label: '中文解读', value: fmtNum(t.profiledZh), note: coverage },
-    { key: 'days', label: '快照跨度', value: fmtNum(t.snapshotDays), note: `至 ${t.latestDate ? t.latestDate.slice(5) : '—'}` },
+    { key: 'repos', label: t('home.metric.repos'), value: fmtNum(tData.totalRepos), note: t('home.metric.reposNote') },
+    { key: 'new', label: t('home.metric.new'), value: fmtNum(tData.newCount), note: t('home.metric.newNote') },
+    { key: 'zh', label: t('home.metric.zh'), value: fmtNum(tData.profiledZh), note: coverage },
+    {
+      key: 'days',
+      label: t('home.metric.days'),
+      value: fmtNum(tData.snapshotDays),
+      note: t('home.metric.until', { date: tData.latestDate ? tData.latestDate.slice(5) : '—' }),
+    },
   ]
 })
 
@@ -493,12 +519,12 @@ const runtimeTiles = computed(() => {
   return [
     {
       key: 'ports',
-      label: '监听端口',
+      label: t('home.ports.label'),
       value: fmtNum(p.uniquePorts),
       note: p.available
-        ? `${p.total} 条记录 · ${p.processes} 个进程`
-        : p.message || '端口采集不可用',
-      detail: protocolTotal > 0 ? `TCP ${tcpRatio}% · UDP ${100 - tcpRatio}%` : '无协议数据',
+        ? t('home.ports.note', { total: p.total, procs: p.processes })
+        : p.message || t('home.ports.unavailable'),
+      detail: protocolTotal > 0 ? `TCP ${tcpRatio}% · UDP ${100 - tcpRatio}%` : t('home.ports.noProto'),
       ratio: tcpRatio,
       tone: 'strong' as const,
       ok: p.available,
@@ -507,8 +533,8 @@ const runtimeTiles = computed(() => {
       key: 'gpu',
       label: 'GPU',
       value: g.available ? `${g.gpuPercent.toFixed(1)}%` : 'N/A',
-      note: g.available ? shortText(g.deviceName, 22) : shortText(g.message || '不可用', 22),
-      detail: g.available ? '计数器正常' : '未检测到可用计数器',
+      note: g.available ? shortText(g.deviceName, 22) : shortText(g.message || t('common.unavailable'), 22),
+      detail: g.available ? t('home.gpu.ok') : t('home.gpu.noCounter'),
       ratio: g.available ? Math.min(100, Math.max(0, g.gpuPercent)) : 0,
       tone: 'secondary' as const,
       ok: g.available,
@@ -544,7 +570,7 @@ function card(
   height = 230,
   hint = '',
   span = false,
-  empty = '暂无数据',
+  empty = t('common.noData'),
 ): ChartCard {
   return { key, title, option, height, hint, span, empty }
 }
@@ -552,20 +578,41 @@ function card(
 const chartGroups = computed<ChartGroup[]>(() => {
   const d = data.value
   if (!d) return []
-  const t = d.trend
-  const trendEmpty = t.loadError || '榜单数据不可用'
+  const tData = d.trend
+  const trendEmpty = tData.loadError || t('home.chart.trendEmpty')
   return [
     {
       key: 'trend',
-      title: '榜单数据',
-      caption: '时间分布与仓库画像',
+      title: t('home.chart.groupTitle'),
+      caption: t('home.chart.groupCaption'),
       cards: [
-        card('calendar', '榜单日历热力图', has(t.daily) ? calendarOption(t.daily) : null,
-          210, '近一年 · 仅最近 30 天有明细', true, trendEmpty),
-        card('daily', '每日上榜条目趋势', has(t.daily) ? trendLineOption(t.daily) : null,
-          220, '近 30 天 · 六榜合计', false, trendEmpty),
-        card('lang', '编程语言 Top10', has(t.languages) ? hBarOption(t.languages) : null,
-          230, '', false, trendEmpty),
+        card(
+          'calendar',
+          t('home.chart.calendarTitle'),
+          has(tData.daily) ? calendarOption(tData.daily) : null,
+          210,
+          t('home.chart.calendarHint'),
+          true,
+          trendEmpty,
+        ),
+        card(
+          'daily',
+          t('home.chart.dailyTitle'),
+          has(tData.daily) ? trendLineOption(tData.daily) : null,
+          220,
+          t('home.chart.dailyHint'),
+          false,
+          trendEmpty,
+        ),
+        card(
+          'lang',
+          t('home.chart.langTitle'),
+          has(tData.languages) ? hBarOption(tData.languages) : null,
+          230,
+          '',
+          false,
+          trendEmpty,
+        ),
       ],
     },
   ]
@@ -578,15 +625,15 @@ const chartGroups = computed<ChartGroup[]>(() => {
     <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
-          <p class="wb-eyebrow mb-1">System Dashboard</p>
-          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">系统运行仪表盘</h1>
+          <p class="wb-eyebrow mb-1">{{ t('home.eyebrow') }}</p>
+          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">{{ t('home.title') }}</h1>
           <p class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-c-muted">
             <span class="flex items-center gap-1.5">
               <span class="live-dot" :data-state="liveState" />
               <span class="tracking-wide">{{ liveLabel }}</span>
             </span>
             <span class="h-3 w-px bg-c-divider" />
-            <span>榜单 · 端口 · GPU · 运行状态</span>
+            <span>{{ t('home.subtitle') }}</span>
           </p>
         </div>
 
@@ -595,18 +642,18 @@ const chartGroups = computed<ChartGroup[]>(() => {
         >
           <el-switch v-model="autoRefresh" size="small" />
           <span class="text-[11px] leading-none" :class="autoRefresh ? 'text-c-secondary' : 'text-c-placeholder'">
-            自动刷新
+            {{ t('home.autoRefresh') }}
           </span>
           <span class="h-3.5 w-px bg-c-divider" />
           <button
             type="button"
             class="flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] leading-none text-c-muted transition-colors duration-150 hover:bg-c-fill-faint hover:text-c-strong disabled:cursor-progress"
             :disabled="loading"
-            title="立即刷新一次（不影响自动刷新）"
+            :title="t('home.refreshTip')"
             @click="tick()"
           >
             <el-icon class="text-[12px]" :class="loading ? 'is-loading' : ''"><Refresh /></el-icon>
-            <span>刷新</span>
+            <span>{{ t('common.refresh') }}</span>
           </button>
         </div>
       </div>
@@ -630,7 +677,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
         v-if="!data"
         class="wb-panel flex h-64 items-center justify-center text-sm text-c-placeholder"
       >
-        {{ loading ? '正在加载仪表盘数据…' : '暂无数据，点击右上角「刷新」重试' }}
+        {{ loading ? t('home.loadingData') : t('home.noDataRetry') }}
       </div>
 
       <template v-else>
@@ -649,9 +696,9 @@ const chartGroups = computed<ChartGroup[]>(() => {
             <span class="text-[11px] text-c-secondary">{{ pulse.lunar }}</span>
           </div>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-c-muted">
-            <span>运行时长 <span class="font-mono tabular-nums text-c-secondary">{{ pulse.uptime }}</span></span>
+            <span>{{ t('home.uptime') }} <span class="font-mono tabular-nums text-c-secondary">{{ pulse.uptime }}</span></span>
             <span class="h-3 w-px bg-c-divider" />
-            <span>最新快照 <span class="font-mono tabular-nums text-c-secondary">{{ pulse.latestDate }}</span></span>
+            <span>{{ t('home.latestSnapshot') }} <span class="font-mono tabular-nums text-c-secondary">{{ pulse.latestDate }}</span></span>
             <span class="h-3 w-px bg-c-divider" />
             <span :class="pulse.stale ? 'text-c-warning' : ''">{{ pulse.freshness }}</span>
           </div>
@@ -666,6 +713,9 @@ const chartGroups = computed<ChartGroup[]>(() => {
         <div class="mt-4">
           <NowPlayingCard />
         </div>
+
+        <!-- 三·续、临期倒计时：有 7 天内 / 进入提醒窗口 / 置顶项时自动呈现，无则完全隐藏不占位 -->
+        <DashboardCountdownCard v-if="showCountdownCard" />
 
         <!-- 四、任务与打卡：独立加载 + 事件刷新，不跟随 10 秒轮询 -->
         <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -756,9 +806,9 @@ const chartGroups = computed<ChartGroup[]>(() => {
           <span class="h-2.5 w-px bg-c-divider" />
           <span>PID {{ selfPid }}</span>
           <span class="h-2.5 w-px bg-c-divider" />
-          <span>数据文件 {{ data.system.files.filter((f) => f.exists).length }} 个</span>
+          <span>{{ t('home.footer.dataFiles', { count: data.system.files.filter((f) => f.exists).length }) }}</span>
           <span class="h-2.5 w-px bg-c-divider" />
-          <span>工作台库（SQLite）</span>
+          <span>{{ t('home.footer.db') }}</span>
         </footer>
       </template>
     </div>

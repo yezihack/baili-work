@@ -25,6 +25,7 @@ import {
   noteUpdate,
   openExternal,
 } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import { useDraftsStore } from '@/stores/drafts'
 import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 import type { Note, NoteSummary } from '@/types/notes'
@@ -49,6 +50,7 @@ function readSidebarOpen(): boolean {
   }
 }
 
+const { t } = useI18n()
 const drafts = useDraftsStore()
 const handoff = useWorkbenchHandoffStore()
 const list = ref<NoteSummary[]>([])
@@ -98,7 +100,9 @@ async function loadList(): Promise<void> {
   try {
     list.value = await noteList({ query: keyword.value, tag: activeTag.value })
   } catch (err) {
-    ElMessage.error(`读取笔记列表失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.loadList', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -116,7 +120,9 @@ async function selectNote(id: number): Promise<void> {
     tagsText.value = n.tags.join(', ')
     saveState.value = 'idle'
   } catch (err) {
-    ElMessage.error(`读取笔记失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.loadNote', { error: err instanceof Error ? err.message : String(err) }),
+    )
     note.value = null
   } finally {
     loading.value = false
@@ -135,7 +141,9 @@ async function createNote(): Promise<void> {
     await nextTick()
     editorArea.value?.focus()
   } catch (err) {
-    ElMessage.error(`新建笔记失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.create', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -162,7 +170,9 @@ async function saveNow(): Promise<void> {
     await loadList()
   } catch (err) {
     saveState.value = 'error'
-    ElMessage.error(`保存笔记失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.save', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -205,10 +215,12 @@ async function removeNote(): Promise<void> {
     selectedId.value = 0
     note.value = null
     await loadList()
-    ElMessage.success('已移入回收站')
+    ElMessage.success(t('notes.toast.movedToTrash'))
   } catch (err) {
     saveState.value = 'error'
-    ElMessage.error(`删除失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.delete', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -230,7 +242,9 @@ function onPreviewClick(event: MouseEvent): void {
   if (!isSafeExternalUrl(href)) return
   event.preventDefault()
   void openExternal(href).catch((err) => {
-    ElMessage.error(`打开链接失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.openLink', { error: err instanceof Error ? err.message : String(err) }),
+    )
   })
 }
 
@@ -281,7 +295,7 @@ function onEditorKeydown(event: KeyboardEvent): void {
 async function importImage(blob: Blob, extHint: string): Promise<void> {
   if (!blob.size) return
   if (blob.size > MAX_ASSET_MB * 1024 * 1024) {
-    ElMessage.error(`图片超过 ${MAX_ASSET_MB} MB 上限`)
+    ElMessage.error(t('notes.err.imageTooLarge', { mb: MAX_ASSET_MB }))
     return
   }
   const ext = extHint || blob.type.split('/')[1] || 'png'
@@ -291,10 +305,12 @@ async function importImage(blob: Blob, extHint: string): Promise<void> {
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
   try {
     const ref = await noteSaveAsset(btoa(binary), ext)
-    insertAtCursor(`![图片](${ref})`)
-    ElMessage.success('图片已插入')
+    insertAtCursor(`![${t('notes.editor.imageAlt')}](${ref})`)
+    ElMessage.success(t('notes.toast.imageInserted'))
   } catch (err) {
-    ElMessage.error(`保存图片失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.err.saveImage', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -332,7 +348,7 @@ function exportMarkdown(): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = `${(title.value || '无标题笔记').replace(/[\\/:*?"<>|]/g, '_')}.md`
+  a.download = `${(title.value || t('notes.untitled')).replace(/[\\/:*?"<>|]/g, '_')}.md`
   a.click()
   URL.revokeObjectURL(url)
 }
@@ -446,19 +462,19 @@ onBeforeUnmount(() => {
           <el-input
             v-model="keyword"
             class="notes-sidebar-search"
-            placeholder="搜索标题或正文"
+            :placeholder="t('notes.sidebar.searchPlaceholder')"
             clearable
             :prefix-icon="Search"
             size="small"
           />
-          <el-button type="primary" :icon="DocumentAdd" size="small" @click="createNote">新建</el-button>
+          <el-button type="primary" :icon="DocumentAdd" size="small" @click="createNote">{{ t('notes.sidebar.new') }}</el-button>
           <el-button
             link
             class="notes-sidebar-toggle"
             :icon="sidebarOpen ? ArrowLeft : ArrowRight"
             size="small"
-            :title="sidebarOpen ? '收起侧栏' : '固定展开侧栏'"
-            :aria-label="sidebarOpen ? '收起侧栏' : '固定展开侧栏'"
+            :title="sidebarOpen ? t('notes.sidebar.collapseTip') : t('notes.sidebar.pinTip')"
+            :aria-label="sidebarOpen ? t('notes.sidebar.collapseTip') : t('notes.sidebar.pinTip')"
             @click="toggleSidebar"
           />
         </div>
@@ -481,22 +497,22 @@ onBeforeUnmount(() => {
             type="button"
             @click="selectNote(item.id)"
           >
-            <span class="notes-list-title">{{ item.title || '无标题笔记' }}</span>
-            <span class="notes-list-excerpt">{{ item.excerpt || '（空笔记）' }}</span>
+            <span class="notes-list-title">{{ item.title || t('notes.untitled') }}</span>
+            <span class="notes-list-excerpt">{{ item.excerpt || t('notes.emptyExcerpt') }}</span>
             <span class="notes-list-meta">
               <span v-for="tag in item.tags" :key="tag" class="notes-list-tag">{{ tag }}</span>
-              <span class="notes-list-time">{{ new Date(item.updatedAt * 1000).toLocaleString() }}</span>
+              <span class="notes-list-time">{{ new Date(item.updatedAt * 1000).toLocaleString(getDateLocale()) }}</span>
             </span>
           </button>
-          <div v-if="!list.length" class="notes-empty">暂无笔记，点「新建」开始记录</div>
+          <div v-if="!list.length" class="notes-empty">{{ t('notes.sidebar.empty') }}</div>
         </div>
       </template>
       <button
         v-else
         class="notes-sidebar-rail"
         type="button"
-        title="展开笔记列表"
-        aria-label="展开笔记列表"
+        :title="t('notes.sidebar.expandTip')"
+        :aria-label="t('notes.sidebar.expandTip')"
         @click="toggleSidebar"
       >
         <el-icon><ArrowRight /></el-icon>
@@ -507,28 +523,28 @@ onBeforeUnmount(() => {
     <section class="notes-editor">
       <template v-if="note">
         <div class="notes-editor-head">
-          <el-input v-model="title" class="notes-title-input" placeholder="无标题笔记" />
+          <el-input v-model="title" class="notes-title-input" :placeholder="t('notes.untitled')" />
           <div class="notes-editor-actions">
             <span class="notes-save-state" :class="`is-${saveState}`">
-              {{ saveState === 'saving' ? '保存中…' : saveState === 'saved' ? '已保存' : saveState === 'error' ? '保存失败' : '就绪' }}
+              {{ saveState === 'saving' ? t('notes.save.saving') : saveState === 'saved' ? t('notes.save.saved') : saveState === 'error' ? t('notes.save.error') : t('notes.save.ready') }}
             </span>
-            <el-button size="small" :icon="Download" @click="exportMarkdown">导出 .md</el-button>
-            <el-button size="small" :icon="Delete" @click="removeNote">删除</el-button>
+            <el-button size="small" :icon="Download" @click="exportMarkdown">{{ t('notes.editor.exportMd') }}</el-button>
+            <el-button size="small" :icon="Delete" @click="removeNote">{{ t('common.delete') }}</el-button>
             <el-button size="small" :icon="View" @click="previewVisible = !previewVisible">
-              {{ previewVisible ? '隐藏预览' : '显示预览' }}
+              {{ previewVisible ? t('notes.editor.hidePreview') : t('notes.editor.showPreview') }}
             </el-button>
           </div>
         </div>
         <div class="notes-tags-edit">
-          <span class="notes-field-label">标签</span>
-          <el-input v-model="tagsText" placeholder="用逗号分隔，例如：想法, 代码" size="small" />
+          <span class="notes-field-label">{{ t('notes.editor.tagsLabel') }}</span>
+          <el-input v-model="tagsText" :placeholder="t('notes.editor.tagsPlaceholder')" size="small" />
         </div>
         <textarea
           ref="editorArea"
           v-model="body"
           class="notes-source"
           spellcheck="false"
-          placeholder="# 从这里开始写 Markdown…&#10;&#10;粘贴或拖入图片即可插入笔记。"
+          :placeholder="t('notes.editor.bodyPlaceholder')"
           @keydown="onEditorKeydown"
           @paste="onPaste"
           @drop="onDrop"
@@ -536,23 +552,23 @@ onBeforeUnmount(() => {
           @blur="flushSave"
         />
         <div class="notes-editor-foot">
-          <el-button size="small" :icon="Picture" @click="fileInput?.click()">插入图片</el-button>
+          <el-button size="small" :icon="Picture" @click="fileInput?.click()">{{ t('notes.editor.insertImage') }}</el-button>
           <input ref="fileInput" type="file" accept="image/*" hidden @change="onFilePick" />
-          <span class="notes-hint">截图可直接 Ctrl+V 粘贴 · 单张 ≤ {{ MAX_ASSET_MB }} MB</span>
+          <span class="notes-hint">{{ t('notes.editor.pasteHint', { mb: MAX_ASSET_MB }) }}</span>
         </div>
       </template>
       <div v-else class="notes-placeholder">
         <el-icon :size="48"><DocumentAdd /></el-icon>
-        <p>选择左侧笔记，或新建一篇开始记录</p>
-        <p v-if="!isWailsRuntime()" class="notes-hint">浏览器预览模式：后端接口不可用，界面仅用于样式调试</p>
+        <p>{{ t('notes.editor.selectOrCreate') }}</p>
+        <p v-if="!isWailsRuntime()" class="notes-hint">{{ t('notes.editor.previewModeHint') }}</p>
       </div>
     </section>
 
     <!-- 右：预览 + 目录 -->
     <aside v-show="showPreview" ref="previewPane" class="notes-preview">
       <div class="notes-preview-head">
-        <span>大纲</span>
-        <el-button link :icon="ArrowUp" size="small" @click="scrollPreviewTop">回到顶部</el-button>
+        <span>{{ t('notes.preview.outline') }}</span>
+        <el-button link :icon="ArrowUp" size="small" @click="scrollPreviewTop">{{ t('notes.preview.backTop') }}</el-button>
       </div>
       <div class="notes-toc">
         <button
@@ -563,10 +579,10 @@ onBeforeUnmount(() => {
           type="button"
           @click="scrollToLine(item.line)"
         >{{ item.text }}</button>
-        <div v-if="!toc.length" class="notes-hint">用 # 写标题，这里会自动生成目录</div>
+        <div v-if="!toc.length" class="notes-hint">{{ t('notes.preview.tocEmpty') }}</div>
       </div>
       <div class="notes-preview-body markdown-body" v-html="previewHtml" @click="onPreviewClick" />
-      <div class="notes-asset-hint">共 {{ extractAssetRefs(body).length }} 张本地图片</div>
+      <div class="notes-asset-hint">{{ t('notes.preview.assetCount', { count: extractAssetRefs(body).length }) }}</div>
     </aside>
   </div>
 </template>

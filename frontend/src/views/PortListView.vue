@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { fetchListeningPorts, isWailsRuntime, logger } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import {
   SCOPE_ALL,
   SCOPE_INTERFACE,
@@ -20,9 +21,13 @@ import {
   type ScopeFilter,
 } from '@/types/ports'
 
+const { t } = useI18n()
+
 const loading = ref(false)
 const error = ref('')
+const previewBlocked = ref(false)
 const snapshot = ref<PortSnapshot | null>(null)
+const displayError = computed(() => (previewBlocked.value ? t('tools.ports.previewError') : error.value))
 
 // 筛选状态
 const keyword = ref('')
@@ -57,21 +62,21 @@ const scannedAtText = computed(() => {
   if (!raw) return '—'
   const d = new Date(raw)
   if (Number.isNaN(d.getTime())) return raw
-  return d.toLocaleString('zh-CN', { hour12: false })
+  return d.toLocaleString(getDateLocale(), { hour12: false })
 })
 
-const protoOptions: { label: string; value: ProtoFilter }[] = [
-  { label: '全部协议', value: '' },
+const protoOptions = computed<{ label: string; value: ProtoFilter }[]>(() => [
+  { label: t('tools.ports.protoAll'), value: '' },
   { label: 'TCP', value: 'TCP' },
   { label: 'UDP', value: 'UDP' },
-]
+])
 
-const scopeOptions: { label: string; value: ScopeFilter }[] = [
-  { label: '全部范围', value: '' },
-  { label: '对外暴露', value: SCOPE_ALL },
-  { label: '仅本机', value: SCOPE_LOOPBACK },
-  { label: '指定网卡', value: SCOPE_INTERFACE },
-]
+const scopeOptions = computed<{ label: string; value: ScopeFilter }[]>(() => [
+  { label: t('tools.ports.scopeFilterAll'), value: '' },
+  { label: t('tools.ports.scopeAll'), value: SCOPE_ALL },
+  { label: t('tools.ports.scopeLoopback'), value: SCOPE_LOOPBACK },
+  { label: t('tools.ports.scopeInterface'), value: SCOPE_INTERFACE },
+])
 
 /** 暴露范围对应的标签样式：对外暴露用醒目的红，其余弱化 */
 function scopeTagType(scope: string): 'danger' | 'warning' | 'info' {
@@ -80,16 +85,25 @@ function scopeTagType(scope: string): 'danger' | 'warning' | 'info' {
   return 'info'
 }
 
+function scopeText(row: PortEntry): string {
+  if (row.scope === SCOPE_ALL) return t('tools.ports.scopeAll')
+  if (row.scope === SCOPE_LOOPBACK) return t('tools.ports.scopeLoopback')
+  if (row.scope === SCOPE_INTERFACE) return t('tools.ports.scopeInterface')
+  return row.scopeLabel || row.scope
+}
+
 /** 进程展示：拿不到名字时退化为 PID 提示 */
 function processText(row: PortEntry): string {
-  return row.process || '（系统进程）'
+  return row.process || t('tools.ports.systemProcess')
 }
 
 async function load(): Promise<void> {
   if (!isWailsRuntime()) {
-    error.value = '当前处于浏览器预览模式，端口采集需要运行桌面应用。'
+    previewBlocked.value = true
+    error.value = ''
     return
   }
+  previewBlocked.value = false
   loading.value = true
   error.value = ''
   try {
@@ -150,25 +164,25 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h1 class="text-base font-semibold text-c-strong">本机监听端口</h1>
+            <h1 class="text-base font-semibold text-c-strong">{{ t('tools.ports.title') }}</h1>
             <el-tag v-if="summary && summary.exposed > 0" size="small" type="danger" effect="light">
-              {{ summary.exposed }} 个对外暴露
+              {{ t('tools.ports.exposedBadge', { count: summary.exposed }) }}
             </el-tag>
             <el-tag v-else-if="summary" size="small" type="success" effect="plain">
-              无对外暴露
+              {{ t('tools.ports.noneExposed') }}
             </el-tag>
           </div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
-              采集于
+              {{ t('tools.ports.scannedAt') }}
               <span class="font-medium text-c-secondary">{{ scannedAtText }}</span>
-              <template v-if="summary">（耗时 {{ summary.elapsedMs }} ms）</template>
+              <template v-if="summary"> {{ t('tools.ports.elapsed', { ms: summary.elapsedMs }) }}</template>
             </span>
             <span v-if="summary">
-              TCP {{ summary.tcp }} · UDP {{ summary.udp }} · 仅本机 {{ summary.loopbackOnly }}
+              {{ t('tools.ports.protoSummary', { tcp: summary.tcp, udp: summary.udp, loopback: summary.loopbackOnly }) }}
             </span>
             <span v-if="summary && summary.restricted > 0">
-              {{ summary.restricted }} 条路径受限
+              {{ t('tools.ports.restrictedCount', { count: summary.restricted }) }}
             </span>
           </p>
         </div>
@@ -176,7 +190,7 @@ onBeforeUnmount(() => {
         <div class="flex shrink-0 items-center gap-2">
           <el-button size="small" :loading="scanning" @click="load">
             <el-icon class="mr-1"><Refresh /></el-icon>
-            重新采集
+            {{ t('tools.ports.rescan') }}
           </el-button>
         </div>
       </div>
@@ -186,7 +200,7 @@ onBeforeUnmount(() => {
         <el-input
           v-model="keyword"
           size="small"
-          placeholder="搜索端口 / 进程名 / 路径 / 地址"
+          :placeholder="t('tools.ports.searchPlaceholder')"
           clearable
           class="!w-72"
         >
@@ -195,16 +209,16 @@ onBeforeUnmount(() => {
           </template>
         </el-input>
 
-        <el-select v-model="protoFilter" size="small" class="!w-32">
+        <el-select v-model="protoFilter" size="small" class="!w-36">
           <el-option v-for="opt in protoOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
 
-        <el-select v-model="scopeFilter" size="small" class="!w-32">
+        <el-select v-model="scopeFilter" size="small" class="!w-36">
           <el-option v-for="opt in scopeOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
         </el-select>
 
         <span class="ml-auto text-xs text-c-placeholder">
-          显示 {{ filtered.length }} / {{ entries.length }} 条
+          {{ t('tools.ports.showingCount', { filtered: filtered.length, total: entries.length }) }}
         </span>
       </div>
 
@@ -220,14 +234,14 @@ onBeforeUnmount(() => {
         class="mt-3"
         type="info"
         :closable="false"
-        title="绑定在 0.0.0.0 / :: 上的端口表示局域网内任意主机都能尝试连接；绑定回环地址的则只有本机可访问。"
+        :title="t('tools.ports.scopeExplain')"
       />
     </header>
 
     <!-- 主体：端口表格 -->
     <div class="min-h-0 flex-1 px-6 py-4">
-      <el-alert v-if="error" class="mb-3" type="error" :closable="false" :title="error">
-        <el-button size="small" @click="load">重试</el-button>
+      <el-alert v-if="displayError" class="mb-3" type="error" :closable="false" :title="displayError">
+        <el-button size="small" @click="load">{{ t('common.retry') }}</el-button>
       </el-alert>
 
       <div ref="wrapRef" class="h-full min-h-0">
@@ -239,9 +253,9 @@ onBeforeUnmount(() => {
           border
           stripe
           :default-sort="{ prop: 'port', order: 'ascending' }"
-          empty-text="没有符合条件的端口"
+          :empty-text="t('tools.ports.empty')"
         >
-          <el-table-column prop="port" label="端口" width="96" sortable>
+          <el-table-column prop="port" :label="t('tools.ports.colPort')" width="96" sortable>
             <template #default="{ row }">
               <span
                 class="font-mono text-[13px]"
@@ -252,7 +266,7 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
 
-          <el-table-column prop="protocol" label="协议" width="86">
+          <el-table-column prop="protocol" :label="t('tools.ports.colProtocol')" width="86">
             <template #default="{ row }">
               <el-tag size="small" effect="plain" :type="row.protocol === 'TCP' ? 'primary' : 'info'">
                 {{ row.protocol }}
@@ -260,7 +274,7 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
 
-          <el-table-column prop="address" label="监听地址" min-width="170">
+          <el-table-column prop="address" :label="t('tools.ports.colAddress')" min-width="170">
             <template #default="{ row }">
               <div class="flex items-center gap-1.5">
                 <span class="font-mono text-[12.5px] text-c-secondary">{{ row.address }}</span>
@@ -269,33 +283,33 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
 
-          <el-table-column prop="scopeLabel" label="暴露范围" width="110">
+          <el-table-column prop="scopeLabel" :label="t('tools.ports.colScope')" width="116">
             <template #default="{ row }">
               <el-tag size="small" effect="light" :type="scopeTagType(row.scope)">
-                {{ row.scopeLabel }}
+                {{ scopeText(row) }}
               </el-tag>
             </template>
           </el-table-column>
 
-          <el-table-column prop="process" label="进程" min-width="150" sortable>
+          <el-table-column prop="process" :label="t('tools.ports.colProcess')" min-width="150" sortable>
             <template #default="{ row }">
               <span class="text-[12.5px] text-c-text">{{ processText(row) }}</span>
             </template>
           </el-table-column>
 
-          <el-table-column prop="pid" label="PID" width="86" sortable>
+          <el-table-column prop="pid" :label="t('tools.ports.colPid')" width="86" sortable>
             <template #default="{ row }">
               <span class="font-mono text-[12.5px] text-c-muted">{{ row.pid }}</span>
             </template>
           </el-table-column>
 
-          <el-table-column label="可执行文件路径" min-width="300">
+          <el-table-column :label="t('tools.ports.colExePath')" min-width="300">
             <template #default="{ row }">
               <span v-if="row.path" class="font-mono text-[11.5px] break-all text-c-secondary">
                 {{ row.path }}
               </span>
               <span v-else class="text-[11.5px] text-c-placeholder">
-                受限（系统进程或权限不足）
+                {{ t('tools.ports.pathRestricted') }}
               </span>
             </template>
           </el-table-column>

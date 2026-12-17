@@ -13,12 +13,17 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElIcon } from 'element-plus'
 import { Clock } from '@element-plus/icons-vue'
+import { useI18n } from '@/i18n'
 import { useDraftsStore } from '@/stores/drafts'
 import { isPlainEnter } from '@/utils/ime'
+import { formatDueAt } from '@/utils/time'
 import { parseQuickAdd } from '@/utils/todo-nlp'
 import { composeTitle } from '@/utils/todo-tags'
-import { DEFAULT_PRIORITY, TODO_PRIORITIES, priorityMeta } from '@/utils/todo-priority'
+import { DEFAULT_PRIORITY, getTodoPriorities, priorityMeta } from '@/utils/todo-priority'
 import type { TodoPriority } from '@/types/todo'
+
+const { t } = useI18n()
+const priorities = computed(() => getTodoPriorities())
 
 const props = defineProps<{ busy?: boolean }>()
 const emit = defineEmits<{
@@ -51,6 +56,9 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 const parsed = computed(() => parseQuickAdd(text.value))
+const parsedDueLabel = computed(() =>
+  parsed.value.dueAt > 0 ? formatDueAt(parsed.value.dueAt) : parsed.value.hint,
+)
 const priority = computed<TodoPriority>(() => override.value ?? parsed.value.priority ?? DEFAULT_PRIORITY)
 const meta = computed(() => priorityMeta(priority.value))
 const canSubmit = computed(() => parsed.value.title.length > 0 && !props.busy)
@@ -109,7 +117,7 @@ defineExpose({ focus, focusWithPriority })
         v-model="text"
         type="text"
         spellcheck="false"
-        placeholder="明天下午3点交周报 #工作 !重要，回车即可添加"
+        :placeholder="t('todo.composer.placeholder')"
         class="min-w-0 flex-1 bg-transparent text-[13.5px] leading-normal text-c-strong outline-none placeholder:text-c-placeholder"
         @keydown="onKeydown"
       />
@@ -130,7 +138,7 @@ defineExpose({ focus, focusWithPriority })
         :disabled="!canSubmit"
         @click="submit"
       >
-        添加
+        {{ t('todo.composer.add') }}
       </button>
     </div>
 
@@ -140,7 +148,7 @@ defineExpose({ focus, focusWithPriority })
     >
       <div class="flex items-center gap-1">
         <button
-          v-for="p in TODO_PRIORITIES"
+          v-for="p in priorities"
           :key="p.value"
           type="button"
           class="h-2 w-2 rounded-full transition-all duration-150"
@@ -152,17 +160,17 @@ defineExpose({ focus, focusWithPriority })
       </div>
 
       <template v-if="hasChips">
-        <span v-if="parsed.hint" class="todo-chip todo-chip--due">
+        <span v-if="parsedDueLabel" class="todo-chip todo-chip--due">
           <el-icon :size="10"><Clock /></el-icon>
-          {{ parsed.hint }}
+          {{ parsedDueLabel }}
         </span>
         <span v-for="tag in parsed.tags" :key="tag" class="todo-chip todo-chip--tag">#{{ tag }}</span>
         <span class="text-[10.5px] text-c-placeholder">
-          保存为「{{ parsed.title || '…' }}」
+          {{ t('todo.composer.saveAs', { title: parsed.title || '…' }) }}
         </span>
       </template>
       <span v-else class="text-[10.5px] text-c-placeholder">
-        支持「明天 / 下周三 / 11月20日 / 下午3点」+ #标签 + !重要 · !一般 · !次要
+        {{ t('todo.composer.syntaxHint') }}
       </span>
     </div>
   </div>

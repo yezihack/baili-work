@@ -16,9 +16,12 @@
  */
 import { computed } from 'vue'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import type { TrendItem } from '@/types/trendshift'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
+
+const { t, locale } = useI18n()
 
 const props = defineProps<{
   item: TrendItem
@@ -50,7 +53,7 @@ const repoUrl = computed(() => props.item.repo_url || `https://github.com/${prop
 
 const gainValue = computed(() => (isMention.value ? props.item.like_count : props.item.stars_gained))
 
-const gainLabel = computed(() => (isMention.value ? '讨论热度' : '本榜涨星'))
+const gainLabel = computed(() => (isMention.value ? t('trend.gain.mention') : t('trend.gain.stars')))
 
 const gainPct = computed(() => {
   const max = props.maxGain || 0
@@ -62,15 +65,36 @@ const gainPct = computed(() => {
 const delta = computed(() => {
   const it = props.item
   if (it.is_new || !it.prev_rank) {
-    return { text: 'NEW', tone: 'new' as const, title: '首次出现在该榜' }
+    return { text: 'NEW', tone: 'new' as const, title: t('trend.delta.new') }
   }
   if (it.rank_change > 0) {
-    return { text: `▲${it.rank_change}`, tone: 'up' as const, title: `较上次上升 ${it.rank_change} 名` }
+    return {
+      text: `▲${it.rank_change}`,
+      tone: 'up' as const,
+      title: t('trend.delta.up', { count: it.rank_change }),
+    }
   }
   if (it.rank_change < 0) {
-    return { text: `▼${Math.abs(it.rank_change)}`, tone: 'down' as const, title: `较上次下降 ${Math.abs(it.rank_change)} 名` }
+    const diff = Math.abs(it.rank_change)
+    return {
+      text: `▼${diff}`,
+      tone: 'down' as const,
+      title: t('trend.delta.down', { count: diff }),
+    }
   }
-  return { text: '—', tone: 'flat' as const, title: '名次持平' }
+  return { text: '—', tone: 'flat' as const, title: t('trend.delta.flat') }
+})
+
+const descPrimary = computed(() => {
+  const it = props.item
+  if (locale.value === 'zh-CN') {
+    return it.description_zh
+      ? { text: it.description_zh, fallback: false }
+      : { text: it.description, fallback: true }
+  }
+  return it.description
+    ? { text: it.description, fallback: false }
+    : { text: it.description_zh, fallback: true }
 })
 
 const deltaClass = computed(() => {
@@ -86,7 +110,7 @@ const top = computed(() => props.item.rank <= 3)
 /** 千分位；0 视为无数据 */
 function fmt(v: number): string {
   if (!v) return '—'
-  return v.toLocaleString('en-US')
+  return v.toLocaleString(getDateLocale())
 }
 
 /** 涨星简写：3860 → 3.9k */
@@ -102,13 +126,17 @@ const metas = computed(() => {
   const it = props.item
   const out: string[] = []
   out.push(`★ ${fmt(it.stars)}`)
-  if (it.forks) out.push(`Fork ${fmt(it.forks)}`)
-  if (it.contributors) out.push(`贡献者 ${it.contributors}`)
+  if (it.forks) out.push(t('trend.meta.forks', { count: fmt(it.forks) }))
+  if (it.contributors) out.push(t('trend.meta.contributors', { count: fmt(it.contributors) }))
   if (it.license_name) out.push(it.license_name)
-  if (it.best_ranking) out.push(`最佳 #${it.best_ranking}`)
-  if (it.featured_count) out.push(`入选 ${it.featured_count} 次`)
-  if (it.score && !it.best_ranking) out.push(`Score ${fmt(it.score)}`)
-  out.push(it.times_listed > 1 ? `累计上榜 ${it.times_listed} 次` : '首次上榜')
+  if (it.best_ranking) out.push(t('trend.meta.bestRank', { rank: it.best_ranking }))
+  if (it.featured_count) out.push(t('trend.meta.featured', { count: it.featured_count }))
+  if (it.score && !it.best_ranking) out.push(t('trend.meta.score', { score: fmt(it.score) }))
+  out.push(
+    it.times_listed > 1
+      ? t('trend.meta.timesListed', { count: it.times_listed })
+      : t('trend.meta.firstListed'),
+  )
   return out
 })
 </script>
@@ -150,7 +178,8 @@ const metas = computed(() => {
               type="button"
               class="act"
               :class="fav ? 'act-on' : ''"
-              :title="fav ? '取消收藏' : '收藏'"
+              :title="fav ? t('trend.fav.remove') : t('trend.fav.add')"
+              :aria-label="fav ? t('trend.fav.remove') : t('trend.fav.add')"
               :aria-pressed="fav"
               @click="emit('fav', item, $event)"
             >
@@ -159,7 +188,8 @@ const metas = computed(() => {
             <button
               type="button"
               class="act"
-              title="在 zread.ai 查看 AI 解读"
+              :title="t('trend.row.aiTip')"
+              :aria-label="t('trend.row.aiTip')"
               @click="emit('ai', item)"
             >
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -173,8 +203,8 @@ const metas = computed(() => {
               v-if="canNote"
               type="button"
               class="act"
-              title="转存为笔记"
-              :aria-label="`转存为笔记：${item.repo}`"
+              :title="t('trend.row.toNote')"
+              :aria-label="t('trend.row.toNoteAria', { repo: item.repo })"
               @click="emit('to-note', item)"
             >
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -186,8 +216,8 @@ const metas = computed(() => {
               v-if="canTodo"
               type="button"
               class="act"
-              title="加入待办"
-              :aria-label="`加入待办：${item.repo}`"
+              :title="t('trend.row.toTodo')"
+              :aria-label="t('trend.row.toTodoAria', { repo: item.repo })"
               @click="emit('to-todo', item)"
             >
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -195,7 +225,13 @@ const metas = computed(() => {
                 <path d="M8.5 12.2l2.3 2.3 4.8-4.8" />
               </svg>
             </button>
-            <button type="button" class="act" title="在浏览器打开仓库" @click="emit('open', item)">
+            <button
+              type="button"
+              class="act"
+              :title="t('trend.row.openRepoTip')"
+              :aria-label="t('trend.row.openRepoTip')"
+              @click="emit('open', item)"
+            >
               <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7.5 16.5 L16.5 7.5 M9.2 7.5 H16.5 V14.8" />
               </svg>
@@ -219,13 +255,14 @@ const metas = computed(() => {
 
         </div>
 
-        <!-- 简介：中文优先，英文作淡色兜底 -->
-        <p v-if="item.description_zh" class="desc">{{ item.description_zh }}</p>
-        <p v-else-if="item.description" class="desc desc-en">{{ item.description }}</p>
+        <!-- 简介：按当前语言优先展示对应简介 -->
+        <p v-if="descPrimary.text" class="desc" :class="descPrimary.fallback ? 'desc-en' : ''">
+          {{ descPrimary.text }}
+        </p>
 
         <!-- 解决了什么：发丝分隔 + 小标签，不用彩色边条 -->
         <div v-if="item.problem_solved_zh" class="problem">
-          <span class="problem-label">解决了什么</span>
+          <span class="problem-label">{{ t('trend.row.problemSolved') }}</span>
           <p class="problem-text">{{ item.problem_solved_zh }}</p>
         </div>
 
@@ -246,7 +283,7 @@ const metas = computed(() => {
       <div class="flex w-[112px] shrink-0 flex-col items-end pt-0.5">
         <div
           class="w-full"
-          :title="`${gainLabel} ${fmt(gainValue)}（榜首 ${fmt(props.maxGain)}）`"
+          :title="t('trend.row.gainTip', { label: gainLabel, value: fmt(gainValue), max: fmt(props.maxGain) })"
         >
           <div class="flex items-baseline justify-between gap-1">
             <span class="text-[9px] uppercase tracking-[0.08em] text-c-placeholder">{{ gainLabel }}</span>

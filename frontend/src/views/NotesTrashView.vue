@@ -4,7 +4,10 @@ import { RefreshRight, Delete, Refresh, DeleteFilled } from '@element-plus/icons
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { noteList, notePurge, noteRestore } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import type { NoteSummary } from '@/types/notes'
+
+const { t } = useI18n()
 
 const list = ref<NoteSummary[]>([])
 const loading = ref(false)
@@ -25,7 +28,9 @@ async function load(): Promise<void> {
     const valid = new Set(list.value.map((item) => item.id))
     selectedIds.value = selectedIds.value.filter((id) => valid.has(id))
   } catch (err) {
-    ElMessage.error(`读取回收站失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.trash.errLoad', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     loading.value = false
   }
@@ -38,10 +43,12 @@ function toggleAll(checked: boolean): void {
 async function restore(item: NoteSummary): Promise<void> {
   try {
     await noteRestore(item.id)
-    ElMessage.success('笔记已恢复')
+    ElMessage.success(t('notes.trash.toastRestored'))
     await load()
   } catch (err) {
-    ElMessage.error(`恢复失败：${err instanceof Error ? err.message : String(err)}`)
+    ElMessage.error(
+      t('notes.trash.errRestore', { error: err instanceof Error ? err.message : String(err) }),
+    )
   }
 }
 
@@ -66,7 +73,9 @@ async function purgeIds(ids: number[], successText: string): Promise<void> {
     if (!failed.length) {
       ElMessage.success(successText)
     } else {
-      ElMessage.warning(`已彻底删除 ${succeeded.length} 篇，${failed.length} 篇失败`)
+      ElMessage.warning(
+        t('notes.trash.toastPartial', { succeeded: succeeded.length, failed: failed.length }),
+      )
     }
   } finally {
     busy.value = false
@@ -76,10 +85,10 @@ async function purgeIds(ids: number[], successText: string): Promise<void> {
 async function confirmPurge(ids: number[], message: string, successText: string): Promise<void> {
   if (!ids.length) return
   try {
-    await ElMessageBox.confirm(message, '彻底删除', {
+    await ElMessageBox.confirm(message, t('notes.trash.confirmTitle'), {
       type: 'warning',
-      confirmButtonText: '彻底删除',
-      cancelButtonText: '取消',
+      confirmButtonText: t('notes.trash.purge'),
+      cancelButtonText: t('common.cancel'),
     })
   } catch {
     // 用户取消
@@ -91,24 +100,26 @@ async function confirmPurge(ids: number[], message: string, successText: string)
 function purge(item: NoteSummary): void {
   void confirmPurge(
     [item.id],
-    `「${item.title || '无标题笔记'}」将被彻底删除，无法恢复。图片资源仍会保留。`,
-    '已彻底删除',
+    t('notes.trash.confirmSingle', { title: item.title || t('notes.untitled') }),
+    t('notes.trash.toastPurgedSingle'),
   )
 }
 
 function purgeSelected(): void {
+  const count = selectedIds.value.length
   void confirmPurge(
     [...selectedIds.value],
-    `选中的 ${selectedIds.value.length} 篇笔记将被彻底删除，无法恢复。图片资源仍会保留。`,
-    `已彻底删除 ${selectedIds.value.length} 篇笔记`,
+    t('notes.trash.confirmSelected', { count }),
+    t('notes.trash.toastPurgedSelected', { count }),
   )
 }
 
 function purgeAll(): void {
+  const count = list.value.length
   void confirmPurge(
     list.value.map((item) => item.id),
-    `回收站内全部 ${list.value.length} 篇笔记将被彻底删除，无法恢复。图片资源仍会保留。`,
-    `已清空回收站（${list.value.length} 篇）`,
+    t('notes.trash.confirmAll', { count }),
+    t('notes.trash.toastEmptied', { count }),
   )
 }
 
@@ -119,10 +130,10 @@ onMounted(load)
   <div class="notes-trash">
     <div class="trash-head">
       <div>
-        <h2>回收站</h2>
-        <p class="trash-hint">已删除的笔记可恢复；彻底删除不可撤销，图片资源不清理。</p>
+        <h2>{{ t('notes.trash.title') }}</h2>
+        <p class="trash-hint">{{ t('notes.trash.hint') }}</p>
       </div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" @click="load">{{ t('common.refresh') }}</el-button>
     </div>
 
     <div v-if="list.length" class="trash-toolbar">
@@ -131,8 +142,8 @@ onMounted(load)
         :indeterminate="someSelected"
         :disabled="busy"
         @change="toggleAll"
-      >全选</el-checkbox>
-      <span class="trash-count">共 {{ list.length }} 篇 · 已选 {{ selectedIds.length }} 篇</span>
+      >{{ t('notes.trash.selectAll') }}</el-checkbox>
+      <span class="trash-count">{{ t('notes.trash.count', { total: list.length, selected: selectedIds.length }) }}</span>
       <div class="trash-toolbar-actions">
         <el-button
           type="danger"
@@ -141,34 +152,34 @@ onMounted(load)
           :loading="busy"
           :disabled="!selectedIds.length"
           @click="purgeSelected"
-        >删除所选</el-button>
+        >{{ t('notes.trash.purgeSelected') }}</el-button>
         <el-button
           type="danger"
           :icon="Delete"
           :loading="busy"
           @click="purgeAll"
-        >一键清空</el-button>
+        >{{ t('notes.trash.purgeAll') }}</el-button>
       </div>
     </div>
 
     <el-checkbox-group v-if="list.length" v-model="selectedIds" class="trash-list">
       <div v-for="item in list" :key="item.id" class="trash-item">
-        <el-checkbox :value="item.id" class="trash-select" aria-label="选择笔记" />
+        <el-checkbox :value="item.id" class="trash-select" :aria-label="t('notes.trash.selectAria')" />
         <div class="trash-item-main">
-          <div class="trash-item-title">{{ item.title || '无标题笔记' }}</div>
-          <div class="trash-item-excerpt">{{ item.excerpt || '（空笔记）' }}</div>
+          <div class="trash-item-title">{{ item.title || t('notes.untitled') }}</div>
+          <div class="trash-item-excerpt">{{ item.excerpt || t('notes.emptyExcerpt') }}</div>
           <div class="trash-item-meta">
             <span v-for="tag in item.tags" :key="tag" class="trash-tag">{{ tag }}</span>
-            <span>删除于 {{ new Date(item.deletedAt * 1000).toLocaleString() }}</span>
+            <span>{{ t('notes.trash.deletedAt', { time: new Date(item.deletedAt * 1000).toLocaleString(getDateLocale()) }) }}</span>
           </div>
         </div>
         <div class="trash-actions">
-          <el-button size="small" type="primary" plain :icon="RefreshRight" @click="restore(item)">恢复</el-button>
-          <el-button size="small" type="danger" plain :icon="Delete" :disabled="busy" @click="purge(item)">彻底删除</el-button>
+          <el-button size="small" type="primary" plain :icon="RefreshRight" @click="restore(item)">{{ t('common.restore') }}</el-button>
+          <el-button size="small" type="danger" plain :icon="Delete" :disabled="busy" @click="purge(item)">{{ t('notes.trash.purge') }}</el-button>
         </div>
       </div>
     </el-checkbox-group>
-    <el-empty v-else description="回收站是空的" />
+    <el-empty v-else :description="t('notes.trash.empty')" />
   </div>
 </template>
 

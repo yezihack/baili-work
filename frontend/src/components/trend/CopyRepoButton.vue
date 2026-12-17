@@ -14,7 +14,10 @@
 import { computed, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 
+import { useI18n } from '@/i18n'
 import { copyText } from '@/utils/clipboard'
+
+const { t } = useI18n()
 
 const props = withDefaults(
   defineProps<{
@@ -31,7 +34,7 @@ let timer: ReturnType<typeof setTimeout> | null = null
 
 const visible = computed(() => props.url.trim().length > 0)
 
-const label = computed(() => (copied.value ? '已复制' : '复制仓库地址'))
+const label = computed(() => (copied.value ? t('common.copied') : t('trend.copy.label')))
 
 /** 复制成功后保持对勾的时长 */
 const KEEP_MS = 1400
@@ -49,9 +52,9 @@ async function onCopy(ev: MouseEvent): Promise<void> {
       copied.value = false
       timer = null
     }, KEEP_MS)
-    ElMessage.success('已复制仓库地址')
+    ElMessage.success(t('trend.copy.success'))
   } catch (err) {
-    ElMessage.error(err instanceof Error ? err.message : '复制失败')
+    ElMessage.error(err instanceof Error ? err.message : t('common.copyFailed'))
   }
 }
 
@@ -69,7 +72,7 @@ onUnmounted(() => {
     type="button"
     class="copybtn"
     :class="copied ? 'is-copied' : ''"
-    :title="copied ? '已复制到剪贴板' : `复制仓库地址 · ${url}`"
+    :title="copied ? t('trend.copy.copiedTip') : t('trend.copy.tip', { url })"
     :aria-label="label"
     @click="onCopy"
   >

@@ -15,15 +15,18 @@ import { computed, ref, watch } from 'vue'
 import { ElIcon } from 'element-plus'
 import { AlarmClock } from '@element-plus/icons-vue'
 import TodoFocusBar from '@/components/todo/TodoFocusBar.vue'
+import { useI18n } from '@/i18n'
 import { useTodoFocusStore } from '@/stores/todo-focus'
-import { FOCUS_EXTEND_OPTIONS, focusElapsedText, focusSpanText } from '@/utils/todo-focus'
+import { focusElapsedText, focusSpanText, getFocusExtendOptions } from '@/utils/todo-focus'
 
+const { t } = useI18n()
 const store = useTodoFocusStore()
 const busy = ref(false)
 
 /** 滑块选中的档位索引；每次弹窗从最低档（30 分钟）开始 */
 const extendIndex = ref(0)
-const extendOption = computed(() => FOCUS_EXTEND_OPTIONS[extendIndex.value])
+const extendOptions = computed(() => getFocusExtendOptions())
+const extendOption = computed(() => extendOptions.value[extendIndex.value])
 
 const session = computed(() => store.promptSession)
 
@@ -37,7 +40,7 @@ watch(
 )
 
 function formatExtendTip(index: number): string {
-  return FOCUS_EXTEND_OPTIONS[index]?.label ?? ''
+  return extendOptions.value[index]?.label ?? ''
 }
 
 async function run(fn: () => Promise<unknown>): Promise<void> {
@@ -78,7 +81,7 @@ function onFail(): void {
         class="fixed inset-0 z-[2600] flex items-center justify-center p-4"
         role="dialog"
         aria-modal="true"
-        aria-label="任务时间到"
+        :aria-label="t('todo.prompt.aria')"
       >
         <div class="focus-prompt__mask absolute inset-0" @click="store.dismissPrompt()" />
 
@@ -88,16 +91,15 @@ function onFail(): void {
               <el-icon :size="13"><AlarmClock /></el-icon>
             </span>
             <div class="min-w-0 flex-1">
-              <p class="text-[10px] uppercase tracking-[0.14em] text-c-placeholder">进行中 · 时间到</p>
+              <p class="text-[10px] uppercase tracking-[0.14em] text-c-placeholder">{{ t('todo.prompt.eyebrow') }}</p>
               <h2 class="mt-0.5 break-words text-[14.5px] font-semibold leading-snug text-c-strong">
                 {{ session.task.title }}
               </h2>
               <p class="mt-1 text-[11px] text-c-muted">
-                计划 {{ focusSpanText(session.task.focusSec) }} · 已用
-                {{ focusElapsedText(session.progress.elapsedSec) }}
+                {{ t('todo.prompt.summary', { plan: focusSpanText(session.task.focusSec), elapsed: focusElapsedText(session.progress.elapsedSec) }) }}
               </p>
             </div>
-            <button type="button" class="focus-prompt__close" title="稍后再说" @click="store.dismissPrompt()">
+            <button type="button" class="focus-prompt__close" :title="t('todo.prompt.later')" @click="store.dismissPrompt()">
               ×
             </button>
           </header>
@@ -107,38 +109,38 @@ function onFail(): void {
           </div>
 
           <p class="mt-3 text-[12px] leading-relaxed text-c-secondary">
-            计划时间已经用完，这条任务完成了吗？没完成可以追加时间接着做，或者标记为失败。
+            {{ t('todo.prompt.desc') }}
           </p>
 
           <div class="mt-4 flex flex-col gap-1.5">
             <button type="button" class="focus-btn is-primary" :disabled="busy" @click="onFinish">
-              标记完成
+              {{ t('todo.focus.markDone') }}
             </button>
 
             <!-- 追加时长：离散滑块选中哪一档，由下方确认按钮落地 -->
             <div class="focus-extend">
               <div class="focus-extend__head">
-                <span class="focus-extend__label">追加时长</span>
+                <span class="focus-extend__label">{{ t('todo.prompt.extendLabel') }}</span>
                 <span class="focus-extend__value">{{ extendOption.label }}</span>
               </div>
               <el-slider
                 v-model="extendIndex"
                 class="focus-extend__slider"
                 :min="0"
-                :max="FOCUS_EXTEND_OPTIONS.length - 1"
+                :max="extendOptions.length - 1"
                 :step="1"
                 :show-stops="true"
                 :format-tooltip="formatExtendTip"
                 :disabled="busy"
-                aria-label="追加时长"
+                :aria-label="t('todo.prompt.extendLabel')"
               />
               <div class="focus-extend__ticks" aria-hidden="true">
                 <span
-                  v-for="(opt, i) in FOCUS_EXTEND_OPTIONS"
+                  v-for="(opt, i) in extendOptions"
                   :key="opt.sec"
                   class="focus-extend__tick"
                   :class="{ 'is-active': i === extendIndex }"
-                  :style="{ left: `${(i / (FOCUS_EXTEND_OPTIONS.length - 1)) * 100}%` }"
+                  :style="{ left: `${(i / (extendOptions.length - 1)) * 100}%` }"
                 >
                   {{ opt.label }}
                 </span>
@@ -149,12 +151,12 @@ function onFail(): void {
                 :disabled="busy"
                 @click="onExtend"
               >
-                追加 {{ extendOption.label }}
+                {{ t('todo.prompt.extendAction', { duration: extendOption.label }) }}
               </button>
             </div>
 
             <button type="button" class="focus-btn is-danger" :disabled="busy" @click="onFail">
-              标记失败
+              {{ t('todo.prompt.markFailed') }}
             </button>
           </div>
 
@@ -163,7 +165,7 @@ function onFail(): void {
             class="mt-2.5 w-full rounded-md py-1 text-[11px] text-c-placeholder transition-colors hover:text-c-secondary"
             @click="store.dismissPrompt()"
           >
-            稍后再说
+            {{ t('todo.prompt.later') }}
           </button>
         </div>
       </div>

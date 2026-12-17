@@ -12,12 +12,14 @@ import { DArrowLeft, DArrowRight, Headset, List, Search, VideoPause, VideoPlay }
 
 import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
 import WordLyrics from '@/components/WordLyrics.vue'
+import { useI18n } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { formatTime } from '@/utils/musicFormat'
 import { playModeMeta } from '@/utils/musicPlayMode'
 
+const { t } = useI18n()
 const player = useMusicPlayerStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
@@ -28,9 +30,9 @@ const modeMeta = computed(() => playModeMeta(player.playMode))
 
 const track = computed(() => player.currentTrack)
 const subtitle = computed(() => {
-  const t = track.value
-  if (!t) return ''
-  return t.album ? `${t.artist} · ${t.album}` : t.artist
+  const tr = track.value
+  if (!tr) return ''
+  return tr.album ? `${tr.artist} · ${tr.album}` : tr.artist
 })
 
 /** 未播放时引导去搜索页；点击曲目后回到本页即可看到封面与逐字歌词。 */
@@ -42,13 +44,13 @@ function openSearch(): void {
 </script>
 
 <template>
-  <div class="music-player" aria-label="音乐播放页">
-    <section class="player-stage music-glass" aria-label="当前曲目">
+  <div class="music-player" :aria-label="t('music.playerView.pageAria')">
+    <section class="player-stage music-glass" :aria-label="t('music.playerView.stageAria')">
       <div class="stage-aura" aria-hidden="true" />
 
       <header class="stage-head">
-        <h1 class="music-section-title">正在播放</h1>
-        <p class="music-section-sub">封面、曲目信息与逐字歌词随播放同步更新。</p>
+        <h1 class="music-section-title">{{ t('music.common.nowPlaying') }}</h1>
+        <p class="music-section-sub">{{ t('music.playerView.subtitle') }}</p>
       </header>
 
       <div v-if="track" class="stage-body">
@@ -56,24 +58,24 @@ function openSearch(): void {
           <img
             v-if="player.coverURL"
             :src="player.coverURL"
-            :alt="`${track.title} 专辑封面`"
+            :alt="t('music.common.albumCoverAlt', { title: track.title })"
           />
           <el-icon v-else :size="56" class="text-c-muted"><Headset /></el-icon>
         </div>
 
         <div class="stage-meta">
           <h2 class="stage-title" :title="track.title">{{ track.title }}</h2>
-          <p class="stage-artist" :title="subtitle">{{ subtitle || '未知歌手' }}</p>
+          <p class="stage-artist" :title="subtitle">{{ subtitle || t('music.common.unknownArtist') }}</p>
         </div>
 
-        <div class="stage-controls" role="group" aria-label="播放控制">
+        <div class="stage-controls" role="group" :aria-label="t('music.common.controls')">
           <!-- 播放模式：点击在顺序 / 循环 / 随机 / 单曲循环之间循环，设置会被本地记忆 -->
           <button
             type="button"
             class="stage-btn mode-btn"
             :class="{ 'is-active': player.playMode !== 'sequence' }"
-            :aria-label="`播放模式：${modeMeta.label}，点击切换到下一种`"
-            :title="`${modeMeta.label} · ${modeMeta.hint}（点击切换）`"
+            :aria-label="t('music.mode.ariaSwitch', { label: modeMeta.label })"
+            :title="t('music.mode.tooltipDetail', { label: modeMeta.label, hint: modeMeta.hint })"
             @click="player.cyclePlayMode()"
           >
             <el-icon :size="20"><component :is="modeMeta.icon" /></el-icon>
@@ -82,8 +84,8 @@ function openSearch(): void {
           <button
             type="button"
             class="stage-btn"
-            aria-label="上一首"
-            title="上一首"
+            :aria-label="t('music.common.prev')"
+            :title="t('music.common.prev')"
             :disabled="!player.hasPrev"
             @click="player.prev()"
           >
@@ -92,8 +94,8 @@ function openSearch(): void {
           <button
             type="button"
             class="stage-btn stage-btn-main"
-            :aria-label="player.isPlaying ? '暂停' : '播放'"
-            :title="player.isPlaying ? '暂停' : '播放'"
+            :aria-label="player.isPlaying ? t('music.common.pause') : t('music.common.play')"
+            :title="player.isPlaying ? t('music.common.pause') : t('music.common.play')"
             @click="player.togglePlay()"
           >
             <el-icon :size="26"><VideoPause v-if="player.isPlaying" /><VideoPlay v-else /></el-icon>
@@ -101,8 +103,8 @@ function openSearch(): void {
           <button
             type="button"
             class="stage-btn"
-            aria-label="下一首"
-            title="下一首"
+            :aria-label="t('music.common.next')"
+            :title="t('music.common.next')"
             :disabled="!player.hasNext"
             @click="player.next()"
           >
@@ -111,8 +113,8 @@ function openSearch(): void {
           <button
             type="button"
             class="stage-btn"
-            aria-label="查看播放队列"
-            title="播放队列"
+            :aria-label="t('music.common.viewQueue')"
+            :title="t('music.common.playQueue')"
             @click="queueOpen = true"
           >
             <el-icon :size="20"><List /></el-icon>
@@ -128,7 +130,7 @@ function openSearch(): void {
             :max="player.duration || 1"
             :step="0.1"
             :show-tooltip="false"
-            aria-label="播放进度"
+            :aria-label="t('music.common.progress')"
             @change="player.seek"
           />
           <span class="time-label">{{ formatTime(player.duration) }}</span>
@@ -139,21 +141,21 @@ function openSearch(): void {
         <div class="empty-art" aria-hidden="true">
           <el-icon :size="30"><Headset /></el-icon>
         </div>
-        <p class="empty-title">还没有播放的曲目</p>
-        <p class="empty-desc">先去搜索页找一首，点击后即可在这里看封面与逐字歌词。</p>
+        <p class="empty-title">{{ t('music.playerView.emptyTitle') }}</p>
+        <p class="empty-desc">{{ t('music.playerView.emptyDesc') }}</p>
         <button type="button" class="music-primary-btn" @click="openSearch">
           <el-icon :size="14"><Search /></el-icon>
-          <span>去搜索</span>
+          <span>{{ t('music.playerView.goSearch') }}</span>
         </button>
       </div>
     </section>
 
-    <aside class="lyrics-pane" aria-label="逐字歌词面板">
+    <aside class="lyrics-pane" :aria-label="t('music.playerView.lyricsPaneAria')">
       <WordLyrics />
     </aside>
 
     <!-- 播放页的队列入口，与状态栏抽屉共用同一份本地队列状态 -->
-    <el-drawer v-model="queueOpen" title="播放队列" size="420px" append-to-body class="music-queue-drawer">
+    <el-drawer v-model="queueOpen" :title="t('music.common.playQueue')" size="420px" append-to-body class="music-queue-drawer">
       <MusicQueuePanel />
     </el-drawer>
   </div>

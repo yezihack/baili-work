@@ -280,9 +280,16 @@ func (a *App) pollAINewsResetsOnce(providers []string) []AINewsResetAlert {
 				body = fmt.Sprintf("%s · %s", ev.Title, scope)
 			}
 			if a.ctx != nil {
+				notifTitle := fmt.Sprintf("%s %s提醒", provName, label)
+				switch a.currentLocale() {
+				case LocaleEn:
+					notifTitle = fmt.Sprintf("%s %s Alert", provName, label)
+				case LocaleJa:
+					notifTitle = fmt.Sprintf("%s %s通知", provName, label)
+				}
 				if err := sendDesktopNotification(a.ctx, wailsruntime.NotificationOptions{
 					ID:    fmt.Sprintf("ainews-reset-%s-%s-%s", provider, ev.ID, curStatus),
-					Title: fmt.Sprintf("%s %s提醒", provName, label),
+					Title: notifTitle,
 					Body:  body,
 				}); err != nil {
 					a.log.Warn().Err(err).Str("provider", provider).Str("event", ev.ID).Msg("发送额度重置桌面通知失败")

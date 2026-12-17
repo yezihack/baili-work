@@ -14,16 +14,20 @@ import { useTabActive } from '@/composables/useTabActive'
 import GpuChart from '@/components/baili-work/GpuChart.vue'
 import GpuMonitorDrawer from '@/components/baili-work/GpuMonitorDrawer.vue'
 import { fetchGpuSnapshot, isWailsRuntime, killGpuProcess, logger } from '@/api/backend'
+import { getDateLocale, useI18n } from '@/i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { GpuChartSpec, GpuPoint, GpuProcess, GpuSnapshot } from '@/types/gpu'
 import { useChartColors } from '@/utils/chartColors'
 
 const POLL_MS = 1000
 
+const { t } = useI18n()
 const colors = useChartColors()
 
 const snapshot = ref<GpuSnapshot | null>(null)
 const error = ref('')
+const previewBlocked = ref(false)
+const displayError = computed(() => (previewBlocked.value ? t('tools.gpu.previewError') : error.value))
 const paused = ref(false)
 const keyword = ref('')
 const onlyActive = ref(false)
@@ -73,7 +77,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
   const list: GpuChartSpec[] = [
     {
       key: 'gpu',
-      title: 'GPU 使用率',
+      title: t('tools.gpu.metricUtil'),
       color: colors.value.brand,
       max: 100,
       maxLabel: '',
@@ -83,7 +87,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     },
     {
       key: 'dedicated',
-      title: '专用显存',
+      title: t('tools.gpu.metricDedicated'),
       color: colors.value.sky,
       max: dev.dedicatedTotalBytes,
       maxLabel: dev.dedicatedTotalBytes > 0 ? `/ ${fmtBytes(dev.dedicatedTotalBytes)}` : '',
@@ -93,7 +97,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     },
     {
       key: 'shared',
-      title: '共享显存',
+      title: t('tools.gpu.metricShared'),
       color: colors.value.cyan,
       max: dev.sharedTotalBytes,
       maxLabel: dev.sharedTotalBytes > 0 ? `/ ${fmtBytes(dev.sharedTotalBytes)}` : '',
@@ -103,7 +107,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     },
     {
       key: 'power',
-      title: '功耗',
+      title: t('tools.gpu.metricPower'),
       color: colors.value.violet,
       max: cur.powerLimitW > 0 ? cur.powerLimitW : 0,
       maxLabel: cur.powerLimitW > 0 ? `/ ${cur.powerLimitW.toFixed(0)} W` : '',
@@ -113,7 +117,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     },
     {
       key: 'temp',
-      title: '温度',
+      title: t('tools.gpu.metricTemp'),
       color: colors.value.rose,
       max: 100,
       maxLabel: '/ 100 °C',
@@ -123,7 +127,7 @@ const chartSpecs = computed<GpuChartSpec[]>(() => {
     },
     {
       key: 'fan',
-      title: '风扇转速',
+      title: t('tools.gpu.metricFan'),
       color: colors.value.emerald,
       max: 100,
       maxLabel: '/ 100 %',
@@ -157,7 +161,7 @@ const sampledAtText = computed(() => {
   if (!raw) return '—'
   const d = new Date(raw)
   if (Number.isNaN(d.getTime())) return raw
-  return d.toLocaleTimeString('zh-CN', { hour12: false })
+  return d.toLocaleTimeString(getDateLocale(), { hour12: false })
 })
 
 /** 进程 GPU% 的条宽：按 100% 绝对比例，绝不让 7% 看起来像 90% */
@@ -240,12 +244,12 @@ async function confirmKill(p: GpuProcess): Promise<void> {
   if (killingPid.value !== null) return
   try {
     await ElMessageBox.confirm(
-      `确定要结束进程「${p.name}」（PID ${p.pid}）吗？\n该操作不可撤销，进程未保存的数据可能丢失。`,
-      '关闭进程',
+      t('tools.gpu.killConfirmMsg', { name: p.name, pid: p.pid }),
+      t('tools.gpu.killConfirmTitle'),
       {
         type: 'warning',
-        confirmButtonText: '结束进程',
-        cancelButtonText: '取消',
+        confirmButtonText: t('tools.gpu.killConfirmBtn'),
+        cancelButtonText: t('common.cancel'),
         confirmButtonClass: 'el-button--danger',
       },
     )
@@ -261,9 +265,9 @@ async function doKill(pid: number): Promise<void> {
   try {
     const res = await killGpuProcess(pid)
     if (res.killed) {
-      ElMessage.success(`已结束进程 PID ${pid}：${res.message}`)
+      ElMessage.success(t('tools.gpu.killSuccess', { pid, message: res.message }))
     } else {
-      ElMessage.warning(res.message || `进程 PID ${pid} 未结束`)
+      ElMessage.warning(res.message || t('tools.gpu.killNotEnded', { pid }))
     }
     // 立即拉一次，让进程表尽快反映变化（下一轮轮询也会再更新）
     await tick()
@@ -344,7 +348,7 @@ onMounted(() => {
     startPolling()
     return
   }
-  error.value = '当前处于浏览器预览模式，GPU 采集需要运行桌面应用。'
+  previewBlocked.value = true
 })
 
 onBeforeUnmount(() => {
@@ -366,22 +370,22 @@ onBeforeUnmount(() => {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h1 class="truncate text-base font-semibold text-c-strong">
-              {{ device?.name || 'GPU 监控' }}
+              {{ device?.name || t('tools.gpu.title') }}
             </h1>
             <el-tag v-if="device?.vendor" size="small" effect="plain" type="info">
               {{ device.vendor }}
             </el-tag>
-            <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
+            <el-tag v-if="paused" size="small" effect="light" type="warning">{{ t('tools.common.paused') }}</el-tag>
           </div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
-              采样于 <span class="font-medium text-c-secondary">{{ sampledAtText }}</span>
+              {{ t('tools.gpu.sampledAt') }} <span class="font-medium text-c-secondary">{{ sampledAtText }}</span>
               <template v-if="snapshot && snapshot.elapsedMs > 0">
-                （耗时 {{ snapshot.elapsedMs }} ms）
+                {{ ' ' }}{{ t('tools.ports.elapsed', { ms: snapshot.elapsedMs }) }}
               </template>
             </span>
-            <span v-if="history.length">· 已累积 {{ history.length }} 个采样点</span>
-            <span>· 窗口 {{ windowSec }} 秒</span>
+            <span v-if="history.length">{{ t('tools.gpu.samplesCount', { count: history.length }) }}</span>
+            <span>{{ t('tools.gpu.windowSec', { sec: windowSec }) }}</span>
           </p>
         </div>
 
@@ -391,7 +395,7 @@ onBeforeUnmount(() => {
               <VideoPause v-if="!paused" />
               <VideoPlay v-else />
             </el-icon>
-            {{ paused ? '继续' : '暂停' }}
+            {{ paused ? t('tools.common.resume') : t('tools.common.pause') }}
           </el-button>
         </div>
       </div>
@@ -399,7 +403,7 @@ onBeforeUnmount(() => {
 
     <!-- 主体 -->
     <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
-      <el-alert v-if="error" type="error" :closable="false" :title="error" />
+      <el-alert v-if="displayError" type="error" :closable="false" :title="displayError" />
 
       <!-- 图表区：按可用指标动态出卡片 -->
       <div
@@ -440,23 +444,23 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else class="wb-panel flex h-40 items-center justify-center text-sm text-c-placeholder">
-        正在等待第一帧 GPU 数据…
+        {{ t('tools.common.waitingFirstGpu') }}
       </div>
 
       <!-- 进程占用 -->
       <section class="wb-panel flex min-h-[240px] flex-1 flex-col">
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
-          <h2 class="wb-section-title">占用 GPU 的程序</h2>
+          <h2 class="wb-section-title">{{ t('tools.gpu.processSection') }}</h2>
           <span class="text-[11px] text-c-placeholder">
-            {{ filteredProcesses.length }} / {{ processes.length }} 个
+            {{ t('tools.gpu.processCount', { filtered: filteredProcesses.length, total: processes.length }) }}
           </span>
 
           <div class="ml-auto flex items-center gap-2">
-            <el-switch v-model="onlyActive" size="small" active-text="只看有 GPU 活动" />
+            <el-switch v-model="onlyActive" size="small" :active-text="t('tools.gpu.onlyActive')" />
             <el-input
               v-model="keyword"
               size="small"
-              placeholder="搜索进程名 / PID"
+              :placeholder="t('tools.gpu.searchPlaceholder')"
               clearable
               class="!w-52"
             >
@@ -473,11 +477,11 @@ onBeforeUnmount(() => {
             :height="tableHeight"
             size="small"
             stripe
-            empty-text="当前没有进程占用 GPU"
+            :empty-text="t('tools.gpu.emptyProcesses')"
             class="wb-gpu-process-table"
             @row-click="openMonitor"
           >
-            <el-table-column prop="name" label="进程" min-width="200" sortable>
+            <el-table-column prop="name" :label="t('tools.gpu.colProcess')" min-width="200" sortable>
               <template #default="{ row }">
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span class="shrink-0 text-[12.5px] text-c-text">{{ row.name }}</span>
@@ -487,18 +491,18 @@ onBeforeUnmount(() => {
                     effect="light"
                     type="success"
                     class="shrink-0"
-                  >监控中</el-tag>
+                  >{{ t('tools.gpu.monitoringTag') }}</el-tag>
                 </div>
               </template>
             </el-table-column>
 
-            <el-table-column prop="pid" label="PID" width="90" sortable>
+            <el-table-column prop="pid" :label="t('tools.ports.colPid')" width="90" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">{{ row.pid }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column prop="gpuPercent" label="GPU 使用率" width="180" sortable>
+            <el-table-column prop="gpuPercent" :label="t('tools.gpu.metricUtil')" width="180" sortable>
               <template #default="{ row }">
                 <div class="flex items-center gap-2">
                   <div class="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-c-fill">
@@ -514,7 +518,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="dedicatedUsedBytes" label="专用显存" width="130" sortable>
+            <el-table-column prop="dedicatedUsedBytes" :label="t('tools.gpu.metricDedicated')" width="136" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-sky-300/90">
                   {{ fmtBytes(row.dedicatedUsedBytes) }}
@@ -522,7 +526,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="sharedUsedBytes" label="共享显存" width="130" sortable>
+            <el-table-column prop="sharedUsedBytes" :label="t('tools.gpu.metricShared')" width="136" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">
                   {{ fmtBytes(row.sharedUsedBytes) }}
@@ -530,11 +534,11 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="188" fixed="right">
+            <el-table-column :label="t('tools.common.actions')" width="200" fixed="right">
               <template #default="{ row }">
                 <div class="flex items-center gap-1.5">
                   <el-button size="small" type="success" plain @click.stop="openMonitor(row)">
-                    监控
+                    {{ t('tools.gpu.monitorBtn') }}
                   </el-button>
                   <el-button
                     size="small"
@@ -544,7 +548,7 @@ onBeforeUnmount(() => {
                     :disabled="killingPid !== null"
                     @click.stop="confirmKill(row)"
                   >
-                    关闭进程
+                    {{ t('tools.gpu.killBtn') }}
                   </el-button>
                 </div>
               </template>

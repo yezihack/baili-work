@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 
+import { useI18n } from '@/i18n'
 import type { ContextMenuItem } from '@/types/contextMenu'
+
+const { t } = useI18n()
 
 /**
  * 原生 Popover API 右键菜单（遵循 Modern Web Guidance `context-menu`）：
@@ -76,7 +79,7 @@ function onItemClick(item: ContextMenuItem): void {
     popover="auto"
     class="wb-native-popover wb-ctx-menu"
     role="menu"
-    aria-label="选项卡操作"
+    :aria-label="t('tabs.contextAria')"
     :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
     @toggle="onToggle"
     @contextmenu.prevent.stop

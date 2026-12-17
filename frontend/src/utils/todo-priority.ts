@@ -11,6 +11,7 @@
  * 注意：Tailwind 需要能在源码里看到完整类名，所以这里全部写成字面量，
  * 不要用字符串拼接拼出类名，否则会被 purge 掉。
  */
+import { t } from '@/i18n'
 import type { TodoPriority } from '@/types/todo'
 
 export interface TodoPriorityMeta {
@@ -40,13 +41,12 @@ export interface TodoPriorityMeta {
   idle: string
 }
 
+type PriorityStyle = Omit<TodoPriorityMeta, 'label' | 'rank' | 'hint'>
+
 /** 从高到低排列，看板列顺序即此顺序 */
-export const TODO_PRIORITIES: TodoPriorityMeta[] = [
+const PRIORITY_STYLES: readonly PriorityStyle[] = [
   {
     value: 3,
-    label: '重要',
-    rank: '最高',
-    hint: '关键任务，优先推进',
     text: 'text-violet-300',
     dot: 'bg-violet-300',
     bar: 'bg-violet-300/70',
@@ -58,9 +58,6 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
   {
     value: 2,
-    label: '一般',
-    rank: '中',
-    hint: '按计划排期推进',
     text: 'text-amber-300',
     dot: 'bg-amber-300',
     bar: 'bg-amber-300/70',
@@ -72,9 +69,6 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
   {
     value: 1,
-    label: '次要',
-    rank: '低',
-    hint: '日常杂事，随手清理',
     text: 'text-emerald-300',
     dot: 'bg-emerald-300',
     bar: 'bg-emerald-300/70',
@@ -86,10 +80,40 @@ export const TODO_PRIORITIES: TodoPriorityMeta[] = [
   },
 ]
 
+function localizePriority(style: PriorityStyle): TodoPriorityMeta {
+  return {
+    ...style,
+    label: t(`todo.priority.${style.value}.label`),
+    rank: t(`todo.priority.${style.value}.rank`),
+    hint: t(`todo.priority.${style.value}.hint`),
+  }
+}
+
+/** 兼容旧引用：通过 getter 实时返回当前语言文案 */
+export const TODO_PRIORITIES: TodoPriorityMeta[] = PRIORITY_STYLES.map((style) => ({
+  ...style,
+  get label() {
+    return t(`todo.priority.${style.value}.label`)
+  },
+  get rank() {
+    return t(`todo.priority.${style.value}.rank`)
+  },
+  get hint() {
+    return t(`todo.priority.${style.value}.hint`)
+  },
+}))
+
+/** 响应式获取按高到低排序的优先级元数据列表 */
+export function getTodoPriorities(): TodoPriorityMeta[] {
+  return PRIORITY_STYLES.map(localizePriority)
+}
+
 /** 新增任务的默认优先级（与后端 default 一致） */
 export const DEFAULT_PRIORITY: TodoPriority = 1
 
 /** 按数值取元数据；越界/缺失一律回落到最低优先级，保证卡片一定有配色 */
 export function priorityMeta(value: number | undefined | null): TodoPriorityMeta {
-  return TODO_PRIORITIES.find((p) => p.value === value) ?? TODO_PRIORITIES[TODO_PRIORITIES.length - 1]
+  const style =
+    PRIORITY_STYLES.find((p) => p.value === value) ?? PRIORITY_STYLES[PRIORITY_STYLES.length - 1]
+  return localizePriority(style)
 }

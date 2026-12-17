@@ -41,7 +41,7 @@ func (a *App) cleanupNotifications() {
 // startTodoReminder 启动到点提醒调度。窗口隐藏到托盘后 goroutine 仍在跑，
 // 系统通知由 Go 侧直接发（不依赖页面可见），同时广播 todo:remind 供页面显示横幅。
 func (a *App) startTodoReminder() {
-	if a.todo == nil || a.ctx == nil {
+	if (a.todo == nil && a.countdown == nil) || a.ctx == nil {
 		return
 	}
 	a.ensureNotificationsInit()
@@ -85,7 +85,12 @@ func (a *App) stopTodoReminder() {
 // checkTodoReminders 查一次临期任务并去重提醒，顺带检查「进行中」任务是否已到点。
 // reminded 只保留当前仍临期的任务，任务改期/完成后标记会被清掉，后续变更可再次提醒。
 func (a *App) checkTodoReminders() {
-	now := time.Now().Unix()
+	nowTime := time.Now()
+	a.checkCountdownReminders(nowTime)
+	if a.todo == nil {
+		return
+	}
+	now := nowTime.Unix()
 	a.checkFocusExpired(now)
 
 	tasks, err := a.todo.DueSoon(now, todoRemindLead, todoRemindStale)
@@ -117,13 +122,11 @@ func (a *App) checkTodoReminders() {
 
 		overdue := t.DueAt <= now
 		when := time.Unix(t.DueAt, 0).Format("01-02 15:04")
-		body := fmt.Sprintf("%s · 截止 %s", t.Title, when)
-		if overdue {
-			body = fmt.Sprintf("%s · 已逾期（截止 %s）", t.Title, when)
-		}
+		loc := a.currentLocale()
+		notifTitle, body := formatTodoReminderText(loc, t.Title, when, overdue)
 		if err := wailsruntime.SendNotification(a.ctx, wailsruntime.NotificationOptions{
 			ID:    fmt.Sprintf("todo-%d-%d", t.ID, t.DueAt),
-			Title: "待办提醒",
+			Title: notifTitle,
 			Body:  body,
 		}); err != nil {
 			a.log.Warn().Err(err).Int64("id", t.ID).Msg("发送系统通知失败")
@@ -162,10 +165,12 @@ func (a *App) checkFocusExpired(now int64) {
 		}
 		a.focusNotified[key] = true
 
+		loc := a.currentLocale()
+		notifTitle, notifBody := formatFocusExpiredText(loc, t.Title, t.FocusSec)
 		if err := wailsruntime.SendNotification(a.ctx, wailsruntime.NotificationOptions{
 			ID:    "todo-focus-" + key,
-			Title: "任务时间到",
-			Body:  fmt.Sprintf("%s · 计划 %s 已用完，来看看是否已完成", t.Title, focusSpanText(t.FocusSec)),
+			Title: notifTitle,
+			Body:  notifBody,
 		}); err != nil {
 			a.log.Warn().Err(err).Int64("id", t.ID).Msg("发送计时到点通知失败")
 		}
@@ -178,17 +183,76 @@ func (a *App) checkFocusExpired(now int64) {
 	}
 }
 
-// focusSpanText 把计划时长写成「25 分钟 / 1 小时 30 分」，只用在一句通知文案里。
-func focusSpanText(sec int64) string {
-	if sec < 60 {
-		return fmt.Sprintf("%d 秒", sec)
+// focusSpanText 把计划时长写成易读文案（中/英/日），只用在一句通知文案里。
+func focusSpanText(sec int64, locale string) string {
+	switch locale {
+	case LocaleEn:
+		if sec < 60 {
+			return fmt.Sprintf("%ds", sec)
+		}
+		mins := sec / 60
+		if mins < 60 {
+			return fmt.Sprintf("%d min", mins)
+		}
+		if mins%60 == 0 {
+			return fmt.Sprintf("%dh", mins/60)
+		}
+		return fmt.Sprintf("%dh %dm", mins/60, mins%60)
+	case LocaleJa:
+		if sec < 60 {
+			return fmt.Sprintf("%d 秒", sec)
+		}
+		mins := sec / 60
+		if mins < 60 {
+			return fmt.Sprintf("%d 分", mins)
+		}
+		if mins%60 == 0 {
+			return fmt.Sprintf("%d 時間", mins/60)
+		}
+		return fmt.Sprintf("%d 時間 %d 分", mins/60, mins%60)
+	default:
+		if sec < 60 {
+			return fmt.Sprintf("%d 秒", sec)
+		}
+		mins := sec / 60
+		if mins < 60 {
+			return fmt.Sprintf("%d 分钟", mins)
+		}
+		if mins%60 == 0 {
+			return fmt.Sprintf("%d 小时", mins/60)
+		}
+		return fmt.Sprintf("%d 小时 %d 分", mins/60, mins%60)
 	}
-	mins := sec / 60
-	if mins < 60 {
-		return fmt.Sprintf("%d 分钟", mins)
+}
+
+func formatTodoReminderText(locale, title, when string, overdue bool) (string, string) {
+	switch locale {
+	case LocaleEn:
+		if overdue {
+			return "Task Reminder", fmt.Sprintf("%s · Overdue (due %s)", title, when)
+		}
+		return "Task Reminder", fmt.Sprintf("%s · Due %s", title, when)
+	case LocaleJa:
+		if overdue {
+			return "タスクのリマインダー", fmt.Sprintf("%s · 期限超過（期限 %s）", title, when)
+		}
+		return "タスクのリマインダー", fmt.Sprintf("%s · 期限 %s", title, when)
+	default:
+		if overdue {
+			return "待办提醒", fmt.Sprintf("%s · 已逾期（截止 %s）", title, when)
+		}
+		return "待办提醒", fmt.Sprintf("%s · 截止 %s", title, when)
 	}
-	if mins%60 == 0 {
-		return fmt.Sprintf("%d 小时", mins/60)
+}
+
+func formatFocusExpiredText(locale, title string, sec int64) (string, string) {
+	span := focusSpanText(sec, locale)
+	switch locale {
+	case LocaleEn:
+		return "Focus Time's Up", fmt.Sprintf("%s · Planned %s elapsed. Check if it is complete.", title, span)
+	case LocaleJa:
+		return "集中タイム終了", fmt.Sprintf("%s · 予定の %s が経過しました。完了を確認してください。", title, span)
+	default:
+		return "任务时间到", fmt.Sprintf("%s · 计划 %s 已用完，来看看是否已完成", title, span)
 	}
-	return fmt.Sprintf("%d 小时 %d 分", mins/60, mins%60)
 }

@@ -15,9 +15,12 @@
  */
 import { computed } from 'vue'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import type { TrendItem } from '@/types/trendshift'
 import FavoriteStar from '@/components/trend/FavoriteStar.vue'
 import CopyRepoButton from '@/components/trend/CopyRepoButton.vue'
+
+const { t, locale } = useI18n()
 
 const props = defineProps<{
   item: TrendItem
@@ -42,7 +45,7 @@ const isMention = computed(() => props.item.mention_platforms.length > 0)
 
 const gainValue = computed(() => (isMention.value ? props.item.like_count : props.item.stars_gained))
 
-const gainLabel = computed(() => (isMention.value ? '讨论热度' : '本榜涨星'))
+const gainLabel = computed(() => (isMention.value ? t('trend.gain.mention') : t('trend.gain.stars')))
 
 const gainPct = computed(() => {
   const max = props.maxGain || 0
@@ -54,15 +57,36 @@ const gainPct = computed(() => {
 const delta = computed(() => {
   const it = props.item
   if (it.is_new || !it.prev_rank) {
-    return { text: 'NEW', tone: 'new' as const, title: '首次出现在该榜' }
+    return { text: 'NEW', tone: 'new' as const, title: t('trend.delta.new') }
   }
   if (it.rank_change > 0) {
-    return { text: `▲${it.rank_change}`, tone: 'up' as const, title: `较上次上升 ${it.rank_change} 名` }
+    return {
+      text: `▲${it.rank_change}`,
+      tone: 'up' as const,
+      title: t('trend.delta.up', { count: it.rank_change }),
+    }
   }
   if (it.rank_change < 0) {
-    return { text: `▼${Math.abs(it.rank_change)}`, tone: 'down' as const, title: `较上次下降 ${Math.abs(it.rank_change)} 名` }
+    const diff = Math.abs(it.rank_change)
+    return {
+      text: `▼${diff}`,
+      tone: 'down' as const,
+      title: t('trend.delta.down', { count: diff }),
+    }
   }
-  return { text: '—', tone: 'flat' as const, title: '名次持平' }
+  return { text: '—', tone: 'flat' as const, title: t('trend.delta.flat') }
+})
+
+const descPrimary = computed(() => {
+  const it = props.item
+  if (locale.value === 'zh-CN') {
+    return it.description_zh
+      ? { text: it.description_zh, fallback: false }
+      : { text: it.description, fallback: true }
+  }
+  return it.description
+    ? { text: it.description, fallback: false }
+    : { text: it.description_zh, fallback: true }
 })
 
 const deltaClass = computed(() => {
@@ -78,7 +102,7 @@ const top = computed(() => props.item.rank <= 3)
 /** 千分位；0 视为无数据 */
 function fmt(v: number): string {
   if (!v) return '—'
-  return v.toLocaleString('en-US')
+  return v.toLocaleString(getDateLocale())
 }
 
 /** 涨星简写：3860 → 3.9k */
@@ -118,7 +142,8 @@ function fmtGain(v: number): string {
             type="button"
             class="fav-btn"
             :class="fav ? 'fav-on' : ''"
-            :title="fav ? '取消收藏' : '收藏'"
+            :title="fav ? t('trend.fav.remove') : t('trend.fav.add')"
+            :aria-label="fav ? t('trend.fav.remove') : t('trend.fav.add')"
             :aria-pressed="fav"
             @click="emit('fav', item, $event)"
           >
@@ -137,10 +162,11 @@ function fmtGain(v: number): string {
       </div>
     </div>
 
-    <!-- 简介：中文优先，英文作淡色兜底；固定两行高度，保证同排卡片对齐 -->
+    <!-- 简介：按当前语言优先展示对应简介；固定两行高度，保证同排卡片对齐 -->
     <div class="min-h-[44px] px-3.5">
-      <p v-if="item.description_zh" class="desc">{{ item.description_zh }}</p>
-      <p v-else-if="item.description" class="desc desc-en">{{ item.description }}</p>
+      <p v-if="descPrimary.text" class="desc" :class="descPrimary.fallback ? 'desc-en' : ''">
+        {{ descPrimary.text }}
+      </p>
     </div>
 
     <!-- 底部读数带：mt-auto 顶到卡片底部 -->
@@ -150,7 +176,7 @@ function fmtGain(v: number): string {
         <span
           class="font-mono text-[13px] font-semibold leading-none tabular-nums"
           :class="isMention ? 'text-sky-300' : 'text-rose-400'"
-          :title="`${gainLabel} ${fmt(gainValue)}`"
+          :title="t('trend.card.gainTip', { label: gainLabel, value: fmt(gainValue) })"
         >
           {{ gainValue ? `${isMention ? '' : '+'}${fmtGain(gainValue)}` : '—' }}
         </span>

@@ -44,6 +44,14 @@ func DefaultTree() []*Node {
 					Description: "独立打卡：为习惯设定时限，按日打卡并查看年度贡献热力图。",
 				},
 				{
+					ID:          "page.todo.countdown",
+					Label:       "倒计时",
+					Icon:        "AlarmClock",
+					Kind:        KindPage,
+					ViewKey:     "todo-countdown",
+					Description: "日程、纪念日、生日与倒数日管理，支持公农历、自定义重复、多档提醒与仪表盘临期上墙。",
+				},
+				{
 					ID:          "page.todo.calendar",
 					Label:       "日历",
 					Icon:        "Calendar",

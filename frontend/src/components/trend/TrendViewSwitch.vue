@@ -7,17 +7,21 @@
  *  - 外观是一枚紧凑的分段控件，两个图标 = 列表 / 卡片，
  *    当前态用品牌色点亮，与工具条里的 .tb 按钮同一套令牌。
  */
+import { useI18n } from '@/i18n'
 import { trendViewMode } from '@/utils/trend-view-mode'
+
+const { t } = useI18n()
 </script>
 
 <template>
-  <div class="view-switch" role="group" aria-label="展示模式">
+  <div class="view-switch" role="group" :aria-label="t('trend.viewSwitch.aria')">
     <button
       type="button"
       class="vs-btn"
       :class="trendViewMode === 'list' ? 'vs-on' : ''"
       :aria-pressed="trendViewMode === 'list'"
-      title="列表模式"
+      :title="t('trend.viewSwitch.list')"
+      :aria-label="t('trend.viewSwitch.list')"
       @click="trendViewMode = 'list'"
     >
       <el-icon><List /></el-icon>
@@ -27,7 +31,8 @@ import { trendViewMode } from '@/utils/trend-view-mode'
       class="vs-btn"
       :class="trendViewMode === 'card' ? 'vs-on' : ''"
       :aria-pressed="trendViewMode === 'card'"
-      title="卡片模式"
+      :title="t('trend.viewSwitch.card')"
+      :aria-label="t('trend.viewSwitch.card')"
       @click="trendViewMode = 'card'"
     >
       <el-icon><Grid /></el-icon>

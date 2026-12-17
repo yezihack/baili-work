@@ -3,8 +3,10 @@ import { Clock, Expand, Fold, Moon, Search, Sunny } from '@element-plus/icons-vu
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import logoUrl from '@/assets/images/bl-work-mark.svg'
+import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
 import NavTree from '@/components/nav/NavTree.vue'
 import TodoFocusCard from '@/components/todo/TodoFocusCard.vue'
+import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
@@ -15,6 +17,7 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const themeStore = useThemeStore()
+const { t, translateNavLabel } = useI18n()
 const navTreeRef = ref<InstanceType<typeof NavTree>>()
 const resizing = ref(false)
 
@@ -24,11 +27,11 @@ const widthStyle = computed(() => ({
 
 const collapseIcon = computed(() => (appStore.sidebarCollapsed ? Expand : Fold))
 
-const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
-  { value: 'dark', label: '暗色', icon: 'Moon' },
-  { value: 'light', label: '亮色', icon: 'Sunny' },
-  { value: 'auto', label: '自动', icon: 'Clock' },
-]
+const themeOptions = computed<{ value: ThemeMode; label: string; icon: string }[]>(() => [
+  { value: 'dark', label: t('theme.dark'), icon: 'Moon' },
+  { value: 'light', label: t('theme.light'), icon: 'Sunny' },
+  { value: 'auto', label: t('theme.auto'), icon: 'Clock' },
+])
 
 function onSelect(node: MenuNode): void {
   const parent = navStore.parentOf(node.id)
@@ -123,13 +126,13 @@ watch(
       </div>
 
       <el-tooltip
-        :content="appStore.sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)'"
+        :content="appStore.sidebarCollapsed ? t('sidebar.expandTip') : t('sidebar.collapseTip')"
         placement="right"
         :show-after="260"
       >
         <button
           type="button"
-          :aria-label="appStore.sidebarCollapsed ? '展开侧栏' : '收起侧栏'"
+          :aria-label="appStore.sidebarCollapsed ? t('sidebar.expand') : t('sidebar.collapse')"
           class="grid h-7 w-7 shrink-0 place-items-center rounded-md text-c-muted transition-colors hover:bg-c-hover hover:text-c-strong"
           :class="appStore.sidebarCollapsed ? 'mx-auto' : ''"
           @click="appStore.toggleSidebar()"
@@ -144,12 +147,12 @@ watch(
       <button
         type="button"
         class="wb-cmd-btn"
-        aria-label="打开全局命令面板 (Ctrl+K)"
+        :aria-label="t('sidebar.cmdAria')"
         @click="appStore.openCommandPalette()"
       >
         <span class="flex min-w-0 items-center gap-2">
           <el-icon :size="13" class="shrink-0 text-c-placeholder"><Search /></el-icon>
-          <span class="truncate">快速跳转 / 命令…</span>
+          <span class="truncate">{{ t('sidebar.cmdButton') }}</span>
         </span>
         <span class="wb-kbd shrink-0">Ctrl K</span>
       </button>
@@ -158,14 +161,14 @@ watch(
         <input
           v-model="navStore.keyword"
           type="search"
-          placeholder="筛选导航…"
-          aria-label="筛选导航菜单"
+          :placeholder="t('sidebar.filterPlaceholder')"
+          :aria-label="t('sidebar.filterAria')"
           class="wb-filter-input"
         />
-        <el-tooltip content="收起全部菜单分组" placement="bottom" :show-after="240">
+        <el-tooltip :content="t('sidebar.collapseAllTip')" placement="bottom" :show-after="240">
           <button
             type="button"
-            aria-label="收起全部菜单"
+            :aria-label="t('sidebar.collapseAllAria')"
             class="grid h-6 w-6 shrink-0 place-items-center rounded text-c-muted transition-colors hover:bg-c-hover hover:text-c-strong"
             @click="navTreeRef?.collapseAll()"
           >
@@ -180,10 +183,10 @@ watch(
     </div>
 
     <div v-else class="flex shrink-0 flex-col items-center pt-2">
-      <el-tooltip content="全局命令面板 (Ctrl+K)" placement="right" :show-after="220">
+      <el-tooltip :content="t('sidebar.cmdTip')" placement="right" :show-after="220">
         <button
           type="button"
-          aria-label="打开全局命令面板"
+          :aria-label="t('sidebar.cmdAria')"
           class="grid h-8 w-8 place-items-center rounded-md border border-c-border-soft bg-c-surface-2 text-c-muted transition-colors hover:border-c-border-strong hover:text-c-strong"
           @click="appStore.openCommandPalette()"
         >
@@ -211,7 +214,7 @@ watch(
           <!-- 根级直达页 -->
           <el-tooltip
             v-if="node.kind === 'page'"
-            :content="node.label"
+            :content="translateNavLabel(node)"
             placement="right"
             :show-after="200"
           >
@@ -219,7 +222,7 @@ watch(
               type="button"
               class="wb-rail-btn"
               :class="{ 'is-active': isGroupActive(node) }"
-              :aria-label="node.label"
+              :aria-label="translateNavLabel(node)"
               @click="onSelect(node)"
             >
               <el-icon :size="16"><component :is="node.icon || 'Grid'" /></el-icon>
@@ -233,8 +236,8 @@ watch(
               class="wb-rail-btn"
               :class="{ 'is-active': isGroupActive(node) }"
               :popovertarget="popoverIdFor(node)"
-              :title="node.label"
-              :aria-label="`${node.label} 子菜单`"
+              :title="translateNavLabel(node)"
+              :aria-label="t('sidebar.submenuAria', { label: translateNavLabel(node) })"
               @click="positionFallbackPopover($event, node)"
             >
               <el-icon :size="16"><component :is="node.icon || 'Folder'" /></el-icon>
@@ -245,7 +248,7 @@ watch(
               popover="auto"
               class="wb-native-popover wb-rail-popover"
             >
-              <div class="wb-rail-popover__title">{{ node.label }}</div>
+              <div class="wb-rail-popover__title">{{ translateNavLabel(node) }}</div>
               <div class="flex flex-col gap-0.5">
                 <button
                   v-for="child in node.children ?? []"
@@ -259,7 +262,7 @@ watch(
                   <el-icon :size="13.5" class="shrink-0 opacity-85">
                     <component :is="child.icon || 'Document'" />
                   </el-icon>
-                  <span class="min-w-0 flex-1 truncate">{{ child.label }}</span>
+                  <span class="min-w-0 flex-1 truncate">{{ translateNavLabel(child) }}</span>
                 </button>
               </div>
             </div>
@@ -271,13 +274,15 @@ watch(
     <!-- TODO 进行中卡片：通过 hidden prop 隐藏卡片主体，保留到点弹窗宿主常驻 -->
     <TodoFocusCard :hidden="appStore.sidebarCollapsed" />
 
-    <!-- 底部主题三态切换（暗 / 亮 / 自动），收敛原顶部栏入口 -->
-    <div class="shrink-0 border-t border-c-border-soft p-2">
+    <!-- 底部语言与主题切换（自动/中/EN/日 + 暗/亮/自动） -->
+    <div class="shrink-0 space-y-1.5 border-t border-c-border-soft p-2">
+      <LanguageSwitcher variant="sidebar" :collapsed="appStore.sidebarCollapsed" />
+
       <div
         class="flex rounded-lg border border-c-border-soft bg-c-surface-2 p-0.5"
         :class="appStore.sidebarCollapsed ? 'flex-col gap-0.5' : 'items-center gap-0.5'"
         role="group"
-        aria-label="主题切换"
+        :aria-label="t('theme.groupLabel')"
       >
         <button
           v-for="opt in themeOptions"
@@ -305,8 +310,8 @@ watch(
       class="wb-resize-handle"
       role="separator"
       aria-orientation="vertical"
-      aria-label="拖拽调整侧栏宽度"
-      title="拖拽调整侧栏宽度"
+      :aria-label="t('sidebar.resizeAria')"
+      :title="t('sidebar.resizeAria')"
       @pointerdown="onResizeStart"
     />
   </aside>
