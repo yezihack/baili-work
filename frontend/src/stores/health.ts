@@ -24,6 +24,8 @@ import {
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import type {
   HealthActiveLock,
+  HealthDynamicAdjustEvent,
+  HealthDynamicScheduleState,
   HealthIdleResetEvent,
   HealthPreNotifyEvent,
   HealthSettings,
@@ -31,7 +33,7 @@ import type {
   HealthSoundPresetId,
   HealthTaskConfig,
 } from '@/types/health'
-import { pickNextDueTask } from '@/utils/health-rules'
+import { pickNextDueTask, summarizeDynamicAdjustEvent } from '@/utils/health-rules'
 
 /**
  * 健康管理全局状态 store：挂载在 MainLayout 生命周期中，无论用户停留在哪个选项卡，
@@ -42,6 +44,7 @@ export const useHealthStore = defineStore('health', () => {
   const loading = ref(false)
   const error = ref('')
   const idleResetBanner = ref<HealthIdleResetEvent | null>(null)
+  const dynamicAdjustBanner = ref<HealthDynamicAdjustEvent | null>(null)
   const preNotifyBanner = ref<HealthPreNotifyEvent | null>(null)
 
   let initialized = false
@@ -49,6 +52,7 @@ export const useHealthStore = defineStore('health', () => {
   let preNotifyTimer: number | null = null
 
   const activeLock = computed<HealthActiveLock | null>(() => snapshot.value?.activeLock ?? null)
+  const dynamicSchedule = computed<HealthDynamicScheduleState | null>(() => snapshot.value?.dynamicSchedule ?? null)
   const tasks = computed(() => snapshot.value?.config.tasks ?? [])
   const runtimes = computed(() => snapshot.value?.runtimes ?? [])
   const settings = computed(() => snapshot.value?.config.settings ?? null)
@@ -111,6 +115,18 @@ export const useHealthStore = defineStore('health', () => {
           snapshot.value = { ...snapshot.value, activeLock: null }
         }
       },
+      onDynamicAdjust: (ev) => {
+        dynamicAdjustBanner.value = ev
+        const msg = summarizeDynamicAdjustEvent(ev)
+        if (msg) {
+          ElNotification({
+            title: '动态闹钟已自动错峰',
+            message: msg,
+            type: 'info',
+            duration: 5000,
+          })
+        }
+      },
       onIdleReset: (ev) => {
         idleResetBanner.value = ev
       },
@@ -135,6 +151,10 @@ export const useHealthStore = defineStore('health', () => {
 
   function dismissIdleBanner(): void {
     idleResetBanner.value = null
+  }
+
+  function dismissDynamicBanner(): void {
+    dynamicAdjustBanner.value = null
   }
 
   async function saveSettings(next: HealthSettings): Promise<boolean> {
@@ -247,16 +267,19 @@ export const useHealthStore = defineStore('health', () => {
     loading,
     error,
     activeLock,
+    dynamicSchedule,
     tasks,
     runtimes,
     settings,
     nextDue,
     idleResetBanner,
+    dynamicAdjustBanner,
     preNotifyBanner,
     refresh,
     ensureStarted,
     dispose,
     dismissIdleBanner,
+    dismissDynamicBanner,
     saveSettings,
     saveTask,
     removeTask,

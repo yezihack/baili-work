@@ -60,6 +60,11 @@ func (a *App) startHealthService() {
 				wailsruntime.EventsEmit(a.ctx, "health:lock-end", true)
 			}
 		},
+		OnDynamicAdjust: func(ev health.DynamicAdjustEvent) {
+			if a.ctx != nil {
+				wailsruntime.EventsEmit(a.ctx, "health:dynamic-adjust", ev)
+			}
+		},
 		OnIdleReset: func(ev health.IdleResetEvent) {
 			if a.ctx != nil {
 				wailsruntime.EventsEmit(a.ctx, "health:idle-reset", ev)
@@ -74,6 +79,11 @@ func (a *App) startHealthService() {
 			if a.ctx != nil {
 				wailsruntime.WindowUnminimise(a.ctx)
 				wailsruntime.WindowShow(a.ctx)
+			}
+		},
+		OnLogRecorded: func(kind string) {
+			if kind == health.LogKindCompleted || kind == health.LogKindSnoozed {
+				a.evaluateBadges()
 			}
 		},
 	})

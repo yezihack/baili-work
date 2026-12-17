@@ -23,8 +23,20 @@ import {
 
 import { openWorkbenchView } from '@/api/workbench'
 import { useHealthStore } from '@/stores/health'
-import type { HealthMediaMode, HealthSettings, HealthSoundPresetId } from '@/types/health'
-import { HEALTH_MEDIA_MODES, HEALTH_SOUND_PRESETS } from '@/utils/health-rules'
+import type {
+  HealthDynamicStrategy,
+  HealthMediaMode,
+  HealthSettings,
+  HealthSoundPresetId,
+} from '@/types/health'
+import {
+  HEALTH_DEFAULT_DYNAMIC_STRATEGY,
+  HEALTH_DEFAULT_MEDIA_MODE,
+  HEALTH_DYNAMIC_STRATEGIES,
+  HEALTH_MEDIA_MODES,
+  HEALTH_SOUND_PRESETS,
+  formatDynamicDuration,
+} from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
 
@@ -36,10 +48,12 @@ const form = reactive<HealthSettings>({
   strictMode: false,
   allowStrictSnooze: false,
   autoUnlock: true,
-  lockMediaMode: 'none',
+  lockMediaMode: HEALTH_DEFAULT_MEDIA_MODE,
   maxSnoozeCount: 2,
   enableMerge: true,
   mergeThresholdSec: 60,
+  enableDynamicSpacing: true,
+  dynamicSpacingStrategy: HEALTH_DEFAULT_DYNAMIC_STRATEGY,
   resetOnIdle: true,
   idleThresholdSec: 300,
   soundEnabled: true,
@@ -60,6 +74,7 @@ const idleMinutes = computed({
 })
 
 const capabilities = computed(() => healthStore.snapshot?.capabilities ?? null)
+const dynamicSchedule = computed(() => healthStore.dynamicSchedule)
 const snoozeQuickOptions = [0, 1, 2, 3, 5]
 
 function applyFromStore(s: HealthSettings | null): void {
@@ -92,6 +107,11 @@ async function persistSettings(): Promise<void> {
 
 function selectMediaMode(mode: HealthMediaMode): void {
   form.lockMediaMode = mode
+  void persistSettings()
+}
+
+function selectDynamicStrategy(strategy: HealthDynamicStrategy): void {
+  form.dynamicSpacingStrategy = strategy
   void persistSettings()
 }
 
@@ -222,7 +242,7 @@ onMounted(() => {
         >
           <el-icon :size="15" class="mt-0.5 shrink-0"><WarningFilled /></el-icon>
           <div>
-            强制休息模式下键盘输入将被底层全局拦截；请确认各任务的锁屏时长合理（建议 15–60 秒），
+            强制休息模式下键盘输入将被底层全局拦截；请确认各任务的锁屏时长合理（建议 20–180 秒），
             并建议同时保持「倒计时结束自动解锁」开启，倒计时归零后会自动解除键盘锁定。
           </div>
         </div>
@@ -298,7 +318,15 @@ onMounted(() => {
             @click="selectMediaMode(item.value)"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-semibold text-c-strong">{{ item.label }}</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-semibold text-c-strong">{{ item.label }}</span>
+                <span
+                  v-if="item.value === HEALTH_DEFAULT_MEDIA_MODE"
+                  class="rounded bg-brand-500/12 px-1.5 py-0.5 text-[10px] font-medium text-brand-400"
+                >
+                  默认
+                </span>
+              </div>
               <span
                 class="grid h-4 w-4 place-items-center rounded-full border text-[10px]"
                 :class="
@@ -317,12 +345,12 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 3. 最大推迟次数与任务合并 -->
+      <!-- 3. 最大推迟次数、任务合并与动态错峰排程 -->
       <section class="wb-card space-y-4 p-5">
         <div class="border-b border-c-divider pb-3">
-          <h2 class="wb-section-title">最大推迟次数与智能合并</h2>
+          <h2 class="wb-section-title">最大推迟次数、智能合并与动态错峰</h2>
           <p class="mt-0.5 text-xs text-c-muted">
-            限制反复拖延休息，并将即将到点的临近提醒自动合并为一次休息，避免刚坐下又连续弹窗。
+            限制反复拖延休息；通过临近合并与多闹钟动态错峰算法，杜绝刚休息完没几分钟又连续触发下一个提醒的尴尬。
           </p>
         </div>
 
@@ -391,6 +419,83 @@ onMounted(() => {
             </div>
             <el-switch v-model="form.preNotifyToast" @change="persistSettings" />
           </div>
+        </div>
+
+        <!-- 多闹钟动态错峰（动态闹钟） -->
+        <div class="space-y-3 rounded-xl border border-c-border-soft bg-c-surface p-3.5">
+          <div class="flex items-start justify-between gap-4">
+            <div class="space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs font-semibold text-c-strong">多闹钟动态错峰（动态闹钟）</span>
+                <span
+                  v-if="form.enableDynamicSpacing && dynamicSchedule?.active"
+                  class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300"
+                >
+                  {{ dynamicSchedule.activeTaskCount }} 项联动中
+                </span>
+              </div>
+              <p class="text-[11px] leading-relaxed text-c-muted">
+                同时开启 2 项及以上提醒时，监听任意一项完成休息，综合活跃周期、本次休息时长与后续时间轴空隙，为即将临近的其他闹钟自动追加合理时间，并受单轮防饥饿上限约束。
+              </p>
+            </div>
+            <el-switch v-model="form.enableDynamicSpacing" @change="persistSettings" />
+          </div>
+
+          <template v-if="form.enableDynamicSpacing">
+            <div class="grid grid-cols-1 gap-2.5 border-t border-c-divider pt-3 md:grid-cols-3">
+              <button
+                v-for="item in HEALTH_DYNAMIC_STRATEGIES"
+                :key="item.value"
+                type="button"
+                class="flex flex-col justify-between rounded-lg border p-3 text-left transition"
+                :class="
+                  form.dynamicSpacingStrategy === item.value
+                    ? 'border-sky-300 bg-sky-300/10 shadow-sm'
+                    : 'border-c-border bg-c-surface-2 hover:border-c-border-strong'
+                "
+                @click="selectDynamicStrategy(item.value)"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold text-c-strong">{{ item.label }}</span>
+                    <span
+                      v-if="item.value === HEALTH_DEFAULT_DYNAMIC_STRATEGY"
+                      class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                    >
+                      推荐
+                    </span>
+                  </div>
+                  <span
+                    class="grid h-4 w-4 place-items-center rounded-full border text-[10px]"
+                    :class="
+                      form.dynamicSpacingStrategy === item.value
+                        ? 'border-sky-300 bg-sky-300 text-white'
+                        : 'border-c-border-strong'
+                    "
+                  >
+                    <el-icon v-if="form.dynamicSpacingStrategy === item.value" :size="10"><Check /></el-icon>
+                  </span>
+                </div>
+                <p class="mt-1.5 text-[11px] leading-relaxed text-c-muted">{{ item.description }}</p>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-300/25 bg-sky-300/8 px-3 py-2 text-[11px] text-sky-300">
+              <template v-if="dynamicSchedule?.active">
+                <span>
+                  当前实时演算：{{ dynamicSchedule.activeTaskCount }} 项活跃闹钟联动 · 最短周期
+                  {{ Math.max(1, Math.round(dynamicSchedule.minIntervalSec / 60)) }} 分钟 →
+                  休息后动态安全专注间距约 <strong>{{ formatDynamicDuration(dynamicSchedule.safeGapSec) }}</strong>
+                </span>
+                <span v-if="dynamicSchedule.adjustCountSession > 0" class="font-mono tabular-nums">
+                  本次运行已自动避让 {{ dynamicSchedule.adjustCountSession }} 次
+                </span>
+              </template>
+              <span v-else>
+                当前仅开启 {{ dynamicSchedule?.activeTaskCount ?? 0 }} 项活跃提醒；开启 2 项及以上提醒后自动激活多闹钟动态联动。
+              </span>
+            </div>
+          </template>
         </div>
       </section>
 

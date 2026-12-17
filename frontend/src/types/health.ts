@@ -5,6 +5,7 @@
 export type HealthScheduleType = 'interval' | 'daily'
 export type HealthMediaMode = 'none' | 'video' | 'all'
 export type HealthSoundPresetId = 'chime' | 'zen' | 'pulse'
+export type HealthDynamicStrategy = 'compact' | 'balanced' | 'relaxed'
 export type HealthTaskIcon = 'sit' | 'water' | 'eye' | 'stretch' | 'custom'
 export type HealthLogKind = 'completed' | 'snoozed' | 'skipped'
 
@@ -38,6 +39,8 @@ export interface HealthSettings {
   maxSnoozeCount: number
   enableMerge: boolean
   mergeThresholdSec: number
+  enableDynamicSpacing: boolean
+  dynamicSpacingStrategy: HealthDynamicStrategy
   resetOnIdle: boolean
   idleThresholdSec: number
   soundEnabled: boolean
@@ -53,6 +56,38 @@ export interface HealthConfig {
   settings: HealthSettings
 }
 
+export interface HealthDynamicAdjustmentItem {
+  taskId: string
+  taskTitle: string
+  taskIcon: string
+  oldRemainingSec: number
+  addedSec: number
+  newRemainingSec: number
+  nextTriggerAt: string
+  safeGapSec: number
+}
+
+export interface HealthDynamicAdjustEvent {
+  triggerTaskIds: string[]
+  triggerTitle: string
+  restDurationSec: number
+  safeGapSec: number
+  activeTaskCount: number
+  adjustments: HealthDynamicAdjustmentItem[]
+  createdAt: number
+}
+
+export interface HealthDynamicScheduleState {
+  enabled: boolean
+  active: boolean
+  strategy: HealthDynamicStrategy
+  activeTaskCount: number
+  minIntervalSec: number
+  safeGapSec: number
+  adjustCountSession: number
+  lastEvent: HealthDynamicAdjustEvent | null
+}
+
 export interface HealthTaskRuntime {
   id: string
   remainingSec: number
@@ -63,6 +98,11 @@ export interface HealthTaskRuntime {
   snoozeRemaining: number
   snoozeCount: number
   nextTriggerAt: string
+  dynamicShiftSec: number
+  dynamicShiftCount: number
+  dynamicReason: string
+  dynamicPreviewAddSec: number
+  dynamicPreviewSource: string
 }
 
 export interface HealthActiveLock {
@@ -84,6 +124,7 @@ export interface HealthActiveLock {
   maxSnoozeCount: number
   bgImageUrl: string
   startedAt: number
+  plannedDynamicAdjustments: HealthDynamicAdjustmentItem[]
 }
 
 export interface HealthPreNotifyEvent {
@@ -144,6 +185,7 @@ export interface HealthSnapshot {
   isIdle: boolean
   idleSeconds: number
   activeLock: HealthActiveLock | null
+  dynamicSchedule: HealthDynamicScheduleState
   todayStats: HealthDailyStats
   trend7Days: HealthDailyTrendPoint[]
   recentLogs: HealthLogEntry[]

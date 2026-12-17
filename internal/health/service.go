@@ -19,9 +19,13 @@ type EventHooks struct {
 	OnLockStart       func(lock ActiveLock)
 	OnLockTick        func(lock ActiveLock)
 	OnLockEnd         func()
+	OnDynamicAdjust   func(ev DynamicAdjustEvent)
 	OnIdleReset       func(ev IdleResetEvent)
 	OnPauseLocalMedia func(mode string)
 	OnShowWindow      func()
+	// OnLogRecorded 在休息完成/推迟记录写入工作台库后触发（在解锁状态机之后调用），
+	// 供宿主联动修行徽章判定等旁路荣誉，不阻塞健康锁屏主链路。
+	OnLogRecorded func(kind string)
 }
 
 // Service 健康管理模块核心服务：持有排程引擎、工作台库持久化与原生平台能力。
@@ -166,18 +170,19 @@ func (s *Service) Snapshot() Snapshot {
 func (s *Service) snapshotLocked(now time.Time) Snapshot {
 	today := now.Format("2006-01-02")
 	return Snapshot{
-		Config:       s.engine.Config(),
-		Runtimes:     s.engine.Runtimes(now),
-		Paused:       s.engine.paused,
-		SystemLocked: s.engine.systemLocked,
-		IsIdle:       s.engine.isIdle,
-		IdleSeconds:  s.engine.idleSeconds,
-		ActiveLock:   s.engine.ActiveLockView(),
-		TodayStats:   s.repo.queryDailyStats(today),
-		Trend7Days:   s.repo.queryTrend(now, 7),
-		RecentLogs:   s.repo.queryRecentLogs(30),
-		SoundPresets: BuiltinSoundPresets(),
-		Capabilities: s.platform.Capabilities(),
+		Config:          s.engine.Config(),
+		Runtimes:        s.engine.Runtimes(now),
+		Paused:          s.engine.paused,
+		SystemLocked:    s.engine.systemLocked,
+		IsIdle:          s.engine.isIdle,
+		IdleSeconds:     s.engine.idleSeconds,
+		ActiveLock:      s.engine.ActiveLockView(),
+		DynamicSchedule: s.engine.DynamicScheduleState(now),
+		TodayStats:      s.repo.queryDailyStats(today),
+		Trend7Days:      s.repo.queryTrend(now, 7),
+		RecentLogs:      s.repo.queryRecentLogs(30),
+		SoundPresets:    BuiltinSoundPresets(),
+		Capabilities:    s.platform.Capabilities(),
 	}
 }
 
@@ -404,6 +409,9 @@ func (s *Service) SnoozeActiveLock() (Snapshot, error) {
 	if hooks.OnLockEnd != nil {
 		hooks.OnLockEnd()
 	}
+	if len(snoozedTasks) > 0 && hooks.OnLogRecorded != nil {
+		hooks.OnLogRecorded(LogKindSnoozed)
+	}
 	if hooks.OnStateUpdate != nil {
 		hooks.OnStateUpdate(snap)
 	}
@@ -420,6 +428,7 @@ func (s *Service) CompleteActiveLock() (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	s.recordCompletedLogsLocked(completed, durSec, now)
+	dynEv := s.engine.ConsumePendingDynamicEvent()
 	plat := s.platform
 	hooks := s.hooks
 	snap := s.snapshotLocked(now)
@@ -430,6 +439,12 @@ func (s *Service) CompleteActiveLock() (Snapshot, error) {
 	}
 	if hooks.OnLockEnd != nil {
 		hooks.OnLockEnd()
+	}
+	if dynEv != nil && hooks.OnDynamicAdjust != nil {
+		hooks.OnDynamicAdjust(*dynEv)
+	}
+	if len(completed) > 0 && hooks.OnLogRecorded != nil {
+		hooks.OnLogRecorded(LogKindCompleted)
 	}
 	if hooks.OnStateUpdate != nil {
 		hooks.OnStateUpdate(snap)
@@ -545,6 +560,12 @@ func (s *Service) StepOnce() {
 		}
 		if hooks.OnLockEnd != nil {
 			hooks.OnLockEnd()
+		}
+		if fx.DynamicAdjust != nil && hooks.OnDynamicAdjust != nil {
+			hooks.OnDynamicAdjust(*fx.DynamicAdjust)
+		}
+		if len(fx.CompletedTasks) > 0 && hooks.OnLogRecorded != nil {
+			hooks.OnLogRecorded(LogKindCompleted)
 		}
 	}
 

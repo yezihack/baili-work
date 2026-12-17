@@ -12,6 +12,34 @@ export const HEALTH_SOUND_PRESETS = [
   { id: 'pulse', name: '轻快双音', description: '清晰利落的现代双音敲击，提示辨识度高' },
 ]
 
+/** 默认锁屏媒体处理策略（与 Go 侧 DefaultSettings().LockMediaMode 对齐） */
+export const HEALTH_DEFAULT_MEDIA_MODE = 'all'
+
+/** 默认动态错峰排程策略（与 Go 侧 DefaultSettings().DynamicSpacingStrategy 对齐） */
+export const HEALTH_DEFAULT_DYNAMIC_STRATEGY = 'balanced'
+
+/** 动态错峰排程 3 档策略（与 Go 侧 DynamicStrategyCompact / Balanced / Relaxed 一一对应） */
+export const HEALTH_DYNAMIC_STRATEGIES = [
+  {
+    value: 'compact',
+    label: '紧凑保频',
+    description: '温和避让连环打断，单次顺延幅度较小，优先贴近原始提醒频率。',
+  },
+  {
+    value: 'balanced',
+    label: '智能均衡',
+    description: '根据活跃周期、休息时长与时间轴空隙动态居中错峰，兼顾专注与健康节奏。',
+  },
+  {
+    value: 'relaxed',
+    label: '深度专注',
+    description: '每次休息后预留更充裕的无打扰专注窗口，最大程度减少短时连续中断。',
+  },
+]
+
+/** 锁屏时长快捷预设（秒），包含 120s 与 180s 久坐常用档位 */
+export const HEALTH_LOCK_DURATION_PRESETS = [10, 20, 30, 60, 120, 180]
+
 /** 锁屏媒体处理 3 档策略（与 Go 侧 MediaModeNone / Video / All 一一对应） */
 export const HEALTH_MEDIA_MODES = [
   {
@@ -145,4 +173,49 @@ export function computeDailyNext(dailyTimes, nowDate = new Date()) {
     }
   }
   return { remainingSec: bestRem, nextTriggerAt: bestLabel }
+}
+
+/** 将动态追加秒数格式化为紧凑角标（如 +5m、+45s、+1m30s） */
+export function formatDynamicDeltaShort(seconds) {
+  const safe = Math.max(0, Math.round(Number(seconds) || 0))
+  if (safe === 0) return '+0s'
+  if (safe % 60 === 0) return `+${safe / 60}m`
+  if (safe < 60) return `+${safe}s`
+  return `+${Math.floor(safe / 60)}m${safe % 60}s`
+}
+
+/** 将动态时长格式化为自然中文表达（如 5 分钟、45 秒、1 分 30 秒） */
+export function formatDynamicDuration(seconds) {
+  const safe = Math.max(0, Math.round(Number(seconds) || 0))
+  if (safe === 0) return '0 秒'
+  if (safe % 60 === 0) return `${safe / 60} 分钟`
+  if (safe < 60) return `${safe} 秒`
+  return `${Math.floor(safe / 60)} 分 ${safe % 60} 秒`
+}
+
+/** 汇总单次动态错峰事件为可读中文说明 */
+export function summarizeDynamicAdjustEvent(ev) {
+  if (!ev || !Array.isArray(ev.adjustments) || ev.adjustments.length === 0) return ''
+  const parts = ev.adjustments.map(
+    (item) => `「${item.taskTitle}」+${formatDynamicDuration(item.addedSec)}`,
+  )
+  return `${ev.triggerTitle} 休息完成后，动态闹钟已自动为临近的 ${parts.join('、')} 错峰顺延`
+}
+
+/** 按策略档位与活跃闹钟最短周期估算预览态动态安全间距（秒，与 Go 侧算法对齐） */
+export function estimateDynamicSafeGapSec(minIntervalSec, restDurationSec = 30, strategy = 'balanced') {
+  const minInt = Math.max(0, Math.floor(Number(minIntervalSec) || 0))
+  if (minInt <= 0) return 0
+  const profiles = {
+    compact: { baseRatio: 0.28, maxSafeRatio: 0.42, maxSafeGapSec: 480, restWeight: 0.75, maxRestRatio: 0.12, maxRestBonusSec: 120 },
+    balanced: { baseRatio: 0.35, maxSafeRatio: 0.5, maxSafeGapSec: 720, restWeight: 1.0, maxRestRatio: 0.15, maxRestBonusSec: 180 },
+    relaxed: { baseRatio: 0.45, maxSafeRatio: 0.55, maxSafeGapSec: 900, restWeight: 1.25, maxRestRatio: 0.2, maxRestBonusSec: 240 },
+  }
+  const prof = profiles[strategy] ?? profiles.balanced
+  const periodGap = Math.round(minInt * prof.baseRatio)
+  const restCap = Math.min(prof.maxRestBonusSec, Math.floor(minInt * prof.maxRestRatio))
+  const restBonus = Math.min(Math.round(Math.max(0, Number(restDurationSec) || 0) * prof.restWeight), Math.max(0, restCap))
+  const minFloor = Math.min(60, Math.max(15, Math.floor(minInt / 4)))
+  const maxCap = Math.max(minFloor, Math.min(prof.maxSafeGapSec, Math.floor(minInt * prof.maxSafeRatio)))
+  return Math.max(minFloor, Math.min(maxCap, periodGap + restBonus))
 }

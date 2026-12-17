@@ -21,6 +21,9 @@ type taskState struct {
 	frozenRemaining   *int
 	frozenTotal       *int
 	resetDuringLock   bool
+	dynamicShiftSec   int
+	dynamicShiftCount int
+	dynamicReason     string
 }
 
 // lockSession 记录当前激活的锁屏休息会话内部状态。
@@ -54,6 +57,7 @@ type TickEffect struct {
 	LockCompleted    bool
 	CompletedTasks   []TaskConfig
 	CompletedDurSec  int
+	DynamicAdjust    *DynamicAdjustEvent
 	IdleReset        *IdleResetEvent
 	WorkDeltaSec     int
 	WorkDay          string
@@ -75,9 +79,12 @@ type Engine struct {
 	idleSeconds    int
 	activeLock     *lockSession
 	lockStart      *time.Time
-	sessionSeq     uint64
-	workAccumSec   int
-	workAccumDay   string
+	sessionSeq          uint64
+	workAccumSec        int
+	workAccumDay        string
+	dynamicAdjustCount  int
+	lastDynamicEvent    *DynamicAdjustEvent
+	pendingDynamicEvent *DynamicAdjustEvent
 }
 
 // NewEngine 使用初始配置和当前时刻构建排程引擎。
@@ -153,6 +160,7 @@ func (e *Engine) UpsertTask(t TaskConfig, now time.Time) (TaskConfig, error) {
 			existing.snoozeCount = 0
 			existing.dailyLastTrigger = ""
 			existing.resetDuringLock = e.activeLock != nil
+			clearTaskDynamic(existing)
 			if !isNowEnabled {
 				tNow := now
 				existing.disabledAt = &tNow
@@ -326,6 +334,7 @@ func (e *Engine) resetOne(ts *taskState, now time.Time) {
 	ts.preNotified = false
 	ts.snoozed = false
 	ts.snoozeCount = 0
+	clearTaskDynamic(ts)
 	if ts.disabledAt != nil {
 		tNow := now
 		ts.disabledAt = &tNow
@@ -361,6 +370,7 @@ func (e *Engine) SetSystemLocked(locked bool, now time.Time) {
 				ts.preNotified = false
 				ts.snoozed = false
 				ts.snoozeCount = 0
+				clearTaskDynamic(ts)
 				if ts.disabledAt != nil {
 					tNow := now
 					ts.disabledAt = &tNow
@@ -481,7 +491,9 @@ func (e *Engine) CompleteActiveLock(now time.Time) ([]TaskConfig, int, error) {
 	if e.activeLock.remainingSec > 0 && !e.activeLock.waitingConfirm {
 		return nil, 0, ErrLockCountdownRunning
 	}
-	return e.finishLockAsCompleted(now), e.lastCompletedDuration(), nil
+	dur := e.lastCompletedDuration()
+	completed, _ := e.finishLockAsCompleted(now, true)
+	return completed, dur, nil
 }
 
 // EmergencyUnlock 紧急解锁（长按 3 秒触发）：
@@ -497,7 +509,7 @@ func (e *Engine) EmergencyUnlock(now time.Time) ([]TaskConfig, int, error) {
 	if dur < 0 {
 		dur = 0
 	}
-	tasks := e.finishLockAsCompleted(now)
+	tasks, _ := e.finishLockAsCompleted(now, false)
 	return tasks, dur, nil
 }
 
@@ -541,10 +553,12 @@ func (e *Engine) Tick(now time.Time, idleSeconds int) TickEffect {
 		if rem <= 0 {
 			if e.cfg.Settings.AutoUnlock {
 				dur := e.activeLock.totalSec
-				completed := e.finishLockAsCompleted(now)
+				completed, dynEv := e.finishLockAsCompleted(now, true)
+				e.pendingDynamicEvent = nil
 				fx.LockCompleted = true
 				fx.CompletedTasks = completed
 				fx.CompletedDurSec = dur
+				fx.DynamicAdjust = dynEv
 				return fx
 			}
 			e.activeLock.waitingConfirm = true
@@ -575,6 +589,7 @@ func (e *Engine) Tick(now time.Time, idleSeconds int) TickEffect {
 					ts.preNotified = false
 					ts.snoozed = false
 					ts.snoozeCount = 0
+					clearTaskDynamic(ts)
 				}
 				freezeTask(ts, now)
 			}
@@ -597,6 +612,7 @@ func (e *Engine) Tick(now time.Time, idleSeconds int) TickEffect {
 					ts.preNotified = false
 					ts.snoozed = false
 					ts.snoozeCount = 0
+					clearTaskDynamic(ts)
 					resetNames = append(resetNames, ts.cfg.Title)
 					if ts.disabledAt != nil {
 						tNow := now
@@ -716,21 +732,9 @@ func (e *Engine) Tick(now time.Time, idleSeconds int) TickEffect {
 
 // Runtimes 返回按配置顺序排列的各任务实时倒计时快照。
 func (e *Engine) Runtimes(now time.Time) []TaskRuntime {
-	frozenNow := now
-	if e.paused || e.systemLocked {
-		if e.pauseStart != nil {
-			frozenNow = *e.pauseStart
-		}
-	} else if e.activeLock != nil {
-		if e.lockStart != nil {
-			frozenNow = *e.lockStart
-		}
-	} else if e.isIdle {
-		if e.idleStart != nil {
-			frozenNow = *e.idleStart
-		}
-	}
+	frozenNow := e.effectiveRuntimeNow(now)
 	globallyFrozen := e.isGloballyFrozen()
+	previewMap, previewSource, _ := e.previewNextDynamicAdjustments(now)
 
 	out := make([]TaskRuntime, 0, len(e.order))
 	for _, id := range e.order {
@@ -759,19 +763,47 @@ func (e *Engine) Runtimes(now time.Time) []TaskRuntime {
 		if ts.cfg.Enabled && !taskFrozen && rem > 0 {
 			nextAt = now.Add(time.Duration(rem) * time.Second).Format("15:04")
 		}
+		previewAdd := 0
+		previewSrc := ""
+		if adj, ok := previewMap[ts.cfg.ID]; ok && adj.AddedSec > 0 {
+			previewAdd = adj.AddedSec
+			previewSrc = previewSource
+		}
 		out = append(out, TaskRuntime{
-			ID:              ts.cfg.ID,
-			RemainingSec:    rem,
-			TotalSec:        total,
-			Enabled:         ts.cfg.Enabled,
-			TaskPaused:      ts.cfg.Enabled && ts.disabledAt != nil,
-			Snoozed:         ts.snoozed,
-			SnoozeRemaining: snoozeRem,
-			SnoozeCount:     ts.snoozeCount,
-			NextTriggerAt:   nextAt,
+			ID:                   ts.cfg.ID,
+			RemainingSec:         rem,
+			TotalSec:             total,
+			Enabled:              ts.cfg.Enabled,
+			TaskPaused:           ts.cfg.Enabled && ts.disabledAt != nil,
+			Snoozed:              ts.snoozed,
+			SnoozeRemaining:      snoozeRem,
+			SnoozeCount:          ts.snoozeCount,
+			NextTriggerAt:        nextAt,
+			DynamicShiftSec:      ts.dynamicShiftSec,
+			DynamicShiftCount:    ts.dynamicShiftCount,
+			DynamicReason:        ts.dynamicReason,
+			DynamicPreviewAddSec: previewAdd,
+			DynamicPreviewSource: previewSrc,
 		})
 	}
 	return out
+}
+
+func (e *Engine) effectiveRuntimeNow(now time.Time) time.Time {
+	if e.paused || e.systemLocked {
+		if e.pauseStart != nil {
+			return *e.pauseStart
+		}
+	} else if e.activeLock != nil {
+		if e.lockStart != nil {
+			return *e.lockStart
+		}
+	} else if e.isIdle {
+		if e.idleStart != nil {
+			return *e.idleStart
+		}
+	}
+	return now
 }
 
 // ---------------------------------------------------------------------------
@@ -875,12 +907,13 @@ func (e *Engine) lastCompletedDuration() int {
 	return 0
 }
 
-func (e *Engine) finishLockAsCompleted(now time.Time) []TaskConfig {
+func (e *Engine) finishLockAsCompleted(now time.Time, applyDynamic bool) ([]TaskConfig, *DynamicAdjustEvent) {
 	sess := e.activeLock
 	if sess == nil {
-		return nil
+		return nil, nil
 	}
 	completed := make([]TaskConfig, 0, len(sess.mergedTaskIDs))
+	completedIDs := make(map[string]bool, len(sess.mergedTaskIDs))
 	if !sess.isTest {
 		for _, id := range sess.mergedTaskIDs {
 			ts, ok := e.tasks[id]
@@ -888,11 +921,21 @@ func (e *Engine) finishLockAsCompleted(now time.Time) []TaskConfig {
 				continue
 			}
 			completed = append(completed, ts.cfg)
+			completedIDs[id] = true
 			e.resetOne(ts, now)
 		}
 	}
+	triggerTitle := sess.title
+	restDur := sess.totalSec
+	isTest := sess.isTest
+
 	e.exitLockInternal(now, false)
-	return completed
+
+	var dynEv *DynamicAdjustEvent
+	if !isTest && applyDynamic && len(completedIDs) > 0 {
+		dynEv = e.applyDynamicSpacing(completedIDs, triggerTitle, restDur, now)
+	}
+	return completed, dynEv
 }
 
 func (e *Engine) exitLockInternal(now time.Time, snoozed bool) {
@@ -964,25 +1007,30 @@ func (e *Engine) buildActiveLock() *ActiveLock {
 		canSnooze = false
 		hint = err.Error()
 	}
+	planned := e.planDynamicForActiveLock(sess)
+	if planned == nil {
+		planned = []DynamicAdjustmentItem{}
+	}
 	return &ActiveLock{
-		SessionID:         sess.id,
-		PrimaryTaskID:     sess.primaryTaskID,
-		MergedTaskIDs:     append([]string(nil), sess.mergedTaskIDs...),
-		Title:             sess.title,
-		Desc:              sess.desc,
-		Icon:              sess.icon,
-		TotalSec:          sess.totalSec,
-		RemainingSec:      sess.remainingSec,
-		StrictMode:        sess.strictMode,
-		KeyboardLocked:    sess.keyboardLocked,
-		WaitingConfirm:    sess.waitingConfirm,
-		CanSnooze:         canSnooze,
-		SnoozeBlockedHint: hint,
-		SnoozeMinutes:     sess.snoozeMinutes,
-		CurrentSnooze:     sess.currentSnooze,
-		MaxSnoozeCount:    sess.maxSnoozeCount,
-		BgImageURL:        sess.bgImageURL,
-		StartedAt:         sess.startedAt.Unix(),
+		SessionID:                 sess.id,
+		PrimaryTaskID:             sess.primaryTaskID,
+		MergedTaskIDs:             append([]string(nil), sess.mergedTaskIDs...),
+		Title:                     sess.title,
+		Desc:                      sess.desc,
+		Icon:                      sess.icon,
+		TotalSec:                  sess.totalSec,
+		RemainingSec:              sess.remainingSec,
+		StrictMode:                sess.strictMode,
+		KeyboardLocked:            sess.keyboardLocked,
+		WaitingConfirm:            sess.waitingConfirm,
+		CanSnooze:                 canSnooze,
+		SnoozeBlockedHint:         hint,
+		SnoozeMinutes:             sess.snoozeMinutes,
+		CurrentSnooze:             sess.currentSnooze,
+		MaxSnoozeCount:            sess.maxSnoozeCount,
+		BgImageURL:                sess.bgImageURL,
+		StartedAt:                 sess.startedAt.Unix(),
+		PlannedDynamicAdjustments: planned,
 	}
 }
 
@@ -1016,6 +1064,12 @@ func freezeTask(ts *taskState, now time.Time) {
 func clearTaskFreeze(ts *taskState) {
 	ts.frozenRemaining = nil
 	ts.frozenTotal = nil
+}
+
+func clearTaskDynamic(ts *taskState) {
+	ts.dynamicShiftSec = 0
+	ts.dynamicShiftCount = 0
+	ts.dynamicReason = ""
 }
 
 func calcCountdown(ts *taskState, effNow time.Time, liveDaily bool) (remaining, total, snoozeRem int) {
@@ -1151,6 +1205,7 @@ func normalizeConfig(cfg Config) Config {
 
 func normalizeSettings(s Settings) Settings {
 	s.LockMediaMode = NormalizeMediaMode(s.LockMediaMode)
+	s.DynamicSpacingStrategy = NormalizeDynamicStrategy(s.DynamicSpacingStrategy)
 	if s.MaxSnoozeCount < 0 {
 		s.MaxSnoozeCount = 0
 	}

@@ -79,6 +79,32 @@ func (f *fakePlatform) PlaySound(preset string, customPath string, _ int) error 
 	return nil
 }
 
+func TestDefaultHealthConfigMediaAndSitDuration(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Settings.LockMediaMode != MediaModeAll {
+		t.Fatalf("默认锁屏媒体处理必须为全部媒体(all)，实际=%q", cfg.Settings.LockMediaMode)
+	}
+	if NormalizeMediaMode("") != MediaModeAll || NormalizeMediaMode("unknown") != MediaModeAll {
+		t.Fatalf("未知或空媒体模式应默认收敛到 all")
+	}
+	if NormalizeMediaMode("none") != MediaModeNone || NormalizeMediaMode("video") != MediaModeVideo {
+		t.Fatalf("显式设置的 none/video 媒体模式必须原样保留")
+	}
+	var sitTask *TaskConfig
+	for i := range cfg.Tasks {
+		if cfg.Tasks[i].ID == "sit" {
+			sitTask = &cfg.Tasks[i]
+			break
+		}
+	}
+	if sitTask == nil {
+		t.Fatal("默认任务缺少久坐提醒(sit)")
+	}
+	if sitTask.LockDurationSec != 180 {
+		t.Fatalf("久坐默认休息时长必须为 180 秒，实际=%d", sitTask.LockDurationSec)
+	}
+}
+
 func TestBuiltinThreeSoundPresetsProduceDistinctValidWAV(t *testing.T) {
 	presets := BuiltinSoundPresets()
 	if len(presets) != 3 {
@@ -351,9 +377,13 @@ func TestServicePersistenceMediaModeAndKeyboardHookLifecycle(t *testing.T) {
 	}
 
 	var localMediaPaused []string
+	var loggedKinds []string
 	svc.SetHooks(EventHooks{
 		OnPauseLocalMedia: func(mode string) {
 			localMediaPaused = append(localMediaPaused, mode)
+		},
+		OnLogRecorded: func(kind string) {
+			loggedKinds = append(loggedKinds, kind)
 		},
 	})
 
@@ -398,6 +428,9 @@ func TestServicePersistenceMediaModeAndKeyboardHookLifecycle(t *testing.T) {
 	after := svc.Snapshot()
 	if after.TodayStats.EyeRests != 1 || after.TodayStats.TotalRests != 1 {
 		t.Fatalf("护眼休息统计未落库: %+v", after.TodayStats)
+	}
+	if len(loggedKinds) != 1 || loggedKinds[0] != LogKindCompleted {
+		t.Fatalf("完成休息后必须触发 OnLogRecorded(completed)，实际=%v", loggedKinds)
 	}
 
 	// 切换为暂停全部媒体 (all) -> 外部与内置音乐都要暂停

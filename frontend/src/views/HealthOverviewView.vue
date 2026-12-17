@@ -24,23 +24,34 @@ import EChart from '@/components/baili-work/EChart.vue'
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { openWorkbenchView } from '@/api/workbench'
 import { useHealthStore } from '@/stores/health'
+import { useNavigationStore } from '@/stores/navigation'
 import type { HealthTaskConfig, HealthTaskRuntime } from '@/types/health'
 import { useChartColors } from '@/utils/chartColors'
 import {
+  HEALTH_DEFAULT_DYNAMIC_STRATEGY,
+  HEALTH_DEFAULT_MEDIA_MODE,
+  HEALTH_DYNAMIC_STRATEGIES,
+  HEALTH_LOCK_DURATION_PRESETS,
   HEALTH_MEDIA_MODES,
   HEALTH_SOUND_PRESETS,
   HEALTH_TASK_ICONS,
   countdownProgressPercent,
+  formatDynamicDeltaShort,
+  formatDynamicDuration,
   formatHealthCountdown,
   parseDailyTimesList,
+  summarizeDynamicAdjustEvent,
 } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
+const navStore = useNavigationStore()
 const colors = useChartColors()
+const hasGameBadges = computed(() => !!navStore.findByViewKey('todo-game'))
 
 const snap = computed(() => healthStore.snapshot)
 const tasks = computed(() => healthStore.tasks)
 const settings = computed(() => healthStore.settings)
+const dynamicSchedule = computed(() => healthStore.dynamicSchedule)
 
 const runtimeMap = computed(() => {
   const m = new Map<string, HealthTaskRuntime>()
@@ -59,8 +70,8 @@ const statusMeta = computed(() => {
 })
 
 const mediaModeLabel = computed(() => {
-  const mode = settings.value?.lockMediaMode ?? 'none'
-  return HEALTH_MEDIA_MODES.find((m) => m.value === mode)?.label ?? '不暂停媒体'
+  const mode = settings.value?.lockMediaMode ?? HEALTH_DEFAULT_MEDIA_MODE
+  return HEALTH_MEDIA_MODES.find((m) => m.value === mode)?.label ?? '暂停全部媒体'
 })
 
 const soundPresetLabel = computed(() => {
@@ -69,6 +80,33 @@ const soundPresetLabel = computed(() => {
   if (!s.soundEnabled) return '已静音'
   if (s.customSoundPath) return '自定义音频'
   return HEALTH_SOUND_PRESETS.find((p) => p.id === s.soundPreset)?.name ?? '清泉风铃'
+})
+
+const dynamicStrategyLabel = computed(() => {
+  const key = dynamicSchedule.value?.strategy ?? settings.value?.dynamicSpacingStrategy ?? HEALTH_DEFAULT_DYNAMIC_STRATEGY
+  return HEALTH_DYNAMIC_STRATEGIES.find((item) => item.value === key)?.label ?? '智能均衡'
+})
+
+const dynamicPolicyLabel = computed(() => {
+  const ds = dynamicSchedule.value
+  if (!settings.value?.enableDynamicSpacing) return '已关闭'
+  if (ds?.active) {
+    return `${ds.activeTaskCount} 项联动 · 间距 ${formatDynamicDuration(ds.safeGapSec)}`
+  }
+  return '待命（需 ≥2 项开启）'
+})
+
+const dynamicTooltipText = computed(() => {
+  const ds = dynamicSchedule.value
+  if (!ds || !ds.enabled) {
+    return '动态错峰排程已关闭，可在「提醒设置」中开启以防止多闹钟连续打断。'
+  }
+  if (!ds.active) {
+    return '当前活跃闹钟不足 2 项；同时开启 2 项及以上提醒后将自动激活多闹钟动态错峰联动。'
+  }
+  const minMin = Math.max(1, Math.round(ds.minIntervalSec / 60))
+  const base = `动态错峰算法运行中（策略：${dynamicStrategyLabel.value}）：当前 ${ds.activeTaskCount} 个闹钟同时联动，最短周期 ${minMin} 分钟。任一休息完成后，剩余不足 ${formatDynamicDuration(ds.safeGapSec)} 的临近闹钟将结合休息时长与时间轴空隙自动追加合理时间，避免连环休息。`
+  return ds.adjustCountSession > 0 ? `${base} 本次运行已自动避让 ${ds.adjustCountSession} 次。` : base
 })
 
 // ---------------------------------------------------------------------------
@@ -95,7 +133,7 @@ const taskForm = reactive<HealthTaskConfig>({
   autoResetOnIdle: true,
 })
 
-const LOCK_DUR_PRESETS = [10, 20, 30, 60]
+const LOCK_DUR_PRESETS = HEALTH_LOCK_DURATION_PRESETS
 
 function openCreateDialog(): void {
   Object.assign(taskForm, {
@@ -298,7 +336,7 @@ onMounted(() => {
             健康提醒
           </h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            后台精准排程久坐、补水与用眼休息，支持强制锁屏屏蔽键盘、媒体暂停与多提示音。
+            后台精准排程久坐、补水与用眼休息，支持多闹钟动态错峰防连环休息、强制锁屏屏蔽键盘、媒体暂停与多提示音。
           </p>
         </div>
 
@@ -364,15 +402,54 @@ onMounted(() => {
           <span>
             提示音：<strong class="text-c-strong">{{ soundPresetLabel }}</strong>
           </span>
+          <span class="text-c-divider">|</span>
+          <span class="inline-flex items-center gap-1.5">
+            <span
+              class="h-1.5 w-1.5 rounded-full"
+              :class="dynamicSchedule?.active ? 'bg-sky-300' : 'bg-c-placeholder'"
+            />
+            动态闹钟：
+            <strong :class="dynamicSchedule?.active ? 'text-sky-300' : 'text-c-strong'">
+              {{ dynamicPolicyLabel }}
+            </strong>
+          </span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button
+            v-if="hasGameBadges"
+            type="button"
+            class="text-[11.5px] font-medium text-emerald-400 hover:underline"
+            @click="openWorkbenchView('todo-game')"
+          >
+            养生徽章 →
+          </button>
+          <button
+            type="button"
+            class="text-[11.5px] font-medium text-brand-400 hover:underline"
+            @click="openWorkbenchView('health-settings')"
+          >
+            调整策略 →
+          </button>
+        </div>
+      </section>
+
+      <!-- 动态闹钟实时错峰横幅 -->
+      <div
+        v-if="healthStore.dynamicAdjustBanner"
+        class="flex items-center justify-between gap-3 rounded-xl border border-sky-300/35 bg-sky-300/10 px-4 py-2.5 text-xs text-sky-300"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="rounded bg-sky-300/15 px-1.5 py-0.5 text-[10.5px] font-semibold">动态闹钟</span>
+          <span>{{ summarizeDynamicAdjustEvent(healthStore.dynamicAdjustBanner) }}</span>
         </div>
         <button
           type="button"
-          class="text-[11.5px] font-medium text-brand-400 hover:underline"
-          @click="openWorkbenchView('health-settings')"
+          class="shrink-0 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-sky-300/20"
+          @click="healthStore.dismissDynamicBanner()"
         >
-          调整策略 →
+          我知道了
         </button>
-      </section>
+      </div>
 
       <!-- 空闲恢复横幅 -->
       <div
@@ -437,12 +514,32 @@ onMounted(() => {
 
       <!-- 提醒任务卡片网格 -->
       <section class="space-y-2.5">
-        <div class="flex items-center justify-between">
-          <h2 class="wb-section-title flex items-center gap-1.5">
-            <el-icon :size="14" class="text-brand-400"><AlarmClock /></el-icon>
-            提醒排程（{{ tasks.length }} 项）
-          </h2>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="wb-section-title flex items-center gap-1.5">
+              <el-icon :size="14" class="text-brand-400"><AlarmClock /></el-icon>
+              提醒排程（{{ tasks.length }} 项）
+            </h2>
+            <el-tooltip :content="dynamicTooltipText" placement="top" :show-after="200">
+              <span
+                v-if="dynamicSchedule?.active"
+                class="inline-flex cursor-help items-center gap-1.5 rounded-full border border-sky-300/30 bg-sky-300/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />
+                动态闹钟 · {{ dynamicSchedule.activeTaskCount }} 项联动 · 安全间距 {{ formatDynamicDuration(dynamicSchedule.safeGapSec) }}
+              </span>
+              <span
+                v-else-if="dynamicSchedule?.enabled"
+                class="inline-flex cursor-help items-center gap-1 rounded-full border border-c-border bg-c-surface px-2 py-0.5 text-[10.5px] text-c-muted"
+              >
+                动态闹钟 · 待命（开启 ≥2 项自动联动）
+              </span>
+            </el-tooltip>
+          </div>
           <span class="text-[11px] text-c-muted">
+            <template v-if="dynamicSchedule?.adjustCountSession">
+              已动态错峰 {{ dynamicSchedule.adjustCountSession }} 次 ·
+            </template>
             所有倒计时由 Go 后台驱动，最小化至系统托盘仍准时触发
           </span>
         </div>
@@ -465,7 +562,7 @@ onMounted(() => {
                     <HealthTaskIcon :icon="task.icon" :size="18" />
                   </div>
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <h3 class="truncate text-sm font-semibold text-c-strong">{{ task.title }}</h3>
                       <span
                         v-if="!task.builtin"
@@ -473,6 +570,39 @@ onMounted(() => {
                       >
                         自定义
                       </span>
+                      <el-tooltip
+                        v-if="task.enabled && (runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) > 0"
+                        :content="runtimeMap.get(task.id)?.dynamicReason || '已由动态错峰算法自动追加时间'"
+                        placement="top"
+                      >
+                        <span
+                          class="cursor-help rounded border border-sky-300/35 bg-sky-300/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-sky-300"
+                        >
+                          动态 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }}
+                        </span>
+                      </el-tooltip>
+                      <el-tooltip
+                        v-else-if="task.enabled && (runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) > 0"
+                        :content="`${runtimeMap.get(task.id)?.dynamicPreviewSource} 休息完成后本项将过近，动态闹钟届时预计自动追加 ${formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0)} 以避免连环休息`"
+                        placement="top"
+                      >
+                        <span
+                          class="cursor-help rounded border border-dashed border-sky-300/40 bg-sky-300/6 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-sky-300"
+                        >
+                          预计错峰 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }}
+                        </span>
+                      </el-tooltip>
+                      <el-tooltip
+                        v-else-if="dynamicSchedule?.active && task.enabled && !runtimeMap.get(task.id)?.taskPaused && task.scheduleType !== 'daily'"
+                        content="已加入动态闹钟多任务联动：其他提醒完成休息后若本项临近，将自动动态追加合理时间"
+                        placement="top"
+                      >
+                        <span
+                          class="cursor-help rounded border border-sky-300/25 bg-sky-300/8 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+                        >
+                          动态
+                        </span>
+                      </el-tooltip>
                     </div>
                     <p class="mt-0.5 truncate text-[11.5px] text-c-muted" :title="task.desc">
                       {{ task.desc || '定时提醒，科学休息' }}
@@ -505,6 +635,18 @@ onMounted(() => {
                     </span>
                     <span v-else-if="runtimeMap.get(task.id)?.nextTriggerAt">
                       预计 {{ runtimeMap.get(task.id)?.nextTriggerAt }} 触发
+                      <span
+                        v-if="(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) > 0"
+                        class="ml-1 font-medium text-sky-300"
+                      >
+                        · 已顺延 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }}
+                      </span>
+                      <span
+                        v-else-if="(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) > 0"
+                        class="ml-1 text-sky-300"
+                      >
+                        · {{ runtimeMap.get(task.id)?.dynamicPreviewSource }}后预计 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }}
+                      </span>
                     </span>
                     <span v-else>等待恢复计时</span>
                   </div>
@@ -529,9 +671,11 @@ onMounted(() => {
                   :class="
                     runtimeMap.get(task.id)?.snoozed
                       ? 'bg-amber-400'
-                      : task.enabled
-                        ? 'bg-brand-500'
-                        : 'bg-c-placeholder'
+                      : (runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) > 0
+                        ? 'bg-sky-300'
+                        : task.enabled
+                          ? 'bg-brand-500'
+                          : 'bg-c-placeholder'
                   "
                   :style="{
                     width: `${
@@ -704,12 +848,17 @@ onMounted(() => {
           <el-form-item label="锁屏时长（秒）">
             <div class="w-full space-y-1.5">
               <el-input-number v-model="taskForm.lockDurationSec" :min="5" :max="600" class="!w-full" />
-              <div class="flex gap-1">
+              <div class="flex flex-wrap gap-1">
                 <button
                   v-for="sec in LOCK_DUR_PRESETS"
                   :key="sec"
                   type="button"
-                  class="rounded border border-c-border px-1.5 py-0.5 text-[10px] text-c-muted hover:border-brand-400 hover:text-brand-400"
+                  class="rounded border px-1.5 py-0.5 text-[10px] transition"
+                  :class="
+                    taskForm.lockDurationSec === sec
+                      ? 'border-brand-400 bg-brand-500/12 font-medium text-brand-400'
+                      : 'border-c-border text-c-muted hover:border-brand-400 hover:text-brand-400'
+                  "
                   @click="taskForm.lockDurationSec = sec"
                 >
                   {{ sec }}s

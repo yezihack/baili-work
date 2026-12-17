@@ -4201,6 +4201,32 @@ export namespace hardware {
 
 export namespace health {
 	
+	export class DynamicAdjustmentItem {
+	    taskId: string;
+	    taskTitle: string;
+	    taskIcon: string;
+	    oldRemainingSec: number;
+	    addedSec: number;
+	    newRemainingSec: number;
+	    nextTriggerAt: string;
+	    safeGapSec: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DynamicAdjustmentItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.taskId = source["taskId"];
+	        this.taskTitle = source["taskTitle"];
+	        this.taskIcon = source["taskIcon"];
+	        this.oldRemainingSec = source["oldRemainingSec"];
+	        this.addedSec = source["addedSec"];
+	        this.newRemainingSec = source["newRemainingSec"];
+	        this.nextTriggerAt = source["nextTriggerAt"];
+	        this.safeGapSec = source["safeGapSec"];
+	    }
+	}
 	export class ActiveLock {
 	    sessionId: string;
 	    primaryTaskId: string;
@@ -4220,6 +4246,7 @@ export namespace health {
 	    maxSnoozeCount: number;
 	    bgImageUrl: string;
 	    startedAt: number;
+	    plannedDynamicAdjustments: DynamicAdjustmentItem[];
 	
 	    static createFrom(source: any = {}) {
 	        return new ActiveLock(source);
@@ -4245,7 +4272,26 @@ export namespace health {
 	        this.maxSnoozeCount = source["maxSnoozeCount"];
 	        this.bgImageUrl = source["bgImageUrl"];
 	        this.startedAt = source["startedAt"];
+	        this.plannedDynamicAdjustments = this.convertValues(source["plannedDynamicAdjustments"], DynamicAdjustmentItem);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Capabilities {
 	    platform: string;
@@ -4279,6 +4325,8 @@ export namespace health {
 	    maxSnoozeCount: number;
 	    enableMerge: boolean;
 	    mergeThresholdSec: number;
+	    enableDynamicSpacing: boolean;
+	    dynamicSpacingStrategy: string;
 	    resetOnIdle: boolean;
 	    idleThresholdSec: number;
 	    soundEnabled: boolean;
@@ -4301,6 +4349,8 @@ export namespace health {
 	        this.maxSnoozeCount = source["maxSnoozeCount"];
 	        this.enableMerge = source["enableMerge"];
 	        this.mergeThresholdSec = source["mergeThresholdSec"];
+	        this.enableDynamicSpacing = source["enableDynamicSpacing"];
+	        this.dynamicSpacingStrategy = source["dynamicSpacingStrategy"];
 	        this.resetOnIdle = source["resetOnIdle"];
 	        this.idleThresholdSec = source["idleThresholdSec"];
 	        this.soundEnabled = source["soundEnabled"];
@@ -4421,6 +4471,93 @@ export namespace health {
 	        this.workMinutes = source["workMinutes"];
 	    }
 	}
+	export class DynamicAdjustEvent {
+	    triggerTaskIds: string[];
+	    triggerTitle: string;
+	    restDurationSec: number;
+	    safeGapSec: number;
+	    activeTaskCount: number;
+	    adjustments: DynamicAdjustmentItem[];
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DynamicAdjustEvent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.triggerTaskIds = source["triggerTaskIds"];
+	        this.triggerTitle = source["triggerTitle"];
+	        this.restDurationSec = source["restDurationSec"];
+	        this.safeGapSec = source["safeGapSec"];
+	        this.activeTaskCount = source["activeTaskCount"];
+	        this.adjustments = this.convertValues(source["adjustments"], DynamicAdjustmentItem);
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class DynamicScheduleState {
+	    enabled: boolean;
+	    active: boolean;
+	    strategy: string;
+	    activeTaskCount: number;
+	    minIntervalSec: number;
+	    safeGapSec: number;
+	    adjustCountSession: number;
+	    lastEvent?: DynamicAdjustEvent;
+	
+	    static createFrom(source: any = {}) {
+	        return new DynamicScheduleState(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.active = source["active"];
+	        this.strategy = source["strategy"];
+	        this.activeTaskCount = source["activeTaskCount"];
+	        this.minIntervalSec = source["minIntervalSec"];
+	        this.safeGapSec = source["safeGapSec"];
+	        this.adjustCountSession = source["adjustCountSession"];
+	        this.lastEvent = this.convertValues(source["lastEvent"], DynamicAdjustEvent);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class LogEntry {
 	    id: number;
 	    day: string;
@@ -4474,6 +4611,11 @@ export namespace health {
 	    snoozeRemaining: number;
 	    snoozeCount: number;
 	    nextTriggerAt: string;
+	    dynamicShiftSec: number;
+	    dynamicShiftCount: number;
+	    dynamicReason: string;
+	    dynamicPreviewAddSec: number;
+	    dynamicPreviewSource: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new TaskRuntime(source);
@@ -4490,6 +4632,11 @@ export namespace health {
 	        this.snoozeRemaining = source["snoozeRemaining"];
 	        this.snoozeCount = source["snoozeCount"];
 	        this.nextTriggerAt = source["nextTriggerAt"];
+	        this.dynamicShiftSec = source["dynamicShiftSec"];
+	        this.dynamicShiftCount = source["dynamicShiftCount"];
+	        this.dynamicReason = source["dynamicReason"];
+	        this.dynamicPreviewAddSec = source["dynamicPreviewAddSec"];
+	        this.dynamicPreviewSource = source["dynamicPreviewSource"];
 	    }
 	}
 	export class Snapshot {
@@ -4500,6 +4647,7 @@ export namespace health {
 	    isIdle: boolean;
 	    idleSeconds: number;
 	    activeLock?: ActiveLock;
+	    dynamicSchedule: DynamicScheduleState;
 	    todayStats: DailyStats;
 	    trend7Days: DailyTrendPoint[];
 	    recentLogs: LogEntry[];
@@ -4519,6 +4667,7 @@ export namespace health {
 	        this.isIdle = source["isIdle"];
 	        this.idleSeconds = source["idleSeconds"];
 	        this.activeLock = this.convertValues(source["activeLock"], ActiveLock);
+	        this.dynamicSchedule = this.convertValues(source["dynamicSchedule"], DynamicScheduleState);
 	        this.todayStats = this.convertValues(source["todayStats"], DailyStats);
 	        this.trend7Days = this.convertValues(source["trend7Days"], DailyTrendPoint);
 	        this.recentLogs = this.convertValues(source["recentLogs"], LogEntry);

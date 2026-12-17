@@ -2,15 +2,23 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  HEALTH_DEFAULT_DYNAMIC_STRATEGY,
+  HEALTH_DEFAULT_MEDIA_MODE,
+  HEALTH_DYNAMIC_STRATEGIES,
+  HEALTH_LOCK_DURATION_PRESETS,
   HEALTH_MEDIA_MODES,
   HEALTH_SOUND_PRESETS,
   computeDailyNext,
   countdownProgressPercent,
+  estimateDynamicSafeGapSec,
   evaluateLockSnooze,
+  formatDynamicDeltaShort,
+  formatDynamicDuration,
   formatHealthCountdown,
   formatLockClock,
   parseDailyTimesList,
   pickNextDueTask,
+  summarizeDynamicAdjustEvent,
 } from '../src/utils/health-rules.js'
 
 test('provides exactly 3 default sound presets and 3 media modes', () => {
@@ -23,6 +31,8 @@ test('provides exactly 3 default sound presets and 3 media modes', () => {
     HEALTH_MEDIA_MODES.map((m) => m.value),
     ['none', 'video', 'all'],
   )
+  assert.equal(HEALTH_DEFAULT_MEDIA_MODE, 'all')
+  assert.deepEqual(HEALTH_LOCK_DURATION_PRESETS, [10, 20, 30, 60, 120, 180])
 })
 
 test('formatHealthCountdown and formatLockClock handle seconds, minutes, and hours', () => {
@@ -88,4 +98,29 @@ test('computeDailyNext computes exact remaining seconds and wraps across midnigh
     remainingSec: 10 * 3600,
     nextTriggerAt: '09:00',
   })
+})
+
+test('dynamic alarm rules expose 3 strategies and format dynamic spacing outputs', () => {
+  assert.equal(HEALTH_DEFAULT_DYNAMIC_STRATEGY, 'balanced')
+  assert.deepEqual(
+    HEALTH_DYNAMIC_STRATEGIES.map((s) => s.value),
+    ['compact', 'balanced', 'relaxed'],
+  )
+  assert.equal(formatDynamicDeltaShort(300), '+5m')
+  assert.equal(formatDynamicDeltaShort(45), '+45s')
+  assert.equal(formatDynamicDeltaShort(90), '+1m30s')
+  assert.equal(formatDynamicDuration(300), '5 分钟')
+  assert.equal(formatDynamicDuration(90), '1 分 30 秒')
+
+  const gCompact = estimateDynamicSafeGapSec(20 * 60, 60, 'compact')
+  const gBalanced = estimateDynamicSafeGapSec(20 * 60, 60, 'balanced')
+  const gRelaxed = estimateDynamicSafeGapSec(20 * 60, 60, 'relaxed')
+  assert.equal(gBalanced, 480)
+  assert.ok(gCompact < gBalanced && gBalanced < gRelaxed)
+
+  const summary = summarizeDynamicAdjustEvent({
+    triggerTitle: '护眼提醒',
+    adjustments: [{ taskTitle: '久坐提醒', addedSec: 300 }],
+  })
+  assert.ok(summary.includes('护眼提醒') && summary.includes('久坐提醒') && summary.includes('5 分钟'))
 })

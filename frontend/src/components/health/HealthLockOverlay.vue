@@ -13,7 +13,7 @@ import { Check, Lock, Timer, Unlock } from '@element-plus/icons-vue'
 
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { useHealthStore } from '@/stores/health'
-import { evaluateLockSnooze, formatLockClock } from '@/utils/health-rules'
+import { evaluateLockSnooze, formatDynamicDeltaShort, formatLockClock } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
 
@@ -290,6 +290,19 @@ onBeforeUnmount(() => {
           class="mt-3 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-[#b6bcc8]"
         >
           已智能合并 {{ lock.mergedTaskIds.length }} 项临近提醒，一次性完成休息
+        </div>
+
+        <!-- 动态闹钟联动预演提示 -->
+        <div
+          v-if="lock.plannedDynamicAdjustments?.length"
+          class="mt-2.5 rounded-md border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-[11px] text-[#bae6fd]"
+        >
+          动态闹钟联动：本次休息完成后，将自动为
+          <span
+            v-for="(adj, idx) in lock.plannedDynamicAdjustments"
+            :key="adj.taskId"
+            class="font-medium text-white"
+          >{{ idx > 0 ? '、' : '' }}「{{ adj.taskTitle }}」顺延 {{ formatDynamicDeltaShort(adj.addedSec) }}</span>，避免连续打断
         </div>
 
         <!-- 操作控制区 -->

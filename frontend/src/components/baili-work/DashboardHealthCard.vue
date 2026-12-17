@@ -11,7 +11,7 @@ import { ArrowRight, Lock, VideoPause, VideoPlay } from '@element-plus/icons-vue
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { openWorkbenchView } from '@/api/workbench'
 import { useHealthStore } from '@/stores/health'
-import { formatHealthCountdown } from '@/utils/health-rules'
+import { formatDynamicDeltaShort, formatHealthCountdown } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
 
@@ -29,6 +29,13 @@ onMounted(() => {
       <div class="flex min-w-0 items-center gap-2">
         <span class="dash-mark">健</span>
         <span class="wb-eyebrow">Health Guard · 健康守护</span>
+        <span
+          v-if="snap?.dynamicSchedule?.active"
+          class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
+          :title="`多闹钟动态错峰联动中（${snap.dynamicSchedule.activeTaskCount} 项）`"
+        >
+          动态联动
+        </span>
         <span
           v-if="snap?.config.settings.strictMode"
           class="rounded bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-medium text-rose-400"
@@ -80,6 +87,13 @@ onMounted(() => {
               class="shrink-0 font-mono text-sm font-semibold tabular-nums text-brand-400"
             >
               {{ formatHealthCountdown(nextDue.runtime.remainingSec) }}
+            </span>
+            <span
+              v-if="nextDue && !snap.paused && nextDue.runtime.dynamicShiftSec > 0"
+              class="shrink-0 rounded bg-sky-300/12 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-sky-300"
+              :title="nextDue.runtime.dynamicReason"
+            >
+              动态 {{ formatDynamicDeltaShort(nextDue.runtime.dynamicShiftSec) }}
             </span>
           </div>
           <div class="mt-0.5 text-[11px] text-c-muted">

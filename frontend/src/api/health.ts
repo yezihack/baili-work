@@ -25,6 +25,8 @@ import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { isWailsRuntime } from '@/api/backend'
 import type {
   HealthActiveLock,
+  HealthDynamicAdjustEvent,
+  HealthDynamicAdjustmentItem,
   HealthIdleResetEvent,
   HealthPreNotifyEvent,
   HealthSettings,
@@ -32,7 +34,13 @@ import type {
   HealthSoundPresetId,
   HealthTaskConfig,
 } from '@/types/health'
-import { HEALTH_SOUND_PRESETS, computeDailyNext } from '@/utils/health-rules'
+import {
+  HEALTH_DEFAULT_DYNAMIC_STRATEGY,
+  HEALTH_SOUND_PRESETS,
+  computeDailyNext,
+  estimateDynamicSafeGapSec,
+  formatDynamicDuration,
+} from '@/utils/health-rules'
 import { playWebAudioPreset } from '@/utils/health-sound'
 
 export interface HealthEventHandlers {
@@ -41,6 +49,7 @@ export interface HealthEventHandlers {
   onLockStart?: (lock: HealthActiveLock) => void
   onLockTick?: (lock: HealthActiveLock) => void
   onLockEnd?: () => void
+  onDynamicAdjust?: (ev: HealthDynamicAdjustEvent) => void
   onIdleReset?: (ev: HealthIdleResetEvent) => void
   onPauseLocalMedia?: (mode: string) => void
 }
@@ -69,14 +78,14 @@ function buildPreviewSnapshot(): HealthSnapshot {
         {
           id: 'sit',
           title: '久坐提醒',
-          desc: '该起来活动筋骨了，站起来走动一两分钟吧',
+          desc: '该起来活动筋骨了，起身走动两三分钟、舒展一下肩颈吧',
           icon: 'sit',
           builtin: true,
           enabled: true,
           scheduleType: 'interval',
           intervalMinutes: 45,
           dailyTimes: [],
-          lockDurationSec: 30,
+          lockDurationSec: 180,
           preNotifySec: 5,
           snoozeMinutes: 5,
           autoResetOnIdle: true,
@@ -116,10 +125,12 @@ function buildPreviewSnapshot(): HealthSnapshot {
         strictMode: false,
         allowStrictSnooze: false,
         autoUnlock: true,
-        lockMediaMode: 'none',
+        lockMediaMode: 'all',
         maxSnoozeCount: 2,
         enableMerge: true,
         mergeThresholdSec: 60,
+        enableDynamicSpacing: true,
+        dynamicSpacingStrategy: HEALTH_DEFAULT_DYNAMIC_STRATEGY,
         resetOnIdle: true,
         idleThresholdSec: 300,
         soundEnabled: true,
@@ -131,15 +142,25 @@ function buildPreviewSnapshot(): HealthSnapshot {
       },
     },
     runtimes: [
-      { id: 'sit', remainingSec: 24 * 60 + 18, totalSec: 45 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:35' },
-      { id: 'water', remainingSec: 41 * 60 + 5, totalSec: 60 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:52' },
-      { id: 'eye', remainingSec: 8 * 60 + 42, totalSec: 20 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:19' },
+      { id: 'sit', remainingSec: 12 * 60 + 40, totalSec: 45 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:35', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 360, dynamicPreviewSource: '护眼提醒' },
+      { id: 'water', remainingSec: 41 * 60 + 5, totalSec: 60 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:52', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 0, dynamicPreviewSource: '' },
+      { id: 'eye', remainingSec: 8 * 60 + 42, totalSec: 20 * 60, enabled: true, taskPaused: false, snoozed: false, snoozeRemaining: 0, snoozeCount: 0, nextTriggerAt: '10:19', dynamicShiftSec: 0, dynamicShiftCount: 0, dynamicReason: '', dynamicPreviewAddSec: 0, dynamicPreviewSource: '' },
     ],
     paused: false,
     systemLocked: false,
     isIdle: false,
     idleSeconds: 0,
     activeLock: null,
+    dynamicSchedule: {
+      enabled: true,
+      active: true,
+      strategy: HEALTH_DEFAULT_DYNAMIC_STRATEGY,
+      activeTaskCount: 3,
+      minIntervalSec: 20 * 60,
+      safeGapSec: 440,
+      adjustCountSession: 0,
+      lastEvent: null,
+    },
     todayStats: {
       day,
       sitBreaks: 2,
@@ -153,7 +174,7 @@ function buildPreviewSnapshot(): HealthSnapshot {
     trend7Days,
     recentLogs: [
       { id: 3, day, taskId: 'eye', taskTitle: '护眼提醒', taskIcon: 'eye', kind: 'completed', durationSec: 20, createdAt: Math.floor(Date.now() / 1000) - 900 },
-      { id: 2, day, taskId: 'sit', taskTitle: '久坐提醒', taskIcon: 'sit', kind: 'completed', durationSec: 30, createdAt: Math.floor(Date.now() / 1000) - 2600 },
+      { id: 2, day, taskId: 'sit', taskTitle: '久坐提醒', taskIcon: 'sit', kind: 'completed', durationSec: 180, createdAt: Math.floor(Date.now() / 1000) - 2600 },
       { id: 1, day, taskId: 'water', taskTitle: '喝水提醒', taskIcon: 'water', kind: 'snoozed', durationSec: 300, createdAt: Math.floor(Date.now() / 1000) - 3400 },
     ],
     soundPresets: [...HEALTH_SOUND_PRESETS],
@@ -184,7 +205,62 @@ function clonePreview(): HealthSnapshot {
   return JSON.parse(JSON.stringify(ensurePreviewState())) as HealthSnapshot
 }
 
+function formatHHMM(offsetSec: number): string {
+  const target = new Date(Date.now() + Math.max(0, offsetSec) * 1000)
+  return `${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`
+}
+
+function refreshPreviewDynamicState(st: HealthSnapshot): void {
+  const s = st.config.settings
+  const active = st.runtimes
+    .map((rt) => ({ rt, task: st.config.tasks.find((t) => t.id === rt.id) }))
+    .filter((x): x is { rt: typeof st.runtimes[number]; task: HealthTaskConfig } => !!x.task && x.rt.enabled && !x.rt.taskPaused)
+
+  let minIntervalSec = 0
+  let soonest: { rt: typeof st.runtimes[number]; task: HealthTaskConfig } | null = null
+  for (const item of active) {
+    if (item.task.scheduleType !== 'daily') {
+      const iv = Math.max(60, item.task.intervalMinutes * 60)
+      if (minIntervalSec === 0 || iv < minIntervalSec) minIntervalSec = iv
+    }
+    if (!soonest || item.rt.remainingSec < soonest.rt.remainingSec) soonest = item
+  }
+
+  const isActive = s.enableDynamicSpacing && active.length >= 2 && minIntervalSec > 0
+  const safeGapSec = isActive
+    ? estimateDynamicSafeGapSec(minIntervalSec, soonest?.task.lockDurationSec ?? 20, s.dynamicSpacingStrategy)
+    : 0
+  st.dynamicSchedule = {
+    ...st.dynamicSchedule,
+    enabled: s.enableDynamicSpacing,
+    active: isActive,
+    strategy: s.dynamicSpacingStrategy,
+    activeTaskCount: active.length,
+    minIntervalSec,
+    safeGapSec,
+  }
+
+  for (const rt of st.runtimes) {
+    rt.dynamicPreviewAddSec = 0
+    rt.dynamicPreviewSource = ''
+  }
+  if (!isActive || !soonest) return
+
+  const adv = Math.max(0, soonest.rt.remainingSec)
+  for (const item of active) {
+    if (item.task.id === soonest.task.id || item.task.scheduleType === 'daily') continue
+    const remAfter = Math.max(0, item.rt.remainingSec - adv)
+    if (remAfter > 0 && remAfter < safeGapSec) {
+      const rawAdd = Math.max(60, Math.round((safeGapSec - remAfter + 60) / 60) * 60)
+      item.rt.dynamicPreviewAddSec = Math.min(rawAdd, Math.floor(item.task.intervalMinutes * 60 * 0.35))
+      item.rt.dynamicPreviewSource = soonest.task.title
+    }
+  }
+}
+
 function emitPreviewState(): void {
+  const st = ensurePreviewState()
+  refreshPreviewDynamicState(st)
   const snap = clonePreview()
   for (const h of previewListeners) h.onState?.(snap)
 }
@@ -232,6 +308,57 @@ function finishPreviewLock(snoozed: boolean): void {
       rt.snoozed = false
       rt.snoozeRemaining = 0
       rt.snoozeCount = 0
+      rt.dynamicShiftSec = 0
+      rt.dynamicShiftCount = 0
+      rt.dynamicReason = ''
+    }
+    if (st.config.settings.enableDynamicSpacing) {
+      refreshPreviewDynamicState(st)
+      const safeGap = st.dynamicSchedule.safeGapSec
+      if (st.dynamicSchedule.active && safeGap > 0) {
+        const adjustments: HealthDynamicAdjustmentItem[] = []
+        for (const otherRt of st.runtimes) {
+          if (otherRt.id === lock.primaryTaskId || !otherRt.enabled || otherRt.taskPaused) continue
+          const otherTask = st.config.tasks.find((t) => t.id === otherRt.id)
+          if (!otherTask || otherTask.scheduleType === 'daily') continue
+          if (otherRt.remainingSec < safeGap) {
+            const oldRem = otherRt.remainingSec
+            const maxAdd = Math.min(900, Math.floor(otherTask.intervalMinutes * 60 * 0.35), Math.max(0, otherTask.intervalMinutes * 60 - oldRem))
+            const added = Math.min(maxAdd, Math.max(60, Math.round((safeGap - oldRem + 60) / 60) * 60))
+            if (added >= 30) {
+              otherRt.remainingSec += added
+              otherRt.nextTriggerAt = formatHHMM(otherRt.remainingSec)
+              otherRt.dynamicShiftSec += added
+              otherRt.dynamicShiftCount += 1
+              otherRt.dynamicReason = `${lock.title} 休息后原仅剩 ${formatDynamicDuration(oldRem)}，动态错峰自动追加 +${formatDynamicDuration(added)}`
+              adjustments.push({
+                taskId: otherTask.id,
+                taskTitle: otherTask.title,
+                taskIcon: otherTask.icon,
+                oldRemainingSec: oldRem,
+                addedSec: added,
+                newRemainingSec: otherRt.remainingSec,
+                nextTriggerAt: otherRt.nextTriggerAt,
+                safeGapSec: safeGap,
+              })
+            }
+          }
+        }
+        if (adjustments.length > 0) {
+          const ev: HealthDynamicAdjustEvent = {
+            triggerTaskIds: [...lock.mergedTaskIds],
+            triggerTitle: lock.title,
+            restDurationSec: lock.totalSec,
+            safeGapSec: safeGap,
+            activeTaskCount: st.dynamicSchedule.activeTaskCount,
+            adjustments,
+            createdAt: Math.floor(Date.now() / 1000),
+          }
+          st.dynamicSchedule.adjustCountSession += 1
+          st.dynamicSchedule.lastEvent = ev
+          for (const h of previewListeners) h.onDynamicAdjust?.(ev)
+        }
+      }
     }
     st.todayStats.totalRests += 1
     if (lock.primaryTaskId === 'sit') st.todayStats.sitBreaks += 1
@@ -317,6 +444,11 @@ export async function saveHealthTask(task: HealthTaskConfig): Promise<HealthSnap
         snoozeRemaining: 0,
         snoozeCount: 0,
         nextTriggerAt: timing.nextTriggerAt,
+        dynamicShiftSec: 0,
+        dynamicShiftCount: 0,
+        dynamicReason: '',
+        dynamicPreviewAddSec: 0,
+        dynamicPreviewSource: '',
       })
     }
     emitPreviewState()
@@ -387,6 +519,9 @@ export async function resetHealthTask(taskId: string): Promise<HealthSnapshot> {
       rt.snoozed = false
       rt.snoozeRemaining = 0
       rt.snoozeCount = 0
+      rt.dynamicShiftSec = 0
+      rt.dynamicShiftCount = 0
+      rt.dynamicReason = ''
     }
     emitPreviewState()
     return clonePreview()
@@ -406,6 +541,9 @@ export async function resetAllHealthTasks(): Promise<HealthSnapshot> {
         rt.snoozed = false
         rt.snoozeRemaining = 0
         rt.snoozeCount = 0
+        rt.dynamicShiftSec = 0
+        rt.dynamicShiftCount = 0
+        rt.dynamicReason = ''
       }
     }
     emitPreviewState()
@@ -465,6 +603,7 @@ export async function triggerHealthNow(
       maxSnoozeCount: s.maxSnoozeCount,
       bgImageUrl: '',
       startedAt: Math.floor(Date.now() / 1000),
+      plannedDynamicAdjustments: [],
     }
     const lockCopy = JSON.parse(JSON.stringify(st.activeLock)) as HealthActiveLock
     for (const h of previewListeners) h.onLockStart?.(lockCopy)
@@ -490,6 +629,16 @@ export async function snoozeHealthLock(): Promise<HealthSnapshot> {
       rt.snoozeRemaining = rt.remainingSec
     }
     st.todayStats.totalSnooze += 1
+    st.recentLogs.unshift({
+      id: Date.now(),
+      day: st.todayStats.day,
+      taskId: lock.primaryTaskId,
+      taskTitle: lock.title,
+      taskIcon: lock.icon,
+      kind: 'snoozed',
+      durationSec: lock.snoozeMinutes * 60,
+      createdAt: Math.floor(Date.now() / 1000),
+    })
     finishPreviewLock(true)
     return clonePreview()
   }
@@ -571,6 +720,9 @@ export function subscribeHealthEvents(handlers: HealthEventHandlers): () => void
   if (handlers.onLockEnd) {
     offs.push(EventsOn('health:lock-end', () => handlers.onLockEnd?.()))
   }
+  if (handlers.onDynamicAdjust) {
+    offs.push(EventsOn('health:dynamic-adjust', (ev: HealthDynamicAdjustEvent) => handlers.onDynamicAdjust?.(ev)))
+  }
   if (handlers.onIdleReset) {
     offs.push(EventsOn('health:idle-reset', (ev: HealthIdleResetEvent) => handlers.onIdleReset?.(ev)))
   }
@@ -579,5 +731,62 @@ export function subscribeHealthEvents(handlers: HealthEventHandlers): () => void
   }
   return () => {
     for (const off of offs) off()
+  }
+}
+
+/** 浏览器预览模式汇总健康休息指标，供 preview-game 同步展示养生徽章进度。 */
+export function getPreviewHealthBadgeMetrics(): Record<string, number> {
+  const st = ensurePreviewState()
+  const completed = st.recentLogs.filter((l) => l.kind === 'completed')
+  const snoozed = st.recentLogs.filter((l) => l.kind === 'snoozed')
+  const byDayTasks = new Map<string, Set<string>>()
+  const completedDays = new Set<string>()
+  let sitBreaks = 0
+  let waterCups = 0
+  let eyeRests = 0
+  let restSeconds = 0
+
+  for (const log of completed) {
+    completedDays.add(log.day)
+    restSeconds += Math.max(0, log.durationSec)
+    if (log.taskId === 'sit') sitBreaks += 1
+    else if (log.taskId === 'water') waterCups += 1
+    else if (log.taskId === 'eye') eyeRests += 1
+    if (log.taskId === 'sit' || log.taskId === 'water' || log.taskId === 'eye') {
+      let set = byDayTasks.get(log.day)
+      if (!set) {
+        set = new Set<string>()
+        byDayTasks.set(log.day, set)
+      }
+      set.add(log.taskId)
+    }
+  }
+
+  let trifectaDays = 0
+  for (const set of byDayTasks.values()) {
+    if (set.size >= 3) trifectaDays += 1
+  }
+
+  const sortedDays = [...completedDays].sort()
+  let bestStreak = 0
+  let curStreak = 0
+  let prevMs = Number.NaN
+  for (const d of sortedDays) {
+    const ms = Date.parse(`${d}T00:00:00Z`)
+    if (Number.isNaN(ms)) continue
+    curStreak = !Number.isNaN(prevMs) && ms - prevMs === 86400 * 1000 ? curStreak + 1 : 1
+    prevMs = ms
+    if (curStreak > bestStreak) bestStreak = curStreak
+  }
+
+  return {
+    health_rests_total: completed.length,
+    health_sit_breaks: sitBreaks,
+    health_water_cups: waterCups,
+    health_eye_rests: eyeRests,
+    health_rest_seconds: restSeconds,
+    health_trifecta_days: trifectaDays,
+    health_best_streak: bestStreak,
+    health_snoozes: snoozed.length,
   }
 }

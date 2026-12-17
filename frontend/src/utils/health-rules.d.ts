@@ -1,5 +1,7 @@
 import type {
   HealthActiveLock,
+  HealthDynamicAdjustEvent,
+  HealthDynamicStrategy,
   HealthMediaMode,
   HealthSoundPreset,
   HealthTaskConfig,
@@ -7,6 +9,14 @@ import type {
   HealthTaskRuntime,
 } from '@/types/health'
 
+export declare const HEALTH_DEFAULT_MEDIA_MODE: HealthMediaMode
+export declare const HEALTH_DEFAULT_DYNAMIC_STRATEGY: HealthDynamicStrategy
+export declare const HEALTH_DYNAMIC_STRATEGIES: ReadonlyArray<{
+  value: HealthDynamicStrategy
+  label: string
+  description: string
+}>
+export declare const HEALTH_LOCK_DURATION_PRESETS: ReadonlyArray<number>
 export declare const HEALTH_SOUND_PRESETS: ReadonlyArray<HealthSoundPreset>
 export declare const HEALTH_MEDIA_MODES: ReadonlyArray<{
   value: HealthMediaMode
@@ -37,3 +47,11 @@ export declare function computeDailyNext(
   dailyTimes: ReadonlyArray<string>,
   nowDate?: Date,
 ): { remainingSec: number; nextTriggerAt: string }
+export declare function formatDynamicDeltaShort(seconds: number): string
+export declare function formatDynamicDuration(seconds: number): string
+export declare function summarizeDynamicAdjustEvent(ev: HealthDynamicAdjustEvent | null): string
+export declare function estimateDynamicSafeGapSec(
+  minIntervalSec: number,
+  restDurationSec?: number,
+  strategy?: HealthDynamicStrategy | string,
+): number
