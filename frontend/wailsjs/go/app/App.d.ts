@@ -13,6 +13,7 @@ import {hardware} from '../models';
 import {processes} from '../models';
 import {traffic} from '../models';
 import {trendshift} from '../models';
+import {health} from '../models';
 import {investledger} from '../models';
 import {ports} from '../models';
 import {note} from '../models';
@@ -138,6 +139,40 @@ export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
 export function GetZreadBrief(arg1:string):Promise<app.ZreadBrief>;
+
+export function HealthCompleteActiveLock():Promise<health.Snapshot>;
+
+export function HealthDeleteTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthEmergencyUnlock():Promise<health.Snapshot>;
+
+export function HealthGetSnapshot():Promise<health.Snapshot>;
+
+export function HealthPauseTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthPickBgImage():Promise<string>;
+
+export function HealthPickSoundFile():Promise<string>;
+
+export function HealthPreviewSound(arg1:string,arg2:string,arg3:number):Promise<void>;
+
+export function HealthResetAll():Promise<health.Snapshot>;
+
+export function HealthResetTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthResumeTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthSaveTask(arg1:health.TaskConfig):Promise<health.Snapshot>;
+
+export function HealthSetPaused(arg1:boolean):Promise<health.Snapshot>;
+
+export function HealthSnoozeActiveLock():Promise<health.Snapshot>;
+
+export function HealthTriggerNow(arg1:string,arg2:boolean,arg3:number):Promise<health.Snapshot>;
+
+export function HealthUpdateSettings(arg1:health.Settings):Promise<health.Snapshot>;
+
+export function IsHealthLockActive():Promise<boolean>;
 
 export function KillGpuProcess(arg1:number):Promise<gpu.KillResult>;
 

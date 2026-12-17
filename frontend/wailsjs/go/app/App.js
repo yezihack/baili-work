@@ -242,6 +242,74 @@ export function GetZreadBrief(arg1) {
   return window['go']['app']['App']['GetZreadBrief'](arg1);
 }
 
+export function HealthCompleteActiveLock() {
+  return window['go']['app']['App']['HealthCompleteActiveLock']();
+}
+
+export function HealthDeleteTask(arg1) {
+  return window['go']['app']['App']['HealthDeleteTask'](arg1);
+}
+
+export function HealthEmergencyUnlock() {
+  return window['go']['app']['App']['HealthEmergencyUnlock']();
+}
+
+export function HealthGetSnapshot() {
+  return window['go']['app']['App']['HealthGetSnapshot']();
+}
+
+export function HealthPauseTask(arg1) {
+  return window['go']['app']['App']['HealthPauseTask'](arg1);
+}
+
+export function HealthPickBgImage() {
+  return window['go']['app']['App']['HealthPickBgImage']();
+}
+
+export function HealthPickSoundFile() {
+  return window['go']['app']['App']['HealthPickSoundFile']();
+}
+
+export function HealthPreviewSound(arg1, arg2, arg3) {
+  return window['go']['app']['App']['HealthPreviewSound'](arg1, arg2, arg3);
+}
+
+export function HealthResetAll() {
+  return window['go']['app']['App']['HealthResetAll']();
+}
+
+export function HealthResetTask(arg1) {
+  return window['go']['app']['App']['HealthResetTask'](arg1);
+}
+
+export function HealthResumeTask(arg1) {
+  return window['go']['app']['App']['HealthResumeTask'](arg1);
+}
+
+export function HealthSaveTask(arg1) {
+  return window['go']['app']['App']['HealthSaveTask'](arg1);
+}
+
+export function HealthSetPaused(arg1) {
+  return window['go']['app']['App']['HealthSetPaused'](arg1);
+}
+
+export function HealthSnoozeActiveLock() {
+  return window['go']['app']['App']['HealthSnoozeActiveLock']();
+}
+
+export function HealthTriggerNow(arg1, arg2, arg3) {
+  return window['go']['app']['App']['HealthTriggerNow'](arg1, arg2, arg3);
+}
+
+export function HealthUpdateSettings(arg1) {
+  return window['go']['app']['App']['HealthUpdateSettings'](arg1);
+}
+
+export function IsHealthLockActive() {
+  return window['go']['app']['App']['IsHealthLockActive']();
+}
+
 export function KillGpuProcess(arg1) {
   return window['go']['app']['App']['KillGpuProcess'](arg1);
 }

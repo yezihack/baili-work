@@ -30,6 +30,7 @@ import (
 	"github.com/yezihack/baili-work/internal/favorites"
 	"github.com/yezihack/baili-work/internal/game"
 	"github.com/yezihack/baili-work/internal/gpu"
+	"github.com/yezihack/baili-work/internal/health"
 	"github.com/yezihack/baili-work/internal/investledger"
 	"github.com/yezihack/baili-work/internal/music"
 	"github.com/yezihack/baili-work/internal/music/dlna"
@@ -93,6 +94,9 @@ type App struct {
 	// noteSvc 笔记服务（journal 表 + 本地图片资源），复用 store 的共享连接。
 	// 为 nil 时笔记功能不可用；不参与灵石/修为/徽章体系。
 	noteSvc *note.Service
+	// healthSvc 健康管理服务（定时排程 + 多屏强制锁屏 + 键盘屏蔽 + 媒体处理 + 提示音），
+	// 复用 store 的共享连接；模块被禁用时保持 nil，不启动后台定时器与系统锁屏监听。
+	healthSvc *health.Service
 	// ledgerStop 控制投资管理后台刷新 goroutine，退出时先停再关库。
 	ledgerStop chan struct{}
 	// musicCatalog 曲库服务的可注入边界。由装配层传入适配器，测试传入替身；
@@ -208,6 +212,13 @@ func WithStockMarket(svc *stockmarket.Service) Option {
 func WithTraffic(svc *traffic.Service) Option {
 	return func(a *App) {
 		a.traffic = svc
+	}
+}
+
+// WithHealth 注入健康管理排程与多屏锁屏服务。
+func WithHealth(svc *health.Service) Option {
+	return func(a *App) {
+		a.healthSvc = svc
 	}
 }
 
@@ -363,6 +374,11 @@ func (a *App) Startup(ctx context.Context) {
 		a.startAINewsNotify()
 	}
 
+	// 健康管理模块：1 秒精度后台排程 + Windows 系统锁屏监听 + 多屏强制休息。
+	if mods.Enabled(modules.Health) {
+		a.startHealthService()
+	}
+
 	// 状态栏实时数值 + 任务栏进度条 + 托盘提示：统一由 Go 侧后台采样驱动，
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
 	a.startResourceBar()
@@ -395,6 +411,8 @@ func (a *App) Shutdown(ctx context.Context) {
 	a.stopAINewsNotify()
 	// AI 模型可用性自动检查会读 SQLite 密钥并可能持有网络探测请求，须在 store.Close 之前停掉
 	a.stopAIHealthCheck()
+	// 健康管理后台计时器与底层键盘钩子必须在 store.Close 之前先停掉并无条件释放
+	a.stopHealthService()
 	a.cleanupNotifications()
 	// 资源采样会读进程与 GPU 计数器，必须在 procs/gpu 释放之前停掉
 	a.stopResourceBar()

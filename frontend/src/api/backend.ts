@@ -362,7 +362,7 @@ export async function getSettings(): Promise<AppSettings> {
         taskbarMetric: '',
         trafficBandwidthMbps: 0,
       },
-      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, tools: true },
+      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, health: true, tools: true },
       aiNewsNotify: { enabled: false, intervalMinutes: 10, providers: ['codex', 'antigravity', 'claude'] },
     }
   }

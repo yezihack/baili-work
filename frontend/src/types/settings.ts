@@ -144,6 +144,7 @@ export interface ModuleSettings {
   notes: boolean
   trendshift: boolean
   ainews: boolean
+  health: boolean
   tools: boolean
 }
 
@@ -159,6 +160,7 @@ export const MODULE_ITEMS: ReadonlyArray<{
   { key: 'notes', label: '笔记', description: '全部笔记与回收站' },
   { key: 'trendshift', label: 'GitHub 榜单', description: '榜单浏览、收藏与中文解读' },
   { key: 'ainews', label: 'AI 新闻', description: '最新资讯、热点事件、周期简报与额度重置' },
+  { key: 'health', label: '健康管理', description: '久坐、喝水、护眼排程与多屏强制锁屏休息' },
   { key: 'tools', label: '系统工具', description: '端口、GPU、进程与流量监听' },
 ]
 
@@ -170,6 +172,7 @@ export function defaultModules(): ModuleSettings {
     notes: true,
     trendshift: true,
     ainews: true,
+    health: true,
     tools: true,
   }
 }

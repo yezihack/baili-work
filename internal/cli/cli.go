@@ -37,6 +37,7 @@ import (
 	"github.com/yezihack/baili-work/internal/favorites"
 	"github.com/yezihack/baili-work/internal/game"
 	"github.com/yezihack/baili-work/internal/gpu"
+	"github.com/yezihack/baili-work/internal/health"
 	"github.com/yezihack/baili-work/internal/investledger"
 	"github.com/yezihack/baili-work/internal/logging"
 	"github.com/yezihack/baili-work/internal/music"
@@ -348,6 +349,20 @@ func run(_ context.Context, f *flags) error {
 		return fmt.Errorf("挂载 AI 新闻模块失败: %w", err)
 	}
 
+	// 健康管理模块：导航节点始终挂载，后端排程服务仅在启用时初始化。
+	var healthSvc *health.Service
+	if mods.Enabled(modules.Health) {
+		var healthErr error
+		healthSvc, healthErr = health.NewWithStore(st, logger)
+		if healthErr != nil {
+			logger.Warn().Err(healthErr).Msg("初始化健康管理模块失败，健康提醒功能将不可用")
+			healthSvc = nil
+		}
+	}
+	if err := navSvc.Mount("", health.Nodes()...); err != nil {
+		return fmt.Errorf("挂载健康管理模块失败: %w", err)
+	}
+
 	// 系统工具模块：自带分组节点始终挂到根，服务只在模块启用时初始化。
 	var portSvc *ports.Service
 	var gpuSvc *gpu.Service
@@ -549,6 +564,7 @@ func run(_ context.Context, f *flags) error {
 		todoSvc, gameSvc, checkinSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods,
 		app.WithStockMarket(stockMarketSvc),
 		app.WithTraffic(trafficSvc),
+		app.WithHealth(healthSvc),
 	)
 	if instanceGuard != nil {
 		// 工作台库在 Shutdown 内关闭后立即释放单实例互斥锁，避免退出尾部清理
@@ -621,11 +637,19 @@ func run(_ context.Context, f *flags) error {
 	})
 	defer tray.Stop()
 
-	// 笔记图片的本地路由：WebView 里 <img src="/__notes_assets/xxx.png"> 会走
-	// Wails 资产服务器，Middleware 拦截该前缀并从用户目录读文件；其余请求透传。
+	// 笔记图片与健康锁屏背景图的本地路由：均由 Wails 资产服务器安全白名单中间件提供，其余透传。
 	var assetMiddleware assetserver.Middleware = func(next http.Handler) http.Handler { return next }
 	if noteSvc != nil {
-		assetMiddleware = noteSvc.AssetMiddleware
+		prev := assetMiddleware
+		assetMiddleware = func(next http.Handler) http.Handler {
+			return prev(noteSvc.AssetMiddleware(next))
+		}
+	}
+	if healthSvc != nil {
+		prev := assetMiddleware
+		assetMiddleware = func(next http.Handler) http.Handler {
+			return prev(healthSvc.AssetMiddleware(next))
+		}
 	}
 
 	return wails.Run(&options.App{
@@ -644,6 +668,10 @@ func run(_ context.Context, f *flags) error {
 		OnStartup:                application.Startup,
 		OnShutdown:               application.Shutdown,
 		OnBeforeClose: func(ctx context.Context) bool {
+			// 健康锁屏休息期间阻止关闭或隐藏窗口，防止通过任务栏关闭或系统消息绕过强制休息。
+			if application.IsHealthLockActive() && !tray.IsForceQuit() {
+				return true
+			}
 			// 有系统托盘（Windows）且非主动退出时隐藏到托盘，后台提醒继续跑；
 			// macOS / Linux 无托盘时放行关闭，正常退出应用。
 			if !shouldPreventClose(tray.Supported(), tray.IsForceQuit()) {

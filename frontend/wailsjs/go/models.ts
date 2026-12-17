@@ -4199,6 +4199,356 @@ export namespace hardware {
 
 }
 
+export namespace health {
+	
+	export class ActiveLock {
+	    sessionId: string;
+	    primaryTaskId: string;
+	    mergedTaskIds: string[];
+	    title: string;
+	    desc: string;
+	    icon: string;
+	    totalSec: number;
+	    remainingSec: number;
+	    strictMode: boolean;
+	    keyboardLocked: boolean;
+	    waitingConfirm: boolean;
+	    canSnooze: boolean;
+	    snoozeBlockedHint: string;
+	    snoozeMinutes: number;
+	    currentSnooze: number;
+	    maxSnoozeCount: number;
+	    bgImageUrl: string;
+	    startedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ActiveLock(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.primaryTaskId = source["primaryTaskId"];
+	        this.mergedTaskIds = source["mergedTaskIds"];
+	        this.title = source["title"];
+	        this.desc = source["desc"];
+	        this.icon = source["icon"];
+	        this.totalSec = source["totalSec"];
+	        this.remainingSec = source["remainingSec"];
+	        this.strictMode = source["strictMode"];
+	        this.keyboardLocked = source["keyboardLocked"];
+	        this.waitingConfirm = source["waitingConfirm"];
+	        this.canSnooze = source["canSnooze"];
+	        this.snoozeBlockedHint = source["snoozeBlockedHint"];
+	        this.snoozeMinutes = source["snoozeMinutes"];
+	        this.currentSnooze = source["currentSnooze"];
+	        this.maxSnoozeCount = source["maxSnoozeCount"];
+	        this.bgImageUrl = source["bgImageUrl"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
+	export class Capabilities {
+	    platform: string;
+	    keyboardHookSupported: boolean;
+	    multiMonitorSupported: boolean;
+	    mediaControlSupported: boolean;
+	    idleDetectionSupported: boolean;
+	    sessionLockSupported: boolean;
+	    nativeAudioSupported: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Capabilities(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.platform = source["platform"];
+	        this.keyboardHookSupported = source["keyboardHookSupported"];
+	        this.multiMonitorSupported = source["multiMonitorSupported"];
+	        this.mediaControlSupported = source["mediaControlSupported"];
+	        this.idleDetectionSupported = source["idleDetectionSupported"];
+	        this.sessionLockSupported = source["sessionLockSupported"];
+	        this.nativeAudioSupported = source["nativeAudioSupported"];
+	    }
+	}
+	export class Settings {
+	    strictMode: boolean;
+	    allowStrictSnooze: boolean;
+	    autoUnlock: boolean;
+	    lockMediaMode: string;
+	    maxSnoozeCount: number;
+	    enableMerge: boolean;
+	    mergeThresholdSec: number;
+	    resetOnIdle: boolean;
+	    idleThresholdSec: number;
+	    soundEnabled: boolean;
+	    soundPreset: string;
+	    soundVolume: number;
+	    customSoundPath: string;
+	    lockBgImagePath: string;
+	    preNotifyToast: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.strictMode = source["strictMode"];
+	        this.allowStrictSnooze = source["allowStrictSnooze"];
+	        this.autoUnlock = source["autoUnlock"];
+	        this.lockMediaMode = source["lockMediaMode"];
+	        this.maxSnoozeCount = source["maxSnoozeCount"];
+	        this.enableMerge = source["enableMerge"];
+	        this.mergeThresholdSec = source["mergeThresholdSec"];
+	        this.resetOnIdle = source["resetOnIdle"];
+	        this.idleThresholdSec = source["idleThresholdSec"];
+	        this.soundEnabled = source["soundEnabled"];
+	        this.soundPreset = source["soundPreset"];
+	        this.soundVolume = source["soundVolume"];
+	        this.customSoundPath = source["customSoundPath"];
+	        this.lockBgImagePath = source["lockBgImagePath"];
+	        this.preNotifyToast = source["preNotifyToast"];
+	    }
+	}
+	export class TaskConfig {
+	    id: string;
+	    title: string;
+	    desc: string;
+	    icon: string;
+	    builtin: boolean;
+	    enabled: boolean;
+	    scheduleType: string;
+	    intervalMinutes: number;
+	    dailyTimes: string[];
+	    lockDurationSec: number;
+	    preNotifySec: number;
+	    snoozeMinutes: number;
+	    autoResetOnIdle: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.desc = source["desc"];
+	        this.icon = source["icon"];
+	        this.builtin = source["builtin"];
+	        this.enabled = source["enabled"];
+	        this.scheduleType = source["scheduleType"];
+	        this.intervalMinutes = source["intervalMinutes"];
+	        this.dailyTimes = source["dailyTimes"];
+	        this.lockDurationSec = source["lockDurationSec"];
+	        this.preNotifySec = source["preNotifySec"];
+	        this.snoozeMinutes = source["snoozeMinutes"];
+	        this.autoResetOnIdle = source["autoResetOnIdle"];
+	    }
+	}
+	export class Config {
+	    tasks: TaskConfig[];
+	    settings: Settings;
+	
+	    static createFrom(source: any = {}) {
+	        return new Config(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tasks = this.convertValues(source["tasks"], TaskConfig);
+	        this.settings = this.convertValues(source["settings"], Settings);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class DailyStats {
+	    day: string;
+	    sitBreaks: number;
+	    waterCups: number;
+	    eyeRests: number;
+	    customRests: number;
+	    totalRests: number;
+	    totalSnooze: number;
+	    workMinutes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DailyStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.day = source["day"];
+	        this.sitBreaks = source["sitBreaks"];
+	        this.waterCups = source["waterCups"];
+	        this.eyeRests = source["eyeRests"];
+	        this.customRests = source["customRests"];
+	        this.totalRests = source["totalRests"];
+	        this.totalSnooze = source["totalSnooze"];
+	        this.workMinutes = source["workMinutes"];
+	    }
+	}
+	export class DailyTrendPoint {
+	    day: string;
+	    totalRests: number;
+	    workMinutes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DailyTrendPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.day = source["day"];
+	        this.totalRests = source["totalRests"];
+	        this.workMinutes = source["workMinutes"];
+	    }
+	}
+	export class LogEntry {
+	    id: number;
+	    day: string;
+	    taskId: string;
+	    taskTitle: string;
+	    taskIcon: string;
+	    kind: string;
+	    durationSec: number;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LogEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.day = source["day"];
+	        this.taskId = source["taskId"];
+	        this.taskTitle = source["taskTitle"];
+	        this.taskIcon = source["taskIcon"];
+	        this.kind = source["kind"];
+	        this.durationSec = source["durationSec"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	
+	export class SoundPreset {
+	    id: string;
+	    name: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SoundPreset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	    }
+	}
+	export class TaskRuntime {
+	    id: string;
+	    remainingSec: number;
+	    totalSec: number;
+	    enabled: boolean;
+	    taskPaused: boolean;
+	    snoozed: boolean;
+	    snoozeRemaining: number;
+	    snoozeCount: number;
+	    nextTriggerAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TaskRuntime(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.remainingSec = source["remainingSec"];
+	        this.totalSec = source["totalSec"];
+	        this.enabled = source["enabled"];
+	        this.taskPaused = source["taskPaused"];
+	        this.snoozed = source["snoozed"];
+	        this.snoozeRemaining = source["snoozeRemaining"];
+	        this.snoozeCount = source["snoozeCount"];
+	        this.nextTriggerAt = source["nextTriggerAt"];
+	    }
+	}
+	export class Snapshot {
+	    config: Config;
+	    runtimes: TaskRuntime[];
+	    paused: boolean;
+	    systemLocked: boolean;
+	    isIdle: boolean;
+	    idleSeconds: number;
+	    activeLock?: ActiveLock;
+	    todayStats: DailyStats;
+	    trend7Days: DailyTrendPoint[];
+	    recentLogs: LogEntry[];
+	    soundPresets: SoundPreset[];
+	    capabilities: Capabilities;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.config = this.convertValues(source["config"], Config);
+	        this.runtimes = this.convertValues(source["runtimes"], TaskRuntime);
+	        this.paused = source["paused"];
+	        this.systemLocked = source["systemLocked"];
+	        this.isIdle = source["isIdle"];
+	        this.idleSeconds = source["idleSeconds"];
+	        this.activeLock = this.convertValues(source["activeLock"], ActiveLock);
+	        this.todayStats = this.convertValues(source["todayStats"], DailyStats);
+	        this.trend7Days = this.convertValues(source["trend7Days"], DailyTrendPoint);
+	        this.recentLogs = this.convertValues(source["recentLogs"], LogEntry);
+	        this.soundPresets = this.convertValues(source["soundPresets"], SoundPreset);
+	        this.capabilities = this.convertValues(source["capabilities"], Capabilities);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+
+}
+
 export namespace investledger {
 	
 	export class Allocation {
@@ -4794,6 +5144,7 @@ export namespace modules {
 	    notes: boolean;
 	    trendshift: boolean;
 	    ainews: boolean;
+	    health: boolean;
 	    tools: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -4808,6 +5159,7 @@ export namespace modules {
 	        this.notes = source["notes"];
 	        this.trendshift = source["trendshift"];
 	        this.ainews = source["ainews"];
+	        this.health = source["health"];
 	        this.tools = source["tools"];
 	    }
 	}

@@ -22,6 +22,7 @@ import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
 import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
 import DashboardAINewsCard from '@/components/baili-work/DashboardAINewsCard.vue'
 import DashboardStockCard from '@/components/baili-work/DashboardStockCard.vue'
+import DashboardHealthCard from '@/components/baili-work/DashboardHealthCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import { useNavigationStore } from '@/stores/navigation'
@@ -42,6 +43,7 @@ defineProps<{ tab?: TabItem }>()
 const navStore = useNavigationStore()
 const showAINewsCard = computed(() => !!navStore.findByViewKey('ainews-feed'))
 const showStockCard = computed(() => !!navStore.findByViewKey('invest-market'))
+const showHealthCard = computed(() => !!navStore.findByViewKey('health-overview'))
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -691,9 +693,12 @@ const chartGroups = computed<ChartGroup[]>(() => {
           <NowPlayingCard />
         </div>
 
-        <!-- 四·续、股市晴雨表速览：投资管理模块启用时展示，独立拉取不跟随 10 秒轮询 -->
+        <!-- 四·续、股市晴雨表速览与健康守护：按模块开关按需展示，不跟随 10 秒轮询 -->
         <div v-if="showStockCard" class="mt-3">
           <DashboardStockCard />
+        </div>
+        <div v-if="showHealthCard" class="mt-3">
+          <DashboardHealthCard />
         </div>
 
         <!-- 五、指标行：四项核心读数 -->

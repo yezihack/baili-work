@@ -129,6 +129,18 @@ export const PREVIEW_MENU: MenuNode[] = [
     ],
   },
   {
+    id: 'group.health',
+    label: '健康管理',
+    icon: 'Timer',
+    kind: 'group',
+    children: [
+      { id: 'page.health.overview', label: '健康提醒', icon: 'AlarmClock', kind: 'page', viewKey: 'health-overview',
+        description: '久坐、喝水、护眼与自定义排程倒计时，支持空闲检测、临近任务合并与强制锁屏休息。' },
+      { id: 'page.health.settings', label: '提醒设置', icon: 'Setting', kind: 'page', viewKey: 'health-settings',
+        description: '配置强制休息模式、锁屏媒体处理、最大推迟次数、提示音（3 款内置 + 自定义）与空闲策略。' },
+    ],
+  },
+  {
     id: 'group.tools',
     label: '系统工具',
     icon: 'Tools',
