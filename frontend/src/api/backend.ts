@@ -327,7 +327,7 @@ export async function getSettings(): Promise<AppSettings> {
       autoRefreshMinutes: 0,
       autoInterpretOnFetch: false,
       resourceBar: { showCpu: true, showMemory: true, showVram: true, showMinimize: true, taskbarMetric: '' },
-      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, tools: true },
+      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, health: true, tools: true },
       aiNewsNotify: { enabled: false, intervalMinutes: 10, providers: ['codex', 'antigravity', 'claude'] },
     }
   }

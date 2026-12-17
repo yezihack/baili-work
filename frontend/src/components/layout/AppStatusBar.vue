@@ -20,10 +20,12 @@ import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
 import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
+import { useHealthStore } from '@/stores/health'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
+import { formatHealthCountdown } from '@/utils/health-rules'
 import { focusRemainText } from '@/utils/todo-focus'
 import { playModeMeta } from '@/utils/musicPlayMode'
 import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
@@ -35,7 +37,25 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const focusStore = useTodoFocusStore()
+const healthStore = useHealthStore()
 const player = useMusicPlayerStore()
+
+const showHealthPill = computed(() => !!navStore.findByViewKey('health-overview') && !!healthStore.snapshot)
+const healthNext = computed(() => healthStore.nextDue)
+const healthPillHint = computed(() => {
+  const s = healthStore.snapshot
+  if (!s) return ''
+  if (s.paused) return '健康提醒已暂停（点击打开健康提醒）'
+  if (s.isIdle) return '健康提醒空闲暂停中（点击打开健康提醒）'
+  if (!healthNext.value) return '健康提醒（点击管理排程）'
+  return `下一项健康提醒：${healthNext.value.task.title}（点击打开健康提醒）`
+})
+
+function openHealthPage(): void {
+  const node = navStore.findByViewKey('health-overview')
+  if (!node) return
+  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
+}
 
 /** 状态栏播放模式按钮的图标与文案，与播放器条、播放页共用同一映射 */
 const modeMeta = computed(() => playModeMeta(player.playMode))
@@ -256,6 +276,31 @@ onBeforeUnmount(() => {
           </span>
           <span v-if="focusNext" class="shrink-0 font-mono tabular-nums" :class="focusTimeClass">
             {{ focusTimeText }}
+          </span>
+        </button>
+      </template>
+
+      <!-- 健康提醒迷你倒计时：模块启用时展示下一项最近提醒，点击直达健康提醒页 -->
+      <template v-if="showHealthPill">
+        <span class="hidden text-c-divider md:inline">|</span>
+        <button
+          type="button"
+          class="hidden min-w-0 items-center gap-1.5 rounded px-1 py-0.5 transition hover:bg-c-fill md:flex"
+          :title="healthPillHint"
+          @click="openHealthPage"
+        >
+          <span
+            class="h-1.5 w-1.5 shrink-0 rounded-full"
+            :class="healthStore.snapshot?.paused ? 'bg-amber-400' : 'bg-emerald-500'"
+          />
+          <span class="shrink-0 text-c-muted">
+            {{ healthStore.snapshot?.paused ? '健康已暂停' : healthNext ? healthNext.task.title : '健康守护' }}
+          </span>
+          <span
+            v-if="healthNext && !healthStore.snapshot?.paused"
+            class="shrink-0 font-mono tabular-nums text-c-secondary"
+          >
+            {{ formatHealthCountdown(healthNext.runtime.remainingSec) }}
           </span>
         </button>
       </template>

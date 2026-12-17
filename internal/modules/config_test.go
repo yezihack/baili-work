@@ -27,6 +27,7 @@ func testTree() []*navigation.Node {
 		group("group.notes", "notes"),
 		group("group.trendshift", "trend-daily"),
 		group("group.ainews", "ainews-feed"),
+		group("group.health", "health-overview"),
 		group("group.tools", "system-ports"),
 		group("group.system", "settings"),
 	}
@@ -126,5 +127,8 @@ func TestLoadLegacyJSONDefaultsNewModulesEnabled(t *testing.T) {
 	}
 	if !got.AINews {
 		t.Fatalf("旧配置缺少的 ainews 字段升级后应默认启用: %+v", got)
+	}
+	if !got.Health {
+		t.Fatalf("旧配置缺少的 health 字段升级后应默认启用: %+v", got)
 	}
 }

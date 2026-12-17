@@ -20,6 +20,7 @@ import PoemCard from '@/components/baili-work/PoemCard.vue'
 import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
 import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
 import DashboardAINewsCard from '@/components/baili-work/DashboardAINewsCard.vue'
+import DashboardHealthCard from '@/components/baili-work/DashboardHealthCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import { useNavigationStore } from '@/stores/navigation'
@@ -39,6 +40,7 @@ defineProps<{ tab?: TabItem }>()
 
 const navStore = useNavigationStore()
 const showAINewsCard = computed(() => !!navStore.findByViewKey('ainews-feed'))
+const showHealthCard = computed(() => !!navStore.findByViewKey('health-overview'))
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -673,9 +675,12 @@ const chartGroups = computed<ChartGroup[]>(() => {
           <DashboardCheckinCard />
         </section>
 
-        <!-- 四·续、AI 新闻速览：模块启用时展示，复用 SQLite 缓存不跟随 10 秒轮询 -->
+        <!-- 四·续、AI 新闻速览与健康守护：按模块开关按需展示 -->
         <div v-if="showAINewsCard" class="mt-4">
           <DashboardAINewsCard />
+        </div>
+        <div v-if="showHealthCard" class="mt-4">
+          <DashboardHealthCard />
         </div>
 
         <!-- 五、指标行：四项核心读数 -->

@@ -6,10 +6,12 @@ import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
+import HealthLockOverlay from '@/components/health/HealthLockOverlay.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/baili-work/ViewContainer.vue'
 import { useAppStore } from '@/stores/app'
+import { useHealthStore } from '@/stores/health'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
@@ -34,10 +36,13 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
+const healthStore = useHealthStore()
 
 let offResetAlert: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
+  // 健康休息锁屏期间禁止工作台全局快捷键（Ctrl+K / Ctrl+W / Ctrl+Tab 等）穿透触发
+  if (healthStore.activeLock) return
   const action = resolveGlobalShortcut(event)
   if (!action) return
   event.preventDefault()
@@ -78,6 +83,9 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  if (navStore.findByViewKey('health-overview')) {
+    void healthStore.ensureStarted()
+  }
   offResetAlert = subscribeAINewsResetAlert((alert) => {
     ElNotification({
       title: `${alert.providerName} ${alert.displayLabel}`,
@@ -102,6 +110,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   offResetAlert?.()
   offResetAlert = null
+  healthStore.dispose()
 })
 </script>
 
@@ -121,5 +130,6 @@ onBeforeUnmount(() => {
 
     <AppStatusBar />
     <CommandPalette />
+    <HealthLockOverlay />
   </div>
 </template>

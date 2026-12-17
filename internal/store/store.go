@@ -76,6 +76,8 @@ const (
 	SettingAINewsNotify = "ainews.notify"
 	// SettingAINewsSeenResets 存放已提醒过的 AI 额度重置事件基线与状态（JSON），跨重启去重。
 	SettingAINewsSeenResets = "ainews.seenResets"
+	// SettingHealth 存放健康管理模块的任务列表与全局设置（JSON：health.Config）。
+	SettingHealth = "health"
 	// SecretAIKey 存放旧版「单档」AI API Key（加密）的 secrets 主键。
 	// 多候选配置改用 SecretAIKeys；此键仅作为升级后读取旧数据的兼容来源。
 	SecretAIKey = "ai.apiKey"
