@@ -12,10 +12,13 @@ import {game} from '../models';
 import {gpu} from '../models';
 import {hardware} from '../models';
 import {processes} from '../models';
+import {traffic} from '../models';
 import {trendshift} from '../models';
+import {health} from '../models';
 import {investledger} from '../models';
 import {ports} from '../models';
 import {note} from '../models';
+import {stockmarket} from '../models';
 import {todo} from '../models';
 
 export function AIInterpretRepo(arg1:string,arg2:string,arg3:string,arg4:number):Promise<app.AIInterpretResult>;
@@ -118,6 +121,8 @@ export function GetAIModelStatus():Promise<Array<app.AIModelStatus>>;
 
 export function GetAppInfo():Promise<app.AppInfo>;
 
+export function GetAutoStart():Promise<boolean>;
+
 export function GetAutoTheme():Promise<app.AutoThemeInfo>;
 
 export function GetBootstrap():Promise<app.Bootstrap>;
@@ -148,6 +153,8 @@ export function GetSystemLocale():Promise<string>;
 
 export function GetTheme():Promise<string>;
 
+export function GetTrafficSnapshot(arg1:string,arg2:number,arg3:boolean):Promise<traffic.Snapshot>;
+
 export function GetTrendAtlas():Promise<trendshift.Atlas>;
 
 export function GetTrendCalendar(arg1:string):Promise<Array<trendshift.CalendarDay>>;
@@ -157,6 +164,42 @@ export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
 export function GetZreadBrief(arg1:string):Promise<app.ZreadBrief>;
+
+export function HealthCompleteActiveLock():Promise<health.Snapshot>;
+
+export function HealthDeleteTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthEmergencyUnlock():Promise<health.Snapshot>;
+
+export function HealthGetSnapshot():Promise<health.Snapshot>;
+
+export function HealthPauseTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthPickBgImage():Promise<string>;
+
+export function HealthPickSoundFile():Promise<string>;
+
+export function HealthPreviewSound(arg1:string,arg2:string,arg3:number):Promise<void>;
+
+export function HealthResetAll():Promise<health.Snapshot>;
+
+export function HealthResetTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthRestoreDefaultTasks():Promise<health.Snapshot>;
+
+export function HealthResumeTask(arg1:string):Promise<health.Snapshot>;
+
+export function HealthSaveTask(arg1:health.TaskConfig):Promise<health.Snapshot>;
+
+export function HealthSetPaused(arg1:boolean):Promise<health.Snapshot>;
+
+export function HealthSnoozeActiveLock():Promise<health.Snapshot>;
+
+export function HealthTriggerNow(arg1:string,arg2:boolean,arg3:number):Promise<health.Snapshot>;
+
+export function HealthUpdateSettings(arg1:health.Settings):Promise<health.Snapshot>;
+
+export function IsHealthLockActive():Promise<boolean>;
 
 export function KillGpuProcess(arg1:number):Promise<gpu.KillResult>;
 
@@ -268,7 +311,13 @@ export function ResetGpuMonitor(arg1:number):Promise<gpu.MonitorState>;
 
 export function ResetProcessMonitor(arg1:string):Promise<processes.MonitorState>;
 
+export function ResetTrafficSession():Promise<void>;
+
 export function SaveSettings(arg1:app.AppSettings):Promise<void>;
+
+export function SetAutoStart(arg1:boolean):Promise<void>;
+
+export function SetConfirmOnQuit(arg1:boolean):Promise<void>;
 
 export function SetFavoriteNote(arg1:string,arg2:string):Promise<void>;
 
@@ -280,7 +329,23 @@ export function SetProcessMonitor(arg1:string,arg2:number,arg3:number):Promise<p
 
 export function SetTheme(arg1:string):Promise<void>;
 
+export function StockMarketAnalyzeDailyPolicy():Promise<stockmarket.PolicyDigest>;
+
+export function StockMarketAnalyzeNewsItem(arg1:string):Promise<stockmarket.PolicyDigest>;
+
+export function StockMarketBarometer(arg1:boolean):Promise<stockmarket.MarketBarometer>;
+
+export function StockMarketDeepProfile(arg1:string,arg2:string,arg3:boolean):Promise<stockmarket.StockDeepProfile>;
+
+export function StockMarketDeleteAIAnalysis(arg1:number):Promise<void>;
+
+export function StockMarketDeletePolicyDigest(arg1:number):Promise<void>;
+
 export function StockMarketDetail(arg1:string):Promise<investledger.StockRow>;
+
+export function StockMarketFollowupAI(arg1:number,arg2:string):Promise<stockmarket.StockAIFollowup>;
+
+export function StockMarketGetAIAnalysis(arg1:number):Promise<stockmarket.StockAIAnalysisDetail>;
 
 export function StockMarketHoldingPrefill(arg1:string):Promise<investledger.StockHoldingPrefill>;
 
@@ -288,11 +353,23 @@ export function StockMarketIndustries(arg1:string,arg2:string,arg3:boolean):Prom
 
 export function StockMarketIndustryStocks(arg1:string,arg2:string,arg3:string,arg4:boolean,arg5:number):Promise<Array<investledger.StockRow>>;
 
-export function StockMarketList(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:string,arg8:boolean,arg9:number,arg10:number):Promise<investledger.StockMarketListResult>;
+export function StockMarketList(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:string,arg7:string,arg8:boolean,arg9:number,arg10:number,arg11:boolean):Promise<investledger.StockMarketListResult>;
+
+export function StockMarketListAIAnalyses(arg1:string,arg2:number):Promise<Array<stockmarket.StockAIAnalysis>>;
+
+export function StockMarketNews(arg1:string,arg2:boolean,arg3:boolean):Promise<stockmarket.NewsFeedResult>;
 
 export function StockMarketOverview():Promise<investledger.StockMarketOverview>;
 
+export function StockMarketPolicyDigests(arg1:number):Promise<Array<stockmarket.PolicyDigest>>;
+
 export function StockMarketRefresh():Promise<investledger.StockMarketRefreshResult>;
+
+export function StockMarketRunAIAnalysis(arg1:string,arg2:string,arg3:string):Promise<stockmarket.StockAIAnalysis>;
+
+export function StockMarketSectorStocks(arg1:string,arg2:string,arg3:string,arg4:number):Promise<Array<investledger.StockRow>>;
+
+export function StockMarketSectors(arg1:boolean):Promise<stockmarket.SectorOverview>;
 
 export function StockMarketWatchSet(arg1:string,arg2:boolean):Promise<void>;
 

@@ -75,7 +75,7 @@ var pages = []pageSpec{
 	{
 		id:      "page.trend.shift.trending",
 		viewKey: ViewTrending,
-		label:   "GitHub 趋势",
+		label:   "趋势榜",
 		icon:    "Star",
 		description: "GitHub Trending 历史榜：按历史上榜热度排序的常青仓库，" +
 			"附最佳名次与推荐次数，适合发掘长期值得收藏的项目。",
@@ -105,10 +105,10 @@ var pages = []pageSpec{
 func Nodes() []*navigation.Node {
 	group := &navigation.Node{
 		ID:          "group.trendshift",
-		Label:       "GitHub 榜单",
+		Label:       "开源榜单",
 		Icon:        "DataAnalysis",
 		Kind:        navigation.KindGroup,
-		Description: "TrendShift 各周期榜单数据，由 Agent 侧定时采集并生成中文解读。",
+		Description: "GitHub / TrendShift 各周期榜单数据，由 Agent 侧定时采集并生成中文解读。",
 		Children:    make([]*navigation.Node, 0, len(pages)),
 	}
 

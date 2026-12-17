@@ -1,6 +1,6 @@
 package badge
 
-// Catalog 首版 16 枚徽章（任务 6 / 打卡 10）。判据全部可由现有任务/打卡/专注数据重算。
+// Catalog 24 枚徽章（任务 6 / 打卡 10 / 养生 8）。判据全部可由现有任务/打卡/专注/健康休息数据重算。
 // 调整名称或阈值时，必须同步前端 utils/badge-rules.js 与对应测试。
 var Catalog = []Definition{
 	{ID: "todo-first-done", Name: "初露锋芒", Category: CategoryTodo, Description: "完成第一个任务", Icon: "一", Unit: "个任务", Target: 1, metric: metricTodosDone, step: 1},
@@ -22,4 +22,14 @@ var Catalog = []Definition{
 	{ID: "checkin-renew-three", Name: "三度扬帆", Category: CategoryCheckin, Description: "累计续期打卡目标 3 次", Icon: "帆", Unit: "次续期", Target: 3, metric: metricCheckinRenewals, step: 1},
 	{ID: "checkin-renew-five", Name: "五轮不倦", Category: CategoryCheckin, Description: "累计续期打卡目标 5 次", Icon: "轮", Unit: "次续期", Target: 5, metric: metricCheckinRenewals, step: 1},
 	{ID: "checkin-renew-ten", Name: "十期恒心", Category: CategoryCheckin, Description: "累计续期打卡目标 10 次", Icon: "恒", Unit: "次续期", Target: 10, metric: metricCheckinRenewals, step: 1},
+
+	// 养生徽章：打通健康管理休息与推迟记录，劳逸结合亦是修行。
+	{ID: "health-first-rest", Name: "起身证道", Category: CategoryHealth, Description: "完成首次健康休息，打破椅子封印", Icon: "起", Unit: "次休息", Target: 1, metric: metricHealthRestsTotal, step: 1},
+	{ID: "health-sit-thirty", Name: "铁臀破壁", Category: CategoryHealth, Description: "累计完成 30 次久坐起身休息", Icon: "站", Unit: "次久坐", Target: 30, metric: metricHealthSitBreaks, step: 1},
+	{ID: "health-water-fifty", Name: "水系修士", Category: CategoryHealth, Description: "累计完成 50 次喝水提醒，吨吨续命", Icon: "水", Unit: "杯水", Target: 50, metric: metricHealthWaterCups, step: 1},
+	{ID: "health-eye-fifty", Name: "火眼金睛", Category: CategoryHealth, Description: "累计完成 50 次护眼远眺，明目护道", Icon: "目", Unit: "次护眼", Target: 50, metric: metricHealthEyeRests, step: 1},
+	{ID: "health-rest-hour", Name: "摸鱼宗师", Category: CategoryHealth, Description: "累计认真休息满 60 分钟，劳逸皆修行", Icon: "闲", Unit: "分钟", Target: 60, metric: metricHealthRestSeconds, step: 60},
+	{ID: "health-trifecta-day", Name: "养生大满贯", Category: CategoryHealth, Description: "同一天内完成久坐、喝水、护眼三项休息", Icon: "全", Unit: "天", Target: 1, metric: metricHealthTrifectaDays, step: 1},
+	{ID: "health-streak-seven", Name: "七日养生诀", Category: CategoryHealth, Description: "连续 7 天均有完成健康休息", Icon: "养", Unit: "天", Target: 7, metric: metricHealthBestStreak, step: 1},
+	{ID: "health-snooze-ten", Name: "再写一行", Category: CategoryHealth, Description: "累计推迟提醒 10 次（下次一定按时歇）", Icon: "拖", Unit: "次推迟", Target: 10, metric: metricHealthSnoozes, step: 1},
 }

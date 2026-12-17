@@ -54,7 +54,7 @@ log:
 
 ui:
   # 左侧导航栏宽度（像素）
-  sidebarWidth: 248
+  sidebarWidth: 200
   # 启动时是否收起左侧导航
   sidebarCollapsed: false
   # 首页对应的 viewKey（该选项卡固定不可关闭）

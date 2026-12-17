@@ -6,6 +6,18 @@ import type { MessageDict } from '../types'
 export const settingsMessages: MessageDict = {
   // SettingsView 顶部与语言区块
   'settings.title': { 'zh-CN': '基础设置', en: 'General Settings', ja: '基本設定' },
+  'settings.headerHint': {
+    'zh-CN': '按分组快速定位配置，底部操作条常驻可随时保存（Ctrl+S）',
+    en: 'Jump by category; save anytime from the sticky footer (Ctrl+S)',
+    ja: 'カテゴリ別に素早く移動、下部バーからいつでも保存できます（Ctrl+S）',
+  },
+  'settings.tabGroupAria': { 'zh-CN': '设置分组', en: 'Settings categories', ja: '設定カテゴリ' },
+  'settings.dirtyDotAria': { 'zh-CN': '有未保存更改', en: 'Unsaved changes', ja: '未保存の変更あり' },
+  'settings.tab.ai': { 'zh-CN': 'AI 模型', en: 'AI Models', ja: 'AIモデル' },
+  'settings.tab.workspace': { 'zh-CN': '模块与界面', en: 'Workspace & UI', ja: 'モジュールとUI' },
+  'settings.tab.automation': { 'zh-CN': '榜单与提醒', en: 'Automation & Alerts', ja: '自動更新と通知' },
+  'settings.tab.data': { 'zh-CN': '备份与音乐', en: 'Backup & Music', ja: 'バックアップと音楽' },
+  'settings.tab.all': { 'zh-CN': '全部', en: 'All', ja: 'すべて' },
   'settings.subtitle': {
     'zh-CN': '配置界面语言、AI 大模型接入、模块开关、状态栏与 GitHub 榜单自动更新。AI 配置（含每档密钥）加密后存入本机 SQLite，其他设置写入本地配置文件。',
     en: 'Configure interface language, AI models, pluggable modules, status bar, and GitHub trend sync. AI keys are encrypted in local SQLite.',
@@ -26,6 +38,24 @@ export const settingsMessages: MessageDict = {
   // SettingsView AI 区块
   'settings.ai.title': { 'zh-CN': 'AI 大模型接入', en: 'AI Model Providers', ja: 'AIモデル連携' },
   'settings.ai.notConfigured': { 'zh-CN': '尚未配置模型', en: 'No models configured', ja: 'モデル未設定' },
+  'settings.ai.unconfiguredShort': { 'zh-CN': '未配置', en: 'None', ja: '未設定' },
+  'settings.ai.verified': { 'zh-CN': '已验证', en: 'Verified', ja: '検証済み' },
+  'settings.ai.unchecked': { 'zh-CN': '待检测', en: 'Unchecked', ja: '未検証' },
+  'settings.ai.autoCheckingNow': {
+    'zh-CN': '后台正在自动检查所有模型可用性…',
+    en: 'Background health check running for all models…',
+    ja: 'バックグラウンドで全モデルの接続確認を実行中…',
+  },
+  'settings.ai.lastChecked': { 'zh-CN': '最近检查：', en: 'Last checked: ', ja: '最終確認：' },
+  'settings.ai.autoCheckOn': { 'zh-CN': '自动检查已开启（{interval}）', en: 'Auto-check on ({interval})', ja: '自動チェック有効（{interval}）' },
+  'settings.ai.autoCheckOff': { 'zh-CN': '自动检查已关闭', en: 'Auto-check off', ja: '自動チェック無効' },
+  'settings.ai.autoCheckLabel': { 'zh-CN': '自动检查可用性', en: 'Auto Health Check', ja: '接続の自動チェック' },
+  'settings.ai.autoCheckNote': {
+    'zh-CN': '开启自动检查后，应用启动约 10 秒自动探测真实连通性，定时复检会自动跳过冷却中的模型以节省额度。',
+    en: 'Probes model reachability ~10s after launch and skips cooling models on scheduled re-checks to save quota.',
+    ja: '有効にすると起動約10秒後に接続を自動検証し、定期チェック時はクールダウン中のモデルをスキップして枠を節約します。',
+  },
+  'settings.ai.candidateListTitle': { 'zh-CN': '模型候选列表', en: 'Model Candidates', ja: 'モデル候補リスト' },
   'settings.ai.summaryPrefix': { 'zh-CN': '接入', en: 'Configured', ja: '登録' },
   'settings.ai.summaryUnit': { 'zh-CN': '个', en: '', ja: '件' },
   'settings.ai.summaryAvail': { 'zh-CN': '可用', en: 'Available', ja: '利用可能' },
@@ -106,6 +136,24 @@ export const settingsMessages: MessageDict = {
   'settings.ai.filling': { 'zh-CN': '补全中…', en: 'Filling…', ja: '補完中…' },
   'settings.ai.fillStart': { 'zh-CN': '开始补全', en: 'Start Batch Fill', ja: '一括補完を開始' },
 
+  // 开机启动
+  'settings.autoStart.title': { 'zh-CN': '开机启动', en: 'Launch at Login', ja: 'ログイン時に起動' },
+  'settings.autoStart.desc': {
+    'zh-CN': '默认开启。系统登录时自动启动百里觅码工作台，便于待办到点提醒、资源监控与每日榜单更新随时待命。',
+    en: 'Enabled by default. Automatically starts Baili Workbench on system login so reminders, monitors, and sync stay ready.',
+    ja: '既定で有効。OSログイン時に自動起動し、リマインダーや監視・自動更新を待機状態にします。',
+  },
+  'settings.autoStart.supportedNote': {
+    'zh-CN': '生效方式：写入当前用户的系统登录启动项（无需管理员权限），并在程序移动位置后自动同步路径；也可在系统托盘右键菜单中快速开关。',
+    en: 'Writes to your user-level login startup entry (no admin rights required) and auto-syncs path if moved; also toggleable from the tray menu.',
+    ja: '現在のユーザーのログイン項目へ登録されます（管理者権限不要）。トレイメニューからも切り替え可能です。',
+  },
+  'settings.autoStart.unsupportedNote': {
+    'zh-CN': '当前运行环境不支持自动配置系统开机启动。',
+    en: 'Launch at login is not supported in this runtime environment.',
+    ja: '現在の実行環境ではログイン時自動起動に対応していません。',
+  },
+
   // 模块插拔
   'settings.modules.title': { 'zh-CN': '模块插拔', en: 'Pluggable Modules', ja: 'モジュール管理' },
   'settings.modules.desc': {
@@ -130,8 +178,10 @@ export const settingsMessages: MessageDict = {
   'settings.mod.trendshift.desc': { 'zh-CN': '榜单浏览、收藏与中文解读', en: 'TrendShift boards, favorites & AI summaries', ja: 'ランキング・お気に入り・AI解説' },
   'settings.mod.ainews.label': { 'zh-CN': 'AI 新闻', en: 'AI News', ja: 'AIニュース' },
   'settings.mod.ainews.desc': { 'zh-CN': '最新资讯、热点事件、周期简报与额度重置', en: 'Feed, hot topics, digests & quota resets', ja: '最新記事・注目の話題・定期レポート・クォータリセット' },
+  'settings.mod.health.label': { 'zh-CN': '健康管理', en: 'Health Care', ja: 'ヘルスケア' },
+  'settings.mod.health.desc': { 'zh-CN': '久坐、喝水、护眼排程与多屏强制锁屏休息', en: 'Sedentary, hydration & eye-care schedules with rest lock', ja: '座りすぎ・水分・目の休憩タイマーと強制休憩ロック' },
   'settings.mod.tools.label': { 'zh-CN': '系统工具', en: 'System Tools', ja: 'システムツール' },
-  'settings.mod.tools.desc': { 'zh-CN': '端口、GPU 与进程监控', en: 'Ports, GPU & process resource monitor', ja: 'ポート・GPU・プロセス監視' },
+  'settings.mod.tools.desc': { 'zh-CN': '端口、GPU、进程与流量监听', en: 'Ports, GPU, processes & network traffic monitor', ja: 'ポート・GPU・プロセス・通信量監視' },
 
   // GitHub 榜单自动更新
   'settings.trend.title': { 'zh-CN': 'GitHub 榜单自动更新', en: 'GitHub Trends Auto-Update', ja: 'GitHub ランキング自動更新' },
@@ -177,12 +227,20 @@ export const settingsMessages: MessageDict = {
   'settings.resBar.cpu': { 'zh-CN': 'CPU 占用（全部核心）', en: 'CPU Usage (All Cores)', ja: 'CPU使用率（全コア）' },
   'settings.resBar.mem': { 'zh-CN': '物理内存', en: 'Memory', ja: 'メモリ' },
   'settings.resBar.vram': { 'zh-CN': '专用显存', en: 'Dedicated VRAM', ja: '専用VRAM' },
+  'settings.resBar.traffic': { 'zh-CN': '实时流量（下载/上传）', en: 'Live Traffic (Down/Up)', ja: 'リアルタイム通信量（下り/上り）' },
   'settings.resBar.minimize': { 'zh-CN': '「最小化到托盘」按钮', en: '"Minimize to Tray" Button', ja: '「トレイに最小化」ボタン' },
+  'settings.resBar.quitLabel': { 'zh-CN': '退出行为', en: 'Quit Behavior', ja: '終了時の動作' },
+  'settings.resBar.confirmOnQuit': {
+    'zh-CN': '点击状态栏退出按钮前弹窗确认（取消勾选或启用记忆模式后，点击将直接退出工作台）',
+    en: 'Ask for confirmation before quitting from the status bar (uncheck for instant quit)',
+    ja: 'ステータスバーの終了ボタン押下時に確認ダイアログを表示する',
+  },
   'settings.resBar.taskbarLabel': { 'zh-CN': '任务栏进度条显示', en: 'Taskbar Progress Metric', ja: 'タスクバー進捗バー表示' },
   'settings.taskbar.none': { 'zh-CN': '不显示', en: 'Disabled', ja: '表示しない' },
   'settings.taskbar.cpu': { 'zh-CN': 'CPU 占用', en: 'CPU Usage', ja: 'CPU使用率' },
   'settings.taskbar.memory': { 'zh-CN': '物理内存', en: 'Memory', ja: 'メモリ' },
   'settings.taskbar.vram': { 'zh-CN': '专用显存', en: 'Dedicated VRAM', ja: '専用VRAM' },
+  'settings.taskbar.traffic': { 'zh-CN': '实时流量', en: 'Live Traffic', ja: 'リアルタイム通信量' },
   'settings.resBar.noteTitle': { 'zh-CN': '口径与行为', en: 'Methodology & Behavior', ja: '計測基準と動作' },
   'settings.resBar.note1': {
     'zh-CN': '三项数值与仪表盘卡片完全一致：CPU / 物理内存为当前软件汇总，专用显存取显卡全局读数；进度条按占用率着色（≥70% 黄、≥85% 红）。',
@@ -273,6 +331,16 @@ export const settingsMessages: MessageDict = {
     en: 'All API keys are stored encrypted in local SQLite and never written in plaintext.',
     ja: 'すべてのAPIキーはローカルSQLiteに暗号化保存され、設定ファイルへ平文出力されません。',
   },
+  'settings.footer.dirty': {
+    'zh-CN': '有未保存的更改（{labels}）',
+    en: 'Unsaved changes ({labels})',
+    ja: '未保存の変更があります（{labels}）',
+  },
+  'settings.footer.dataInstant': {
+    'zh-CN': '备份导出、恢复与音乐扫码即时生效，无需点击保存。',
+    en: 'Backup export, restore, and music login take effect immediately without saving.',
+    ja: 'バックアップ出力・復元・音楽ログインは保存不要で即時反映されます。',
+  },
   'settings.msg.loadFailed': { 'zh-CN': '读取设置失败：{error}', en: 'Failed to load settings: {error}', ja: '設定の読み込みに失敗しました：{error}' },
   'settings.msg.saved': { 'zh-CN': '设置已保存', en: 'Settings saved', ja: '設定を保存しました' },
   'settings.msg.savedModules': {
@@ -326,8 +394,10 @@ export const settingsMessages: MessageDict = {
   'settings.msg.backupCancelFailed': { 'zh-CN': '取消失败：{error}', en: 'Cancel failed: {error}', ja: 'キャンセルに失敗しました：{error}' },
 
   // AboutView
+  'about.homepage': { 'zh-CN': '个人主页', en: 'Homepage', ja: 'ホームページ' },
   'about.githubRepo': { 'zh-CN': 'GitHub 仓库', en: 'GitHub Repository', ja: 'GitHub リポジトリ' },
   'about.feedback': { 'zh-CN': '问题反馈', en: 'Report Issue', ja: '不具合を報告' },
+  'about.thirdPartyNotices': { 'zh-CN': '第三方许可声明', en: 'Third-Party Notices', ja: 'サードパーティ通知' },
   'about.localDevBuild': { 'zh-CN': '未记录（本地开发构建）', en: 'Not recorded (local dev build)', ja: '未記録（ローカル開発ビルド）' },
   'about.debugTag': { 'zh-CN': '调试构建', en: 'Debug Build', ja: 'デバッグビルド' },
   'about.tagline': {
@@ -368,6 +438,10 @@ export const settingsMessages: MessageDict = {
   'about.oss.title': { 'zh-CN': '开源组件', en: 'Open Source Licenses', ja: 'オープンソースライセンス' },
   'about.oss.sub': { 'zh-CN': '本软件基于以下开源项目构建', en: 'Built with these open-source projects', ja: '以下のオープンソースプロジェクトを使用しています' },
   'about.footer.build': { 'zh-CN': '{title} · v{version} · 构建 {commit}', en: '{title} · v{version} · Build {commit}', ja: '{title} · v{version} · ビルド {commit}' },
-  'about.footer.licensePre': { 'zh-CN': '© 2026 yezihack · 本项目以', en: '© 2026 yezihack · Open-sourced under the', ja: '© 2026 yezihack · 本プロジェクトは' },
-  'about.footer.licensePost': { 'zh-CN': '许可开源', en: 'License', ja: 'ライセンスで公開されています' },
+  'about.footer.licensePre': { 'zh-CN': '本项目自研源码以', en: 'First-party source licensed under', ja: '自社開発ソースは' },
+  'about.footer.licensePost': {
+    'zh-CN': '许可开源（须保留 NOTICE，不含第三方在线数据与服务）',
+    en: '(retain NOTICE; excludes third-party online data/services)',
+    ja: 'ライセンスで公開（NOTICE保持必須・外部データ除外）',
+  },
 }

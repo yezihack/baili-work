@@ -29,6 +29,7 @@ import (
 
 	"github.com/yezihack/baili-work/internal/ainews"
 	"github.com/yezihack/baili-work/internal/app"
+	"github.com/yezihack/baili-work/internal/autostart"
 	"github.com/yezihack/baili-work/internal/backup"
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
@@ -37,6 +38,7 @@ import (
 	"github.com/yezihack/baili-work/internal/favorites"
 	"github.com/yezihack/baili-work/internal/game"
 	"github.com/yezihack/baili-work/internal/gpu"
+	"github.com/yezihack/baili-work/internal/health"
 	"github.com/yezihack/baili-work/internal/investledger"
 	"github.com/yezihack/baili-work/internal/logging"
 	"github.com/yezihack/baili-work/internal/music"
@@ -48,8 +50,10 @@ import (
 	"github.com/yezihack/baili-work/internal/ports"
 	"github.com/yezihack/baili-work/internal/processes"
 	"github.com/yezihack/baili-work/internal/singleinstance"
+	"github.com/yezihack/baili-work/internal/stockmarket"
 	"github.com/yezihack/baili-work/internal/store"
 	"github.com/yezihack/baili-work/internal/todo"
+	"github.com/yezihack/baili-work/internal/traffic"
 	"github.com/yezihack/baili-work/internal/tray"
 	"github.com/yezihack/baili-work/internal/trendshift"
 	"github.com/yezihack/baili-work/internal/trendstore"
@@ -346,14 +350,30 @@ func run(_ context.Context, f *flags) error {
 		return fmt.Errorf("挂载 AI 新闻模块失败: %w", err)
 	}
 
+	// 健康管理模块：导航节点始终挂载，后端排程服务仅在启用时初始化。
+	var healthSvc *health.Service
+	if mods.Enabled(modules.Health) {
+		var healthErr error
+		healthSvc, healthErr = health.NewWithStore(st, logger)
+		if healthErr != nil {
+			logger.Warn().Err(healthErr).Msg("初始化健康管理模块失败，健康提醒功能将不可用")
+			healthSvc = nil
+		}
+	}
+	if err := navSvc.Mount("", health.Nodes()...); err != nil {
+		return fmt.Errorf("挂载健康管理模块失败: %w", err)
+	}
+
 	// 系统工具模块：自带分组节点始终挂到根，服务只在模块启用时初始化。
 	var portSvc *ports.Service
 	var gpuSvc *gpu.Service
 	var procSvc *processes.Service
+	var trafficSvc *traffic.Service
 	if mods.Enabled(modules.Tools) {
 		portSvc = ports.New()
 		gpuSvc = gpu.New()
 		procSvc = processes.New()
+		trafficSvc = traffic.New()
 	}
 	if err := navSvc.Mount("", ports.Nodes()...); err != nil {
 		return fmt.Errorf("挂载系统工具模块失败: %w", err)
@@ -370,6 +390,11 @@ func run(_ context.Context, f *flags) error {
 		return fmt.Errorf("挂载进程资源模块失败: %w", err)
 	}
 
+	// 流量监听：实时监听网络下载/上传速率、网卡明细与活跃 TCP 连接。
+	if err := navSvc.Mount(traffic.GroupID, traffic.Nodes()...); err != nil {
+		return fmt.Errorf("挂载流量监听模块失败: %w", err)
+	}
+
 	// 将「系统管理」固定置底：业务模块（趋势榜、系统工具）通过 Mount 追加到末尾，
 	// 这里在全部挂载完成后再把系统管理移到最末，保证它始终位于左侧导航最下方。
 	navSvc.MoveToEnd("group.system")
@@ -382,6 +407,7 @@ func run(_ context.Context, f *flags) error {
 	var countdownSvc *countdown.Service
 	var badgeSvc *badge.Service
 	var ledgerSvc *investledger.Service
+	var stockMarketSvc *stockmarket.Service
 	var likedSvc *liked.Service
 	var noteSvc *note.Service
 	if st != nil {
@@ -457,13 +483,19 @@ func run(_ context.Context, f *flags) error {
 			}
 		}
 
-		// 跨平台投资管理：持仓 / 历史快照 / 分析报告，与其他业务共用同一 SQLite 连接。
+		// 跨平台投资管理：持仓 / 历史快照 / 分析报告 + 股票市场全景情报与个股 AI 投研，共用同一 SQLite 连接。
 		if mods.Enabled(modules.Invest) {
 			var ledgerErr error
 			ledgerSvc, ledgerErr = investledger.NewWithDB(shared)
 			if ledgerErr != nil {
 				logger.Warn().Err(ledgerErr).Msg("初始化投资管理失败，投资管理功能将不可用")
 				ledgerSvc = nil
+			}
+			var smErr error
+			stockMarketSvc, smErr = stockmarket.NewWithDB(shared)
+			if smErr != nil {
+				logger.Warn().Err(smErr).Msg("初始化股票市场情报服务失败，晴雨表/板块/快讯/个股研究台将不可用")
+				stockMarketSvc = nil
 			}
 		}
 
@@ -537,7 +569,13 @@ func run(_ context.Context, f *flags) error {
 		}
 	}
 
-	application := app.New(cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st, todoSvc, gameSvc, checkinSvc, countdownSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods)
+	application := app.New(
+		cfg, logger, navSvc, trendSvc, aiNewsSvc, portSvc, gpuSvc, procSvc, st,
+		todoSvc, gameSvc, checkinSvc, countdownSvc, badgeSvc, favSvc, ledgerSvc, musicCatalog, likedSvc, noteSvc, mods,
+		app.WithStockMarket(stockMarketSvc),
+		app.WithTraffic(trafficSvc),
+		app.WithHealth(healthSvc),
+	)
 	if instanceGuard != nil {
 		// 工作台库在 Shutdown 内关闭后立即释放单实例互斥锁，避免退出尾部清理
 		// （托盘注销 / 音频客户端关闭）阻塞用户紧接着再次双击启动。
@@ -553,25 +591,75 @@ func run(_ context.Context, f *flags) error {
 	// 系统托盘：点窗口 X 时隐藏到托盘而不是退出，后台到点提醒仍能弹出。
 	// systray 必须在 wails.Run 之前启动——它要占一个独立的消息循环线程，
 	// 与 Wails 主线程并存；放在 Run 之后再启动会抢不到线程导致界面卡死。
-	tray.Start(
-		func() {
-			if ctx := application.Ctx(); ctx != nil {
-				wailsruntime.WindowShow(ctx)
+	showMainWindow := func() {
+		if ctx := application.Ctx(); ctx != nil {
+			wailsruntime.WindowUnminimise(ctx)
+			wailsruntime.WindowShow(ctx)
+			winui.BringMainWindowToFront()
+		}
+	}
+	tray.Start(tray.Options{
+		AppTitle:           cfg.App.Title,
+		Version:            version.Get().Version,
+		AutoStartEnabled:   application.GetAutoStart(),
+		AutoStartSupported: autostart.Supported(),
+		Theme:              application.GetTheme(),
+		EnabledModules:     app.ModuleEnabledMap(mods),
+		OnShow:             showMainWindow,
+		OnNavigate: func(viewKey string) {
+			showMainWindow()
+			if ctx := application.Ctx(); ctx != nil && viewKey != "" {
+				wailsruntime.EventsEmit(ctx, "tray:navigate", viewKey)
 			}
 		},
-		func() {
+		OnToggleAutoStart: func(target bool) bool {
+			if err := application.SetAutoStart(target); err != nil {
+				logger.Warn().Err(err).Bool("target", target).Msg("从托盘切换开机启动失败")
+			}
+			return application.GetAutoStart()
+		},
+		OnSetTheme: func(theme string) {
+			if err := application.SetTheme(theme); err != nil {
+				logger.Warn().Err(err).Str("theme", theme).Msg("从托盘切换主题失败")
+				return
+			}
+			if ctx := application.Ctx(); ctx != nil {
+				wailsruntime.EventsEmit(ctx, "tray:theme", application.GetTheme())
+			}
+		},
+		OnOpenDataDir: func() {
+			_ = userdir.Ensure()
+			if err := winui.RevealInExplorer(userdir.Dir()); err != nil {
+				logger.Warn().Err(err).Msg("从托盘打开数据目录失败")
+			}
+		},
+		OnOpenLogFile: func() {
+			_ = userdir.Ensure()
+			if err := application.OpenAppPath(app.AppPathLog); err != nil {
+				logger.Warn().Err(err).Msg("从托盘查看运行日志失败")
+			}
+		},
+		OnQuit: func() {
 			if ctx := application.Ctx(); ctx != nil {
 				wailsruntime.Quit(ctx)
 			}
 		},
-	)
+	})
 	defer tray.Stop()
 
-	// 笔记图片的本地路由：WebView 里 <img src="/__notes_assets/xxx.png"> 会走
-	// Wails 资产服务器，Middleware 拦截该前缀并从用户目录读文件；其余请求透传。
+	// 笔记图片与健康锁屏背景图的本地路由：均由 Wails 资产服务器安全白名单中间件提供，其余透传。
 	var assetMiddleware assetserver.Middleware = func(next http.Handler) http.Handler { return next }
 	if noteSvc != nil {
-		assetMiddleware = noteSvc.AssetMiddleware
+		prev := assetMiddleware
+		assetMiddleware = func(next http.Handler) http.Handler {
+			return prev(noteSvc.AssetMiddleware(next))
+		}
+	}
+	if healthSvc != nil {
+		prev := assetMiddleware
+		assetMiddleware = func(next http.Handler) http.Handler {
+			return prev(healthSvc.AssetMiddleware(next))
+		}
 	}
 
 	return wails.Run(&options.App{
@@ -590,6 +678,10 @@ func run(_ context.Context, f *flags) error {
 		OnStartup:                application.Startup,
 		OnShutdown:               application.Shutdown,
 		OnBeforeClose: func(ctx context.Context) bool {
+			// 健康锁屏休息期间阻止关闭或隐藏窗口，防止通过任务栏关闭或系统消息绕过强制休息。
+			if application.IsHealthLockActive() && !tray.IsForceQuit() {
+				return true
+			}
 			// 有系统托盘（Windows）且非主动退出时隐藏到托盘，后台提醒继续跑；
 			// macOS / Linux 无托盘时放行关闭，正常退出应用。
 			if !shouldPreventClose(tray.Supported(), tray.IsForceQuit()) {

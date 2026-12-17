@@ -42,22 +42,44 @@ const (
 
 // StockRow 股票市场清单中的一只在市 A 股。price / changePct 为 0 表示停牌或接口未给值。
 type StockRow struct {
-	Code      string  `json:"code"`
-	Name      string  `json:"name"`
-	Exchange  string  `json:"exchange"`
-	Board     string  `json:"board"`
-	SecID     string  `json:"secId"`
-	Price     float64 `json:"price"`
-	ChangePct float64 `json:"changePct"`
-	FetchedAt int64   `json:"fetchedAt"`
-	Industry  string  `json:"industry"`
-	MarketCap float64 `json:"marketCap"`
-	PE        float64 `json:"pe"`
-	PB        float64 `json:"pb"`
-	Amount    float64 `json:"amount"`
-	Turnover  float64 `json:"turnover"`
-	ListedAt  int64   `json:"listedAt"`
-	Watched   bool    `json:"watched"`
+	Code        string  `json:"code"`
+	Name        string  `json:"name"`
+	Exchange    string  `json:"exchange"`
+	Board       string  `json:"board"`
+	SecID       string  `json:"secId"`
+	Price       float64 `json:"price"`
+	ChangePct   float64 `json:"changePct"`
+	FetchedAt   int64   `json:"fetchedAt"`
+	Industry    string  `json:"industry"`
+	MarketCap   float64 `json:"marketCap"`
+	PE          float64 `json:"pe"`
+	PB          float64 `json:"pb"`
+	Amount      float64 `json:"amount"`
+	Turnover    float64 `json:"turnover"`
+	ListedAt    int64   `json:"listedAt"`
+	Watched     bool    `json:"watched"`
+	InPortfolio bool    `json:"inPortfolio"`
+}
+
+// StockBreadthBucket 涨跌分布直方图的单个区间桶，Key 与选股 moveTier 一一对应。
+type StockBreadthBucket struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Count int    `json:"count"`
+}
+
+// StockMarketBreadthCache 从本地全市场缓存聚合的市场宽度与 7 档涨跌分布。
+type StockMarketBreadthCache struct {
+	TotalCount     int                  `json:"totalCount"`
+	ActiveCount    int                  `json:"activeCount"`
+	UpCount        int                  `json:"upCount"`
+	DownCount      int                  `json:"downCount"`
+	FlatCount      int                  `json:"flatCount"`
+	LimitUpCount   int                  `json:"limitUpCount"`
+	LimitDownCount int                  `json:"limitDownCount"`
+	TotalAmount    float64              `json:"totalAmount"`
+	FetchedAt      int64                `json:"fetchedAt"`
+	Buckets        []StockBreadthBucket `json:"buckets"`
 }
 
 // StockExchangeCount 一个交易所的股票数量。
@@ -272,24 +294,27 @@ func (s *Service) StockMarketOverview() (StockMarketOverview, error) {
 	return out, rows.Err()
 }
 
-// stockRowSelect 统一的行投影；watched 由关注表实时判定，不冗余到主表。
+// stockRowSelect 统一的行投影；watched / inPortfolio 均实时判定，不冗余到主表。
 const stockRowSelect = `SELECT code, name, exchange, board, secid, price, change_pct, fetched_at,
   COALESCE(industry, ''), market_cap, pe, pb, amount, turnover, listed_at,
-  CASE WHEN EXISTS(SELECT 1 FROM invest_stock_watchlist w WHERE w.code = invest_stock_master.code) THEN 1 ELSE 0 END
+  CASE WHEN EXISTS(SELECT 1 FROM invest_stock_watchlist w WHERE w.code = invest_stock_master.code) THEN 1 ELSE 0 END,
+  CASE WHEN EXISTS(SELECT 1 FROM invest_holdings h WHERE h.code = invest_stock_master.code AND h.archived_at = 0) THEN 1 ELSE 0 END
   FROM invest_stock_master`
 
 func scanStockRow(scanner interface{ Scan(...any) error }) (StockRow, error) {
 	var row StockRow
-	var watched int
+	var watched, inPortfolio int
 	err := scanner.Scan(&row.Code, &row.Name, &row.Exchange, &row.Board, &row.SecID,
 		&row.Price, &row.ChangePct, &row.FetchedAt, &row.Industry, &row.MarketCap,
-		&row.PE, &row.PB, &row.Amount, &row.Turnover, &row.ListedAt, &watched)
+		&row.PE, &row.PB, &row.Amount, &row.Turnover, &row.ListedAt, &watched, &inPortfolio)
 	row.Watched = watched == 1
+	row.InPortfolio = inPortfolio == 1
 	return row, err
 }
 
 // StockMarketList 在本地缓存中按交易所、板块、行业、市值档、涨跌区间与关键词分页检索，不发网络请求。
-func (s *Service) StockMarketList(exchange, board, industry, capTier, moveTier, keyword, sortBy string, onlyWatched bool, page, pageSize int) (StockMarketListResult, error) {
+// hideInactive 为 true 时过滤 price<=0 且 market_cap<=0 的退市/无行情壳标的。
+func (s *Service) StockMarketList(exchange, board, industry, capTier, moveTier, keyword, sortBy string, onlyWatched bool, page, pageSize int, hideInactive bool) (StockMarketListResult, error) {
 	out := StockMarketListResult{Rows: []StockRow{}, Page: 1, PageSize: 50}
 	if page > 0 {
 		out.Page = page
@@ -301,7 +326,7 @@ func (s *Service) StockMarketList(exchange, board, industry, capTier, moveTier, 
 		out.PageSize = 200
 	}
 
-	where, args := stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword, onlyWatched)
+	where, args := stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword, onlyWatched, hideInactive)
 	countSQL := `SELECT COUNT(*) FROM invest_stock_master` + where
 	if err := s.db.QueryRow(countSQL, args...).Scan(&out.Total); err != nil {
 		return out, fmt.Errorf("统计股票清单失败: %w", err)
@@ -346,9 +371,12 @@ func (s *Service) StockMarketList(exchange, board, industry, capTier, moveTier, 
 	return out, rows.Err()
 }
 
-func stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword string, onlyWatched bool) (string, []any) {
-	clauses := make([]string, 0, 8)
-	args := make([]any, 0, 8)
+func stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword string, onlyWatched, hideInactive bool) (string, []any) {
+	clauses := make([]string, 0, 9)
+	args := make([]any, 0, 9)
+	if hideInactive {
+		clauses = append(clauses, `NOT (price <= 0 AND market_cap <= 0)`)
+	}
 	if strings.TrimSpace(exchange) != "" && exchange != "all" {
 		clauses = append(clauses, `exchange = ?`)
 		args = append(args, strings.TrimSpace(exchange))
@@ -412,7 +440,7 @@ func stockMarketWhere(exchange, board, industry, capTier, moveTier, keyword stri
 // StockIndustries 聚合行业图谱首层节点；交换所、板块与关注开关生效，行业筛选不生效以便横向切换。
 func (s *Service) StockIndustries(exchange, board string, onlyWatched bool) ([]StockIndustryGroup, error) {
 	out := []StockIndustryGroup{}
-	where, args := stockMarketWhere(exchange, board, "", "", "", "", onlyWatched)
+	where, args := stockMarketWhere(exchange, board, "", "", "", "", onlyWatched, true)
 	query := `SELECT CASE WHEN industry = '' OR industry IS NULL THEN '` + industryUnknownLabel + `' ELSE industry END,
 	  COUNT(*), COALESCE(AVG(change_pct), 0), COALESCE(SUM(market_cap), 0)
 	  FROM invest_stock_master` + where + ` GROUP BY 1 ORDER BY COUNT(*) DESC, 1 ASC`
@@ -437,7 +465,7 @@ func (s *Service) StockIndustryStocks(industry, exchange, board string, onlyWatc
 	if limit <= 0 || limit > maxIndustryStocks {
 		limit = maxIndustryStocks
 	}
-	where, args := stockMarketWhere(exchange, board, industry, "", "", "", onlyWatched)
+	where, args := stockMarketWhere(exchange, board, industry, "", "", "", onlyWatched, true)
 	queryArgs := append(append([]any{}, args...), limit)
 	rows, err := s.db.Query(stockRowSelect+where+` ORDER BY market_cap DESC, code ASC LIMIT ?`, queryArgs...)
 	if err != nil {
@@ -452,6 +480,88 @@ func (s *Service) StockIndustryStocks(industry, exchange, board string, onlyWatc
 		out = append(out, row)
 	}
 	return out, rows.Err()
+}
+
+// StockMarketBreadthFromCache 从本地全市场缓存快速聚合在市股数量、涨跌平家数与 7 档涨跌分布桶。
+func (s *Service) StockMarketBreadthFromCache() (StockMarketBreadthCache, error) {
+	return StockMarketBreadthFromDB(s.db)
+}
+
+// StockMarketBreadthFromDB 从共享数据库连接聚合全市场 7 档涨跌分布（供跨包复用）。
+func StockMarketBreadthFromDB(db *sql.DB) (StockMarketBreadthCache, error) {
+	buckets := []StockBreadthBucket{
+		{Key: "limit-down", Label: "跌停"},
+		{Key: "big-down", Label: "大跌(≤-5%)"},
+		{Key: "down", Label: "小跌(-5~0%)"},
+		{Key: "flat", Label: "平盘"},
+		{Key: "up", Label: "小涨(0~5%)"},
+		{Key: "big-up", Label: "大涨(≥5%)"},
+		{Key: "limit-up", Label: "涨停"},
+	}
+	out := StockMarketBreadthCache{Buckets: buckets}
+	if db == nil {
+		return out, nil
+	}
+	const q = `SELECT
+		COUNT(*) AS total_cnt,
+		COALESCE(MAX(fetched_at), 0) AS fetched_at,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) THEN 1 ELSE 0 END), 0) AS active_cnt,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) THEN amount ELSE 0 END), 0) AS total_amount,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND (
+			(board IN ('sh-main','sz-main') AND change_pct <= -9.8) OR
+			(board IN ('star','chinext') AND change_pct <= -19.8) OR
+			(board = 'bse' AND change_pct <= -29.8)
+		) THEN 1 ELSE 0 END), 0) AS limit_down,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND change_pct <= -5 AND NOT (
+			(board IN ('sh-main','sz-main') AND change_pct <= -9.8) OR
+			(board IN ('star','chinext') AND change_pct <= -19.8) OR
+			(board = 'bse' AND change_pct <= -29.8)
+		) THEN 1 ELSE 0 END), 0) AS big_down,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND change_pct < 0 AND change_pct > -5 THEN 1 ELSE 0 END), 0) AS small_down,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND change_pct = 0 THEN 1 ELSE 0 END), 0) AS flat_cnt,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND change_pct > 0 AND change_pct < 5 THEN 1 ELSE 0 END), 0) AS small_up,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND change_pct >= 5 AND NOT (
+			(board IN ('sh-main','sz-main') AND change_pct >= 9.8) OR
+			(board IN ('star','chinext') AND change_pct >= 19.8) OR
+			(board = 'bse' AND change_pct >= 29.8)
+		) THEN 1 ELSE 0 END), 0) AS big_up,
+		COALESCE(SUM(CASE WHEN NOT (price <= 0 AND market_cap <= 0) AND (
+			(board IN ('sh-main','sz-main') AND change_pct >= 9.8) OR
+			(board IN ('star','chinext') AND change_pct >= 19.8) OR
+			(board = 'bse' AND change_pct >= 29.8)
+		) THEN 1 ELSE 0 END), 0) AS limit_up
+	FROM invest_stock_master`
+
+	var limitDown, bigDown, smallDown, flatCnt, smallUp, bigUp, limitUp int
+	err := db.QueryRow(q).Scan(
+		&out.TotalCount,
+		&out.FetchedAt,
+		&out.ActiveCount,
+		&out.TotalAmount,
+		&limitDown,
+		&bigDown,
+		&smallDown,
+		&flatCnt,
+		&smallUp,
+		&bigUp,
+		&limitUp,
+	)
+	if err != nil {
+		return out, fmt.Errorf("统计市场涨跌分布失败: %w", err)
+	}
+	out.Buckets[0].Count = limitDown
+	out.Buckets[1].Count = bigDown
+	out.Buckets[2].Count = smallDown
+	out.Buckets[3].Count = flatCnt
+	out.Buckets[4].Count = smallUp
+	out.Buckets[5].Count = bigUp
+	out.Buckets[6].Count = limitUp
+	out.LimitDownCount = limitDown
+	out.LimitUpCount = limitUp
+	out.DownCount = limitDown + bigDown + smallDown
+	out.FlatCount = flatCnt
+	out.UpCount = smallUp + bigUp + limitUp
+	return out, nil
 }
 
 // StockWatchlist 返回已关注股票代码，按关注时间倒序。

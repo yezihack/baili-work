@@ -71,9 +71,15 @@ export const dashboardMessages: MessageDict = {
 
   // PoemCard
   'poem.mark': { 'zh-CN': '诗', en: 'V', ja: '詩' },
-  'poem.eyebrow': { 'zh-CN': 'Verse · 随机一首', en: 'Verse · Classical Poem', ja: 'Verse · 漢詩一首' },
+  'poem.eyebrow': { 'zh-CN': 'Verse · 每日诗', en: 'Verse · Daily Poem', ja: 'Verse · 今日の詩' },
   'poem.refreshTip': { 'zh-CN': '换一首诗词', en: 'Load another poem', ja: '別の詩を表示' },
   'poem.refreshBtn': { 'zh-CN': '换一首', en: 'Another', ja: '別の一首' },
+  'poem.expandBtn': { 'zh-CN': '展开全诗', en: 'Full Poem', ja: '全文を読む' },
+  'poem.collapseBtn': { 'zh-CN': '收起全诗', en: 'Collapse', ja: '折りたたむ' },
+  'poem.expandTip': { 'zh-CN': '展开阅读全诗（共 {count} 句）', en: 'Expand full poem ({count} lines)', ja: '全文を展開（全{count}句）' },
+  'poem.collapseTip': { 'zh-CN': '收起全诗，仅看经典句', en: 'Collapse to classic excerpt', ja: '抜粋表示に戻す' },
+  'poem.clickExpandTip': { 'zh-CN': '点击展开阅读全诗（共 {count} 句）', en: 'Click to read full poem ({count} lines)', ja: 'クリックして全文を表示（全{count}句）' },
+  'poem.totalLines': { 'zh-CN': '共 {count} 句', en: '{count} lines', ja: '全{count}句' },
   'poem.previewUnavailable': {
     'zh-CN': '浏览器预览模式下无法获取诗词，请运行桌面应用。',
     en: 'Poems cannot be fetched in browser preview mode. Please run the desktop app.',

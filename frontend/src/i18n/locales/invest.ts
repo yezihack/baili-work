@@ -293,6 +293,7 @@ export const investMessages: MessageDict = {
   },
 
   // 投资管理预览模式文案（api/investLedger.ts）
+  'invest.action.researchDesk': { 'zh-CN': '研究台', en: 'Research', ja: '分析台' },
   'invest.preview.obsSnapshots': {
     'zh-CN': '共 {total} 个历史快照，上涨日 {upDays} 天。',
     en: '{total} historical snapshot(s) with {upDays} positive day(s).',
@@ -340,6 +341,41 @@ export const investMessages: MessageDict = {
   // 股票市场（StockMarketView + api/stockMarket.ts）
   // ---------------------------------------------------------------------------
   'stock.title': { 'zh-CN': '股票市场', en: 'Stock Market', ja: '株式市場' },
+  'stock.intel.subtitle': {
+    'zh-CN': '股市晴雨表 · 板块资金流 · 7×24 快讯与政策解读 · 全市场选股 · AI 深度投研 ｜ 仅供参考，不构成投资建议',
+    en: 'Market Barometer · Sector Flows · 24/7 News & Policy · Full-Market Screener · AI Research | Informational only, not investment advice',
+    ja: '市場バロメーター・セクター資金流・24時間速報＆政策解説・銘柄スクリーナー・AI分析｜参考情報のみ（投資助言ではありません）',
+  },
+  'stock.intel.sessionLive': { 'zh-CN': '交易中', en: 'Market Open', ja: '取引中' },
+  'stock.intel.sessionClosed': { 'zh-CN': '已休市', en: 'Closed', ja: '休場中' },
+  'stock.intel.sessionLiveTip': {
+    'zh-CN': 'A 股交易时段（09:15–15:05）',
+    en: 'A-share trading hours (09:15–15:05 CST)',
+    ja: 'A株取引時間（09:15–15:05 CST）',
+  },
+  'stock.intel.sessionClosedTip': {
+    'zh-CN': '当前为非交易时段，自动轮询已暂停',
+    en: 'Outside trading hours; auto-polling paused',
+    ja: '取引時間外のため自動更新を一時停止中',
+  },
+  'stock.intel.autoRefresh': { 'zh-CN': '盘中自动刷新', en: 'Auto Refresh', ja: '場中自動更新' },
+  'stock.intel.autoRefreshTip': {
+    'zh-CN': '开启后仅在交易时段且本标签活跃时每 60 秒自动刷新动态行情',
+    en: 'Refreshes live quotes every 60s during trading hours while this tab is active',
+    ja: '有効時は取引時間中かつ本タブ表示中のみ60秒ごとに自動更新します',
+  },
+  'stock.intel.refreshDynamic': { 'zh-CN': '刷新动态', en: 'Refresh Live', ja: '最新取得' },
+  'stock.intel.refreshFull': { 'zh-CN': '更新全量清单', en: 'Sync Full List', ja: '全銘柄同期' },
+  'stock.intel.bgSyncBanner': {
+    'zh-CN': '正在后台静默补齐今日全市场股票清单，晴雨表与快讯可正常浏览…',
+    en: 'Syncing today’s full A-share catalog in the background; barometer and news remain usable…',
+    ja: '本日の全銘柄リストをバックグラウンド同期中です（バロメーター・速報は閲覧可能）…',
+  },
+  'stock.tab.barometer': { 'zh-CN': '股市晴雨表', en: 'Barometer', ja: '市場概況' },
+  'stock.tab.sectors': { 'zh-CN': '板块轮动', en: 'Sectors', ja: 'セクター' },
+  'stock.tab.news': { 'zh-CN': '快讯与政策', en: 'News & Policy', ja: '速報・政策' },
+  'stock.tab.screener': { 'zh-CN': '全市场选股', en: 'Screener', ja: '銘柄検索' },
+  'stock.tab.ai-history': { 'zh-CN': 'AI 研报库', en: 'AI Reports', ja: 'AIレポート' },
   'stock.subtitle': {
     'zh-CN': '上交所 · 深交所 · 北交所全部在市 A 股，按交易所、市场板块与行业分类，点击即可浏览。',
     en: 'All listed A-shares across SSE, SZSE, and BSE — filter by exchange, market segment, and industry.',

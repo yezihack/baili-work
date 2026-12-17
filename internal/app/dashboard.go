@@ -20,6 +20,7 @@ import (
 
 	"github.com/yezihack/baili-work/internal/logging"
 	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/traffic"
 	"github.com/yezihack/baili-work/internal/trendshift"
 	"github.com/yezihack/baili-work/internal/version"
 )
@@ -172,6 +173,16 @@ type DashboardResources struct {
 	DedicatedUsedBytes  uint64  `json:"dedicatedUsedBytes"`
 	DedicatedTotalBytes uint64  `json:"dedicatedTotalBytes"`
 	VramPercent         float64 `json:"vramPercent"`
+	TrafficAvailable    bool    `json:"trafficAvailable"`
+	TrafficWarming      bool    `json:"trafficWarming"`
+	RxBytesPerSec       float64 `json:"rxBytesPerSec"`
+	TxBytesPerSec       float64 `json:"txBytesPerSec"`
+	SessionRxBytes      uint64  `json:"sessionRxBytes"`
+	SessionTxBytes      uint64  `json:"sessionTxBytes"`
+	LinkSpeedBps        uint64  `json:"linkSpeedBps"`
+	TrafficPercent      float64 `json:"trafficPercent"`
+	ActiveAdapters      int     `json:"activeAdapters"`
+	PrimaryAdapter      string  `json:"primaryAdapter"`
 }
 
 // DashboardSelf 工作台自身进程信息。
@@ -559,26 +570,44 @@ func (a *App) dashboardResources(snap processes.Snapshot) DashboardResources {
 	out := DashboardResources{GeneratedAt: time.Now().Format("2006-01-02 15:04:05")}
 	if a.procs == nil {
 		out.Message = "进程采集服务未初始化"
-		return out
+	} else {
+		out.Available = snap.Available
+		out.Message = snap.Message
+		out.Warming = snap.Warming
+		if snap.GeneratedAt != "" {
+			out.GeneratedAt = snap.GeneratedAt
+		}
+		out.CPUPercent = snap.Totals.CPUPercent
+		out.LogicalCpus = snap.Host.LogicalCPUs
+		out.AppCount = snap.Totals.AppCount
+		out.ProcessCount = snap.Totals.ProcessCount
+		out.MemoryBytes = snap.Totals.MemoryBytes
+		out.TotalMemoryBytes = snap.Host.TotalMemoryBytes
+		out.MemoryPercent = snap.Totals.MemoryPercent
+		out.GpuAvailable = snap.Host.GpuAvailable
+		out.DedicatedUsedBytes = snap.Totals.DedicatedUsedBytes
+		out.DedicatedTotalBytes = snap.Host.DedicatedTotalBytes
+		out.VramPercent = snap.Totals.VramPercent
 	}
 
-	out.Available = snap.Available
-	out.Message = snap.Message
-	out.Warming = snap.Warming
-	if snap.GeneratedAt != "" {
-		out.GeneratedAt = snap.GeneratedAt
+	if a.traffic != nil {
+		ts := a.traffic.Summary()
+		out.TrafficAvailable = ts.Available
+		out.TrafficWarming = ts.Warming
+		out.RxBytesPerSec = ts.RxBytesPerSec
+		out.TxBytesPerSec = ts.TxBytesPerSec
+		out.SessionRxBytes = ts.SessionRxBytes
+		out.SessionTxBytes = ts.SessionTxBytes
+		out.LinkSpeedBps = ts.LinkSpeedBps
+		out.ActiveAdapters = ts.ActiveAdapters
+		out.PrimaryAdapter = ts.PrimaryAdapter
+		out.TrafficPercent = traffic.UtilizationPercent(
+			ts.RxBytesPerSec,
+			ts.TxBytesPerSec,
+			ts.LinkSpeedBps,
+			a.getResourceBarSettings().TrafficBandwidthMbps,
+		)
 	}
-	out.CPUPercent = snap.Totals.CPUPercent
-	out.LogicalCpus = snap.Host.LogicalCPUs
-	out.AppCount = snap.Totals.AppCount
-	out.ProcessCount = snap.Totals.ProcessCount
-	out.MemoryBytes = snap.Totals.MemoryBytes
-	out.TotalMemoryBytes = snap.Host.TotalMemoryBytes
-	out.MemoryPercent = snap.Totals.MemoryPercent
-	out.GpuAvailable = snap.Host.GpuAvailable
-	out.DedicatedUsedBytes = snap.Totals.DedicatedUsedBytes
-	out.DedicatedTotalBytes = snap.Host.DedicatedTotalBytes
-	out.VramPercent = snap.Totals.VramPercent
 	return out
 }
 

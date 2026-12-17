@@ -504,7 +504,7 @@ async function archiveReward(reward: GameReward): Promise<void> {
           </div>
         </section>
 
-        <!-- 二、徽章墙：任务与打卡的荣誉记录，撤销与重置都不回收 -->
+        <!-- 二、徽章墙：任务、打卡与养生的荣誉记录，撤销与重置都不回收 -->
         <StatsPanel
           :title="t('game.badges.title')"
           :hint="t('game.badges.hint', { earned: badges?.earned ?? 0, total: badges?.total ?? 0 })"

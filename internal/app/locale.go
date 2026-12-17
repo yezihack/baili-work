@@ -163,6 +163,7 @@ func (a *App) applyLocale(mode string) {
 	a.resourceCacheMu.RUnlock()
 	if r.GeneratedAt != "" {
 		tray.SetTooltip(formatResourceTooltip(r, resolved))
+		tray.SetStatusSummary(formatTrayStatus(r, resolved))
 	}
 }
 

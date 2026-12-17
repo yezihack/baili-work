@@ -3,7 +3,7 @@
  * 仪表盘「AI 速览」卡片。
  *
  * 与 GetDashboard 的 10 秒轮询解耦：进页读取一次（命中 internal/ainews SQLite 缓存，
- * 不额外消耗 AIHOT 每小时请求配额），展示当前多信源热点 Top 3 与快捷入口，
+ * 不额外消耗 AIHOT 每小时请求配额），展示当前多信源热点 Top 5 与快捷入口，
  * 并实时回显后台轮询推送的最新额度重置提醒。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -29,7 +29,7 @@ let disposed = false
 let inFlight = false
 let offAlert: (() => void) | null = null
 
-const topThree = computed(() => topics.value.slice(0, 3))
+const topTopics = computed(() => topics.value.slice(0, 5))
 
 async function load(forceRefresh = false): Promise<void> {
   if (inFlight || disposed) return
@@ -81,7 +81,7 @@ onBeforeUnmount(() => {
       <div class="flex min-w-0 items-center gap-2">
         <span class="dash-mark">{{ t('dashNews.mark') }}</span>
         <span class="wb-eyebrow">{{ t('dashNews.eyebrow') }}</span>
-        <span v-if="topics.length" class="dash-count">Top {{ topThree.length }}</span>
+        <span v-if="topics.length" class="dash-count">Top {{ topTopics.length }}</span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <button
@@ -117,18 +117,18 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <p v-if="error && !topThree.length" class="mt-2 text-[11.5px] text-c-warning">{{ error }}</p>
+    <p v-if="error && !topTopics.length" class="mt-2 text-[11.5px] text-c-warning">{{ error }}</p>
 
-    <div v-if="loading && !topThree.length" class="mt-2.5 text-xs text-c-placeholder">
+    <div v-if="loading && !topTopics.length" class="dash-empty">
       {{ t('dashNews.loading') }}
     </div>
-    <div v-else-if="!topThree.length" class="mt-2.5 text-xs text-c-placeholder">
+    <div v-else-if="!topTopics.length" class="dash-empty">
       {{ t('dashNews.empty') }}
     </div>
 
-    <ul v-else class="mt-2.5 space-y-1">
-      <li v-for="item in topThree" :key="item.id">
-        <button type="button" class="dash-row" @click="openTopic(item)">
+    <ul v-else class="dash-list">
+      <li v-for="item in topTopics" :key="item.id">
+        <button type="button" class="dash-row" :title="item.title" @click="openTopic(item)">
           <span
             class="rank-pill"
             :class="item.rank === 1 ? 'rank-1' : 'rank-n'"
@@ -142,7 +142,7 @@ onBeforeUnmount(() => {
       </li>
     </ul>
 
-    <footer class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-c-border-soft pt-2.5 text-[11px]">
+    <footer class="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-c-border-soft pt-2 text-[11px]">
       <div class="flex flex-wrap items-center gap-1.5">
         <button type="button" class="quick-pill" @click="goView('ainews-feed')">{{ t('dashNews.quickFeed') }}</button>
         <button type="button" class="quick-pill" @click="goView('ainews-reports')">{{ t('dashNews.quickReports') }}</button>
@@ -155,11 +155,37 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dash-card {
+  display: flex;
+  height: 100%;
   min-width: 0;
-  border: 1px solid var(--c-border-soft);
-  border-radius: 12px;
-  background: var(--c-surface);
-  padding: 12px 14px 13px;
+  flex-direction: column;
+  container-type: inline-size;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--c-shadow-card);
+  padding: 11px 14px 12px;
+  animation: dash-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+.dash-empty {
+  display: flex;
+  flex: 1;
+  min-height: 88px;
+  align-items: center;
+  justify-content: center;
+  color: var(--c-placeholder);
+  font-size: 11px;
+}
+
+.dash-list {
+  max-height: 168px;
+  margin: 7px 0 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 .dash-head {
@@ -227,9 +253,9 @@ onBeforeUnmount(() => {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
-  border-radius: 8px;
-  padding: 6px 8px;
+  gap: 7px;
+  border-radius: 7px;
+  padding: 5px 7px;
   text-align: left;
   transition: background-color 140ms ease;
 }
@@ -263,8 +289,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
-  color: var(--c-text);
+  font-size: 12px;
+  color: var(--c-secondary);
 }
 
 .row-chip {
@@ -295,5 +321,23 @@ onBeforeUnmount(() => {
 .quick-pill:hover {
   border-color: var(--c-border-strong);
   color: rgb(var(--ac-brand-300));
+}
+
+@container (max-width: 430px) {
+  .row-chip {
+    display: none;
+  }
+}
+
+@keyframes dash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 </style>

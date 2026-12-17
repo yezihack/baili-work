@@ -100,9 +100,12 @@ jobs:
           $stage = "stage-${{ matrix.arch }}"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "build\bin\bailiwork.exe" -Destination "$stage\bailiwork.exe" -Force
+          Copy-Item "LICENSE","NOTICE","DISCLAIMER.md","THIRD_PARTY_NOTICES.md" -Destination "$stage\" -Force
           $lines = @(
             "百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - Windows (${{ matrix.arch }})",
             "========================================",
+            "作者：百里觅码 (yezihack) | 主页：https://7778880.xyz | 邮箱：findhtop@163.com",
+            "开源协议：Apache-2.0（详见 LICENSE 与 NOTICE）| 免责声明见 DISCLAIMER.md",
             "",
             "1. 双击 bailiwork.exe 启动，无需安装；系统需 WebView2 Runtime（Win11 自带）。",
             "2. 数据保存在 %USERPROFILE%\.bailiwork，与安装版共用。",
@@ -244,11 +247,14 @@ jobs:
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
           cp -R "$APP_BUNDLE" "${STAGE}/bailiwork.app"
+          cp LICENSE NOTICE DISCLAIMER.md THIRD_PARTY_NOTICES.md "${STAGE}/"
           ln -s /Applications "${STAGE}/Applications"
 
           cat > "${STAGE}/README.txt" <<'EOF'
           百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - macOS (${{ matrix.arch_label }})
           ========================================
+          作者：百里觅码 (yezihack) | 主页：https://7778880.xyz | 邮箱：findhtop@163.com
+          开源协议：Apache-2.0（详见 LICENSE 与 NOTICE）| 免责声明见 DISCLAIMER.md
 
           1. 将 bailiwork.app 拖入 Applications（应用程序）文件夹即可使用。
           2. 首次打开若 macOS 提示“无法验证开发者”或“已损坏”，请在终端执行一次：
@@ -426,6 +432,7 @@ jobs:
           cp build/bin/bailiwork "${STAGE}/bailiwork"
           chmod +x "${STAGE}/bailiwork"
           cp build/appicon.png "${STAGE}/bailiwork.png"
+          cp LICENSE NOTICE DISCLAIMER.md THIRD_PARTY_NOTICES.md "${STAGE}/"
 
           cat > "${STAGE}/bailiwork.desktop" <<'EOF'
           [Desktop Entry]
@@ -443,6 +450,8 @@ jobs:
           cat > "${STAGE}/README.txt" <<EOF
           百里觅码工作台（bailiwork）${{ steps.meta.outputs.version }} - Linux (${{ matrix.arch }})
           ========================================
+          作者：百里觅码 (yezihack) | 主页：https://7778880.xyz | 邮箱：findhtop@163.com
+          开源协议：Apache-2.0（详见 LICENSE 与 NOTICE）| 免责声明见 DISCLAIMER.md
 
           1. 直接运行 ./bailiwork 启动；系统需安装 GTK3 与 WebKit2GTK 4.1 运行库：
              Ubuntu / Debian: sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0
@@ -494,7 +503,9 @@ jobs:
           body: |
             ## 百里觅码工作台（bailiwork）v${{ steps.meta.outputs.version }}
 
-            本地优先跨平台桌面工作台：AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、笔记、投资管理、音乐（含 DLNA 投屏）、系统监控、全局命令面板与数据备份恢复。
+            本地优先跨平台桌面工作台：AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、健康管理、笔记、投资管理、音乐（含 DLNA 投屏）、系统监控、全局命令面板与数据备份恢复。
+
+            > 作者：**百里觅码（yezihack）** · 主页：[7778880.xyz](https://7778880.xyz) · 协议：Apache-2.0（含 NOTICE） · 使用前请阅读 [免责声明](https://github.com/yezihack/baili-work/blob/main/DISCLAIMER.md) 与 [第三方许可声明](https://github.com/yezihack/baili-work/blob/main/THIRD_PARTY_NOTICES.md)。
 
             ### 下载矩阵
 

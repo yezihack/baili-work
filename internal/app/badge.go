@@ -29,7 +29,7 @@ func (a *App) evaluateBadges() {
 	a.emitBadgeUpdated(earned)
 }
 
-// GameBadges 返回徽章墙：12 枚目录、当前进度、获得状态与获得时刻。
+// GameBadges 返回徽章墙：全部目录、当前进度、获得状态与获得时刻。
 func (a *App) GameBadges() (badge.Summary, error) {
 	if a.badge == nil {
 		return badge.Summary{}, errBadgeUnavailable

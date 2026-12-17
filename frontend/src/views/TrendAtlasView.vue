@@ -560,8 +560,15 @@ function openRepoLink(): void {
         <div>
           <p class="wb-eyebrow">{{ t('nav.id.group.trendshift') }}</p>
           <h1 class="mt-0.5 font-display text-lg font-semibold text-c-strong">{{ t('trend.atlas.title') }}</h1>
-          <p class="mt-0.5 text-[11px] text-c-placeholder">
-            {{ t('trend.atlas.subtitle') }}
+          <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-c-placeholder">
+            <span>{{ t('trend.atlas.subtitle') }}</span>
+            <button
+              type="button"
+              class="underline decoration-c-border underline-offset-2 transition-colors hover:text-brand-400"
+              @click="openExternal('https://trendshift.io/')"
+            >
+              TrendShift
+            </button>
           </p>
         </div>
         <div class="flex items-center gap-3 text-[11px] text-c-placeholder">

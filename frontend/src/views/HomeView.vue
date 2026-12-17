@@ -3,8 +3,9 @@
  * 系统仪表盘（原「概览 / 工作台首页」）。
  *
  * 数据来自 Go 侧 GetDashboard() 一次聚合：系统运行、榜单、监听端口、GPU 实时指标。
- * 页面按「状态 → 诗词 → 音乐 → 任务/打卡 → 数据概览 → 时间分布 → 运行环境 → 事实摘要」
- * 组织；任一模块采集失败只让对应区域降级，不让整页白屏。
+ * 页面按「状态带 → 每日诗（默认 1–2 句经典句，可展开全诗）→ 首屏核心（待办与 AI 新闻并列）
+ * → 打卡与正在播放 → 股市晴雨表 → 数据概览 → 榜单图表 → 运行环境 → 页脚摘要」组织，
+ * 确保待办与新闻默认落在一屏可视区；任一模块采集失败只让对应区域降级，不让整页白屏。
  *
  * 保留约束：正在播放卡与榜单日历热力图沿用原组件 / 原口径，不做语义改造。
  * 轮询纪律：setTimeout 链 + inFlight 防叠加 + offsetParent 可见性判断，
@@ -21,6 +22,8 @@ import DashboardTodoCard from '@/components/baili-work/DashboardTodoCard.vue'
 import DashboardCheckinCard from '@/components/baili-work/DashboardCheckinCard.vue'
 import DashboardCountdownCard from '@/components/baili-work/DashboardCountdownCard.vue'
 import DashboardAINewsCard from '@/components/baili-work/DashboardAINewsCard.vue'
+import DashboardStockCard from '@/components/baili-work/DashboardStockCard.vue'
+import DashboardHealthCard from '@/components/baili-work/DashboardHealthCard.vue'
 import NowPlayingCard from '@/components/NowPlayingCard.vue'
 import { fetchDashboard, isWailsRuntime, logger } from '@/api/backend'
 import { getDateLocale, useI18n } from '@/i18n'
@@ -43,6 +46,8 @@ const navStore = useNavigationStore()
 const { t, locale } = useI18n()
 const showAINewsCard = computed(() => !!navStore.findByViewKey('ainews-feed'))
 const showCountdownCard = computed(() => !!navStore.findByViewKey('todo-countdown'))
+const showStockCard = computed(() => !!navStore.findByViewKey('invest-market'))
+const showHealthCard = computed(() => !!navStore.findByViewKey('health-overview'))
 
 // ---------------------------------------------------------------------------
 // 常量与工具
@@ -621,24 +626,22 @@ const chartGroups = computed<ChartGroup[]>(() => {
 
 <template>
   <div ref="rootRef" class="flex h-full min-h-0 flex-col">
-    <!-- 顶栏 -->
-    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 py-3.5">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div class="min-w-0">
-          <p class="wb-eyebrow mb-1">{{ t('home.eyebrow') }}</p>
-          <h1 class="font-display text-[15px] font-semibold tracking-tight text-c-strong">{{ t('home.title') }}</h1>
-          <p class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-c-muted">
-            <span class="flex items-center gap-1.5">
-              <span class="live-dot" :data-state="liveState" />
-              <span class="tracking-wide">{{ liveLabel }}</span>
-            </span>
-            <span class="h-3 w-px bg-c-divider" />
-            <span>{{ t('home.subtitle') }}</span>
-          </p>
+    <!-- 顶栏：单行紧凑结构，把纵向空间留给首屏的每日诗、待办与新闻 -->
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-5 py-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h1 class="font-display text-[14.5px] font-semibold tracking-tight text-c-strong">{{ t('home.title') }}</h1>
+          <span class="h-3 w-px bg-c-divider" />
+          <span class="flex items-center gap-1.5 text-[11px] text-c-muted">
+            <span class="live-dot" :data-state="liveState" />
+            <span class="tracking-wide">{{ liveLabel }}</span>
+          </span>
+          <span class="hidden h-3 w-px bg-c-divider sm:inline-block" />
+          <span class="hidden text-[11px] text-c-muted sm:inline">{{ t('home.subtitle') }}</span>
         </div>
 
         <div
-          class="flex shrink-0 items-center gap-2.5 rounded-lg border border-c-border-soft bg-c-surface-2 py-1.5 pl-2.5 pr-2"
+          class="flex shrink-0 items-center gap-2.5 rounded-lg border border-c-border-soft bg-c-surface-2 py-1 pl-2.5 pr-2"
         >
           <el-switch v-model="autoRefresh" size="small" />
           <span class="text-[11px] leading-none" :class="autoRefresh ? 'text-c-secondary' : 'text-c-placeholder'">
@@ -660,7 +663,7 @@ const chartGroups = computed<ChartGroup[]>(() => {
     </header>
 
     <!-- 主体 -->
-    <div class="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3">
       <el-alert v-if="error" class="mb-3" type="error" :closable="false" :title="error" show-icon />
       <div v-if="warnings.length" class="mb-3 space-y-2">
         <el-alert
@@ -704,32 +707,52 @@ const chartGroups = computed<ChartGroup[]>(() => {
           </div>
         </section>
 
-        <!-- 二、随机诗词：独立组件自取一次，不跟随 10 秒轮询 -->
-        <div class="mt-4">
+        <!-- 二、每日诗：默认紧凑展示 1–2 句经典句，点击可展开全诗，不跟随 10 秒轮询 -->
+        <div class="mt-2.5">
           <PoemCard />
         </div>
 
-        <!-- 三、正在播放卡：保留原组件与原语义 -->
-        <div class="mt-4">
-          <NowPlayingCard />
-        </div>
-
-        <!-- 三·续、临期倒计时：有 7 天内 / 进入提醒窗口 / 置顶项时自动呈现，无则完全隐藏不占位 -->
+        <!-- 二·续、临期倒计时：有 7 天内 / 进入提醒窗口 / 置顶项时自动呈现，无则完全隐藏不占位 -->
         <DashboardCountdownCard v-if="showCountdownCard" />
 
-        <!-- 四、任务与打卡：独立加载 + 事件刷新，不跟随 10 秒轮询 -->
-        <section class="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <!-- 三、首屏核心：未完成任务与 AI 新闻并列置于一屏黄金位置（新闻模块关闭时自动回退为任务 + 打卡） -->
+        <section
+          v-if="showAINewsCard"
+          class="mt-2.5 grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2"
+        >
+          <DashboardTodoCard />
+          <DashboardAINewsCard />
+        </section>
+        <section
+          v-else
+          class="mt-2.5 grid grid-cols-1 items-stretch gap-3 md:grid-cols-2"
+        >
           <DashboardTodoCard />
           <DashboardCheckinCard />
         </section>
 
-        <!-- 四·续、AI 新闻速览：模块启用时展示，复用 SQLite 缓存不跟随 10 秒轮询 -->
-        <div v-if="showAINewsCard" class="mt-4">
-          <DashboardAINewsCard />
+        <!-- 四、日常打卡与正在播放卡：紧随核心区，保留正在播放卡原组件与原语义 -->
+        <section
+          v-if="showAINewsCard"
+          class="mt-2.5 grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2"
+        >
+          <DashboardCheckinCard />
+          <NowPlayingCard class="h-full" />
+        </section>
+        <div v-else class="mt-2.5">
+          <NowPlayingCard />
+        </div>
+
+        <!-- 四·续、股市晴雨表速览与健康守护：按模块开关按需展示，不跟随 10 秒轮询 -->
+        <div v-if="showStockCard" class="mt-3">
+          <DashboardStockCard />
+        </div>
+        <div v-if="showHealthCard" class="mt-3">
+          <DashboardHealthCard />
         </div>
 
         <!-- 五、指标行：四项核心读数 -->
-        <section class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <section class="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
           <div
             v-for="(m, i) in metrics"
             :key="m.key"
@@ -871,7 +894,8 @@ const chartGroups = computed<ChartGroup[]>(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
+  gap: 6px 16px;
+  padding: 8px 14px;
 }
 
 .metric-tile,

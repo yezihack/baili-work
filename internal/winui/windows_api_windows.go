@@ -27,6 +27,7 @@ var (
 	procGetWindowThreadProcessId = modUser32.NewProc("GetWindowThreadProcessId")
 	procGetClassNameW            = modUser32.NewProc("GetClassNameW")
 	procShowWindow               = modUser32.NewProc("ShowWindow")
+	procIsIconic                 = modUser32.NewProc("IsIconic")
 	procGetForegroundWindow      = modUser32.NewProc("GetForegroundWindow")
 	procAttachThreadInput        = modUser32.NewProc("AttachThreadInput")
 	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
@@ -122,6 +123,28 @@ func ActivateExistingWindow() bool {
 	const swRestore = 9
 	procShowWindow.Call(enumResult, swRestore)
 	bringWindowToFront(enumResult)
+	return true
+}
+
+// BringMainWindowToFront 恢复并置前当前进程的 Wails 主窗口。
+// 从系统托盘左键或右键菜单唤醒时，单纯调用 Wails WindowShow 在其它前台窗口存在时
+// 可能停在后台；若窗口处于最小化则 SW_RESTORE，否则 SW_SHOW（保留最大化状态），
+// 再通过 AttachThreadInput 将窗口真正带到前台。
+func BringMainWindowToFront() bool {
+	hwnd, err := FindMainWindow()
+	if err != nil || hwnd == 0 {
+		return false
+	}
+	const (
+		swShow    = 5
+		swRestore = 9
+	)
+	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+		procShowWindow.Call(hwnd, swRestore)
+	} else {
+		procShowWindow.Call(hwnd, swShow)
+	}
+	bringWindowToFront(hwnd)
 	return true
 }
 

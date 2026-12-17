@@ -8,8 +8,9 @@
 
 #define MyAppName "百里觅码"
 #define MyAppExeName "bailiwork.exe"
-#define MyAppPublisher "yezihack"
-#define MyAppURL "https://github.com/yezihack/baili-work"
+#define MyAppPublisher "百里觅码 (yezihack)"
+#define MyAppURL "https://7778880.xyz"
+#define MyAppRepoURL "https://github.com/yezihack/baili-work"
 
 [Setup]
 AppId={{952195A1-D001-4EDC-9B88-5F6D88B0C9C0}
@@ -18,8 +19,8 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppSupportURL={#MyAppURL}
-AppUpdatesURL={#MyAppURL}
+AppSupportURL={#MyAppRepoURL}/issues
+AppUpdatesURL={#MyAppRepoURL}/releases
 DefaultDirName={autopf}\bailiwork
 DisableProgramGroupPage=yes
 OutputDir=Output
@@ -39,10 +40,19 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "bin\bailiwork.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\DISCLAIMER.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+; 卸载时清理应用在运行期写入的当前用户开机启动项，不改动安装阶段状态
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "BailiWork"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "BailiWork"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即运行百里觅码"; Flags: nowait postinstall skipifsilent

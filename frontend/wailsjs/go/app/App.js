@@ -202,6 +202,10 @@ export function GetAppInfo() {
   return window['go']['app']['App']['GetAppInfo']();
 }
 
+export function GetAutoStart() {
+  return window['go']['app']['App']['GetAutoStart']();
+}
+
 export function GetAutoTheme() {
   return window['go']['app']['App']['GetAutoTheme']();
 }
@@ -262,6 +266,10 @@ export function GetTheme() {
   return window['go']['app']['App']['GetTheme']();
 }
 
+export function GetTrafficSnapshot(arg1, arg2, arg3) {
+  return window['go']['app']['App']['GetTrafficSnapshot'](arg1, arg2, arg3);
+}
+
 export function GetTrendAtlas() {
   return window['go']['app']['App']['GetTrendAtlas']();
 }
@@ -280,6 +288,78 @@ export function GetTrendShiftMeta() {
 
 export function GetZreadBrief(arg1) {
   return window['go']['app']['App']['GetZreadBrief'](arg1);
+}
+
+export function HealthCompleteActiveLock() {
+  return window['go']['app']['App']['HealthCompleteActiveLock']();
+}
+
+export function HealthDeleteTask(arg1) {
+  return window['go']['app']['App']['HealthDeleteTask'](arg1);
+}
+
+export function HealthEmergencyUnlock() {
+  return window['go']['app']['App']['HealthEmergencyUnlock']();
+}
+
+export function HealthGetSnapshot() {
+  return window['go']['app']['App']['HealthGetSnapshot']();
+}
+
+export function HealthPauseTask(arg1) {
+  return window['go']['app']['App']['HealthPauseTask'](arg1);
+}
+
+export function HealthPickBgImage() {
+  return window['go']['app']['App']['HealthPickBgImage']();
+}
+
+export function HealthPickSoundFile() {
+  return window['go']['app']['App']['HealthPickSoundFile']();
+}
+
+export function HealthPreviewSound(arg1, arg2, arg3) {
+  return window['go']['app']['App']['HealthPreviewSound'](arg1, arg2, arg3);
+}
+
+export function HealthResetAll() {
+  return window['go']['app']['App']['HealthResetAll']();
+}
+
+export function HealthResetTask(arg1) {
+  return window['go']['app']['App']['HealthResetTask'](arg1);
+}
+
+export function HealthRestoreDefaultTasks() {
+  return window['go']['app']['App']['HealthRestoreDefaultTasks']();
+}
+
+export function HealthResumeTask(arg1) {
+  return window['go']['app']['App']['HealthResumeTask'](arg1);
+}
+
+export function HealthSaveTask(arg1) {
+  return window['go']['app']['App']['HealthSaveTask'](arg1);
+}
+
+export function HealthSetPaused(arg1) {
+  return window['go']['app']['App']['HealthSetPaused'](arg1);
+}
+
+export function HealthSnoozeActiveLock() {
+  return window['go']['app']['App']['HealthSnoozeActiveLock']();
+}
+
+export function HealthTriggerNow(arg1, arg2, arg3) {
+  return window['go']['app']['App']['HealthTriggerNow'](arg1, arg2, arg3);
+}
+
+export function HealthUpdateSettings(arg1) {
+  return window['go']['app']['App']['HealthUpdateSettings'](arg1);
+}
+
+export function IsHealthLockActive() {
+  return window['go']['app']['App']['IsHealthLockActive']();
 }
 
 export function KillGpuProcess(arg1) {
@@ -502,8 +582,20 @@ export function ResetProcessMonitor(arg1) {
   return window['go']['app']['App']['ResetProcessMonitor'](arg1);
 }
 
+export function ResetTrafficSession() {
+  return window['go']['app']['App']['ResetTrafficSession']();
+}
+
 export function SaveSettings(arg1) {
   return window['go']['app']['App']['SaveSettings'](arg1);
+}
+
+export function SetAutoStart(arg1) {
+  return window['go']['app']['App']['SetAutoStart'](arg1);
+}
+
+export function SetConfirmOnQuit(arg1) {
+  return window['go']['app']['App']['SetConfirmOnQuit'](arg1);
 }
 
 export function SetFavoriteNote(arg1, arg2) {
@@ -526,8 +618,40 @@ export function SetTheme(arg1) {
   return window['go']['app']['App']['SetTheme'](arg1);
 }
 
+export function StockMarketAnalyzeDailyPolicy() {
+  return window['go']['app']['App']['StockMarketAnalyzeDailyPolicy']();
+}
+
+export function StockMarketAnalyzeNewsItem(arg1) {
+  return window['go']['app']['App']['StockMarketAnalyzeNewsItem'](arg1);
+}
+
+export function StockMarketBarometer(arg1) {
+  return window['go']['app']['App']['StockMarketBarometer'](arg1);
+}
+
+export function StockMarketDeepProfile(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StockMarketDeepProfile'](arg1, arg2, arg3);
+}
+
+export function StockMarketDeleteAIAnalysis(arg1) {
+  return window['go']['app']['App']['StockMarketDeleteAIAnalysis'](arg1);
+}
+
+export function StockMarketDeletePolicyDigest(arg1) {
+  return window['go']['app']['App']['StockMarketDeletePolicyDigest'](arg1);
+}
+
 export function StockMarketDetail(arg1) {
   return window['go']['app']['App']['StockMarketDetail'](arg1);
+}
+
+export function StockMarketFollowupAI(arg1, arg2) {
+  return window['go']['app']['App']['StockMarketFollowupAI'](arg1, arg2);
+}
+
+export function StockMarketGetAIAnalysis(arg1) {
+  return window['go']['app']['App']['StockMarketGetAIAnalysis'](arg1);
 }
 
 export function StockMarketHoldingPrefill(arg1) {
@@ -542,16 +666,40 @@ export function StockMarketIndustryStocks(arg1, arg2, arg3, arg4, arg5) {
   return window['go']['app']['App']['StockMarketIndustryStocks'](arg1, arg2, arg3, arg4, arg5);
 }
 
-export function StockMarketList(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10) {
-  return window['go']['app']['App']['StockMarketList'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10);
+export function StockMarketList(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11) {
+  return window['go']['app']['App']['StockMarketList'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11);
+}
+
+export function StockMarketListAIAnalyses(arg1, arg2) {
+  return window['go']['app']['App']['StockMarketListAIAnalyses'](arg1, arg2);
+}
+
+export function StockMarketNews(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StockMarketNews'](arg1, arg2, arg3);
 }
 
 export function StockMarketOverview() {
   return window['go']['app']['App']['StockMarketOverview']();
 }
 
+export function StockMarketPolicyDigests(arg1) {
+  return window['go']['app']['App']['StockMarketPolicyDigests'](arg1);
+}
+
 export function StockMarketRefresh() {
   return window['go']['app']['App']['StockMarketRefresh']();
+}
+
+export function StockMarketRunAIAnalysis(arg1, arg2, arg3) {
+  return window['go']['app']['App']['StockMarketRunAIAnalysis'](arg1, arg2, arg3);
+}
+
+export function StockMarketSectorStocks(arg1, arg2, arg3, arg4) {
+  return window['go']['app']['App']['StockMarketSectorStocks'](arg1, arg2, arg3, arg4);
+}
+
+export function StockMarketSectors(arg1) {
+  return window['go']['app']['App']['StockMarketSectors'](arg1);
 }
 
 export function StockMarketWatchSet(arg1, arg2) {

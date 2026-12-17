@@ -53,17 +53,25 @@ func (s *Service) SetStreakSource(fn func() (current int, best int)) {
 
 // snapshot 一次查询出全部判定指标，避免每枚徽章各查一遍。
 type snapshot struct {
-	todosDone      int64
-	importantDone  int64
-	onTimeDone     int64
-	focusSec       int64
-	completionBest int64
-	checkins       int64
-	checkinBest    int64
-	backfills      int64
-	sameDayGoals   int64
-	completedGoals int64
-	renewals       int64
+	todosDone          int64
+	importantDone      int64
+	onTimeDone         int64
+	focusSec           int64
+	completionBest     int64
+	checkins           int64
+	checkinBest        int64
+	backfills          int64
+	sameDayGoals       int64
+	completedGoals     int64
+	renewals           int64
+	healthRests        int64
+	healthSitBreaks    int64
+	healthWaterCups    int64
+	healthEyeRests     int64
+	healthRestSec      int64
+	healthTrifectaDays int64
+	healthBestStreak   int64
+	healthSnoozes      int64
 }
 
 func (s *Service) snapshot() (snapshot, error) {
@@ -117,7 +125,98 @@ func (s *Service) snapshot() (snapshot, error) {
 	if err := s.db.QueryRow(`SELECT COALESCE(SUM(renew_count), 0) FROM checkin_goals`).Scan(&sn.renewals); err != nil {
 		return sn, fmt.Errorf("统计打卡续期次数失败: %w", err)
 	}
+	if err := s.fillHealthSnapshot(&sn); err != nil {
+		return sn, err
+	}
 	return sn, nil
+}
+
+// fillHealthSnapshot 从健康模块日志表读取养生徽章指标；若健康模块尚未初始化建表则安全跳过（全部保持 0）。
+func (s *Service) fillHealthSnapshot(sn *snapshot) error {
+	var exists int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='health_logs'`).Scan(&exists); err != nil {
+		return fmt.Errorf("检查健康日志表失败: %w", err)
+	}
+	if exists == 0 {
+		return nil
+	}
+
+	if err := s.db.QueryRow(`
+		SELECT
+			COALESCE(SUM(CASE WHEN kind='completed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN kind='completed' AND task_id='sit' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN kind='completed' AND task_id='water' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN kind='completed' AND task_id='eye' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN kind='completed' THEN duration_sec ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN kind='snoozed' THEN 1 ELSE 0 END), 0)
+		FROM health_logs`,
+	).Scan(
+		&sn.healthRests,
+		&sn.healthSitBreaks,
+		&sn.healthWaterCups,
+		&sn.healthEyeRests,
+		&sn.healthRestSec,
+		&sn.healthSnoozes,
+	); err != nil {
+		return fmt.Errorf("统计健康休息记录失败: %w", err)
+	}
+
+	if err := s.db.QueryRow(`
+		SELECT COUNT(*) FROM (
+			SELECT day FROM health_logs
+			WHERE kind='completed' AND task_id IN ('sit', 'water', 'eye')
+			GROUP BY day
+			HAVING COUNT(DISTINCT task_id) = 3
+		)`,
+	).Scan(&sn.healthTrifectaDays); err != nil {
+		return fmt.Errorf("统计养生大满贯天数失败: %w", err)
+	}
+
+	rows, err := s.db.Query(`SELECT DISTINCT day FROM health_logs WHERE kind='completed' ORDER BY day ASC`)
+	if err != nil {
+		return fmt.Errorf("统计连续养生天数失败: %w", err)
+	}
+	defer rows.Close()
+	days := make([]string, 0, 16)
+	for rows.Next() {
+		var d string
+		if scanErr := rows.Scan(&d); scanErr == nil {
+			days = append(days, d)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("读取连续养生日期失败: %w", err)
+	}
+	sn.healthBestStreak = bestConsecutiveDays(days)
+	return nil
+}
+
+// bestConsecutiveDays 计算升序 YYYY-MM-DD 日期切片中最长的连续自然日数。
+func bestConsecutiveDays(days []string) int64 {
+	var best, cur int64
+	var prev time.Time
+	hasPrev := false
+	for _, raw := range days {
+		t, err := time.Parse("2006-01-02", raw)
+		if err != nil {
+			continue
+		}
+		if !hasPrev {
+			cur = 1
+		} else if t.Equal(prev) {
+			continue
+		} else if t.Equal(prev.AddDate(0, 0, 1)) {
+			cur++
+		} else {
+			cur = 1
+		}
+		prev = t
+		hasPrev = true
+		if cur > best {
+			best = cur
+		}
+	}
+	return best
 }
 
 func valueOf(sn snapshot, m metric) int64 {
@@ -144,6 +243,22 @@ func valueOf(sn snapshot, m metric) int64 {
 		return sn.completedGoals
 	case metricCheckinRenewals:
 		return sn.renewals
+	case metricHealthRestsTotal:
+		return sn.healthRests
+	case metricHealthSitBreaks:
+		return sn.healthSitBreaks
+	case metricHealthWaterCups:
+		return sn.healthWaterCups
+	case metricHealthEyeRests:
+		return sn.healthEyeRests
+	case metricHealthRestSeconds:
+		return sn.healthRestSec
+	case metricHealthTrifectaDays:
+		return sn.healthTrifectaDays
+	case metricHealthBestStreak:
+		return sn.healthBestStreak
+	case metricHealthSnoozes:
+		return sn.healthSnoozes
 	default:
 		return 0
 	}

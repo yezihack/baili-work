@@ -19,6 +19,7 @@ import {
   MagicStick,
   Plus,
   Refresh,
+  TrendCharts,
   View,
 } from '@element-plus/icons-vue'
 import type { EChartsCoreOption } from 'echarts/core'
@@ -27,6 +28,7 @@ import MarkdownIt from 'markdown-it'
 import EChart from '@/components/baili-work/EChart.vue'
 import { getDateLocale, useI18n } from '@/i18n'
 import { useInvestHandoffStore } from '@/stores/investHandoff'
+import { openWorkbenchView } from '@/api/workbench'
 import { useChartColors } from '@/utils/chartColors'
 import {
   addHolding,
@@ -488,6 +490,11 @@ function onRowClick(row: Summary): void {
   void openDetail(row)
 }
 
+function openStockResearchDesk(row: Summary): void {
+  handoff.requestOpenStock(row.code)
+  openWorkbenchView('invest-market')
+}
+
 async function doGenerate(withAI: boolean): Promise<void> {
   if (!detailId.value || generating.value) return
   const kind: 'data' | 'ai' = withAI ? 'ai' : 'data'
@@ -801,9 +808,18 @@ const size = 'small' as ComponentSize
               <span :class="profitClass(row.annualizedRate)">{{ row.holdingDays > 0 ? pct(row.annualizedRate) : '—' }}</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('invest.col.actions')" :width="locale === 'en' ? 196 : locale === 'ja' ? 188 : 168" fixed="right">
+          <el-table-column :label="t('invest.col.actions')" :width="locale === 'en' ? 276 : locale === 'ja' ? 256 : 228" fixed="right">
             <template #default="{ row }: { row: Summary }">
               <div class="row-actions" @click.stop>
+                <el-button
+                  v-if="row.assetType === 'stock'"
+                  link
+                  type="warning"
+                  :icon="TrendCharts"
+                  @click="openStockResearchDesk(row)"
+                >
+                  {{ t('invest.action.researchDesk') }}
+                </el-button>
                 <el-button link type="primary" :icon="View" @click="openDetail(row)">{{ t('invest.action.detail') }}</el-button>
                 <el-button link :icon="EditPen" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
                 <el-button link type="danger" :icon="Delete" @click="archive(row)">{{ t('common.archive') }}</el-button>

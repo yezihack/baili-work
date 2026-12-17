@@ -21,6 +21,9 @@ func FindMainWindow() (uintptr, error) { return 0, ErrUnsupported }
 // ActivateExistingWindow 在非 Windows 平台无意义（单实例保护仅 Windows 启用）。
 func ActivateExistingWindow() bool { return false }
 
+// BringMainWindowToFront 在非 Windows 平台为空操作。
+func BringMainWindowToFront() bool { return false }
+
 // ShowWarningBox 在非 Windows 平台为空操作。
 func ShowWarningBox(_, _ string) {}
 

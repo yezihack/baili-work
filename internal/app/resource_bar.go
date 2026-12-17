@@ -3,11 +3,14 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/yezihack/baili-work/internal/store"
+	"github.com/yezihack/baili-work/internal/traffic"
 	"github.com/yezihack/baili-work/internal/tray"
 	"github.com/yezihack/baili-work/internal/winui"
 )
@@ -24,21 +27,25 @@ import (
 
 const (
 	// MetricNone 表示不在任务栏显示进度条。
-	MetricNone = ""
-	MetricCPU  = "cpu"
-	MetricMem  = "memory"
-	MetricVRAM = "vram"
+	MetricNone    = ""
+	MetricCPU     = "cpu"
+	MetricMem     = "memory"
+	MetricVRAM    = "vram"
+	MetricTraffic = "traffic"
 
 	resourcePollInterval = 2 * time.Second
 )
 
-// ResourceBarSettings 状态栏 / 任务栏 / 最小化按钮的显示偏好。
+// ResourceBarSettings 状态栏 / 任务栏 / 最小化与退出按钮的显示及交互偏好。
 type ResourceBarSettings struct {
-	ShowCPU       bool   `json:"showCpu"`
-	ShowMemory    bool   `json:"showMemory"`
-	ShowVRAM      bool   `json:"showVram"`
-	ShowMinimize  bool   `json:"showMinimize"`
-	TaskbarMetric string `json:"taskbarMetric"`
+	ShowCPU              bool   `json:"showCpu"`
+	ShowMemory           bool   `json:"showMemory"`
+	ShowVRAM             bool   `json:"showVram"`
+	ShowTraffic          bool   `json:"showTraffic"`
+	ShowMinimize         bool   `json:"showMinimize"`
+	ConfirmOnQuit        bool   `json:"confirmOnQuit"`
+	TaskbarMetric        string `json:"taskbarMetric"`
+	TrafficBandwidthMbps int    `json:"trafficBandwidthMbps,omitempty"`
 }
 
 // ResourceOverview 状态栏一次拉取的全部内容：数据 + 当前设置 + 能力可用性。
@@ -52,18 +59,25 @@ type ResourceOverview struct {
 
 func defaultResourceBarSettings() ResourceBarSettings {
 	return ResourceBarSettings{
-		ShowCPU:      true,
-		ShowMemory:   true,
-		ShowVRAM:     true,
-		ShowMinimize: true,
+		ShowCPU:       true,
+		ShowMemory:    true,
+		ShowVRAM:      true,
+		ShowTraffic:   true,
+		ShowMinimize:  true,
+		ConfirmOnQuit: true,
 	}
 }
 
 func normalizeResourceBarSettings(s ResourceBarSettings) ResourceBarSettings {
 	switch s.TaskbarMetric {
-	case MetricCPU, MetricMem, MetricVRAM:
+	case MetricCPU, MetricMem, MetricVRAM, MetricTraffic:
 	default:
 		s.TaskbarMetric = MetricNone
+	}
+	if s.TrafficBandwidthMbps < 0 {
+		s.TrafficBandwidthMbps = 0
+	} else if s.TrafficBandwidthMbps > 100000 {
+		s.TrafficBandwidthMbps = 100000
 	}
 	return s
 }
@@ -81,7 +95,9 @@ func (a *App) loadResourceBarSettings() ResourceBarSettings {
 	if err != nil || !ok || raw == "" {
 		return out
 	}
-	var s ResourceBarSettings
+	// 从默认值出发反序列化：旧版已持久化的 JSON 缺少新增开关（如 showTraffic）时，
+	// 升级后默认保持开启而非被零值误关；用户显式关闭后会落盘 false 并原样读回。
+	s := out
 	if err := json.Unmarshal([]byte(raw), &s); err != nil {
 		a.log.Warn().Err(err).Msg("资源显示设置解析失败，已回退默认值")
 		return out
@@ -114,9 +130,18 @@ func (a *App) setResourceBarSettings(s ResourceBarSettings) {
 
 // applyResourceBarSettings 让设置变更立刻体现在任务栏上，不必等下一轮采样。
 func (a *App) applyResourceBarSettings(s ResourceBarSettings) {
-	a.resourceCacheMu.RLock()
+	s = normalizeResourceBarSettings(s)
+	a.resourceCacheMu.Lock()
+	if a.resourceCache.TrafficAvailable {
+		a.resourceCache.TrafficPercent = traffic.UtilizationPercent(
+			a.resourceCache.RxBytesPerSec,
+			a.resourceCache.TxBytesPerSec,
+			a.resourceCache.LinkSpeedBps,
+			s.TrafficBandwidthMbps,
+		)
+	}
 	r := a.resourceCache
-	a.resourceCacheMu.RUnlock()
+	a.resourceCacheMu.Unlock()
 	a.taskbarMu.Lock()
 	tb := a.taskbar
 	a.taskbarMu.Unlock()
@@ -204,8 +229,10 @@ func (a *App) sampleResources() {
 		}
 	}
 	a.applyTaskbarLabel(r, cfg.TaskbarMetric)
-	// 托盘由 cli 层常驻启动；SetTooltip 在托盘未就绪时会暂存，不会丢数值。
-	tray.SetTooltip(formatResourceTooltip(r, a.currentLocale()))
+	// 托盘由 cli 层常驻启动；SetTooltip 与 SetStatusSummary 在托盘未就绪时会暂存，不会丢数值。
+	loc := a.currentLocale()
+	tray.SetTooltip(formatResourceTooltip(r, loc))
+	tray.SetStatusSummary(formatTrayStatus(r, loc))
 }
 
 // taskbarLabel 生成任务栏按钮上的文字：
@@ -233,6 +260,12 @@ func taskbarLabel(r DashboardResources, metric string) (title, badge string) {
 		}
 		p := clampPercent(r.VramPercent)
 		return fmt.Sprintf("G %s %.0f%%", fmtUsedGB(r.DedicatedUsedBytes), p), fmt.Sprintf("%.0f%%", p)
+	case MetricTraffic:
+		if !r.TrafficAvailable || r.TrafficWarming {
+			return "", ""
+		}
+		return fmt.Sprintf("↓%s ↑%s", fmtCompactRate(r.RxBytesPerSec), fmtCompactRate(r.TxBytesPerSec)),
+			fmtBadgeRate(r.RxBytesPerSec + r.TxBytesPerSec)
 	default:
 		return "", ""
 	}
@@ -299,6 +332,64 @@ func fmtUsedGB(b uint64) string {
 	return fmt.Sprintf("%.1fG", float64(b)/(1024*1024*1024))
 }
 
+// fmtCompactRate 生成任务栏标题里的紧凑网速（如 "0K" / "512K" / "12.5M" / "1.2G"）。
+func fmtCompactRate(bps float64) string {
+	if bps <= 0 || math.IsNaN(bps) || math.IsInf(bps, 0) {
+		return "0K"
+	}
+	const (
+		kb = 1024.0
+		mb = 1024.0 * 1024.0
+		gb = 1024.0 * 1024.0 * 1024.0
+	)
+	switch {
+	case bps < kb:
+		return fmt.Sprintf("%.0fB", bps)
+	case bps < mb:
+		v := bps / kb
+		if v < 10 {
+			return fmt.Sprintf("%.1fK", v)
+		}
+		return fmt.Sprintf("%.0fK", v)
+	case bps < gb:
+		v := bps / mb
+		if v < 100 {
+			return fmt.Sprintf("%.1fM", v)
+		}
+		return fmt.Sprintf("%.0fM", v)
+	default:
+		return fmt.Sprintf("%.1fG", bps/gb)
+	}
+}
+
+// fmtBadgeRate 生成任务栏右下角 32×32 胶囊角标的超短网速（始终控制在 2–4 个字符内）。
+func fmtBadgeRate(bps float64) string {
+	if bps < 512 || math.IsNaN(bps) || math.IsInf(bps, 0) {
+		return "0K"
+	}
+	const (
+		kb = 1024.0
+		mb = 1024.0 * 1024.0
+		gb = 1024.0 * 1024.0 * 1024.0
+	)
+	switch {
+	case bps < 999.5*kb:
+		v := math.Round(bps / kb)
+		if v < 1 {
+			v = 1
+		}
+		return fmt.Sprintf("%.0fK", v)
+	case bps < 9.95*mb:
+		return fmt.Sprintf("%.1fM", bps/mb)
+	case bps < 999.5*mb:
+		return fmt.Sprintf("%.0fM", bps/mb)
+	case bps < 9.95*gb:
+		return fmt.Sprintf("%.1fG", bps/gb)
+	default:
+		return fmt.Sprintf("%.0fG", bps/gb)
+	}
+}
+
 // ensureTaskbar 延迟初始化：OnStartup 时主窗口可能还没显示，失败就下一轮再试。
 func (a *App) ensureTaskbar() {
 	a.taskbarMu.Lock()
@@ -321,6 +412,8 @@ func metricPercent(r DashboardResources, metric string) (float64, bool) {
 		return r.MemoryPercent, r.Available && r.TotalMemoryBytes > 0
 	case MetricVRAM:
 		return r.VramPercent, r.Available && r.GpuAvailable && r.DedicatedTotalBytes > 0
+	case MetricTraffic:
+		return r.TrafficPercent, r.TrafficAvailable && !r.TrafficWarming
 	default:
 		return 0, false
 	}
@@ -355,7 +448,59 @@ func formatResourceTooltip(r DashboardResources, locale string) string {
 	if r.GpuAvailable && r.DedicatedTotalBytes > 0 {
 		vram = fmt.Sprintf("%s / %s", fmtBytes(r.DedicatedUsedBytes), fmtBytes(r.DedicatedTotalBytes))
 	}
-	return fmt.Sprintf("%s · CPU %s · %s %s · %s %s", appName, cpu, memLabel, mem, vramLabel, vram)
+	netLabel := "流量"
+	switch locale {
+	case LocaleEn:
+		netLabel = "Net"
+	case LocaleJa:
+		netLabel = "通信"
+	}
+	net := "—"
+	if r.TrafficAvailable && !r.TrafficWarming {
+		net = fmt.Sprintf("↓%s/s ↑%s/s", fmtCompactRate(r.RxBytesPerSec), fmtCompactRate(r.TxBytesPerSec))
+	}
+	return fmt.Sprintf("%s · CPU %s · %s %s · %s %s · %s %s", appName, cpu, memLabel, mem, vramLabel, vram, netLabel, net)
+}
+
+// formatTrayStatus 生成系统托盘右键菜单顶部的紧凑实时资源概览行。
+// 与悬浮提示区分：菜单项宽度受限，只展示百分比与紧凑网速，避免菜单被拉得过宽。
+func formatTrayStatus(r DashboardResources, locale string) string {
+	if !r.Available {
+		switch locale {
+		case LocaleEn:
+			return "Monitor: Sampling…"
+		case LocaleJa:
+			return "リソース監視：取得中…"
+		default:
+			return "资源监控：采样中…"
+		}
+	}
+	memLabel := "内存"
+	vramLabel := "显存"
+	switch locale {
+	case LocaleEn:
+		memLabel = "MEM"
+		vramLabel = "VRAM"
+	case LocaleJa:
+		memLabel = "メモリ"
+		vramLabel = "VRAM"
+	}
+	parts := make([]string, 0, 4)
+	if !r.Warming {
+		parts = append(parts, fmt.Sprintf("CPU %.0f%%", clampPercent(r.CPUPercent)))
+	} else {
+		parts = append(parts, "CPU —")
+	}
+	if r.TotalMemoryBytes > 0 {
+		parts = append(parts, fmt.Sprintf("%s %.0f%%", memLabel, clampPercent(r.MemoryPercent)))
+	}
+	if r.GpuAvailable && r.DedicatedTotalBytes > 0 {
+		parts = append(parts, fmt.Sprintf("%s %.0f%%", vramLabel, clampPercent(r.VramPercent)))
+	}
+	if r.TrafficAvailable && !r.TrafficWarming {
+		parts = append(parts, fmt.Sprintf("↓%s ↑%s", fmtCompactRate(r.RxBytesPerSec), fmtCompactRate(r.TxBytesPerSec)))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func fmtBytes(b uint64) string {
@@ -406,6 +551,18 @@ func (a *App) MinimizeToTray() {
 		return
 	}
 	wailsruntime.WindowMinimise(a.ctx)
+}
+
+// SetConfirmOnQuit 更新并持久化「状态栏退出按钮是否二次确认」偏好。
+// 供状态栏退出确认框勾选「记住选择，下次直接退出」时直接落库，不覆盖设置页其他未保存项。
+func (a *App) SetConfirmOnQuit(confirm bool) error {
+	a.resourceBarMu.Lock()
+	defer a.resourceBarMu.Unlock()
+	s := a.loadResourceBarSettings()
+	s.ConfirmOnQuit = confirm
+	s = normalizeResourceBarSettings(s)
+	a.resourceBar = s
+	return a.saveResourceBarSettings(s)
 }
 
 // Quit 完全退出应用（状态栏「退出」按钮入口）。

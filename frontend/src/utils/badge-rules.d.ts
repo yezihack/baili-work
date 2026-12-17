@@ -1,4 +1,4 @@
-export type BadgeCategoryKey = 'todo' | 'checkin'
+export type BadgeCategoryKey = 'todo' | 'checkin' | 'health'
 
 export interface BadgeCatalogEntry {
   id: string
@@ -14,6 +14,7 @@ export interface BadgeCatalogEntry {
 
 export const BADGE_CATEGORY_TODO: BadgeCategoryKey
 export const BADGE_CATEGORY_CHECKIN: BadgeCategoryKey
+export const BADGE_CATEGORY_HEALTH: BadgeCategoryKey
 export const BADGE_CATALOG: BadgeCatalogEntry[]
 export const BADGE_TOTAL: number
 export const BADGE_GROUPS: Array<{ key: BadgeCategoryKey; label: string }>

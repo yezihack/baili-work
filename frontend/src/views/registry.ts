@@ -75,6 +75,7 @@ const registry: Record<string, Component> = {
   'system-ports': lazyView(() => import('./PortListView.vue')),
   'system-gpu': lazyView(() => import('./GpuMonitorView.vue')),
   'system-processes': lazyView(() => import('./ProcessMonitorView.vue')),
+  'system-traffic': lazyView(() => import('./TrafficMonitorView.vue')),
 
   // TODO 体系
   todo: TodoAsync,
@@ -105,6 +106,10 @@ const registry: Record<string, Component> = {
   'ainews-hot': lazyView(() => import('./AINewsHotView.vue')),
   'ainews-reports': lazyView(() => import('./AINewsReportsView.vue')),
   'ainews-resets': lazyView(() => import('./AINewsResetsView.vue')),
+
+  // 健康管理：久坐 / 喝水 / 护眼与自定义排程 + 强制锁屏提醒设置
+  'health-overview': lazyView(() => import('./HealthOverviewView.vue')),
+  'health-settings': lazyView(() => import('./HealthSettingsView.vue')),
 }
 
 /** 运行时注册视图，可用于按需加载的业务模块 */

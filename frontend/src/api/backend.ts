@@ -46,8 +46,11 @@ import {
   SetGpuMonitor,
   StopGpuMonitor,
   ResetGpuMonitor,
+  GetTrafficSnapshot,
+  ResetTrafficSession,
   GetResourceOverview,
   MinimizeToTray,
+  SetConfirmOnQuit,
   Quit as QuitApp,
   KillGpuProcess,
   ListFavorites,
@@ -142,6 +145,8 @@ import type { PortSnapshot } from '@/types/ports'
 
 import type { GpuMonitorData, GpuMonitorState, GpuSnapshot, KillResult } from '@/types/gpu'
 
+import type { TrafficSnapshot } from '@/types/traffic'
+
 import type { HardwareSpec } from '@/types/hardware'
 
 import type {
@@ -152,7 +157,7 @@ import type {
   TerminateResult,
 } from '@/types/processes'
 
-import type { AIModelStatus, AITestResult, AppSettings, FillInterpretResult, ResourceOverview, UpdateResult } from '@/types/settings'
+import type { AIHealthEvent, AIModelStatus, AITestResult, AppSettings, FillInterpretResult, ResourceOverview, UpdateResult } from '@/types/settings'
 
 import type { Dashboard, DashboardPoem } from '@/types/dashboard'
 
@@ -323,15 +328,45 @@ export async function testAllAICandidates(s: AppSettings): Promise<AITestResult[
   return (await TestAllAICandidates(s as never)) as unknown as AITestResult[]
 }
 
+const PREVIEW_CONFIRM_ON_QUIT_KEY = 'wb-preview-confirm-on-quit'
+
+/** 浏览器预览模式下读取「退出前弹窗确认」偏好（桌面端走 Go SQLite） */
+export function readPreviewConfirmOnQuit(): boolean {
+  try {
+    return localStorage.getItem(PREVIEW_CONFIRM_ON_QUIT_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function writePreviewConfirmOnQuit(confirm: boolean): void {
+  try {
+    localStorage.setItem(PREVIEW_CONFIRM_ON_QUIT_KEY, confirm ? '1' : '0')
+  } catch {
+    /* 隐私模式忽略 */
+  }
+}
+
 /** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */
 export async function getSettings(): Promise<AppSettings> {
   if (!isWailsRuntime()) {
     return {
-      ai: { enabled: false, timeoutSec: 60, candidates: [] },
+      ai: { enabled: false, timeoutSec: 60, autoCheckEnabled: true, autoCheckIntervalMin: 60, candidates: [] },
       autoRefreshMinutes: 0,
       autoInterpretOnFetch: false,
-      resourceBar: { showCpu: true, showMemory: true, showVram: true, showMinimize: true, taskbarMetric: '' },
-      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, tools: true },
+      autoStart: true,
+      autoStartSupported: true,
+      resourceBar: {
+        showCpu: true,
+        showMemory: true,
+        showVram: true,
+        showTraffic: true,
+        showMinimize: true,
+        confirmOnQuit: readPreviewConfirmOnQuit(),
+        taskbarMetric: '',
+        trafficBandwidthMbps: 0,
+      },
+      modules: { todo: true, invest: true, music: true, notes: true, trendshift: true, ainews: true, health: true, tools: true },
       aiNewsNotify: { enabled: false, intervalMinutes: 10, providers: ['codex', 'antigravity', 'claude'] },
     }
   }
@@ -341,6 +376,10 @@ export async function getSettings(): Promise<AppSettings> {
 
 /** 持久化设置（AI 配置 + 启动后延迟更新） */
 export async function saveSettings(s: AppSettings): Promise<void> {
+  if (!isWailsRuntime()) {
+    writePreviewConfirmOnQuit(s.resourceBar.confirmOnQuit)
+    return
+  }
   await SaveSettings(s as never)
 }
 
@@ -354,6 +393,16 @@ export async function getAIModelStatus(): Promise<AIModelStatus[]> {
 /** 手动解除全部模型的限速冷却，立刻重新参与轮询 */
 export async function clearAICooldowns(): Promise<void> {
   await ClearAICooldowns()
+}
+
+/** 订阅后端 AI 模型可用性自动检查状态推送（ai:status:updated） */
+export function subscribeAIHealthStatus(handler: (ev: AIHealthEvent) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('ai:status:updated', (payload: unknown) => {
+    if (payload && typeof payload === 'object') {
+      handler(payload as AIHealthEvent)
+    }
+  })
 }
 
 /** 读取发现音乐：热门推荐、个性化推荐、每日推荐与榜单。 */
@@ -674,6 +723,28 @@ export async function resetProcessMonitor(key: string): Promise<ProcessMonitorSt
   return raw as unknown as ProcessMonitorState
 }
 
+// ---------------------------------------------------------------------------
+// 流量监听
+// ---------------------------------------------------------------------------
+
+/**
+ * 拉取本机实时流量快照（下载/上传速率、历史曲线、网卡明细与可选的活跃 TCP 连接）。
+ * Go 侧带 800ms 节流，与状态栏 2 秒采样共用同一份基线与历史，切走标签页即停轮询。
+ */
+export async function fetchTrafficSnapshot(
+  scope = 'physical',
+  windowSec = 60,
+  includeConnections = true,
+): Promise<TrafficSnapshot> {
+  const raw = await GetTrafficSnapshot(scope, windowSec, includeConnections)
+  return raw as unknown as TrafficSnapshot
+}
+
+/** 重置本次流量监听会话的累计流量、峰值与历史曲线（保留当前基线，避免重置瞬间跳变） */
+export async function resetTrafficSession(): Promise<void> {
+  await ResetTrafficSession()
+}
+
 /**
  * 结束某个软件下的全部同名 PID 及其派生的子进程树。
  *
@@ -727,6 +798,15 @@ export async function fetchResourceOverview(): Promise<ResourceOverview> {
 /** 隐藏主窗口到系统托盘（托盘菜单「显示主窗口」可恢复） */
 export async function minimizeToTray(): Promise<void> {
   await MinimizeToTray()
+}
+
+/** 更新并持久化「状态栏退出按钮是否二次确认」偏好 */
+export async function setConfirmOnQuit(confirm: boolean): Promise<void> {
+  if (!isWailsRuntime()) {
+    writePreviewConfirmOnQuit(confirm)
+    return
+  }
+  await SetConfirmOnQuit(confirm)
 }
 
 /** 完全退出应用（标记强制退出后关闭进程，触发正常 Shutdown 清理） */

@@ -48,7 +48,7 @@ export const useAppStore = defineStore('app', () => {
   })
 
   const preferences = ref<UIPreferences>({
-    sidebarWidth: readSavedSidebarWidth() ?? 224,
+    sidebarWidth: readSavedSidebarWidth() ?? 200,
     sidebarCollapsed: readSavedCollapsed() ?? false,
     homeViewKey: 'home',
     theme: 'auto',
@@ -101,7 +101,7 @@ export const useAppStore = defineStore('app', () => {
     const savedCollapsed = readSavedCollapsed()
     preferences.value = {
       ...data.preferences,
-      sidebarWidth: savedWidth ?? clampSidebarWidth(data.preferences.sidebarWidth || 224),
+      sidebarWidth: savedWidth ?? clampSidebarWidth(data.preferences.sidebarWidth || 200),
       sidebarCollapsed: savedCollapsed ?? data.preferences.sidebarCollapsed,
     }
     sidebarCollapsed.value = preferences.value.sidebarCollapsed
@@ -120,7 +120,7 @@ export const useAppStore = defineStore('app', () => {
     const savedCollapsed = readSavedCollapsed()
     preferences.value = {
       ...data.preferences,
-      sidebarWidth: savedWidth ?? clampSidebarWidth(data.preferences.sidebarWidth || 224),
+      sidebarWidth: savedWidth ?? clampSidebarWidth(data.preferences.sidebarWidth || 200),
       sidebarCollapsed: savedCollapsed ?? data.preferences.sidebarCollapsed,
     }
     sidebarCollapsed.value = preferences.value.sidebarCollapsed

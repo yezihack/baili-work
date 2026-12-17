@@ -3,18 +3,28 @@ import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
 import { subscribeCountdownEvents } from '@/api/countdown'
-import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
+import { subscribeBadgeEarned } from '@/api/game'
+import {
+  openWorkbenchView,
+  subscribeAINewsResetAlert,
+  subscribeTrayNavigate,
+  subscribeTrayTheme,
+} from '@/api/workbench'
 import { t } from '@/i18n'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
+import HealthLockOverlay from '@/components/health/HealthLockOverlay.vue'
 import PlayerBar from '@/components/PlayerBar.vue'
 import TabBar from '@/components/tabs/TabBar.vue'
 import ViewContainer from '@/components/baili-work/ViewContainer.vue'
 import { useAppStore } from '@/stores/app'
+import { useHealthStore } from '@/stores/health'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
+import { useThemeStore, type ThemeMode } from '@/stores/theme'
+import { BADGE_CATALOG } from '@/utils/badge-rules'
 import { resolveGlobalShortcut } from '@/utils/shortcuts'
 
 /**
@@ -36,11 +46,18 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
+const themeStore = useThemeStore()
+const healthStore = useHealthStore()
 
 let offResetAlert: (() => void) | null = null
 let offCountdownRemind: (() => void) | null = null
+let offTrayNavigate: (() => void) | null = null
+let offTrayTheme: (() => void) | null = null
+let offBadgeEarned: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
+  // 健康休息锁屏期间禁止工作台全局快捷键（Ctrl+K / Ctrl+W / Ctrl+Tab 等）穿透触发
+  if (healthStore.activeLock) return
   const action = resolveGlobalShortcut(event)
   if (!action) return
   event.preventDefault()
@@ -81,6 +98,9 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  if (navStore.findByViewKey('health-overview')) {
+    void healthStore.ensureStarted()
+  }
   offResetAlert = subscribeAINewsResetAlert((alert) => {
     ElNotification({
       title: `${alert.providerName} ${alert.displayLabel}`,
@@ -121,6 +141,44 @@ onMounted(() => {
       })
     },
   })
+  offTrayNavigate = subscribeTrayNavigate((viewKey) => {
+    openWorkbenchView(viewKey)
+  })
+  offTrayTheme = subscribeTrayTheme((theme) => {
+    if (theme === 'auto' || theme === 'light' || theme === 'dark') {
+      themeStore.setMode(theme as ThemeMode)
+    }
+  })
+  offBadgeEarned = subscribeBadgeEarned((ids) => {
+    // 正在修行页浏览时由 TodoGameView 内部提示，避免重复弹窗
+    if (tabsStore.activeTab?.viewKey === 'todo-game') return
+    const items = ids
+      .map((id) => BADGE_CATALOG.find((b) => b.id === id))
+      .filter((item): item is (typeof BADGE_CATALOG)[number] => !!item)
+    if (items.length === 0) return
+    const names = items.map((b) => `「${b.name}」`).join('、')
+    const desc =
+      items.length === 1
+        ? items[0]!.description
+        : t('layout.badgeEarnedMulti', { count: items.length })
+    ElNotification({
+      title: t('layout.badgeEarnedTitle', { names }),
+      type: 'success',
+      duration: 7000,
+      message: h('div', { class: 'space-y-1 text-xs' }, [
+        h('div', desc),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'font-medium text-brand-400 hover:underline',
+            onClick: () => openWorkbenchView('todo-game'),
+          },
+          t('layout.openBadgeWall'),
+        ),
+      ]),
+    })
+  })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
@@ -128,6 +186,13 @@ onBeforeUnmount(() => {
   offResetAlert = null
   offCountdownRemind?.()
   offCountdownRemind = null
+  offTrayNavigate?.()
+  offTrayNavigate = null
+  offTrayTheme?.()
+  offTrayTheme = null
+  offBadgeEarned?.()
+  offBadgeEarned = null
+  healthStore.dispose()
 })
 </script>
 
@@ -147,5 +212,6 @@ onBeforeUnmount(() => {
 
     <AppStatusBar />
     <CommandPalette />
+    <HealthLockOverlay />
   </div>
 </template>

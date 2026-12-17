@@ -9,13 +9,13 @@
  * 所有改动通过后端 SaveSettings 持久化：AI 配置（含每档密钥加密）写入本地
  * SQLite 库，榜单自动更新的延迟分钟数写入本地配置文件（configs/config.yaml）。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowDown } from '@element-plus/icons-vue'
 
 import MusicLoginPanel from '@/components/MusicLoginPanel.vue'
 
-import { getDateLocale, useI18n } from '@/i18n'
+import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { useLocaleStore } from '@/stores/locale'
 import { useNavigationStore } from '@/stores/navigation'
@@ -30,6 +30,7 @@ import {
   fillPendingInterpretations,
   getAIModelStatus,
   clearAICooldowns,
+  subscribeAIHealthStatus,
   quitApp,
 } from '@/api/backend'
 import {
@@ -38,10 +39,13 @@ import {
   fetchBackupOverview,
   selectAndInspectBackup,
   stageWorkbenchRestore,
+  subscribeAutoStartChanged,
 } from '@/api/workbench'
 import {
   AI_PROTOCOLS,
+  AI_AUTO_CHECK_INTERVALS,
   TASKBAR_METRICS,
+  TRAFFIC_BANDWIDTH_PRESETS,
   MODULE_ITEMS,
   defaultAINewsNotify,
   defaultModules,
@@ -49,11 +53,31 @@ import {
   type AIModelStatus,
   type AITestResult,
   type AppSettings,
+  type ModuleSettings,
   type ResourceBarSettings,
 } from '@/types/settings'
 import { AINEWS_RESET_PROVIDERS } from '@/types/ainews'
 import type { BackupInspectResult, BackupOverviewInfo } from '@/types/workbench'
+import {
+  extractProviderBadge,
+  formatShortTime,
+  isCandidateConfigured,
+  maskKeyFingerprint,
+  resolveCandidateHealth,
+  shortModelTitle,
+  summarizeAIHealth,
+  type CandidateHealth,
+} from '@/utils/ai-models'
 import { formatNewsDateTime } from '@/utils/ainews'
+import { isImeComposing } from '@/utils/ime'
+import {
+  SETTINGS_TABS,
+  diffSettingsDirty,
+  normalizeSettingsTab,
+  snapshotSettingsSections,
+  type SettingsSectionSnapshots,
+  type SettingsTabKey,
+} from '@/utils/settings-dirty'
 import { formatBytesHuman } from '@/utils/workbench-handoff'
 
 function defaultResourceBar(): ResourceBarSettings {
@@ -61,8 +85,11 @@ function defaultResourceBar(): ResourceBarSettings {
     showCpu: true,
     showMemory: true,
     showVram: true,
+    showTraffic: true,
     showMinimize: true,
+    confirmOnQuit: true,
     taskbarMetric: '',
+    trafficBandwidthMbps: 0,
   }
 }
 
@@ -88,7 +115,36 @@ function readAIFolded(): boolean {
   }
 }
 
+const SETTINGS_TAB_KEY = 'wb-settings-active-tab'
+
+function readActiveTab(): SettingsTabKey {
+  try {
+    return normalizeSettingsTab(localStorage.getItem(SETTINGS_TAB_KEY))
+  } catch {
+    return 'ai'
+  }
+}
+
+const activeTab = ref<SettingsTabKey>(readActiveTab())
+const scrollContainerRef = ref<HTMLElement | null>(null)
+
+function selectTab(key: SettingsTabKey): void {
+  activeTab.value = key
+  try {
+    localStorage.setItem(SETTINGS_TAB_KEY, key)
+  } catch {
+    /* 隐私模式等场景忽略 */
+  }
+  scrollContainerRef.value?.scrollTo({ top: 0 })
+}
+
+function showSection(section: 'ai' | 'workspace' | 'automation' | 'data'): boolean {
+  return activeTab.value === 'all' || activeTab.value === section
+}
+
 const aiFolded = ref(readAIFolded())
+/** 在「AI 模型」专属分组内始终展开，仅在「全部」视图中允许折叠以压缩页面高度 */
+const aiExpanded = computed(() => activeTab.value === 'ai' || !aiFolded.value)
 
 function toggleAI(): void {
   aiFolded.value = !aiFolded.value
@@ -103,19 +159,39 @@ function toggleAI(): void {
 const candidateTesting = reactive<Record<number, boolean>>({})
 /** 各候选最近一次连通性测试结果（按下标） */
 const testResults = reactive<Record<number, AITestResult>>({})
+/** 后台自动可用性检查进行中标记（由后端 ai:status:updated 事件驱动） */
+const autoChecking = ref(false)
+/** 展开编辑态的候选下标集合（已配置模型默认收起为摘要行，点击某行展开编辑；新建空白行自动展开） */
+const expandedCandidates = reactive<Record<number, boolean>>({})
 
 const form = reactive<AppSettings>({
   ai: {
     enabled: false,
     timeoutSec: 60,
+    autoCheckEnabled: true,
+    autoCheckIntervalMin: 60,
     candidates: [],
   },
   autoRefreshMinutes: 0,
   autoInterpretOnFetch: false,
+  autoStart: true,
   resourceBar: defaultResourceBar(),
   modules: defaultModules(),
   aiNewsNotify: defaultAINewsNotify(),
 })
+const autoStartSupported = ref(true)
+
+/** 已保存基线快照：用于按分组精准显示未保存状态与模块变更提示 */
+const savedSnapshot = ref<SettingsSectionSnapshots | null>(null)
+const savedModules = ref<ModuleSettings | null>(null)
+const dirtyState = computed(() => diffSettingsDirty(form, savedSnapshot.value))
+
+function isTabDirty(key: SettingsTabKey): boolean {
+  if (key === 'ai' || key === 'workspace' || key === 'automation') {
+    return dirtyState.value.tabs[key]
+  }
+  return false
+}
 
 const { t } = useI18n()
 const localeStore = useLocaleStore()
@@ -191,61 +267,72 @@ function statusOf(i: number): AIModelStatus | undefined {
   return aiStatuses.value.find((s) => s.index === i)
 }
 
-function isCooling(i: number): boolean {
-  const s = statusOf(i)
-  return !!s && !s.available
-}
-
-function coolingUntil(i: number): string {
-  const s = statusOf(i)
-  if (!s?.cooldownUntil) return ''
-  const d = new Date(s.cooldownUntil)
-  if (Number.isNaN(d.getTime())) return s.cooldownUntil
-  return d.toLocaleString(getDateLocale(), {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function coolingReason(i: number): string {
-  return statusOf(i)?.reason ?? ''
+function healthOf(i: number): CandidateHealth {
+  return resolveCandidateHealth(form.ai.candidates[i], statusOf(i), testResults[i])
 }
 
 const cooldownCount = computed(() => aiStatuses.value.filter((s) => !s.available).length)
 
-/** 已配置（非空）的候选数——即「接入了多少个模型」 */
-const configuredCount = computed(() =>
-  form.ai.candidates.filter((c) => c.model.trim() || c.baseURL.trim() || c.apiKey.trim()).length,
+/** 诚实三态健康汇总：区分「已验证可用」「待检测」「冷却/失败」，避免未探测就误显示满格绿色 */
+const aiHealth = computed(() => summarizeAIHealth(form.ai.candidates, aiStatuses.value, testResults))
+const configuredCount = computed(() => aiHealth.value.total)
+const verifiedCount = computed(() => aiHealth.value.verified)
+const uncheckedCount = computed(() => aiHealth.value.unchecked)
+const unavailableCount = computed(() => aiHealth.value.unavailable)
+const latestCheckedLabel = computed(() => formatShortTime(aiHealth.value.latestCheckedAt))
+const autoCheckIntervalLabel = computed(
+  () =>
+    AI_AUTO_CHECK_INTERVALS.find((item) => item.value === form.ai.autoCheckIntervalMin)?.label ??
+    `每 ${form.ai.autoCheckIntervalMin} 分钟`,
 )
 
-/** 当前可用（未处于限速冷却 / 测试失败冻结）的已配置候选数 */
-const availableCount = computed(() => {
-  let n = 0
-  form.ai.candidates.forEach((c, i) => {
-    const configured = c.model.trim() || c.baseURL.trim() || c.apiKey.trim()
-    if (!configured) return
-    const st = statusOf(i)
-    if (!st || st.available) n++
-  })
-  return n
-})
-
-// 环形图几何参数
-const donutR = 52
-const donutW = 14
+// 环形图几何参数（三态：已验证=绿，冷却/失败=琥珀，待检测=中性底轨）
+const donutR = 46
+const donutW = 12
 const donutC = 2 * Math.PI * donutR
-const availLen = computed(() =>
-  configuredCount.value === 0 ? 0 : (availableCount.value / configuredCount.value) * donutC,
+const verifiedLen = computed(() =>
+  configuredCount.value === 0 ? 0 : (verifiedCount.value / configuredCount.value) * donutC,
 )
-const availDash = computed(() => `${availLen.value} ${donutC}`)
-const unavailLen = computed(() => donutC - availLen.value)
+const verifiedDash = computed(() => `${verifiedLen.value} ${donutC}`)
+const unavailLen = computed(() =>
+  configuredCount.value === 0 ? 0 : (unavailableCount.value / configuredCount.value) * donutC,
+)
 const unavailDash = computed(() => `${unavailLen.value} ${donutC}`)
+const unavailOffset = computed(() => -verifiedLen.value)
 
 function isConfigured(i: number): boolean {
-  const c = form.ai.candidates[i]
-  return !!(c && (c.model.trim() || c.baseURL.trim() || c.apiKey.trim()))
+  return isCandidateConfigured(form.ai.candidates[i])
+}
+
+function isCandidateExpanded(i: number): boolean {
+  return Boolean(expandedCandidates[i])
+}
+
+function toggleCandidateExpand(i: number): void {
+  expandedCandidates[i] = !expandedCandidates[i]
+}
+
+const allCandidatesExpanded = computed(
+  () =>
+    form.ai.candidates.length > 0 &&
+    form.ai.candidates.every((_, idx) => Boolean(expandedCandidates[idx])),
+)
+
+function toggleAllCandidatesExpanded(): void {
+  const next = !allCandidatesExpanded.value
+  form.ai.candidates.forEach((_, idx) => {
+    expandedCandidates[idx] = next
+  })
+}
+
+function resetExpandedForCandidates(): void {
+  for (const k of Object.keys(expandedCandidates)) delete expandedCandidates[+k]
+  // 全新空白行自动展开方便填写；已有配置默认收起为高辨识度摘要行，避免满屏雷同输入框
+  form.ai.candidates.forEach((c, idx) => {
+    if (!isCandidateConfigured(c)) {
+      expandedCandidates[idx] = true
+    }
+  })
 }
 
 /** 增删 / 调整候选顺序后，旧的下标映射失效，清空逐条测试结果与进行中标记 */
@@ -269,14 +356,25 @@ async function load(): Promise<void> {
     form.ai = {
       enabled: s.ai.enabled,
       timeoutSec: s.ai.timeoutSec || 60,
+      autoCheckEnabled: s.ai.autoCheckEnabled ?? true,
+      autoCheckIntervalMin: s.ai.autoCheckIntervalMin ?? 60,
       candidates: (s.ai.candidates ?? []).map((c) => ({ ...c })),
     }
     // 旧配置迁移后至少有一个候选；全新安装时给一行空白方便直接填写
     if (form.ai.candidates.length === 0) form.ai.candidates.push(newCandidate())
+    resetExpandedForCandidates()
     form.autoRefreshMinutes = s.autoRefreshMinutes
     form.autoInterpretOnFetch = s.autoInterpretOnFetch ?? false
-    // 旧版本没有该段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
-    form.resourceBar = { ...defaultResourceBar(), ...(s.resourceBar ?? {}) }
+    form.autoStart = s.autoStart ?? true
+    autoStartSupported.value = s.autoStartSupported ?? true
+    // 旧版本没有该段或缺少新增字段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
+    form.resourceBar = {
+      ...defaultResourceBar(),
+      ...(s.resourceBar ?? {}),
+      showTraffic: s.resourceBar?.showTraffic ?? true,
+      confirmOnQuit: s.resourceBar?.confirmOnQuit ?? true,
+      trafficBandwidthMbps: s.resourceBar?.trafficBandwidthMbps ?? 0,
+    }
     form.modules = { ...defaultModules(), ...(s.modules ?? {}) }
     form.aiNewsNotify = {
       ...defaultAINewsNotify(),
@@ -285,6 +383,8 @@ async function load(): Promise<void> {
         ? [...s.aiNewsNotify.providers]
         : defaultAINewsNotify().providers,
     }
+    savedSnapshot.value = snapshotSettingsSections(form)
+    savedModules.value = { ...form.modules }
     await Promise.all([refreshStatus(), refreshBackupOverview()])
   } catch (err) {
     ElMessage.error(
@@ -296,7 +396,9 @@ async function load(): Promise<void> {
 }
 
 function addCandidate(): void {
+  const idx = form.ai.candidates.length
   form.ai.candidates.push(newCandidate())
+  expandedCandidates[idx] = true
   // 下标变化后旧状态不再对应，清空避免错行标注
   aiStatuses.value = []
   resetTestResults()
@@ -305,6 +407,7 @@ function addCandidate(): void {
 function removeCandidate(i: number): void {
   form.ai.candidates.splice(i, 1)
   if (form.ai.candidates.length === 0) form.ai.candidates.push(newCandidate())
+  resetExpandedForCandidates()
   aiStatuses.value = []
   resetTestResults()
 }
@@ -314,6 +417,10 @@ function moveCandidate(i: number, delta: number): void {
   const list = form.ai.candidates
   if (j < 0 || j >= list.length) return
   ;[list[i], list[j]] = [list[j], list[i]]
+  const expI = Boolean(expandedCandidates[i])
+  const expJ = Boolean(expandedCandidates[j])
+  expandedCandidates[i] = expJ
+  expandedCandidates[j] = expI
   aiStatuses.value = []
   resetTestResults()
 }
@@ -321,8 +428,10 @@ function moveCandidate(i: number, delta: number): void {
 async function onSave(): Promise<void> {
   saving.value = true
   try {
-    const beforeModules = { ...form.modules }
+    const prevModules = savedModules.value ?? { ...form.modules }
     await saveSettings(form)
+    savedSnapshot.value = snapshotSettingsSections(form)
+    savedModules.value = { ...form.modules }
     await refreshStatus()
 
     // 模块开关即时生效：重新拉取按新开关过滤后的导航树。
@@ -335,7 +444,7 @@ async function onSave(): Promise<void> {
     }
     tabsStore.closeWhere((tab) => !visibleViewKeys.has(tab.viewKey))
 
-    const modulesChanged = MODULE_ITEMS.some((item) => beforeModules[item.key] !== form.modules[item.key])
+    const modulesChanged = MODULE_ITEMS.some((item) => prevModules[item.key] !== form.modules[item.key])
     ElMessage.success(modulesChanged ? t('settings.msg.savedModules') : t('settings.msg.saved'))
   } catch (err) {
     ElMessage.error(
@@ -356,6 +465,7 @@ async function onTestCandidate(i: number): Promise<void> {
   try {
     const r = await testAICandidate(i, form)
     testResults[i] = r
+    await refreshStatus()
     if (r.ok) {
       ElMessage.success(t('settings.msg.candOk', { name: r.name }))
     } else {
@@ -410,6 +520,7 @@ async function onClearCooldowns(): Promise<void> {
   clearing.value = true
   try {
     await clearAICooldowns()
+    resetTestResults()
     await refreshStatus()
     ElMessage.success(t('settings.msg.cooldownCleared'))
   } catch (err) {
@@ -553,286 +664,612 @@ async function onQuitToApplyRestore(): Promise<void> {
   await quitApp()
 }
 
-onMounted(load)
+let shortcutBound = false
+
+function onSaveShortcut(event: KeyboardEvent): void {
+  if (isImeComposing(event)) return
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
+  if (event.key.toLowerCase() !== 's') return
+  if (tabsStore.activeTab?.viewKey !== 'settings') return
+  if (restoreDialogVisible.value) return
+  event.preventDefault()
+  if (!loading.value && !saving.value) {
+    void onSave()
+  }
+}
+
+function bindSaveShortcut(): void {
+  if (shortcutBound) return
+  window.addEventListener('keydown', onSaveShortcut)
+  shortcutBound = true
+}
+
+function unbindSaveShortcut(): void {
+  if (!shortcutBound) return
+  window.removeEventListener('keydown', onSaveShortcut)
+  shortcutBound = false
+}
+
+let offAutoStartChanged: (() => void) | null = null
+let offAIHealthStatus: (() => void) | null = null
+
+onMounted(() => {
+  bindSaveShortcut()
+  offAIHealthStatus = subscribeAIHealthStatus((ev) => {
+    autoChecking.value = Boolean(ev.checking)
+    if (Array.isArray(ev.statuses) && !dirtyState.value.tabs.ai) {
+      aiStatuses.value = ev.statuses
+      if (!ev.checking) {
+        // 后台自动探测刷新后，以最新后端状态为准清理过期的旧测试错误文本
+        resetTestResults()
+      }
+    }
+  })
+  offAutoStartChanged = subscribeAutoStartChanged((enabled) => {
+    const prev = form.autoStart
+    form.autoStart = enabled
+    if (savedSnapshot.value) {
+      try {
+        const base = JSON.parse(savedSnapshot.value.workspace) as Record<string, unknown>
+        if (base.autoStart === prev || !dirtyState.value.tabs.workspace) {
+          base.autoStart = enabled
+          savedSnapshot.value = {
+            ...savedSnapshot.value,
+            workspace: JSON.stringify(base),
+          }
+        }
+      } catch {
+        /* 忽略非法快照 */
+      }
+    }
+  })
+  void load()
+})
+onActivated(() => {
+  bindSaveShortcut()
+  if (!loading.value && !dirtyState.value.tabs.ai) {
+    void refreshStatus()
+  }
+})
+onDeactivated(unbindSaveShortcut)
+onBeforeUnmount(() => {
+  unbindSaveShortcut()
+  offAutoStartChanged?.()
+  offAutoStartChanged = null
+  offAIHealthStatus?.()
+  offAIHealthStatus = null
+})
 </script>
 
 <template>
-  <div class="h-full min-h-0 overflow-auto">
-    <div class="mx-auto max-w-3xl px-6 py-6">
-      <h1 class="text-lg font-semibold text-c-strong">{{ t('settings.title') }}</h1>
-      <p class="mt-1 text-xs text-c-muted">
-        {{ t('settings.subtitle') }}
-      </p>
-
-      <el-skeleton v-if="loading" :rows="10" animated />
-
-      <div v-else class="mt-5 space-y-5">
-        <!-- 界面语言（跟随系统 / 简体中文 / English / 日本語，即时生效） -->
-        <section class="wb-card p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <h2 class="text-sm font-semibold text-c-text">{{ t('settings.lang.title') }}</h2>
-              <p class="mt-1 text-xs text-c-placeholder">
-                {{ t('settings.lang.desc') }}
-              </p>
-            </div>
-            <el-radio-group
-              :model-value="localeStore.mode"
-              size="small"
-              @update:model-value="(v: string | number | boolean | undefined) => localeStore.setMode(v as LocaleMode)"
-            >
-              <el-radio-button
-                v-for="opt in localeOptions"
-                :key="opt.value"
-                :value="opt.value"
-              >
-                {{ opt.label }}
-              </el-radio-button>
-            </el-radio-group>
-          </div>
-          <p class="mt-3 text-[11px] text-c-muted">
-            {{ t('settings.lang.systemNote', { lang: t(`locale.${localeStore.systemLocale}`) }) }}
+  <div class="flex h-full min-h-0 flex-col overflow-hidden">
+    <!-- 顶部固定栏：标题 + 分组切换，避免超长单页反复上下翻找 -->
+    <header class="shrink-0 border-b border-c-border-soft bg-c-surface px-6 pb-2.5 pt-3.5">
+      <div class="mx-auto max-w-3xl">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h1 class="text-base font-semibold tracking-tight text-c-strong">{{ t('settings.title') }}</h1>
+          <p class="text-[11.5px] text-c-muted">
+            {{ t('settings.headerHint') }}
           </p>
-        </section>
+        </div>
 
-        <!-- AI 接入：可折叠区块，收起时只留一行摘要（开关仍可用，便于快速启停） -->
-        <section class="wb-card overflow-hidden">
-          <div
-            class="wb-collapse-head p-5"
-            role="button"
-            tabindex="0"
-            :aria-expanded="!aiFolded"
-            aria-controls="settings-ai-body"
-            @click="toggleAI"
-            @keydown.enter.prevent="toggleAI"
-            @keydown.space.prevent="toggleAI"
+        <nav
+          class="mt-2.5 flex flex-wrap items-center gap-1"
+          role="tablist"
+          :aria-label="t('settings.tabGroupAria')"
+        >
+          <button
+            v-for="tab in SETTINGS_TABS"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
+            class="settings-tab-btn"
+            :class="{ 'is-active': activeTab === tab.key }"
+            @click="selectTab(tab.key)"
           >
-            <span class="wb-fold-chev mt-[3px]" :class="{ 'is-folded': aiFolded }" aria-hidden="true">
-              <el-icon :size="12"><ArrowDown /></el-icon>
-            </span>
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h2 class="text-sm font-semibold text-c-text">{{ t('settings.ai.title') }}</h2>
-                <!-- 摘要只在收起态出现：展开后环形图的信息更完整，避免重复 -->
-                <template v-if="aiFolded">
-                  <el-tag v-if="configuredCount === 0" size="small" type="info" effect="plain">
-                    {{ t('settings.ai.notConfigured') }}
-                  </el-tag>
-                  <template v-else>
-                    <span class="text-[11.5px] text-c-muted">
-                      {{ t('settings.ai.summaryPrefix') }} <b class="font-semibold text-c-strong">{{ configuredCount }}</b> {{ t('settings.ai.summaryUnit') }} · {{ t('settings.ai.summaryAvail') }}
-                      <b class="font-semibold text-emerald-400">{{ availableCount }}</b> {{ t('settings.ai.summaryUnit') }}
-                    </span>
-                    <el-tag
-                      v-if="configuredCount - availableCount > 0"
-                      size="small"
-                      type="warning"
-                      effect="plain"
-                    >
-                      {{ t('settings.ai.coolingTag', { count: configuredCount - availableCount }) }}
-                    </el-tag>
-                  </template>
-                </template>
-              </div>
-              <p
-                v-if="aiFolded && form.ai.enabled && configuredCount > 0 && availableCount === 0"
-                class="mt-1 text-[11px] leading-relaxed text-amber-400"
-              >
-                {{ t('settings.ai.allCoolingWarn') }}
-              </p>
-            </div>
-            <!-- 开关放在折叠头内，需阻断冒泡，否则点开关会连带收起/展开 -->
-            <div class="flex shrink-0 items-center gap-2" @click.stop @keydown.stop>
-              <span v-if="aiFolded" class="text-[11px] text-c-placeholder">
-                {{ form.ai.enabled ? t('common.enabled') : t('common.disabled') }}
+            <span>{{ t(`settings.tab.${tab.key}`) }}</span>
+            <span
+              v-if="isTabDirty(tab.key)"
+              class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+              :aria-label="t('settings.dirtyDotAria')"
+            />
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- 中间独立滚动区 -->
+    <div ref="scrollContainerRef" class="min-h-0 flex-1 overflow-auto">
+      <div class="mx-auto max-w-3xl px-6 py-5">
+        <el-skeleton v-if="loading" :rows="10" animated />
+
+        <div v-else class="space-y-5">
+          <!-- AI 接入：在「AI 模型」分组中直接展开，在「全部」视图中支持折叠收起 -->
+          <section v-if="showSection('ai')" class="wb-card overflow-hidden">
+            <div
+              v-if="activeTab === 'all'"
+              class="wb-collapse-head p-5"
+              role="button"
+              tabindex="0"
+              :aria-expanded="!aiFolded"
+              aria-controls="settings-ai-body"
+              @click="toggleAI"
+              @keydown.enter.prevent="toggleAI"
+              @keydown.space.prevent="toggleAI"
+            >
+              <span class="wb-fold-chev mt-[3px]" :class="{ 'is-folded': aiFolded }" aria-hidden="true">
+                <el-icon :size="12"><ArrowDown /></el-icon>
               </span>
-              <el-switch v-model="form.ai.enabled" />
-            </div>
-          </div>
-
-          <el-collapse-transition>
-            <div v-show="!aiFolded" id="settings-ai-body" class="px-5 pb-5">
-              <p class="text-xs text-c-placeholder">
-                {{ t('settings.ai.desc') }}
-              </p>
-
-              <!-- 概览：接入 / 可用 环形图 + 一键测试所有模型 -->
-              <div class="mt-4 flex flex-wrap items-center gap-5 rounded-md border border-c-border bg-c-bg p-4">
-                <div class="relative h-[120px] w-[120px] shrink-0">
-                  <svg viewBox="0 0 120 120" class="h-full w-full -rotate-90">
-                    <circle cx="60" cy="60" :r="donutR" fill="none" stroke="var(--c-surface-3)" :stroke-width="donutW" />
-                    <circle
-                      v-if="configuredCount > 0"
-                      cx="60" cy="60" :r="donutR" fill="none"
-                      stroke="var(--c-success)" :stroke-width="donutW" :stroke-dasharray="availDash"
-                      :stroke-linecap="availableCount === configuredCount ? 'butt' : 'round'"
-                    />
-                    <circle
-                      v-if="configuredCount > 0 && availableCount < configuredCount"
-                      cx="60" cy="60" :r="donutR" fill="none"
-                      stroke="var(--c-warning)" :stroke-width="donutW" :stroke-dasharray="unavailDash"
-                      :stroke-dashoffset="availLen" stroke-linecap="round"
-                    />
-                  </svg>
-                  <div class="absolute inset-0 flex flex-col items-center justify-center">
-                    <span class="text-lg font-semibold text-c-strong">{{ availableCount }}/{{ configuredCount }}</span>
-                    <span class="text-[10px] text-c-muted">{{ t('settings.ai.donutAvail') }}</span>
-                  </div>
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="flex flex-wrap items-center gap-x-6 gap-y-1 text-xs">
-                    <div><span class="text-c-muted">{{ t('settings.ai.configuredLabel') }}</span><span class="font-medium text-c-text">{{ t('settings.ai.countVal', { count: configuredCount }) }}</span></div>
-                    <div><span class="text-c-muted">{{ t('settings.ai.availableLabel') }}</span><span class="font-medium text-emerald-400">{{ t('settings.ai.countVal', { count: availableCount }) }}</span></div>
-                    <div v-if="configuredCount - availableCount > 0">
-                      <span class="text-c-muted">{{ t('settings.ai.coolingLabel') }}</span><span class="font-medium text-amber-400">{{ t('settings.ai.countVal', { count: configuredCount - availableCount }) }}</span>
-                    </div>
-                  </div>
-                  <p class="mt-1 text-[11px] leading-relaxed text-c-placeholder">
-                    {{ t('settings.ai.donutNote') }}
-                  </p>
-                  <div class="mt-3">
-                    <el-button size="small" type="primary" plain :loading="testingAll" @click="onTestAll">
-                      {{ testingAll ? t('settings.ai.testingAll') : t('settings.ai.testAll') }}
-                    </el-button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <el-form label-position="top">
-                  <el-form-item :label="t('settings.ai.timeoutLabel')">
-                    <el-input-number v-model="form.ai.timeoutSec" :min="10" :max="600" :step="10" />
-                  </el-form-item>
-                </el-form>
-                <el-form label-position="top">
-                  <el-form-item :label="t('settings.ai.cooldownLabel')">
-                    <div class="flex flex-wrap items-center gap-2">
-                      <el-button size="small" :loading="clearing" @click="onClearCooldowns">{{ t('settings.ai.clearCooldown') }}</el-button>
-                      <el-button size="small" text @click="refreshStatus">{{ t('common.refresh') }}</el-button>
-                      <span class="text-xs text-c-placeholder">
-                        {{ cooldownCount > 0 ? t('settings.ai.coolingCount', { count: cooldownCount }) : t('settings.ai.allReady') }}
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h2 class="text-sm font-semibold text-c-text">{{ t('settings.ai.title') }}</h2>
+                  <!-- 摘要只在收起态出现：展开后环形图的信息更完整，避免重复 -->
+                  <template v-if="aiFolded">
+                    <el-tag v-if="configuredCount === 0" size="small" type="info" effect="plain">
+                      {{ t('settings.ai.notConfigured') }}
+                    </el-tag>
+                    <template v-else>
+                      <span class="text-[11.5px] text-c-muted">
+                        {{ t('settings.ai.summaryPrefix') }} <b class="font-semibold text-c-strong">{{ configuredCount }}</b> {{ t('settings.ai.summaryUnit') }}
+                        <template v-if="verifiedCount > 0">
+                          · {{ t('settings.ai.verified') }} <b class="font-semibold text-emerald-400">{{ verifiedCount }}</b> {{ t('settings.ai.summaryUnit') }}
+                        </template>
+                        <template v-if="uncheckedCount > 0">
+                          · {{ t('settings.ai.unchecked') }} <b class="font-semibold text-c-secondary">{{ uncheckedCount }}</b> {{ t('settings.ai.summaryUnit') }}
+                        </template>
                       </span>
-                    </div>
-                  </el-form-item>
-                </el-form>
-              </div>
-
-              <!-- 候选列表：按顺序优先，429 时自动切换 -->
-              <div class="mt-2 space-y-3">
-                <div
-                  v-for="(c, i) in form.ai.candidates"
-                  :key="i"
-                  class="rounded-md border border-c-border bg-c-bg p-3"
-                >
-                  <div class="mb-2 flex items-center justify-between gap-2">
-                    <div class="flex min-w-0 flex-wrap items-center gap-2">
-                      <span class="shrink-0 text-xs font-medium text-c-secondary">{{ t('settings.ai.candidate', { n: i + 1 }) }}</span>
-                      <span class="max-w-[180px] truncate font-mono text-[11px] text-c-placeholder">
-                        {{ c.name || c.model || t('settings.ai.unnamed') }}
-                      </span>
-                      <el-tag v-if="isCooling(i)" size="small" type="warning" effect="dark">
-                        {{ t('settings.ai.pausedUntil', { time: coolingUntil(i) }) }}
+                      <el-tag
+                        v-if="unavailableCount > 0"
+                        size="small"
+                        type="warning"
+                        effect="plain"
+                      >
+                        {{ t('settings.ai.coolingTag', { count: unavailableCount }) }}
                       </el-tag>
-                      <el-tag v-else size="small" type="success" effect="plain">{{ t('common.available') }}</el-tag>
-                    </div>
-                    <div class="flex shrink-0 items-center gap-1">
-                      <el-button size="small" text :disabled="i === 0" @click="moveCandidate(i, -1)">↑</el-button>
-                      <el-button
-                        size="small"
-                        text
-                        :disabled="i === form.ai.candidates.length - 1"
-                        @click="moveCandidate(i, 1)"
-                      >↓</el-button>
-                      <el-button
-                        size="small"
-                        text
-                        :disabled="candidateTesting[i]"
-                        :loading="candidateTesting[i]"
-                        @click="onTestCandidate(i)"
-                      >{{ t('settings.ai.testConn') }}</el-button>
-                      <el-button size="small" text type="danger" @click="removeCandidate(i)">{{ t('common.delete') }}</el-button>
-                    </div>
-                  </div>
-                  <div v-if="isCooling(i)" class="mb-2 text-[11px] leading-relaxed text-amber-400">
-                    {{ t('settings.ai.coolingReason', { reason: coolingReason(i), time: coolingUntil(i) }) }}
-                  </div>
-
-                  <div
-                    v-if="testResults[i]"
-                    class="mb-2 text-[11px] leading-relaxed"
-                    :class="testResults[i].ok ? 'text-emerald-400' : 'text-rose-400'"
-                  >
-                    <template v-if="testResults[i].ok">{{ t('settings.ai.testOk') }}</template>
-                    <template v-else>{{ t('settings.ai.testFail', { msg: testResults[i].message }) }}</template>
-                  </div>
-
-                  <el-form label-position="top" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                    <el-form-item :label="t('settings.ai.fieldName')">
-                      <el-input v-model="c.name" :placeholder="t('settings.ai.fieldNamePh')" />
-                    </el-form-item>
-                    <el-form-item :label="t('settings.ai.fieldProto')">
-                      <el-select v-model="c.protocol" class="!w-full">
-                        <el-option
-                          v-for="p in localizedProtocols"
-                          :key="p.value"
-                          :label="p.label"
-                          :value="p.value"
-                        />
-                      </el-select>
-                    </el-form-item>
-                    <el-form-item :label="t('settings.ai.fieldBaseURL')" class="sm:col-span-2">
-                      <el-input
-                        v-model="c.baseURL"
-                        :placeholder="t('settings.ai.fieldBaseURLPh')"
-                      />
-                    </el-form-item>
-                    <el-form-item :label="t('settings.ai.fieldModel')">
-                      <el-input v-model="c.model" :placeholder="t('settings.ai.fieldModelPh')" />
-                    </el-form-item>
-                    <el-form-item :label="t('settings.ai.fieldApiKey')">
-                      <el-input
-                        v-model="c.apiKey"
-                        type="password"
-                        show-password
-                        :placeholder="t('settings.ai.fieldApiKeyPh')"
-                      />
-                    </el-form-item>
-                  </el-form>
+                    </template>
+                  </template>
                 </div>
+                <p
+                  v-if="aiFolded && form.ai.enabled && configuredCount > 0 && unavailableCount === configuredCount"
+                  class="mt-1 text-[11px] leading-relaxed text-amber-400"
+                >
+                  {{ t('settings.ai.allCoolingWarn') }}
+                </p>
               </div>
-
-              <div class="mt-3 flex flex-wrap items-center gap-3">
-                <el-button size="small" @click="addCandidate">{{ t('settings.ai.addCandidate') }}</el-button>
-                <span class="text-xs text-c-placeholder">{{ t('settings.ai.orderTip') }}</span>
-              </div>
-
-              <p class="mt-2 text-[11px] leading-relaxed text-c-placeholder">
-                {{ t('settings.ai.openrouterNote') }}
-              </p>
-
-              <!-- 批量补全中文解读 -->
-              <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
-                <div class="flex items-center justify-between gap-3">
-                  <div class="min-w-0">
-                    <div class="text-xs font-medium text-c-secondary">{{ t('settings.ai.batchTitle') }}</div>
-                    <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
-                      {{ t('settings.ai.batchDesc') }}
-                    </div>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-2">
-                    <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
-                    <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
-                      {{ filling ? t('settings.ai.filling') : t('settings.ai.fillStart') }}
-                    </el-button>
-                  </div>
-                </div>
+              <!-- 开关放在折叠头内，需阻断冒泡，否则点开关会连带收起/展开 -->
+              <div class="flex shrink-0 items-center gap-2" @click.stop @keydown.stop>
+                <span v-if="aiFolded" class="text-[11px] text-c-placeholder">
+                  {{ form.ai.enabled ? t('common.enabled') : t('common.disabled') }}
+                </span>
+                <el-switch v-model="form.ai.enabled" />
               </div>
             </div>
-          </el-collapse-transition>
-        </section>
+
+            <div v-else class="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
+              <h2 class="text-sm font-semibold text-c-text">{{ t('settings.ai.title') }}</h2>
+              <div class="flex shrink-0 items-center gap-2">
+                <span class="text-[11px] text-c-placeholder">
+                  {{ form.ai.enabled ? t('common.enabled') : t('common.disabled') }}
+                </span>
+                <el-switch v-model="form.ai.enabled" />
+              </div>
+            </div>
+
+            <el-collapse-transition>
+              <div v-show="aiExpanded" id="settings-ai-body" class="px-5 pb-5">
+                <p class="text-xs text-c-placeholder">
+                  {{ t('settings.ai.desc') }}
+                </p>
+
+                <!-- 诚实三态健康概览：已验证（绿）/ 待检测（灰）/ 冷却失败（琥珀） -->
+                <div class="mt-4 flex flex-wrap items-center gap-5 rounded-lg border border-c-border bg-c-bg p-4">
+                  <div class="relative h-[108px] w-[108px] shrink-0">
+                    <svg viewBox="0 0 112 112" class="h-full w-full -rotate-90">
+                      <circle cx="56" cy="56" :r="donutR" fill="none" stroke="var(--c-surface-3)" :stroke-width="donutW" />
+                      <circle
+                        v-if="configuredCount > 0 && verifiedCount > 0"
+                        cx="56" cy="56" :r="donutR" fill="none"
+                        stroke="var(--c-success)" :stroke-width="donutW"
+                        :stroke-dasharray="verifiedDash"
+                        :stroke-linecap="verifiedCount === configuredCount ? 'butt' : 'round'"
+                      />
+                      <circle
+                        v-if="configuredCount > 0 && unavailableCount > 0"
+                        cx="56" cy="56" :r="donutR" fill="none"
+                        stroke="var(--c-warning)" :stroke-width="donutW"
+                        :stroke-dasharray="unavailDash"
+                        :stroke-dashoffset="unavailOffset"
+                        :stroke-linecap="unavailableCount === configuredCount ? 'butt' : 'round'"
+                      />
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <template v-if="configuredCount === 0">
+                        <span class="text-sm font-semibold text-c-muted">0</span>
+                        <span class="text-[10px] text-c-placeholder">{{ t('settings.ai.unconfiguredShort') }}</span>
+                      </template>
+                      <template v-else-if="verifiedCount === 0 && unavailableCount === 0">
+                        <span class="text-sm font-semibold text-c-strong">{{ t('settings.ai.unchecked') }}</span>
+                        <span class="text-[10px] text-c-muted">{{ t('settings.ai.countVal', { count: configuredCount }) }}</span>
+                      </template>
+                      <template v-else>
+                        <span
+                          class="font-mono text-lg font-semibold tabular-nums"
+                          :class="verifiedCount > 0 ? 'text-c-strong' : 'text-amber-400'"
+                        >
+                          {{ verifiedCount }}/{{ configuredCount }}
+                        </span>
+                        <span class="text-[10px] text-c-muted">{{ t('settings.ai.verified') }}</span>
+                      </template>
+                    </div>
+                  </div>
+
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-c-muted">{{ t('settings.ai.configuredLabel') }}</span>
+                        <span class="font-mono font-semibold text-c-strong">{{ configuredCount }}</span>
+                      </div>
+                      <div class="flex items-center gap-1.5">
+                        <span class="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                        <span class="text-c-muted">{{ t('settings.ai.verified') }}</span>
+                        <span class="font-mono font-semibold text-emerald-400">{{ verifiedCount }}</span>
+                      </div>
+                      <div v-if="uncheckedCount > 0" class="flex items-center gap-1.5">
+                        <span class="h-2 w-2 rounded-full bg-c-border-strong" aria-hidden="true" />
+                        <span class="text-c-muted">{{ t('settings.ai.unchecked') }}</span>
+                        <span class="font-mono font-semibold text-c-secondary">{{ uncheckedCount }}</span>
+                      </div>
+                      <div v-if="unavailableCount > 0" class="flex items-center gap-1.5">
+                        <span class="h-2 w-2 rounded-full bg-amber-400" aria-hidden="true" />
+                        <span class="text-c-muted">{{ t('settings.ai.coolingLabel') }}</span>
+                        <span class="font-mono font-semibold text-amber-400">{{ unavailableCount }}</span>
+                      </div>
+                    </div>
+
+                    <p class="mt-1.5 text-[11px] leading-relaxed text-c-placeholder">
+                      <template v-if="autoChecking">
+                        <span class="inline-flex items-center gap-1.5 text-brand-400">
+                          <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-400" />
+                          {{ t('settings.ai.autoCheckingNow') }}
+                        </span>
+                      </template>
+                      <template v-else-if="latestCheckedLabel">
+                        {{ t('settings.ai.lastChecked') }}<span class="font-mono text-c-secondary">{{ latestCheckedLabel }}</span>
+                        <template v-if="form.ai.autoCheckEnabled">
+                          · {{ t('settings.ai.autoCheckOn', { interval: autoCheckIntervalLabel }) }}
+                        </template>
+                        <template v-else> · {{ t('settings.ai.autoCheckOff') }}</template>
+                      </template>
+                      <template v-else>
+                        {{ t('settings.ai.donutNote') }}
+                      </template>
+                    </p>
+
+                    <div class="mt-3 flex flex-wrap items-center gap-2">
+                      <el-button
+                        size="small"
+                        type="primary"
+                        plain
+                        :loading="testingAll || autoChecking"
+                        @click="onTestAll"
+                      >
+                        {{ testingAll || autoChecking ? t('settings.ai.testingAll') : t('settings.ai.testAll') }}
+                      </el-button>
+                      <el-button
+                        size="small"
+                        :loading="clearing"
+                        :disabled="cooldownCount === 0"
+                        @click="onClearCooldowns"
+                      >
+                        {{ t('settings.ai.clearCooldown') }}{{ cooldownCount > 0 ? ` (${cooldownCount})` : '' }}
+                      </el-button>
+                      <el-button size="small" text @click="refreshStatus">{{ t('common.refresh') }}</el-button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- 紧凑控制条：自动检查可用性 + 全局超时 -->
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5 rounded-lg border border-c-border-soft bg-c-bg px-3.5 py-2.5">
+                  <div class="flex flex-wrap items-center gap-2.5">
+                    <el-switch v-model="form.ai.autoCheckEnabled" size="small" />
+                    <span class="text-xs font-medium text-c-text">{{ t('settings.ai.autoCheckLabel') }}</span>
+                    <el-select
+                      v-model="form.ai.autoCheckIntervalMin"
+                      size="small"
+                      :disabled="!form.ai.autoCheckEnabled"
+                      class="!w-40"
+                    >
+                      <el-option
+                        v-for="opt in AI_AUTO_CHECK_INTERVALS"
+                        :key="opt.value"
+                        :label="opt.label"
+                        :value="opt.value"
+                      />
+                    </el-select>
+                  </div>
+
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-c-muted">{{ t('settings.ai.timeoutLabel') }}</span>
+                    <el-input-number
+                      v-model="form.ai.timeoutSec"
+                      size="small"
+                      :min="10"
+                      :max="600"
+                      :step="10"
+                      class="!w-28"
+                    />
+                  </div>
+                </div>
+                <p class="mt-1.5 text-[11px] leading-relaxed text-c-placeholder">
+                  {{ t('settings.ai.autoCheckNote') }}
+                </p>
+
+                <!-- 候选列表头：总览 + 一键展开/收起 + 添加模型 -->
+                <div class="mb-2 mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-baseline gap-2">
+                    <span class="text-xs font-semibold text-c-secondary">{{ t('settings.ai.candidateListTitle') }}</span>
+                    <span class="text-[11px] text-c-placeholder">
+                      {{ t('settings.ai.orderTip') }}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <el-button
+                      v-if="form.ai.candidates.length > 1"
+                      size="small"
+                      text
+                      @click="toggleAllCandidatesExpanded"
+                    >
+                      {{ allCandidatesExpanded ? t('common.collapse') : t('common.expand') }}
+                    </el-button>
+                    <el-button size="small" type="primary" plain @click="addCandidate">{{ t('settings.ai.addCandidate') }}</el-button>
+                  </div>
+                </div>
+
+                <!-- 高辨识度可折叠候选列表：默认紧凑摘要行，告别满屏雷同输入框 -->
+                <div class="space-y-2">
+                  <div
+                    v-for="(c, i) in form.ai.candidates"
+                    :key="i"
+                    class="ai-model-row"
+                    :class="[
+                      `is-${healthOf(i).state}`,
+                      { 'is-expanded': isCandidateExpanded(i) },
+                    ]"
+                  >
+                    <div
+                      class="ai-model-row__head"
+                      role="button"
+                      tabindex="0"
+                      :aria-expanded="isCandidateExpanded(i)"
+                      @click="toggleCandidateExpand(i)"
+                      @keydown.enter.prevent="toggleCandidateExpand(i)"
+                      @keydown.space.prevent="toggleCandidateExpand(i)"
+                    >
+                      <!-- 优先级序号徽章：#1 主用突出 -->
+                      <span
+                        class="ai-rank-pill"
+                        :class="{ 'is-primary': i === 0 }"
+                        :title="t('settings.ai.candidate', { n: i + 1 })"
+                      >
+                        #{{ i + 1 }}
+                      </span>
+
+                      <!-- 辨识信息主体：模型名 + 服务商色标 + 健康标签 + Key 指纹 -->
+                      <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <span class="truncate text-[13px] font-semibold text-c-strong">
+                            {{ shortModelTitle(c, i) }}
+                          </span>
+                          <span
+                            class="ai-provider-chip"
+                            :class="`tone-${extractProviderBadge(c.baseURL, c.protocol).tone}`"
+                          >
+                            {{ extractProviderBadge(c.baseURL, c.protocol).label }}
+                          </span>
+                          <span
+                            class="ai-status-chip"
+                            :class="`is-${healthOf(i).state}`"
+                          >
+                            <span class="ai-status-dot" aria-hidden="true" />
+                            <span>{{ healthOf(i).label }}</span>
+                            <span v-if="healthOf(i).latencyText" class="font-mono opacity-80">
+                              {{ healthOf(i).latencyText }}
+                            </span>
+                          </span>
+                        </div>
+
+                        <div class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-c-placeholder">
+                          <span v-if="c.model.trim()" class="max-w-[260px] truncate">
+                            {{ c.model.trim() }}
+                          </span>
+                          <span v-if="c.model.trim()" class="opacity-45">·</span>
+                          <span>{{ maskKeyFingerprint(c.apiKey) }}</span>
+                        </div>
+
+                        <div
+                          v-if="healthOf(i).detail"
+                          class="mt-1 line-clamp-1 text-[11px] leading-snug"
+                          :class="healthOf(i).state === 'cooling' ? 'text-amber-400' : 'text-rose-400'"
+                          :title="healthOf(i).detail"
+                        >
+                          {{ healthOf(i).detail }}
+                        </div>
+                      </div>
+
+                      <!-- 右侧快捷操作（阻断冒泡避免误触展开） -->
+                      <div class="flex shrink-0 items-center gap-0.5" @click.stop @keydown.stop>
+                        <el-button
+                          size="small"
+                          text
+                          :disabled="i === 0"
+                          class="!px-1.5"
+                          @click="moveCandidate(i, -1)"
+                        >↑</el-button>
+                        <el-button
+                          size="small"
+                          text
+                          :disabled="i === form.ai.candidates.length - 1"
+                          class="!px-1.5"
+                          @click="moveCandidate(i, 1)"
+                        >↓</el-button>
+                        <el-button
+                          size="small"
+                          text
+                          :disabled="candidateTesting[i]"
+                          :loading="candidateTesting[i]"
+                          class="!px-2"
+                          @click="onTestCandidate(i)"
+                        >{{ t('settings.ai.testConn') }}</el-button>
+                        <el-button
+                          size="small"
+                          text
+                          type="danger"
+                          class="!px-2"
+                          @click="removeCandidate(i)"
+                        >{{ t('common.delete') }}</el-button>
+                        <button
+                          type="button"
+                          class="ai-expand-btn"
+                          :class="{ 'is-open': isCandidateExpanded(i) }"
+                          :aria-label="isCandidateExpanded(i) ? t('common.collapse') : t('common.expand')"
+                          :title="isCandidateExpanded(i) ? t('common.collapse') : t('common.expand')"
+                          @click="toggleCandidateExpand(i)"
+                        >
+                          <el-icon :size="12"><ArrowDown /></el-icon>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- 展开后的独立编辑区 -->
+                    <el-collapse-transition>
+                      <div v-show="isCandidateExpanded(i)" class="ai-model-row__body">
+                        <div
+                          v-if="healthOf(i).detail"
+                          class="mb-3 rounded-md border px-2.5 py-1.5 text-[11px] leading-relaxed"
+                          :class="
+                            healthOf(i).state === 'cooling'
+                              ? 'border-amber-500/30 bg-amber-500/10 text-amber-400'
+                              : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+                          "
+                        >
+                          {{ healthOf(i).detail }}
+                        </div>
+
+                        <el-form label-position="top" size="small" class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                          <el-form-item :label="t('settings.ai.fieldName')">
+                            <el-input v-model="c.name" :placeholder="t('settings.ai.fieldNamePh')" />
+                          </el-form-item>
+                          <el-form-item :label="t('settings.ai.fieldProto')">
+                            <el-select v-model="c.protocol" class="!w-full">
+                              <el-option
+                                v-for="p in localizedProtocols"
+                                :key="p.value"
+                                :label="p.label"
+                                :value="p.value"
+                              />
+                            </el-select>
+                          </el-form-item>
+                          <el-form-item :label="t('settings.ai.fieldBaseURL')" class="sm:col-span-2">
+                            <el-input
+                              v-model="c.baseURL"
+                              :placeholder="t('settings.ai.fieldBaseURLPh')"
+                            />
+                          </el-form-item>
+                          <el-form-item :label="t('settings.ai.fieldModel')">
+                            <el-input v-model="c.model" :placeholder="t('settings.ai.fieldModelPh')" />
+                          </el-form-item>
+                          <el-form-item :label="t('settings.ai.fieldApiKey')">
+                            <el-input
+                              v-model="c.apiKey"
+                              type="password"
+                              show-password
+                              :placeholder="t('settings.ai.fieldApiKeyPh')"
+                            />
+                          </el-form-item>
+                        </el-form>
+                      </div>
+                    </el-collapse-transition>
+                  </div>
+                </div>
+
+                <p class="mt-3 rounded-md border border-c-border-soft bg-c-bg px-3 py-2 text-[11px] leading-relaxed text-c-placeholder">
+                  {{ t('settings.ai.openrouterNote') }}
+                </p>
+
+                <!-- 批量补全中文解读 -->
+                <div class="mt-4 rounded-md border border-c-border bg-c-bg p-3">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-xs font-medium text-c-secondary">{{ t('settings.ai.batchTitle') }}</div>
+                      <div class="mt-0.5 text-[11.5px] leading-relaxed text-c-placeholder">
+                        {{ t('settings.ai.batchDesc') }}
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <el-input-number v-model="fillLimit" :min="1" :max="200" :step="10" size="small" class="!w-28" />
+                      <el-button size="small" type="warning" plain :loading="filling" @click="onFillInterpretations">
+                        {{ filling ? t('settings.ai.filling') : t('settings.ai.fillStart') }}
+                      </el-button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </el-collapse-transition>
+          </section>
+
+          <!-- 界面语言（跟随系统 / 简体中文 / English / 日本語，即时生效） -->
+          <section v-if="showSection('workspace')" class="wb-card p-5">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <h2 class="text-sm font-semibold text-c-text">{{ t('settings.lang.title') }}</h2>
+                <p class="mt-1 text-xs text-c-placeholder">
+                  {{ t('settings.lang.desc') }}
+                </p>
+              </div>
+              <el-radio-group
+                :model-value="localeStore.mode"
+                size="small"
+                @update:model-value="(v: string | number | boolean | undefined) => localeStore.setMode(v as LocaleMode)"
+              >
+                <el-radio-button
+                  v-for="opt in localeOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </el-radio-button>
+              </el-radio-group>
+            </div>
+            <p class="mt-3 text-[11px] text-c-muted">
+              {{ t('settings.lang.systemNote', { lang: t(`locale.${localeStore.systemLocale}`) }) }}
+            </p>
+          </section>
+
+          <!-- 开机启动 -->
+          <section v-if="showSection('workspace')" class="wb-card p-5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="text-sm font-semibold text-c-text">{{ t('settings.autoStart.title') }}</h2>
+                <p class="mt-1 text-xs text-c-placeholder">
+                  {{ t('settings.autoStart.desc') }}
+                </p>
+              </div>
+              <el-switch v-model="form.autoStart" :disabled="!autoStartSupported" />
+            </div>
+
+            <div class="mt-3 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
+              <div v-if="autoStartSupported">
+                {{ t('settings.autoStart.supportedNote') }}
+              </div>
+              <div v-else>
+                {{ t('settings.autoStart.unsupportedNote') }}
+              </div>
+            </div>
+          </section>
 
         <!-- 模块插拔 -->
-        <section class="wb-card p-5">
+        <section v-if="showSection('workspace')" class="wb-card p-5">
           <h2 class="text-sm font-semibold text-c-text">{{ t('settings.modules.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
             {{ t('settings.modules.desc') }}
@@ -860,7 +1297,7 @@ onMounted(load)
         </section>
 
         <!-- 榜单自动更新 -->
-        <section class="wb-card p-5">
+        <section v-if="showSection('automation')" class="wb-card p-5">
           <h2 class="text-sm font-semibold text-c-text">{{ t('settings.trend.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
             {{ t('settings.trend.desc') }}
@@ -895,7 +1332,7 @@ onMounted(load)
         </section>
 
         <!-- 状态栏 / 任务栏 -->
-        <section class="wb-card p-5">
+        <section v-if="showSection('workspace')" class="wb-card p-5">
           <h2 class="text-sm font-semibold text-c-text">{{ t('settings.resBar.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">
             {{ t('settings.resBar.desc') }}
@@ -907,11 +1344,19 @@ onMounted(load)
               <el-checkbox v-model="form.resourceBar.showCpu">{{ t('settings.resBar.cpu') }}</el-checkbox>
               <el-checkbox v-model="form.resourceBar.showMemory">{{ t('settings.resBar.mem') }}</el-checkbox>
               <el-checkbox v-model="form.resourceBar.showVram">{{ t('settings.resBar.vram') }}</el-checkbox>
+              <el-checkbox v-model="form.resourceBar.showTraffic">{{ t('settings.resBar.traffic') }}</el-checkbox>
               <el-checkbox v-model="form.resourceBar.showMinimize">{{ t('settings.resBar.minimize') }}</el-checkbox>
             </div>
           </div>
 
-          <el-form label-position="top" class="mt-4">
+          <div class="mt-3">
+            <div class="mb-2 text-xs text-c-secondary">{{ t('settings.resBar.quitLabel') }}</div>
+            <el-checkbox v-model="form.resourceBar.confirmOnQuit">
+              {{ t('settings.resBar.confirmOnQuit') }}
+            </el-checkbox>
+          </div>
+
+          <el-form label-position="top" class="mt-4 flex flex-wrap gap-x-6 gap-y-2">
             <el-form-item :label="t('settings.resBar.taskbarLabel')">
               <el-select v-model="form.resourceBar.taskbarMetric" class="!w-64">
                 <el-option
@@ -919,6 +1364,20 @@ onMounted(load)
                   :key="m.value"
                   :label="m.label"
                   :value="m.value"
+                />
+              </el-select>
+            </el-form-item>
+
+            <el-form-item
+              v-if="form.resourceBar.taskbarMetric === 'traffic'"
+              label="流量满格参考带宽"
+            >
+              <el-select v-model="form.resourceBar.trafficBandwidthMbps" class="!w-64">
+                <el-option
+                  v-for="b in TRAFFIC_BANDWIDTH_PRESETS"
+                  :key="b.value"
+                  :label="b.label"
+                  :value="b.value"
                 />
               </el-select>
             </el-form-item>
@@ -932,7 +1391,7 @@ onMounted(load)
         </section>
 
         <!-- AI 新闻额度重置桌面通知 -->
-        <section class="wb-card p-5">
+        <section v-if="showSection('automation')" class="wb-card p-5">
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
               <h2 class="text-sm font-semibold text-c-text">{{ t('settings.notify.title') }}</h2>
@@ -977,7 +1436,7 @@ onMounted(load)
         </section>
 
         <!-- 数据备份与安全恢复 -->
-        <section class="wb-card p-5">
+        <section v-if="showSection('data')" class="wb-card p-5">
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0">
               <h2 class="text-sm font-semibold text-c-text">{{ t('settings.backup.title') }}</h2>
@@ -1062,18 +1521,43 @@ onMounted(load)
         </section>
 
         <!-- 音乐凭证（扫码登录与状态展示；播放页等由后续 ticket 提供） -->
-        <MusicLoginPanel />
-
-        <!-- 保存 -->
-        <div class="flex items-center gap-3">
-          <el-button type="primary" :loading="saving" @click="onSave">{{ t('settings.saveBtn') }}</el-button>
-          <el-button @click="load">{{ t('common.reset') }}</el-button>
-          <span class="text-xs text-c-placeholder">
-            {{ t('settings.saveFooterNote') }}
-          </span>
+        <MusicLoginPanel v-if="showSection('data')" />
         </div>
       </div>
     </div>
+
+    <!-- 底部常驻固定操作栏：修改任意参数后无需拉到页尾，随时一键保存或重置 -->
+    <footer class="shrink-0 border-t border-c-border-soft bg-c-surface px-6 py-2.5">
+      <div class="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-3">
+        <div class="flex min-w-0 flex-1 items-center gap-2 text-xs">
+          <template v-if="dirtyState.dirty">
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />
+            <span class="truncate font-medium text-amber-400">
+              {{ t('settings.footer.dirty', { labels: dirtyState.dirtyLabels.join('、') }) }}
+            </span>
+          </template>
+          <span v-else-if="activeTab === 'data'" class="truncate text-c-placeholder">
+            {{ t('settings.footer.dataInstant') }}
+          </span>
+          <span v-else class="truncate text-c-placeholder">
+            {{ t('settings.saveFooterNote') }}
+          </span>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-2.5">
+          <el-button
+            :disabled="loading || saving"
+            @click="load"
+          >
+            {{ t('common.reset') }}
+          </el-button>
+          <el-button type="primary" :loading="saving" :disabled="loading" @click="onSave">
+            <span>{{ t('settings.saveBtn') }}</span>
+            <span class="ml-1.5 hidden font-mono text-[10.5px] opacity-80 sm:inline">Ctrl+S</span>
+          </el-button>
+        </div>
+      </div>
+    </footer>
 
     <!-- 恢复备份确认弹窗 -->
     <el-dialog v-model="restoreDialogVisible" :title="t('settings.backup.dialogTitle')" width="480px">
@@ -1110,3 +1594,241 @@ onMounted(load)
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.settings-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.settings-tab-btn:hover {
+  background: var(--c-hover);
+  color: var(--c-strong);
+}
+
+.settings-tab-btn.is-active {
+  border-color: var(--c-border);
+  background: var(--c-elevated);
+  color: var(--c-strong);
+  font-weight: 600;
+  box-shadow: var(--c-shadow-card);
+}
+
+.settings-tab-btn:focus-visible {
+  outline: 2px solid rgb(var(--ac-brand-500));
+  outline-offset: 1px;
+}
+
+/* AI 候选模型紧凑可折叠卡片：左侧状态竖条 + 服务商色标 + 展开高亮 */
+.ai-model-row {
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-left: 3px solid var(--c-border-strong);
+  border-radius: 8px;
+  background: var(--c-bg);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.ai-model-row.is-verified {
+  border-left-color: var(--c-success);
+}
+
+.ai-model-row.is-cooling {
+  border-left-color: var(--c-warning);
+}
+
+.ai-model-row.is-failed {
+  border-left-color: var(--c-danger);
+}
+
+.ai-model-row:hover {
+  border-color: var(--c-border-strong);
+}
+
+.ai-model-row.is-verified:hover {
+  border-left-color: var(--c-success);
+}
+
+.ai-model-row.is-cooling:hover {
+  border-left-color: var(--c-warning);
+}
+
+.ai-model-row.is-failed:hover {
+  border-left-color: var(--c-danger);
+}
+
+.ai-model-row.is-expanded {
+  border-color: rgb(var(--ac-brand-500) / 0.42);
+  box-shadow: var(--c-shadow-card);
+}
+
+.ai-model-row__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.ai-model-row__head:hover {
+  background: var(--c-hover);
+}
+
+.ai-model-row__body {
+  border-top: 1px solid var(--c-border-soft);
+  background: var(--c-surface-2);
+  padding: 14px 16px 4px;
+}
+
+.ai-rank-pill {
+  display: inline-flex;
+  min-width: 28px;
+  height: 22px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border: 1px solid var(--c-border);
+  border-radius: 5px;
+  background: var(--c-surface-2);
+  color: var(--c-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ai-rank-pill.is-primary {
+  border-color: rgb(var(--ac-brand-500) / 0.36);
+  background: rgb(var(--ac-brand-500) / 0.12);
+  color: rgb(var(--ac-brand-400));
+}
+
+.ai-provider-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.ai-provider-chip.tone-indigo {
+  background: rgba(79, 70, 229, 0.11);
+  color: #4f46e5;
+}
+
+:global(html.dark) .ai-provider-chip.tone-indigo {
+  background: rgba(129, 140, 248, 0.16);
+  color: #a5b4fc;
+}
+
+.ai-provider-chip.tone-violet {
+  background: rgb(var(--ac-violet-300) / 0.14);
+  color: rgb(var(--ac-violet-300));
+}
+
+.ai-provider-chip.tone-sky {
+  background: rgb(var(--ac-sky-300) / 0.14);
+  color: rgb(var(--ac-sky-300));
+}
+
+.ai-provider-chip.tone-blue {
+  background: rgba(37, 99, 235, 0.11);
+  color: #2563eb;
+}
+
+:global(html.dark) .ai-provider-chip.tone-blue {
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+
+.ai-provider-chip.tone-amber {
+  background: rgb(var(--ac-amber-500) / 0.14);
+  color: rgb(var(--ac-amber-400));
+}
+
+.ai-provider-chip.tone-emerald {
+  background: rgb(var(--ac-emerald-500) / 0.14);
+  color: rgb(var(--ac-emerald-400));
+}
+
+.ai-provider-chip.tone-slate {
+  background: var(--c-fill);
+  color: var(--c-secondary);
+}
+
+.ai-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.ai-status-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.ai-status-chip.is-verified {
+  background: rgb(var(--ac-emerald-500) / 0.14);
+  color: rgb(var(--ac-emerald-400));
+}
+
+.ai-status-chip.is-cooling {
+  background: rgb(var(--ac-amber-500) / 0.15);
+  color: rgb(var(--ac-amber-400));
+}
+
+.ai-status-chip.is-failed {
+  background: rgb(var(--ac-rose-500) / 0.14);
+  color: rgb(var(--ac-rose-400));
+}
+
+.ai-status-chip.is-unchecked,
+.ai-status-chip.is-unconfigured {
+  background: var(--c-fill);
+  color: var(--c-muted);
+}
+
+.ai-expand-btn {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  margin-left: 2px;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--c-muted);
+  transition: transform 160ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.ai-expand-btn:hover {
+  background: var(--c-hover);
+  color: var(--c-strong);
+}
+
+.ai-expand-btn.is-open {
+  transform: rotate(180deg);
+  color: var(--c-strong);
+}
+</style>

@@ -98,9 +98,10 @@ export const PREVIEW_MENU: MenuNode[] = [
   },
   {
     id: 'group.trendshift',
-    label: 'GitHub 榜单',
+    label: '开源榜单',
     icon: 'DataAnalysis',
     kind: 'group',
+    description: 'GitHub / TrendShift 各周期榜单数据，由 Agent 侧定时采集并生成中文解读。',
     children: [
       { id: 'page.trend.daily', label: '今日榜', icon: 'TrendCharts', kind: 'page', viewKey: 'trend-daily',
         description: 'TrendShift 日榜：过去 24 小时内 GitHub 上增长最快的仓库。' },
@@ -112,7 +113,7 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: 'TrendShift 年榜：年度增长最快的仓库。' },
       { id: 'page.trend.live', label: '实时提及', icon: 'Bell', kind: 'page', viewKey: 'trend-live-mentions',
         description: '来自 Reddit、X、Hacker News 等平台的即时讨论热度。' },
-      { id: 'page.trend.trending', label: 'GitHub 趋势', icon: 'Star', kind: 'page', viewKey: 'trend-github-trending',
+      { id: 'page.trend.trending', label: '趋势榜', icon: 'Star', kind: 'page', viewKey: 'trend-github-trending',
         description: 'GitHub Trending 历史榜：按历史上榜热度排序的常青仓库。' },
       { id: 'page.trend.atlas', label: '仓库星图', icon: 'Connection', kind: 'page', viewKey: 'trend-atlas',
         description: '全库仓库按主题聚成星座：AI 智能体、技能资源、多模态创作等，可切换查看。' },
@@ -134,6 +135,18 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: 'AIHOT 日报、周报与月报中文简报，涵盖头条导读、今日看点、分类摘要与历史归档。' },
       { id: 'page.ainews.resets', label: '额度重置', icon: 'Refresh', kind: 'page', viewKey: 'ainews-resets',
         description: 'Codex、Antigravity、Claude 与 Grok Bot 的官方额度重置与重置卡事件监控。' },
+    ],
+  },
+  {
+    id: 'group.health',
+    label: '健康管理',
+    icon: 'Timer',
+    kind: 'group',
+    children: [
+      { id: 'page.health.overview', label: '健康提醒', icon: 'AlarmClock', kind: 'page', viewKey: 'health-overview',
+        description: '久坐、喝水、护眼与自定义排程倒计时，支持空闲检测、临近任务合并与强制锁屏休息。' },
+      { id: 'page.health.settings', label: '提醒设置', icon: 'Setting', kind: 'page', viewKey: 'health-settings',
+        description: '配置强制休息模式、锁屏媒体处理、最大推迟次数、提示音（3 款内置 + 自定义）与空闲策略。' },
     ],
   },
   {
@@ -166,6 +179,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         viewKey: 'system-processes',
         description: '按软件聚合 CPU / 内存 / 显存占用，点击查看详情与占比饼图。',
       },
+      {
+        id: 'page.tool.traffic',
+        label: '流量监听',
+        icon: 'Sort',
+        kind: 'page',
+        viewKey: 'system-traffic',
+        description: '实时监听本机网络下载与上传速率、历史波形、各网卡明细与活跃 TCP 连接。',
+      },
     ],
   },
   {
@@ -182,8 +203,8 @@ export const PREVIEW_MENU: MenuNode[] = [
         description: '按关键词检索曲目、歌单与歌手。' },
       { id: 'page.music.playlists', label: '歌单', icon: 'List', kind: 'page', viewKey: 'music-playlists',
         description: '浏览账号下创建与收藏的歌单。' },
-      { id: 'page.music.liked', label: '我喜欢的音乐', icon: 'Star', kind: 'page', viewKey: 'music-liked',
-        description: '集中查看红心曲目，本地保存、尽力同步云端。' },
+      { id: 'page.music.liked', label: '我的喜欢', icon: 'Star', kind: 'page', viewKey: 'music-liked',
+        description: '我喜欢的音乐：集中查看红心曲目，本地保存、尽力同步云端。' },
     ],
   },
   {
@@ -235,7 +256,7 @@ export const PREVIEW_BOOTSTRAP: Bootstrap = {
     debug: true,
   },
   preferences: {
-    sidebarWidth: 248,
+    sidebarWidth: 200,
     sidebarCollapsed: false,
     homeViewKey: 'home',
     theme: 'auto',

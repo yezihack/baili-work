@@ -155,14 +155,65 @@ if (/<TodoFocusCard[^>]*v-show=/.test(sidebarVue)) {
   note('ui: AppSidebar.vue must hide TodoFocusCard via :hidden prop (multi-root fragment ignores v-show)')
 }
 
-// 9. Countdown module boundary guardrail (ADR-0010):
-//    internal/countdown must stay strictly decoupled from internal/todo, internal/game, and internal/checkin.
+// 9. Health module & pluggable module parity guardrails (Poteto L2 permanent gates).
+const goHealthModel = read('internal/health/model.go')
+const jsHealthRules = read('frontend/src/utils/health-rules.js')
+const goSoundPresets = [...goHealthModel.matchAll(/SoundPreset\w+\s*=\s*"([^"]+)"/g)].map((m) => m[1])
+if (goSoundPresets.length !== 3) {
+  note(`health: internal/health/model.go must define exactly 3 built-in sound presets, found ${goSoundPresets.length}`)
+}
+for (const preset of goSoundPresets) {
+  if (!new RegExp(`id:\\s*'${preset}'`).test(jsHealthRules)) {
+    note(`health: built-in sound preset '${preset}' missing from frontend/src/utils/health-rules.js`)
+  }
+}
+for (const mode of ['none', 'video', 'all']) {
+  if (!new RegExp(`value:\\s*'${mode}'`).test(jsHealthRules)) {
+    note(`health: lock media mode '${mode}' missing from frontend/src/utils/health-rules.js`)
+  }
+}
+const goHealthEngine = read('internal/health/engine.go')
+if (!/if\s+e\.activeLock\.strictMode\s*\{\s*return\s+nil,\s*0,\s*ErrForcedRestActive/m.test(goHealthEngine)) {
+  note('health: EmergencyUnlock in internal/health/engine.go must reject strictMode with ErrForcedRestActive')
+}
+const goHealthLockWin = read('internal/health/lock_windows.go')
+if (!/whKeyboardLL\s*=\s*13/.test(goHealthLockWin) || !/procSetWindowsHookExW\.Call\(whKeyboardLL/.test(goHealthLockWin)) {
+  note('health: internal/health/lock_windows.go must retain WH_KEYBOARD_LL global keyboard blocking for forced rest')
+}
+const goModCfg = read('internal/modules/config.go')
+const tsSettings = read('frontend/src/types/settings.ts')
+for (const m of goModCfg.matchAll(/^\s+\w+\s+=\s+"([a-z]+)"$/gm)) {
+  const id = m[1]
+  if (id === 'system') continue
+  if (!new RegExp(`key:\\s*'${id}'`).test(tsSettings)) {
+    note(`modules: pluggable module '${id}' in internal/modules/config.go missing from frontend/src/types/settings.ts MODULE_ITEMS`)
+  }
+}
+
+// 10. Left sidebar navigation labels must not exceed 4 Chinese characters (equivalent width <= 8).
+const previewTs = read('frontend/src/api/preview.ts')
+const previewMenuBlock = previewTs.match(/export const PREVIEW_MENU:[\s\S]*?\r?\n\]\r?\n/)
+if (!previewMenuBlock) {
+  note('nav: could not locate PREVIEW_MENU in frontend/src/api/preview.ts')
+} else {
+  const navLabelWidth = (s) => [...s].reduce((sum, ch) => sum + (ch.codePointAt(0) < 0x80 ? 1 : 2), 0)
+  for (const m of previewMenuBlock[0].matchAll(/\blabel:\s*'([^']+)'/g)) {
+    const label = m[1]
+    const w = navLabelWidth(label)
+    if (w > 8) {
+      note(`nav: PREVIEW_MENU label '${label}' exceeds max 4 Chinese chars (width ${w}/8)`)
+    }
+  }
+}
+
+// 11. Countdown module boundary guardrail (ADR-0011):
+//     internal/countdown must stay strictly decoupled from internal/todo, internal/game, and internal/checkin.
 const countdownDir = join(ROOT, 'internal/countdown')
 if (existsSync(countdownDir)) {
   for (const file of readdirSync(countdownDir).filter((f) => f.endsWith('.go'))) {
     const src = read(join('internal/countdown', file))
     if (/baili-work\/internal\/(todo|game|checkin)"/.test(src)) {
-      note(`boundary: internal/countdown/${file} must not import internal/todo, internal/game, or internal/checkin (ADR-0010)`)
+      note(`boundary: internal/countdown/${file} must not import internal/todo, internal/game, or internal/checkin (ADR-0011)`)
     }
   }
 }

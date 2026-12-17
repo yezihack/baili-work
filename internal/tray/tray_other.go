@@ -6,7 +6,7 @@ package tray
 func Supported() bool { return false }
 
 // Start 非 Windows 平台不启用托盘（关闭窗口仍是直接退出）。
-func Start(_ func(), _ func()) {}
+func Start(_ Options) {}
 
 // Stop 非 Windows 平台的空操作。
 func Stop() {}
@@ -16,3 +16,15 @@ func SetTooltip(_ string) {}
 
 // SetLocale 非 Windows 平台的空操作。
 func SetLocale(_ string) {}
+
+// SetStatusSummary 非 Windows 平台的空操作。
+func SetStatusSummary(_ string) {}
+
+// SetAutoStartChecked 非 Windows 平台的空操作。
+func SetAutoStartChecked(_ bool) {}
+
+// SetTheme 非 Windows 平台的空操作。
+func SetTheme(_ string) {}
+
+// SetEnabledModules 非 Windows 平台的空操作。
+func SetEnabledModules(_ map[string]bool) {}

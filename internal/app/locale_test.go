@@ -130,10 +130,10 @@ func TestFormatResourceTooltipLocalized(t *testing.T) {
 		TotalMemoryBytes:    32 * 1024 * 1024 * 1024,
 		GpuAvailable:        false,
 	}
-	if got := formatResourceTooltip(r, LocaleEn); got != "Baili Workbench · CPU 12.5% · Memory 8.00 GB / 32.00 GB · VRAM N/A" {
+	if got := formatResourceTooltip(r, LocaleEn); got != "Baili Workbench · CPU 12.5% · Memory 8.00 GB / 32.00 GB · VRAM N/A · Net —" {
 		t.Errorf("en tooltip = %q", got)
 	}
-	if got := formatResourceTooltip(r, LocaleJa); got != "百里ワークベンチ · CPU 12.5% · メモリ 8.00 GB / 32.00 GB · VRAM 利用不可" {
+	if got := formatResourceTooltip(r, LocaleJa); got != "百里ワークベンチ · CPU 12.5% · メモリ 8.00 GB / 32.00 GB · VRAM 利用不可 · 通信 —" {
 		t.Errorf("ja tooltip = %q", got)
 	}
 }
