@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160" role="img">
+  <title>百里觅码工作台</title>
+  <desc>Dark emerald rounded square with golden magnifying glass and white code symbol.</desc>
+  <defs>
+    <radialGradient id="bl-logo-bg" cx="47%" cy="47%" r="68%" fx="47%" fy="47%">
+      <stop offset="0%" stop-color="#114229"/>
+      <stop offset="55%" stop-color="#0b2c1c"/>
+      <stop offset="100%" stop-color="#051a11"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="160" height="160" rx="34" fill="url(#bl-logo-bg)"/>
+  <g fill="none" stroke="#FFD300">
+    <circle cx="75.1" cy="75.1" r="48.35" stroke-width="10.5"/>
+    <line x1="109.3" y1="109.3" x2="132.6" y2="132.6" stroke-width="13.7" stroke-linecap="round"/>
+  </g>
+  <g fill="none" stroke="#FFFFFF" stroke-width="6.9" stroke-linecap="butt" stroke-linejoin="miter" stroke-miterlimit="10">
+    <polyline points="61.15,61.6 47.8,75.1 61.15,88.6"/>
+    <line x1="81.45" y1="54.85" x2="68.75" y2="95.35"/>
+    <polyline points="89.05,61.6 102.4,75.1 89.05,88.6"/>
+  </g>
+</svg>

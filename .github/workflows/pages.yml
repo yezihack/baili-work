@@ -1,0 +1,72 @@
+name: Deploy User Manual (GitHub Pages)
+
+# 使用 VitePress 构建百里觅码工作台在线使用手册并发布至 GitHub Pages：
+#   - 推送 main 分支且 manual/ 或本工作流变动时自动部署
+#   - 支持在 GitHub Actions 页面手动 workflow_dispatch 触发部署
+#   - 首次启用请在仓库 Settings -> Pages -> Source 选择 "GitHub Actions"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'manual/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Manual Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: manual/package-lock.json
+
+      - name: Setup GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install manual dependencies
+        working-directory: manual
+        run: npm ci
+
+      - name: Build VitePress manual
+        working-directory: manual
+        env:
+          DOCS_BASE: ${{ steps.pages.outputs.base_path }}
+        run: npm run build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: manual/.vitepress/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

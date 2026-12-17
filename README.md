@@ -2,7 +2,9 @@
 
 > 作者：**百里觅码（yezihack）** · 个人主页：[7778880.xyz](https://7778880.xyz) · 联系邮箱：[findhtop@163.com](mailto:findhtop@163.com) · 开源协议：[Apache-2.0](./LICENSE)（含 [NOTICE](./NOTICE)） · [免责声明](./DISCLAIMER.md)
 
-基于 **Go + Wails v2 + Vue 3** 的本地优先桌面工作台：将 **AI 新闻、GitHub 榜单、TODO / 修行 / 打卡、健康管理、笔记、投资管理与股票市场、音乐与 DLNA 投屏、本机系统监控** 集于一处，配以 `Ctrl+K` 全局命令面板与一键热备份 / 启动期恢复，全部个人数据仅存本机。
+基于 **Go + Wails v2 + Vue 3** 的本地优先桌面工作台：将 **AI 新闻、GitHub 榜单、TODO / 修行 / 打卡 / 倒计时、健康管理、笔记、投资管理与股票投研、音乐与 DLNA 投屏、本机系统监控（进程 / GPU / 端口 / 流量）** 集于一处，配以 `Ctrl+K` 全局命令面板与一键热备份 / 启动期恢复，全部个人数据仅存本机。
+
+📖 **在线使用手册（GitHub Pages）**：[https://yezihack.github.io/baili-work/](https://yezihack.github.io/baili-work/)（含全部模块功能介绍、快捷键速查与高清实机截图；工作台状态栏、`Ctrl+K` 命令面板与「关于」页均可一键直达）
 
 ---
 
@@ -90,8 +92,9 @@ work-platform/
 │       └── utils/              # 纯函数规则与工具
 ├── build/                      # 图标、清单与 Inno Setup 安装脚本（installer.iss）
 ├── docs/                       # ADR（docs/adr/）、设计文档（docs/design/）与专题记录
+├── manual/                     # VitePress 在线使用手册站点（GitHub Actions 自动部署至 Pages）
 ├── configs/triage-labels.json  # Issue 分诊标签真相源（CI 校验）
-└── scripts/                    # check-conventions.mjs 规范门禁与 check.ps1 全量自检
+└── scripts/                    # check-conventions.mjs、check.ps1 与手册截图采集脚本
 ```
 
 ---
@@ -140,6 +143,23 @@ npm run dev        # 纯浏览器预览模式（自动启用 api/preview-*.ts �
 ```
 
 > 前端 Vite `outDir` 指向 `../internal/web/dist`，因为 `go:embed` 不支持 `..` 路径。
+
+### 在线使用手册本地预览与发布
+
+使用手册位于 `manual/`（基于 VitePress），通过 [.github/workflows/pages.yml](./.github/workflows/pages.yml) 在推送 `main` 或手动触发时自动构建并部署至 GitHub Pages（首次启用需在仓库 `Settings → Pages → Build and deployment → Source` 选择 **GitHub Actions**）：
+
+```bash
+# 本地实时预览使用手册
+cd manual
+npm install
+npm run dev
+
+# 构建静态站点（同步执行死链检查）
+npm run build
+
+# 界面迭代后一键重新采集全部功能高清截图（需 Python + Playwright + Pillow）
+python scripts/capture-manual-screenshots.py
+```
 
 ### 打包与发布
 

@@ -60,3 +60,9 @@ jobs:
 
       - name: Document and cross-language conventions
         run: node scripts/check-conventions.mjs
+
+      - name: Verify User Manual (VitePress build & dead-link check)
+        working-directory: manual
+        run: |
+          npm ci
+          npm run build

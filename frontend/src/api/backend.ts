@@ -289,8 +289,12 @@ export async function fillPendingInterpretations(limit: number): Promise<FillInt
   return raw as unknown as FillInterpretResult
 }
 
-/** 用系统默认浏览器打开链接 */
+/** 用系统默认浏览器打开链接（浏览器预览模式降级为新标签页打开） */
 export async function openExternal(url: string): Promise<void> {
+  if (!isWailsRuntime()) {
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return
+  }
   await OpenExternalLink(url)
 }
 

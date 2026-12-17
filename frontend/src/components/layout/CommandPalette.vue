@@ -31,6 +31,7 @@ import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 import type { WorkbenchSearchHit } from '@/types/workbench'
 import { aliasesForView, rankCommandItems, type CommandPaletteItem } from '@/utils/command-palette'
 import { isImeComposing } from '@/utils/ime'
+import { WORKBENCH_MANUAL_URL } from '@/utils/links'
 import { parseQuickTodoCommand } from '@/utils/workbench-handoff'
 
 const appStore = useAppStore()
@@ -328,6 +329,18 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
       keywords: 'settings config preferences shezhi 设置 密钥 模块 备份 基本設定',
       run: () => {
         openWorkbenchView('settings')
+      },
+    },
+    {
+      id: 'act-open-manual',
+      title: t('cmd.manual.title'),
+      subtitle: t('cmd.manual.sub'),
+      group: t('cmd.group.workspace'),
+      badge: t('cmd.manual.badge'),
+      icon: 'Reading',
+      keywords: 'manual docs guide help shouce wendang bangzhu 使用手册 手册 文档 帮助 教程 指南 マニュアル',
+      run: () => {
+        void openExternal(WORKBENCH_MANUAL_URL)
       },
     },
   )

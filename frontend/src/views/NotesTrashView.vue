@@ -218,7 +218,7 @@ onMounted(load)
 }
 .trash-select { flex-shrink: 0; }
 .trash-item-main { min-width: 0; flex: 1; }
-.trash-item-title { font-weight: 500; margin-bottom: 4px; }
+.trash-item-title { font-size: 14px; line-height: 1.4; font-weight: 500; color: var(--c-strong); margin-bottom: 4px; }
 .trash-item-excerpt { font-size: 12px; color: var(--c-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trash-item-meta { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--c-muted); }
 .trash-tag { color: var(--el-color-primary); }

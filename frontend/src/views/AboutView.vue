@@ -13,12 +13,13 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { CopyDocument, Document, FolderOpened } from '@element-plus/icons-vue'
+import { CopyDocument, Document, FolderOpened, Reading } from '@element-plus/icons-vue'
 
 import logoUrl from '@/assets/images/bl-work-mark.svg'
 import { copyText, fetchAppInfo, openAppPath, openExternal } from '@/api/backend'
 import { localizedAppTitle, useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
+import { WORKBENCH_MANUAL_URL, WORKBENCH_REPO_URL } from '@/utils/links'
 import type { AppInfo, AppPathKey } from '@/types/baili-work'
 import type { TabItem } from '@/types/tab'
 
@@ -36,7 +37,7 @@ const AUTHOR_NAME = '百里觅码'
 const AUTHOR_HANDLE = 'yezihack'
 const AUTHOR_HOMEPAGE = 'https://7778880.xyz'
 const AUTHOR_EMAIL = 'findhtop@163.com'
-const REPO_URL = 'https://github.com/yezihack/baili-work'
+const REPO_URL = WORKBENCH_REPO_URL
 
 /**
  * 延伸链接（个人主页 / 源码仓库 / 问题反馈 / 许可与免责原文）。
@@ -406,6 +407,14 @@ function openLink(url: string): void {
                 </button>
               </div>
               <div class="mt-4 flex flex-wrap items-center gap-2">
+                <el-button
+                  size="small"
+                  type="primary"
+                  :icon="Reading"
+                  @click="openLink(WORKBENCH_MANUAL_URL)"
+                >
+                  {{ t('about.userManual') }}
+                </el-button>
                 <el-button size="small" type="primary" plain :icon="CopyDocument" @click="onCopyAll">
                   {{ t('about.copyDiag') }}
                 </el-button>

@@ -394,6 +394,7 @@ export const settingsMessages: MessageDict = {
   'settings.msg.backupCancelFailed': { 'zh-CN': '取消失败：{error}', en: 'Cancel failed: {error}', ja: 'キャンセルに失敗しました：{error}' },
 
   // AboutView
+  'about.userManual': { 'zh-CN': '使用手册', en: 'User Manual', ja: '使用マニュアル' },
   'about.homepage': { 'zh-CN': '个人主页', en: 'Homepage', ja: 'ホームページ' },
   'about.githubRepo': { 'zh-CN': 'GitHub 仓库', en: 'GitHub Repository', ja: 'GitHub リポジトリ' },
   'about.feedback': { 'zh-CN': '问题反馈', en: 'Report Issue', ja: '不具合を報告' },

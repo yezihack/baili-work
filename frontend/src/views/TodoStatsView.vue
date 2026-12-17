@@ -404,7 +404,7 @@ const backlogOption = computed<EChartsCoreOption | null>(() => {
             fontSize: 10,
             fontWeight: 600,
           },
-          data: data.length ? [{ coord: [dates[data.length - 1], end] }] : [],
+          data: data.length ? [{ coord: [dates[data.length - 1], end], value: end }] : [],
         },
       },
     ],

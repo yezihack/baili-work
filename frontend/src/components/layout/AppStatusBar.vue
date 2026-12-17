@@ -17,6 +17,7 @@ import {
   Headset,
   List,
   Minus,
+  Reading,
   SwitchButton,
   Timer,
   WarningFilled,
@@ -26,10 +27,12 @@ import {
   fetchResourceOverview,
   isWailsRuntime,
   minimizeToTray,
+  openExternal,
   quitApp,
   readPreviewConfirmOnQuit,
   setConfirmOnQuit,
 } from '@/api/backend'
+import { WORKBENCH_MANUAL_URL } from '@/utils/links'
 import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
 import { getDateLocale, useI18n } from '@/i18n'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
@@ -395,6 +398,10 @@ async function executeQuit(saveDirectMode: boolean): Promise<void> {
   } finally {
     quitting.value = false
   }
+}
+
+function openManual(): void {
+  void openExternal(WORKBENCH_MANUAL_URL)
 }
 
 async function onQuit(): Promise<void> {
@@ -777,6 +784,17 @@ onBeforeUnmount(() => {
         <span class="sb-sep mx-0.5" aria-hidden="true" />
         <LanguageSwitcher variant="status-bar" />
         <span class="sb-sep mx-0.5" aria-hidden="true" />
+
+        <el-tooltip :content="t('statusBar.openManual')" placement="top" :show-after="300">
+          <button
+            type="button"
+            class="grid h-[18px] w-[18px] place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-c-strong"
+            :aria-label="t('statusBar.openManual')"
+            @click="openManual"
+          >
+            <el-icon :size="12"><Reading /></el-icon>
+          </button>
+        </el-tooltip>
 
         <el-tooltip
           v-if="settings.showMinimize"

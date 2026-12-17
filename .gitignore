@@ -11,6 +11,10 @@ frontend/package.json.md5
 internal/web/dist/*
 !internal/web/dist/.gitkeep
 
+# 在线使用手册 VitePress 构建与缓存产物（由 GitHub Actions 部署 Pages 时生成）
+manual/.vitepress/dist
+manual/.vitepress/cache
+
 # 本地配置文件（config.example.yaml 作为模板入库）
 config.yaml
 configs/config.yaml
