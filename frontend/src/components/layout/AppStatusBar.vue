@@ -13,10 +13,17 @@
  * 侧栏卡片负责「看全部」，状态栏负责「随时瞥一眼」，两处共用同一份 sessions。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Headset, List, Minus, SwitchButton } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import { Headset, List, Minus, SwitchButton, WarningFilled } from '@element-plus/icons-vue'
 
-import { fetchResourceOverview, isWailsRuntime, minimizeToTray, quitApp } from '@/api/backend'
+import {
+  fetchResourceOverview,
+  isWailsRuntime,
+  minimizeToTray,
+  quitApp,
+  readPreviewConfirmOnQuit,
+  setConfirmOnQuit,
+} from '@/api/backend'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
 import type { DashboardResources } from '@/types/dashboard'
 import { useAppStore } from '@/stores/app'
@@ -26,6 +33,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
 import { focusRemainText } from '@/utils/todo-focus'
 import { playModeMeta } from '@/utils/musicPlayMode'
+import { formatSpeed, formatTrafficBytes } from '@/utils/traffic-format'
 import MusicQueuePanel from '@/components/MusicQueuePanel.vue'
 
 const POLL_MS = 2000
@@ -51,16 +59,27 @@ const DEFAULT_SETTINGS: ResourceBarSettings = {
   showCpu: true,
   showMemory: true,
   showVram: true,
+  showTraffic: true,
   showMinimize: true,
+  confirmOnQuit: true,
   taskbarMetric: '',
+  trafficBandwidthMbps: 0,
 }
 
 const activeTitle = computed(() => tabsStore.activeTab?.title ?? '未打开任何页面')
 const settings = computed<ResourceBarSettings>(() => overview.value?.settings ?? DEFAULT_SETTINGS)
 const minimizeLabel = computed(() => (overview.value?.trayAvailable ? '最小化到系统托盘' : '最小化窗口'))
+const confirmOnQuit = computed(() => settings.value.confirmOnQuit ?? true)
+const quitTooltip = computed(() =>
+  confirmOnQuit.value ? '退出工作台' : '退出工作台（直接退出，可在基础设置恢复确认）',
+)
 const res = computed<DashboardResources | null>(() => overview.value?.resources ?? null)
 const hasValues = computed(
-  () => settings.value.showCpu || settings.value.showMemory || settings.value.showVram,
+  () =>
+    settings.value.showCpu ||
+    settings.value.showMemory ||
+    settings.value.showVram ||
+    settings.value.showTraffic,
 )
 
 function fmtPct(v: number): string {
@@ -87,6 +106,31 @@ const vramText = computed(() => {
     ? fmtPair(r.dedicatedUsedBytes, r.dedicatedTotalBytes)
     : '—'
 })
+const rxText = computed(() => {
+  const r = res.value
+  return r && r.trafficAvailable && !r.trafficWarming ? formatSpeed(r.rxBytesPerSec) : '—'
+})
+const txText = computed(() => {
+  const r = res.value
+  return r && r.trafficAvailable && !r.trafficWarming ? formatSpeed(r.txBytesPerSec) : '—'
+})
+const trafficHint = computed(() => {
+  const r = res.value
+  if (!r || !r.trafficAvailable) return '实时流量不可用（点击查看流量监听）'
+  const lines = [
+    r.primaryAdapter ? `活跃网卡：${r.primaryAdapter}` : `活跃网卡：${r.activeAdapters} 个`,
+    `实时下载：${rxText.value} · 实时上传：${txText.value}`,
+    `本次累计：↓ ${formatTrafficBytes(r.sessionRxBytes)} / ↑ ${formatTrafficBytes(r.sessionTxBytes)}`,
+    '点击打开「流量监听」',
+  ]
+  return lines.join('\n')
+})
+
+function openTrafficPage(): void {
+  const node = navStore.findByViewKey('system-traffic')
+  if (!node) return
+  tabsStore.openFromNode(node, navStore.parentOf(node.id)?.label)
+}
 
 // ---------------------------------------------------------------------------
 // 进行中摘要：直接读 todo-focus store（侧栏卡片已经在驱动它的 1 秒时钟）
@@ -151,8 +195,21 @@ function previewOverview(): ResourceOverview {
       dedicatedUsedBytes: (1.55 + Math.abs(Math.sin(t / 5)) * 0.6) * GB,
       dedicatedTotalBytes: 16 * GB,
       vramPercent: 11.6,
+      trafficAvailable: true,
+      trafficWarming: false,
+      rxBytesPerSec: (1.2 + Math.abs(Math.sin(t / 4)) * 6.8) * 1024 ** 2,
+      txBytesPerSec: (0.18 + Math.abs(Math.cos(t / 5)) * 0.9) * 1024 ** 2,
+      sessionRxBytes: 245 * 1024 ** 2,
+      sessionTxBytes: 38 * 1024 ** 2,
+      linkSpeedBps: 1_000_000_000,
+      trafficPercent: 4.5,
+      activeAdapters: 1,
+      primaryAdapter: '以太网',
     },
-    settings: { ...DEFAULT_SETTINGS },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      confirmOnQuit: readPreviewConfirmOnQuit(),
+    },
     taskbarAvailable: false,
     trayAvailable: false,
   }
@@ -187,27 +244,77 @@ async function onMinimize(): Promise<void> {
   }
 }
 
-async function onQuit(): Promise<void> {
-  if (previewMode) {
-    ElMessage.info('浏览器预览模式无法退出应用（桌面端可用）')
-    return
-  }
-  // 退出按钮位于状态栏、尺寸很小，先二次确认避免误触直接关掉应用。
+const quitDialogVisible = ref(false)
+const rememberDirectQuit = ref(false)
+const quitting = ref(false)
+
+async function executeQuit(saveDirectMode: boolean): Promise<void> {
+  if (quitting.value) return
+  quitting.value = true
   try {
-    await ElMessageBox.confirm('确定退出百里觅码工作台吗？', '退出', {
-      confirmButtonText: '退出',
-      cancelButtonText: '取消',
-      type: 'warning',
-      confirmButtonClass: 'el-button--danger',
-    })
-  } catch {
-    return // 用户取消（或关闭弹窗）
-  }
-  try {
+    if (saveDirectMode) {
+      try {
+        await setConfirmOnQuit(false)
+        if (overview.value) {
+          overview.value = {
+            ...overview.value,
+            settings: { ...overview.value.settings, confirmOnQuit: false },
+          }
+        }
+      } catch {
+        // 偏好落库失败不阻断本次退出，避免用户无法关闭应用
+        ElMessage.warning('记忆直接退出模式失败，本次仍将继续退出')
+      }
+    }
+    quitDialogVisible.value = false
+    if (previewMode) {
+      ElMessage.info(
+        saveDirectMode
+          ? '已记住下次点击直接退出（浏览器预览模式无法关闭窗口，桌面端可用）'
+          : '浏览器预览模式无法退出应用（桌面端可用）',
+      )
+      return
+    }
     await quitApp()
   } catch (err) {
     ElMessage.error('退出失败：' + (err instanceof Error ? err.message : String(err)))
+  } finally {
+    quitting.value = false
   }
+}
+
+async function onQuit(): Promise<void> {
+  if (quitting.value || quitDialogVisible.value) return
+  // 点击时同步一次最新设置：即使刚在设置页恢复了退出确认，也不必等待 2 秒轮询。
+  let needConfirm = confirmOnQuit.value
+  if (previewMode) {
+    needConfirm = readPreviewConfirmOnQuit()
+    if (overview.value) {
+      overview.value = {
+        ...overview.value,
+        settings: { ...overview.value.settings, confirmOnQuit: needConfirm },
+      }
+    }
+  } else {
+    try {
+      const latest = await fetchResourceOverview()
+      overview.value = latest
+      needConfirm = latest.settings?.confirmOnQuit ?? true
+    } catch {
+      // 拉取失败沿用本地缓存（默认仍弹窗确认，防误触）
+    }
+  }
+
+  if (!needConfirm) {
+    await executeQuit(false)
+    return
+  }
+  rememberDirectQuit.value = false
+  quitDialogVisible.value = true
+}
+
+async function onConfirmQuit(): Promise<void> {
+  await executeQuit(rememberDirectQuit.value)
 }
 
 onMounted(() => {
@@ -275,6 +382,17 @@ onBeforeUnmount(() => {
           <span class="text-c-placeholder">显存</span>
           <span class="ml-1 font-medium text-violet-300">{{ vramText }}</span>
         </span>
+        <button
+          v-if="settings.showTraffic"
+          type="button"
+          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded px-1 py-0.5 font-mono tabular-nums transition hover:bg-c-fill"
+          :title="trafficHint"
+          @click="openTrafficPage"
+        >
+          <span class="text-c-placeholder">流量</span>
+          <span class="font-medium text-emerald-400">↓{{ rxText }}</span>
+          <span class="font-medium text-rose-400">↑{{ txText }}</span>
+        </button>
         <span v-if="hasValues" class="text-c-divider">|</span>
       </template>
 
@@ -341,17 +459,49 @@ onBeforeUnmount(() => {
         </button>
       </el-tooltip>
 
-      <el-tooltip content="退出工作台" placement="top" :show-after="300">
+      <el-tooltip :content="quitTooltip" placement="top" :show-after="300">
         <button
           type="button"
           class="grid h-4 w-4 place-items-center rounded text-c-muted transition hover:bg-c-fill hover:text-rose-400"
-          aria-label="退出工作台"
+          :aria-label="quitTooltip"
           @click="onQuit"
         >
           <el-icon :size="12"><SwitchButton /></el-icon>
         </button>
       </el-tooltip>
     </div>
+
+    <el-dialog
+      v-model="quitDialogVisible"
+      title="退出"
+      width="420px"
+      align-center
+      append-to-body
+      :close-on-click-modal="!quitting"
+      :close-on-press-escape="!quitting"
+      :show-close="!quitting"
+    >
+      <div class="flex items-start gap-3">
+        <el-icon :size="22" class="mt-0.5 shrink-0 text-amber-500">
+          <WarningFilled />
+        </el-icon>
+        <div class="min-w-0 flex-1 space-y-2.5">
+          <p class="m-0 text-sm leading-6 text-c-text">确定退出百里觅码工作台吗？</p>
+          <div class="space-y-1">
+            <el-checkbox v-model="rememberDirectQuit" :disabled="quitting" class="!h-auto">
+              记住选择，下次点击直接退出
+            </el-checkbox>
+            <p class="m-0 pl-[22px] text-[11.5px] leading-relaxed text-c-placeholder">
+              可在「基础设置 → 状态栏与任务栏」中随时恢复退出确认。
+            </p>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button :disabled="quitting" @click="quitDialogVisible = false">取消</el-button>
+        <el-button type="danger" :loading="quitting" @click="onConfirmQuit">退出</el-button>
+      </template>
+    </el-dialog>
   </footer>
 </template>
 

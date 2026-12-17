@@ -158,6 +158,14 @@ export const PREVIEW_MENU: MenuNode[] = [
         viewKey: 'system-processes',
         description: '按软件聚合 CPU / 内存 / 显存占用，点击查看详情与占比饼图。',
       },
+      {
+        id: 'page.tool.traffic',
+        label: '流量监听',
+        icon: 'Sort',
+        kind: 'page',
+        viewKey: 'system-traffic',
+        description: '实时监听本机网络下载与上传速率、历史波形、各网卡明细与活跃 TCP 连接。',
+      },
     ],
   },
   {

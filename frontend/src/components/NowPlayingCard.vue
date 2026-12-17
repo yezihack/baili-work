@@ -258,8 +258,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .np-card {
   position: relative;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid var(--c-border);
   background: var(--c-surface-2);
@@ -343,6 +345,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 14px;
+  margin-block: auto;
 }
 .np-cover {
   position: relative;
@@ -458,6 +461,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   min-height: 56px;
+  margin-block: auto;
 }
 .np-empty__icon {
   display: inline-flex;

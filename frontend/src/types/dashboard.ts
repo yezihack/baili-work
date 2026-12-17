@@ -133,6 +133,16 @@ export interface DashboardResources {
   dedicatedUsedBytes: number
   dedicatedTotalBytes: number
   vramPercent: number
+  trafficAvailable: boolean
+  trafficWarming: boolean
+  rxBytesPerSec: number
+  txBytesPerSec: number
+  sessionRxBytes: number
+  sessionTxBytes: number
+  linkSpeedBps: number
+  trafficPercent: number
+  activeAdapters: number
+  primaryAdapter: string
 }
 
 /**

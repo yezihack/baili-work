@@ -74,6 +74,7 @@ const registry: Record<string, Component> = {
   'system-ports': lazyView(() => import('./PortListView.vue')),
   'system-gpu': lazyView(() => import('./GpuMonitorView.vue')),
   'system-processes': lazyView(() => import('./ProcessMonitorView.vue')),
+  'system-traffic': lazyView(() => import('./TrafficMonitorView.vue')),
 
   // TODO 体系
   todo: TodoAsync,

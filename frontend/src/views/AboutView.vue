@@ -203,7 +203,7 @@ function openLink(url: string): void {
         <!-- 产品标识：logo + 名称 + 版本 + 一句话定位 -->
         <section class="wb-card p-6">
           <div class="flex items-start gap-4">
-            <img :src="logoUrl" alt="" class="h-14 w-14 shrink-0 rounded-xl" />
+            <img :src="logoUrl" alt="百里觅码工作台" class="h-14 w-14 shrink-0 rounded-xl ring-1 ring-c-border-soft" />
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                 <h1 class="font-display text-xl font-semibold tracking-tight text-c-strong">

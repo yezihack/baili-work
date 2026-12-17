@@ -62,6 +62,8 @@ const (
 	SettingAI = "ai"
 	// SettingResourceBar 存放状态栏 / 任务栏资源显示偏好（JSON）。
 	SettingResourceBar = "resourceBar"
+	// SettingAutoStart 存放「开机启动」开关（"true" / "false"；未设置时默认开启）。
+	SettingAutoStart = "autoStart"
 	// SettingTheme 存放界面主题模式（"dark" / "light" / "auto"；旧值 "system" 读取时映射为 auto）。
 	SettingTheme = "theme"
 	// SettingGeoLocation 缓存「自动」主题的经纬度定位结果（JSON：latitude/longitude/source）。

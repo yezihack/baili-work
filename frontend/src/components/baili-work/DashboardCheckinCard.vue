@@ -90,7 +90,7 @@ onBeforeUnmount(() => {
     <ul v-else class="dash-list">
       <li v-for="row in rows" :key="row.goal.id">
         <button type="button" class="dash-row" title="前往打卡页完成今日打卡" @click="openPage">
-          <span class="row-title">{{ row.goal.title }}</span>
+          <span class="row-title" :title="row.goal.title">{{ row.goal.title }}</span>
           <span v-if="row.currentStreak > 0" class="row-chip">连续 {{ row.currentStreak }} 天</span>
           <span class="row-days">剩 {{ row.remainingDays }} 天</span>
         </button>
@@ -104,12 +104,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .dash-card {
+  display: flex;
+  height: 100%;
   min-width: 0;
+  flex-direction: column;
   border: 1px solid var(--c-border);
   border-radius: 10px;
   background: var(--c-surface-2);
   box-shadow: var(--c-shadow-card);
-  padding: 12px 14px 13px;
+  padding: 11px 14px 12px;
   animation: dash-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
   animation-delay: calc(var(--i, 0) * 40ms);
 }
@@ -170,7 +173,8 @@ onBeforeUnmount(() => {
 
 .dash-empty {
   display: flex;
-  min-height: 76px;
+  flex: 1;
+  min-height: 68px;
   align-items: center;
   justify-content: center;
   color: var(--c-placeholder);
@@ -178,7 +182,7 @@ onBeforeUnmount(() => {
 }
 
 .dash-list {
-  max-height: 248px;
+  max-height: 164px;
   margin-top: 7px;
   overflow-y: auto;
   overscroll-behavior: contain;

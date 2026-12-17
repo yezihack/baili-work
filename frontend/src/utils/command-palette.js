@@ -34,6 +34,7 @@ const VIEW_ALIASES = {
   'system-ports': 'ports listen duankou 端口',
   'system-gpu': 'gpu vram monitor xianka 显存 显卡',
   'system-processes': 'process cpu memory jincheng 进程 内存',
+  'system-traffic': 'traffic network bandwidth net liuliang wangluo 流量 网速 带宽 上传 下载',
   settings: 'settings config preferences shezhi 设置 密钥 模块',
   about: 'about version guanyu 关于 版本',
 }

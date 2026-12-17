@@ -2,7 +2,12 @@
 import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
-import { openWorkbenchView, subscribeAINewsResetAlert } from '@/api/workbench'
+import {
+  openWorkbenchView,
+  subscribeAINewsResetAlert,
+  subscribeTrayNavigate,
+  subscribeTrayTheme,
+} from '@/api/workbench'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import AppStatusBar from '@/components/layout/AppStatusBar.vue'
 import CommandPalette from '@/components/layout/CommandPalette.vue'
@@ -13,6 +18,7 @@ import { useAppStore } from '@/stores/app'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
+import { useThemeStore, type ThemeMode } from '@/stores/theme'
 import { resolveGlobalShortcut } from '@/utils/shortcuts'
 
 /**
@@ -34,8 +40,11 @@ const appStore = useAppStore()
 const navStore = useNavigationStore()
 const tabsStore = useTabsStore()
 const player = useMusicPlayerStore()
+const themeStore = useThemeStore()
 
 let offResetAlert: (() => void) | null = null
+let offTrayNavigate: (() => void) | null = null
+let offTrayTheme: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
   const action = resolveGlobalShortcut(event)
@@ -97,11 +106,23 @@ onMounted(() => {
       ]),
     })
   })
+  offTrayNavigate = subscribeTrayNavigate((viewKey) => {
+    openWorkbenchView(viewKey)
+  })
+  offTrayTheme = subscribeTrayTheme((theme) => {
+    if (theme === 'auto' || theme === 'light' || theme === 'dark') {
+      themeStore.setMode(theme as ThemeMode)
+    }
+  })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   offResetAlert?.()
   offResetAlert = null
+  offTrayNavigate?.()
+  offTrayNavigate = null
+  offTrayTheme?.()
+  offTrayTheme = null
 })
 </script>
 

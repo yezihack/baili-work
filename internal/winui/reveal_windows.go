@@ -32,13 +32,18 @@ func RevealInExplorer(path string) error {
 
 	// 手工拼命令行：Go 的参数转义会把整个 /select,C:\a b\c 包成一对引号，
 	// explorer 对这种形式解析不稳；这里只在路径两侧加引号。
-	line := fmt.Sprintf(`explorer.exe /select,"%s"`, path)
-	if _, err := os.Stat(path); err != nil {
+	// 目标是目录时直接打开目录，目标是文件时高亮选中，缺失时退回打开父目录。
+	var line string
+	if st, err := os.Stat(path); err != nil {
 		dir := filepath.Dir(path)
 		if _, derr := os.Stat(dir); derr != nil {
 			return fmt.Errorf("路径不存在: %s", path)
 		}
 		line = fmt.Sprintf(`explorer.exe "%s"`, dir)
+	} else if st.IsDir() {
+		line = fmt.Sprintf(`explorer.exe "%s"`, path)
+	} else {
+		line = fmt.Sprintf(`explorer.exe /select,"%s"`, path)
 	}
 
 	cmd := exec.Command("explorer.exe")

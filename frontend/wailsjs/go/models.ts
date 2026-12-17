@@ -1547,6 +1547,9 @@ export namespace app {
 	    name: string;
 	    model: string;
 	    available: boolean;
+	    checked: boolean;
+	    lastCheckedAt: string;
+	    lastLatencyMs: number;
 	    cooldownUntil: string;
 	    reason: string;
 	
@@ -1560,6 +1563,9 @@ export namespace app {
 	        this.name = source["name"];
 	        this.model = source["model"];
 	        this.available = source["available"];
+	        this.checked = source["checked"];
+	        this.lastCheckedAt = source["lastCheckedAt"];
+	        this.lastLatencyMs = source["lastLatencyMs"];
 	        this.cooldownUntil = source["cooldownUntil"];
 	        this.reason = source["reason"];
 	    }
@@ -1583,6 +1589,8 @@ export namespace app {
 	export class AISettings {
 	    enabled: boolean;
 	    timeoutSec: number;
+	    autoCheckEnabled: boolean;
+	    autoCheckIntervalMin: number;
 	    candidates: AICandidate[];
 	
 	    static createFrom(source: any = {}) {
@@ -1593,6 +1601,8 @@ export namespace app {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.enabled = source["enabled"];
 	        this.timeoutSec = source["timeoutSec"];
+	        this.autoCheckEnabled = source["autoCheckEnabled"];
+	        this.autoCheckIntervalMin = source["autoCheckIntervalMin"];
 	        this.candidates = this.convertValues(source["candidates"], AICandidate);
 	    }
 	
@@ -1620,6 +1630,7 @@ export namespace app {
 	    model: string;
 	    ok: boolean;
 	    message: string;
+	    latencyMs: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new AITestResult(source);
@@ -1632,6 +1643,7 @@ export namespace app {
 	        this.model = source["model"];
 	        this.ok = source["ok"];
 	        this.message = source["message"];
+	        this.latencyMs = source["latencyMs"];
 	    }
 	}
 	export class AddFavoriteByRefResult {
@@ -1702,8 +1714,11 @@ export namespace app {
 	    showCpu: boolean;
 	    showMemory: boolean;
 	    showVram: boolean;
+	    showTraffic: boolean;
 	    showMinimize: boolean;
+	    confirmOnQuit: boolean;
 	    taskbarMetric: string;
+	    trafficBandwidthMbps?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new ResourceBarSettings(source);
@@ -1714,14 +1729,19 @@ export namespace app {
 	        this.showCpu = source["showCpu"];
 	        this.showMemory = source["showMemory"];
 	        this.showVram = source["showVram"];
+	        this.showTraffic = source["showTraffic"];
 	        this.showMinimize = source["showMinimize"];
+	        this.confirmOnQuit = source["confirmOnQuit"];
 	        this.taskbarMetric = source["taskbarMetric"];
+	        this.trafficBandwidthMbps = source["trafficBandwidthMbps"];
 	    }
 	}
 	export class AppSettings {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
 	    autoInterpretOnFetch: boolean;
+	    autoStart: boolean;
+	    autoStartSupported: boolean;
 	    resourceBar: ResourceBarSettings;
 	    modules: modules.Config;
 	    aiNewsNotify: AINewsNotifySettings;
@@ -1735,6 +1755,8 @@ export namespace app {
 	        this.ai = this.convertValues(source["ai"], AISettings);
 	        this.autoRefreshMinutes = source["autoRefreshMinutes"];
 	        this.autoInterpretOnFetch = source["autoInterpretOnFetch"];
+	        this.autoStart = source["autoStart"];
+	        this.autoStartSupported = source["autoStartSupported"];
 	        this.resourceBar = this.convertValues(source["resourceBar"], ResourceBarSettings);
 	        this.modules = this.convertValues(source["modules"], modules.Config);
 	        this.aiNewsNotify = this.convertValues(source["aiNewsNotify"], AINewsNotifySettings);
@@ -2303,6 +2325,16 @@ export namespace app {
 	    dedicatedUsedBytes: number;
 	    dedicatedTotalBytes: number;
 	    vramPercent: number;
+	    trafficAvailable: boolean;
+	    trafficWarming: boolean;
+	    rxBytesPerSec: number;
+	    txBytesPerSec: number;
+	    sessionRxBytes: number;
+	    sessionTxBytes: number;
+	    linkSpeedBps: number;
+	    trafficPercent: number;
+	    activeAdapters: number;
+	    primaryAdapter: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new DashboardResources(source);
@@ -2325,6 +2357,16 @@ export namespace app {
 	        this.dedicatedUsedBytes = source["dedicatedUsedBytes"];
 	        this.dedicatedTotalBytes = source["dedicatedTotalBytes"];
 	        this.vramPercent = source["vramPercent"];
+	        this.trafficAvailable = source["trafficAvailable"];
+	        this.trafficWarming = source["trafficWarming"];
+	        this.rxBytesPerSec = source["rxBytesPerSec"];
+	        this.txBytesPerSec = source["txBytesPerSec"];
+	        this.sessionRxBytes = source["sessionRxBytes"];
+	        this.sessionTxBytes = source["sessionTxBytes"];
+	        this.linkSpeedBps = source["linkSpeedBps"];
+	        this.trafficPercent = source["trafficPercent"];
+	        this.activeAdapters = source["activeAdapters"];
+	        this.primaryAdapter = source["primaryAdapter"];
 	    }
 	}
 	
@@ -4597,6 +4639,7 @@ export namespace investledger {
 	    turnover: number;
 	    listedAt: number;
 	    watched: boolean;
+	    inPortfolio: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new StockRow(source);
@@ -4620,6 +4663,7 @@ export namespace investledger {
 	        this.turnover = source["turnover"];
 	        this.listedAt = source["listedAt"];
 	        this.watched = source["watched"];
+	        this.inPortfolio = source["inPortfolio"];
 	    }
 	}
 	export class StockMarketListResult {
@@ -5321,6 +5365,1210 @@ export namespace processes {
 
 }
 
+export namespace stockmarket {
+	
+	export class AIDecisionCard {
+	    score: number;
+	    rating: string;
+	    trend: string;
+	    valuationLevel: string;
+	    riskLevel: string;
+	    supportLevels: number[];
+	    resistanceLevels: number[];
+	    oneLineThesis: string;
+	    catalysts: string[];
+	    risks: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new AIDecisionCard(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.score = source["score"];
+	        this.rating = source["rating"];
+	        this.trend = source["trend"];
+	        this.valuationLevel = source["valuationLevel"];
+	        this.riskLevel = source["riskLevel"];
+	        this.supportLevels = source["supportLevels"];
+	        this.resistanceLevels = source["resistanceLevels"];
+	        this.oneLineThesis = source["oneLineThesis"];
+	        this.catalysts = source["catalysts"];
+	        this.risks = source["risks"];
+	    }
+	}
+	export class BarometerHistoryPoint {
+	    tradeDate: string;
+	    sentiment: number;
+	    shChangePct: number;
+	    totalAmount: number;
+	    upCount: number;
+	    downCount: number;
+	    upDownRatio: number;
+	    ztCount: number;
+	    dtCount: number;
+	    leadSectors: string[];
+	    updatedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new BarometerHistoryPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tradeDate = source["tradeDate"];
+	        this.sentiment = source["sentiment"];
+	        this.shChangePct = source["shChangePct"];
+	        this.totalAmount = source["totalAmount"];
+	        this.upCount = source["upCount"];
+	        this.downCount = source["downCount"];
+	        this.upDownRatio = source["upDownRatio"];
+	        this.ztCount = source["ztCount"];
+	        this.dtCount = source["dtCount"];
+	        this.leadSectors = source["leadSectors"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class CapitalFlowDay {
+	    date: string;
+	    mainNet: number;
+	    superLargeNet: number;
+	    largeNet: number;
+	    mediumNet: number;
+	    smallNet: number;
+	    mainRatio: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new CapitalFlowDay(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.mainNet = source["mainNet"];
+	        this.superLargeNet = source["superLargeNet"];
+	        this.largeNet = source["largeNet"];
+	        this.mediumNet = source["mediumNet"];
+	        this.smallNet = source["smallNet"];
+	        this.mainRatio = source["mainRatio"];
+	    }
+	}
+	export class DistributionBucket {
+	    key: string;
+	    label: string;
+	    count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DistributionBucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.count = source["count"];
+	    }
+	}
+	export class FinancialPeriod {
+	    reportDate: string;
+	    reportName: string;
+	    reportType: string;
+	    revenue: number;
+	    revenueYoY: number;
+	    netProfit: number;
+	    netProfitYoY: number;
+	    deductNetProfit: number;
+	    deductNetProfitYoY: number;
+	    roe: number;
+	    roic: number;
+	    grossMargin: number;
+	    netMargin: number;
+	    debtRatio: number;
+	    currentRatio: number;
+	    eps: number;
+	    bps: number;
+	    ocfPerShare: number;
+	    cashProfitRatio: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FinancialPeriod(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.reportDate = source["reportDate"];
+	        this.reportName = source["reportName"];
+	        this.reportType = source["reportType"];
+	        this.revenue = source["revenue"];
+	        this.revenueYoY = source["revenueYoY"];
+	        this.netProfit = source["netProfit"];
+	        this.netProfitYoY = source["netProfitYoY"];
+	        this.deductNetProfit = source["deductNetProfit"];
+	        this.deductNetProfitYoY = source["deductNetProfitYoY"];
+	        this.roe = source["roe"];
+	        this.roic = source["roic"];
+	        this.grossMargin = source["grossMargin"];
+	        this.netMargin = source["netMargin"];
+	        this.debtRatio = source["debtRatio"];
+	        this.currentRatio = source["currentRatio"];
+	        this.eps = source["eps"];
+	        this.bps = source["bps"];
+	        this.ocfPerShare = source["ocfPerShare"];
+	        this.cashProfitRatio = source["cashProfitRatio"];
+	    }
+	}
+	export class IndexQuote {
+	    code: string;
+	    symbol: string;
+	    name: string;
+	    region: string;
+	    price: number;
+	    prevClose: number;
+	    change: number;
+	    changePct: number;
+	    amount: number;
+	    amplitude: number;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new IndexQuote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.symbol = source["symbol"];
+	        this.name = source["name"];
+	        this.region = source["region"];
+	        this.price = source["price"];
+	        this.prevClose = source["prevClose"];
+	        this.change = source["change"];
+	        this.changePct = source["changePct"];
+	        this.amount = source["amount"];
+	        this.amplitude = source["amplitude"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class KLineBar {
+	    date: string;
+	    open: number;
+	    close: number;
+	    high: number;
+	    low: number;
+	    volume: number;
+	    amount: number;
+	    amplitude: number;
+	    changePct: number;
+	    turnover: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new KLineBar(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.open = source["open"];
+	        this.close = source["close"];
+	        this.high = source["high"];
+	        this.low = source["low"];
+	        this.volume = source["volume"];
+	        this.amount = source["amount"];
+	        this.amplitude = source["amplitude"];
+	        this.changePct = source["changePct"];
+	        this.turnover = source["turnover"];
+	    }
+	}
+	export class KLineIndicatorSeries {
+	    ma5: number[];
+	    ma10: number[];
+	    ma20: number[];
+	    ma60: number[];
+	    dif: number[];
+	    dea: number[];
+	    macdHist: number[];
+	    rsi14: number[];
+	    bollUpper: number[];
+	    bollMid: number[];
+	    bollLower: number[];
+	
+	    static createFrom(source: any = {}) {
+	        return new KLineIndicatorSeries(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ma5 = source["ma5"];
+	        this.ma10 = source["ma10"];
+	        this.ma20 = source["ma20"];
+	        this.ma60 = source["ma60"];
+	        this.dif = source["dif"];
+	        this.dea = source["dea"];
+	        this.macdHist = source["macdHist"];
+	        this.rsi14 = source["rsi14"];
+	        this.bollUpper = source["bollUpper"];
+	        this.bollMid = source["bollMid"];
+	        this.bollLower = source["bollLower"];
+	    }
+	}
+	export class LimitUpStock {
+	    code: string;
+	    name: string;
+	    industry: string;
+	    price: number;
+	    changePct: number;
+	    continuousDays: number;
+	    openCount: number;
+	    firstSealTime: string;
+	    sealAmount: number;
+	    turnover: number;
+	    amount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new LimitUpStock(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.industry = source["industry"];
+	        this.price = source["price"];
+	        this.changePct = source["changePct"];
+	        this.continuousDays = source["continuousDays"];
+	        this.openCount = source["openCount"];
+	        this.firstSealTime = source["firstSealTime"];
+	        this.sealAmount = source["sealAmount"];
+	        this.turnover = source["turnover"];
+	        this.amount = source["amount"];
+	    }
+	}
+	export class SectorItem {
+	    code: string;
+	    name: string;
+	    type: string;
+	    stockCount: number;
+	    changePct: number;
+	    amount: number;
+	    turnover: number;
+	    netInflow: number;
+	    netInflowRatio: number;
+	    leadCode: string;
+	    leadName: string;
+	    leadChangePct: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new SectorItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.stockCount = source["stockCount"];
+	        this.changePct = source["changePct"];
+	        this.amount = source["amount"];
+	        this.turnover = source["turnover"];
+	        this.netInflow = source["netInflow"];
+	        this.netInflowRatio = source["netInflowRatio"];
+	        this.leadCode = source["leadCode"];
+	        this.leadName = source["leadName"];
+	        this.leadChangePct = source["leadChangePct"];
+	    }
+	}
+	export class SentimentFactor {
+	    key: string;
+	    label: string;
+	    score: number;
+	    weight: number;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SentimentFactor(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.label = source["label"];
+	        this.score = source["score"];
+	        this.weight = source["weight"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class SentimentScore {
+	    score: number;
+	    level: string;
+	    levelKey: string;
+	    summary: string;
+	    factors: SentimentFactor[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SentimentScore(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.score = source["score"];
+	        this.level = source["level"];
+	        this.levelKey = source["levelKey"];
+	        this.summary = source["summary"];
+	        this.factors = this.convertValues(source["factors"], SentimentFactor);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MarketBreadth {
+	    activeCount: number;
+	    upCount: number;
+	    downCount: number;
+	    flatCount: number;
+	    ztCount: number;
+	    dtCount: number;
+	    zbCount: number;
+	    zbRate: number;
+	    poolDate: string;
+	    distribution: DistributionBucket[];
+	    totalAmount: number;
+	    prevTotalAmount: number;
+	    amountDeltaRatio: number;
+	    mainNetInflow: number;
+	    marketFlows: CapitalFlowDay[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MarketBreadth(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.activeCount = source["activeCount"];
+	        this.upCount = source["upCount"];
+	        this.downCount = source["downCount"];
+	        this.flatCount = source["flatCount"];
+	        this.ztCount = source["ztCount"];
+	        this.dtCount = source["dtCount"];
+	        this.zbCount = source["zbCount"];
+	        this.zbRate = source["zbRate"];
+	        this.poolDate = source["poolDate"];
+	        this.distribution = this.convertValues(source["distribution"], DistributionBucket);
+	        this.totalAmount = source["totalAmount"];
+	        this.prevTotalAmount = source["prevTotalAmount"];
+	        this.amountDeltaRatio = source["amountDeltaRatio"];
+	        this.mainNetInflow = source["mainNetInflow"];
+	        this.marketFlows = this.convertValues(source["marketFlows"], CapitalFlowDay);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class MarketBarometer {
+	    tradeDate: string;
+	    indices: IndexQuote[];
+	    globalIndices: IndexQuote[];
+	    breadth: MarketBreadth;
+	    sentiment: SentimentScore;
+	    limitUpLadder: LimitUpStock[];
+	    leadIndustries: SectorItem[];
+	    lagIndustries: SectorItem[];
+	    leadConcepts: SectorItem[];
+	    topInflowSectors: SectorItem[];
+	    history: BarometerHistoryPoint[];
+	    isTradingSession: boolean;
+	    fetchedAt: number;
+	    sources: string[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new MarketBarometer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.tradeDate = source["tradeDate"];
+	        this.indices = this.convertValues(source["indices"], IndexQuote);
+	        this.globalIndices = this.convertValues(source["globalIndices"], IndexQuote);
+	        this.breadth = this.convertValues(source["breadth"], MarketBreadth);
+	        this.sentiment = this.convertValues(source["sentiment"], SentimentScore);
+	        this.limitUpLadder = this.convertValues(source["limitUpLadder"], LimitUpStock);
+	        this.leadIndustries = this.convertValues(source["leadIndustries"], SectorItem);
+	        this.lagIndustries = this.convertValues(source["lagIndustries"], SectorItem);
+	        this.leadConcepts = this.convertValues(source["leadConcepts"], SectorItem);
+	        this.topInflowSectors = this.convertValues(source["topInflowSectors"], SectorItem);
+	        this.history = this.convertValues(source["history"], BarometerHistoryPoint);
+	        this.isTradingSession = source["isTradingSession"];
+	        this.fetchedAt = source["fetchedAt"];
+	        this.sources = source["sources"];
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class NewsStockRef {
+	    code: string;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NewsStockRef(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	    }
+	}
+	export class NewsItem {
+	    id: string;
+	    source: string;
+	    publishedAt: number;
+	    timeText: string;
+	    title: string;
+	    summary: string;
+	    importance: string;
+	    category: string;
+	    relatedSectors: string[];
+	    relatedStocks: NewsStockRef[];
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new NewsItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.source = source["source"];
+	        this.publishedAt = source["publishedAt"];
+	        this.timeText = source["timeText"];
+	        this.title = source["title"];
+	        this.summary = source["summary"];
+	        this.importance = source["importance"];
+	        this.category = source["category"];
+	        this.relatedSectors = source["relatedSectors"];
+	        this.relatedStocks = this.convertValues(source["relatedStocks"], NewsStockRef);
+	        this.url = source["url"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class NewsFeedResult {
+	    items: NewsItem[];
+	    total: number;
+	    fetchedAt: number;
+	    sources: string[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new NewsFeedResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.items = this.convertValues(source["items"], NewsItem);
+	        this.total = source["total"];
+	        this.fetchedAt = source["fetchedAt"];
+	        this.sources = source["sources"];
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class PolicyImpactItem {
+	    event: string;
+	    direction: string;
+	    sector: string;
+	    logic: string;
+	    stocks: NewsStockRef[];
+	    sustainability: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PolicyImpactItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.event = source["event"];
+	        this.direction = source["direction"];
+	        this.sector = source["sector"];
+	        this.logic = source["logic"];
+	        this.stocks = this.convertValues(source["stocks"], NewsStockRef);
+	        this.sustainability = source["sustainability"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class PolicyDigest {
+	    id: number;
+	    kind: string;
+	    title: string;
+	    sourceRef: string;
+	    impacts: PolicyImpactItem[];
+	    content: string;
+	    modelName: string;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PolicyDigest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.title = source["title"];
+	        this.sourceRef = source["sourceRef"];
+	        this.impacts = this.convertValues(source["impacts"], PolicyImpactItem);
+	        this.content = source["content"];
+	        this.modelName = source["modelName"];
+	        this.createdAt = source["createdAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class SectorOverview {
+	    industries: SectorItem[];
+	    concepts: SectorItem[];
+	    fetchedAt: number;
+	    sources: string[];
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new SectorOverview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.industries = this.convertValues(source["industries"], SectorItem);
+	        this.concepts = this.convertValues(source["concepts"], SectorItem);
+	        this.fetchedAt = source["fetchedAt"];
+	        this.sources = source["sources"];
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class StockAIAnalysis {
+	    id: number;
+	    code: string;
+	    name: string;
+	    mode: string;
+	    modelName: string;
+	    focus: string;
+	    priceAtAnalysis: number;
+	    changeAtAnalysis: number;
+	    peAtAnalysis: number;
+	    pbAtAnalysis: number;
+	    sentimentAtTime: number;
+	    decision: AIDecisionCard;
+	    content: string;
+	    debateLog: string;
+	    createdAt: number;
+	    currentPrice: number;
+	    returnSincePct: number;
+	    hasLiveReturn: boolean;
+	    followupCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockAIAnalysis(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
+	        this.modelName = source["modelName"];
+	        this.focus = source["focus"];
+	        this.priceAtAnalysis = source["priceAtAnalysis"];
+	        this.changeAtAnalysis = source["changeAtAnalysis"];
+	        this.peAtAnalysis = source["peAtAnalysis"];
+	        this.pbAtAnalysis = source["pbAtAnalysis"];
+	        this.sentimentAtTime = source["sentimentAtTime"];
+	        this.decision = this.convertValues(source["decision"], AIDecisionCard);
+	        this.content = source["content"];
+	        this.debateLog = source["debateLog"];
+	        this.createdAt = source["createdAt"];
+	        this.currentPrice = source["currentPrice"];
+	        this.returnSincePct = source["returnSincePct"];
+	        this.hasLiveReturn = source["hasLiveReturn"];
+	        this.followupCount = source["followupCount"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class StockAIFollowup {
+	    id: number;
+	    analysisId: number;
+	    role: string;
+	    content: string;
+	    modelName: string;
+	    createdAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockAIFollowup(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.analysisId = source["analysisId"];
+	        this.role = source["role"];
+	        this.content = source["content"];
+	        this.modelName = source["modelName"];
+	        this.createdAt = source["createdAt"];
+	    }
+	}
+	export class StockAIAnalysisDetail {
+	    analysis: StockAIAnalysis;
+	    followups: StockAIFollowup[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StockAIAnalysisDetail(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.analysis = this.convertValues(source["analysis"], StockAIAnalysis);
+	        this.followups = this.convertValues(source["followups"], StockAIFollowup);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class StockNewsItem {
+	    id: string;
+	    title: string;
+	    summary: string;
+	    date: string;
+	    source: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockNewsItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.summary = source["summary"];
+	        this.date = source["date"];
+	        this.source = source["source"];
+	        this.url = source["url"];
+	    }
+	}
+	export class StockNoticeItem {
+	    id: string;
+	    title: string;
+	    date: string;
+	    category: string;
+	    url: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockNoticeItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.date = source["date"];
+	        this.category = source["category"];
+	        this.url = source["url"];
+	    }
+	}
+	export class ValuationPoint {
+	    date: string;
+	    pe: number;
+	    pb: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ValuationPoint(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.date = source["date"];
+	        this.pe = source["pe"];
+	        this.pb = source["pb"];
+	    }
+	}
+	export class ValuationLevel {
+	    peTtm: number;
+	    pbMrq: number;
+	    pePct1Y: number;
+	    pePct3Y: number;
+	    pePct5Y: number;
+	    pbPct1Y: number;
+	    pbPct3Y: number;
+	    pbPct5Y: number;
+	    peMedian: number;
+	    peMin: number;
+	    peMax: number;
+	    pbMedian: number;
+	    pbMin: number;
+	    pbMax: number;
+	    peLevel: string;
+	    pbLevel: string;
+	    level: string;
+	    industryName: string;
+	    industryPeMedian: number;
+	    industryPbMedian: number;
+	    industryPeerCount: number;
+	    sampleDays: number;
+	    history: ValuationPoint[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ValuationLevel(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.peTtm = source["peTtm"];
+	        this.pbMrq = source["pbMrq"];
+	        this.pePct1Y = source["pePct1Y"];
+	        this.pePct3Y = source["pePct3Y"];
+	        this.pePct5Y = source["pePct5Y"];
+	        this.pbPct1Y = source["pbPct1Y"];
+	        this.pbPct3Y = source["pbPct3Y"];
+	        this.pbPct5Y = source["pbPct5Y"];
+	        this.peMedian = source["peMedian"];
+	        this.peMin = source["peMin"];
+	        this.peMax = source["peMax"];
+	        this.pbMedian = source["pbMedian"];
+	        this.pbMin = source["pbMin"];
+	        this.pbMax = source["pbMax"];
+	        this.peLevel = source["peLevel"];
+	        this.pbLevel = source["pbLevel"];
+	        this.level = source["level"];
+	        this.industryName = source["industryName"];
+	        this.industryPeMedian = source["industryPeMedian"];
+	        this.industryPbMedian = source["industryPbMedian"];
+	        this.industryPeerCount = source["industryPeerCount"];
+	        this.sampleDays = source["sampleDays"];
+	        this.history = this.convertValues(source["history"], ValuationPoint);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TechnicalSnapshot {
+	    ma5: number;
+	    ma10: number;
+	    ma20: number;
+	    ma60: number;
+	    maAlignment: string;
+	    macdDif: number;
+	    macdDea: number;
+	    macdHist: number;
+	    macdSignal: string;
+	    rsi14: number;
+	    rsiState: string;
+	    bollUpper: number;
+	    bollMid: number;
+	    bollLower: number;
+	    bollPosition: number;
+	    volumeRatio: number;
+	    volatility20d: number;
+	    volatility60d: number;
+	    maxDrawdown1Y: number;
+	    maxDrawdownStart: string;
+	    maxDrawdownEnd: string;
+	    high52w: number;
+	    low52w: number;
+	    price52wPct: number;
+	    return1M: number;
+	    return3M: number;
+	    return6M: number;
+	    return1Y: number;
+	    excess1M: number;
+	    excess3M: number;
+	    excess6M: number;
+	    excess1Y: number;
+	    beta: number;
+	    signals: string[];
+	    series: KLineIndicatorSeries;
+	
+	    static createFrom(source: any = {}) {
+	        return new TechnicalSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ma5 = source["ma5"];
+	        this.ma10 = source["ma10"];
+	        this.ma20 = source["ma20"];
+	        this.ma60 = source["ma60"];
+	        this.maAlignment = source["maAlignment"];
+	        this.macdDif = source["macdDif"];
+	        this.macdDea = source["macdDea"];
+	        this.macdHist = source["macdHist"];
+	        this.macdSignal = source["macdSignal"];
+	        this.rsi14 = source["rsi14"];
+	        this.rsiState = source["rsiState"];
+	        this.bollUpper = source["bollUpper"];
+	        this.bollMid = source["bollMid"];
+	        this.bollLower = source["bollLower"];
+	        this.bollPosition = source["bollPosition"];
+	        this.volumeRatio = source["volumeRatio"];
+	        this.volatility20d = source["volatility20d"];
+	        this.volatility60d = source["volatility60d"];
+	        this.maxDrawdown1Y = source["maxDrawdown1Y"];
+	        this.maxDrawdownStart = source["maxDrawdownStart"];
+	        this.maxDrawdownEnd = source["maxDrawdownEnd"];
+	        this.high52w = source["high52w"];
+	        this.low52w = source["low52w"];
+	        this.price52wPct = source["price52wPct"];
+	        this.return1M = source["return1M"];
+	        this.return3M = source["return3M"];
+	        this.return6M = source["return6M"];
+	        this.return1Y = source["return1Y"];
+	        this.excess1M = source["excess1M"];
+	        this.excess3M = source["excess3M"];
+	        this.excess6M = source["excess6M"];
+	        this.excess1Y = source["excess1Y"];
+	        this.beta = source["beta"];
+	        this.signals = source["signals"];
+	        this.series = this.convertValues(source["series"], KLineIndicatorSeries);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class StockRealtimeQuote {
+	    code: string;
+	    name: string;
+	    exchange: string;
+	    board: string;
+	    secId: string;
+	    industry: string;
+	    price: number;
+	    prevClose: number;
+	    open: number;
+	    high: number;
+	    low: number;
+	    change: number;
+	    changePct: number;
+	    volume: number;
+	    amount: number;
+	    turnover: number;
+	    volumeRatio: number;
+	    amplitude: number;
+	    pe: number;
+	    pb: number;
+	    marketCap: number;
+	    floatCap: number;
+	    limitUp: number;
+	    limitDown: number;
+	    high52w: number;
+	    low52w: number;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StockRealtimeQuote(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.exchange = source["exchange"];
+	        this.board = source["board"];
+	        this.secId = source["secId"];
+	        this.industry = source["industry"];
+	        this.price = source["price"];
+	        this.prevClose = source["prevClose"];
+	        this.open = source["open"];
+	        this.high = source["high"];
+	        this.low = source["low"];
+	        this.change = source["change"];
+	        this.changePct = source["changePct"];
+	        this.volume = source["volume"];
+	        this.amount = source["amount"];
+	        this.turnover = source["turnover"];
+	        this.volumeRatio = source["volumeRatio"];
+	        this.amplitude = source["amplitude"];
+	        this.pe = source["pe"];
+	        this.pb = source["pb"];
+	        this.marketCap = source["marketCap"];
+	        this.floatCap = source["floatCap"];
+	        this.limitUp = source["limitUp"];
+	        this.limitDown = source["limitDown"];
+	        this.high52w = source["high52w"];
+	        this.low52w = source["low52w"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class StockDeepProfile {
+	    code: string;
+	    name: string;
+	    industry: string;
+	    period: string;
+	    quote: StockRealtimeQuote;
+	    concepts: string[];
+	    inPortfolio: boolean;
+	    holdingId: number;
+	    watched: boolean;
+	    kline: KLineBar[];
+	    technical: TechnicalSnapshot;
+	    valuation: ValuationLevel;
+	    financials: FinancialPeriod[];
+	    capitalFlow: CapitalFlowDay[];
+	    notices: StockNoticeItem[];
+	    news: StockNewsItem[];
+	    fetchedAt: number;
+	    warnings: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StockDeepProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.name = source["name"];
+	        this.industry = source["industry"];
+	        this.period = source["period"];
+	        this.quote = this.convertValues(source["quote"], StockRealtimeQuote);
+	        this.concepts = source["concepts"];
+	        this.inPortfolio = source["inPortfolio"];
+	        this.holdingId = source["holdingId"];
+	        this.watched = source["watched"];
+	        this.kline = this.convertValues(source["kline"], KLineBar);
+	        this.technical = this.convertValues(source["technical"], TechnicalSnapshot);
+	        this.valuation = this.convertValues(source["valuation"], ValuationLevel);
+	        this.financials = this.convertValues(source["financials"], FinancialPeriod);
+	        this.capitalFlow = this.convertValues(source["capitalFlow"], CapitalFlowDay);
+	        this.notices = this.convertValues(source["notices"], StockNoticeItem);
+	        this.news = this.convertValues(source["news"], StockNewsItem);
+	        this.fetchedAt = source["fetchedAt"];
+	        this.warnings = source["warnings"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	
+	
+	
+
+}
+
 export namespace todo {
 	
 	export class AgeBucket {
@@ -5552,6 +6800,217 @@ export namespace todo {
 	        this.focusSec = source["focusSec"];
 	        this.focusTotalSec = source["focusTotalSec"];
 	    }
+	}
+
+}
+
+export namespace traffic {
+	
+	export class Adapter {
+	    id: string;
+	    index: number;
+	    alias: string;
+	    description: string;
+	    kind: string;
+	    kindLabel: string;
+	    up: boolean;
+	    included: boolean;
+	    mac: string;
+	    ipv4: string[];
+	    ipv6: string[];
+	    linkSpeedBps: number;
+	    mtu: number;
+	    rxBytesPerSec: number;
+	    txBytesPerSec: number;
+	    sessionRxBytes: number;
+	    sessionTxBytes: number;
+	    totalRxBytes: number;
+	    totalTxBytes: number;
+	    inErrors: number;
+	    outErrors: number;
+	    inDiscards: number;
+	    outDiscards: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Adapter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.index = source["index"];
+	        this.alias = source["alias"];
+	        this.description = source["description"];
+	        this.kind = source["kind"];
+	        this.kindLabel = source["kindLabel"];
+	        this.up = source["up"];
+	        this.included = source["included"];
+	        this.mac = source["mac"];
+	        this.ipv4 = source["ipv4"];
+	        this.ipv6 = source["ipv6"];
+	        this.linkSpeedBps = source["linkSpeedBps"];
+	        this.mtu = source["mtu"];
+	        this.rxBytesPerSec = source["rxBytesPerSec"];
+	        this.txBytesPerSec = source["txBytesPerSec"];
+	        this.sessionRxBytes = source["sessionRxBytes"];
+	        this.sessionTxBytes = source["sessionTxBytes"];
+	        this.totalRxBytes = source["totalRxBytes"];
+	        this.totalTxBytes = source["totalTxBytes"];
+	        this.inErrors = source["inErrors"];
+	        this.outErrors = source["outErrors"];
+	        this.inDiscards = source["inDiscards"];
+	        this.outDiscards = source["outDiscards"];
+	    }
+	}
+	export class Connection {
+	    protocol: string;
+	    family: string;
+	    localAddr: string;
+	    localPort: number;
+	    remoteAddr: string;
+	    remotePort: number;
+	    state: string;
+	    pid: number;
+	    process: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Connection(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.protocol = source["protocol"];
+	        this.family = source["family"];
+	        this.localAddr = source["localAddr"];
+	        this.localPort = source["localPort"];
+	        this.remoteAddr = source["remoteAddr"];
+	        this.remotePort = source["remotePort"];
+	        this.state = source["state"];
+	        this.pid = source["pid"];
+	        this.process = source["process"];
+	    }
+	}
+	export class Point {
+	    time: number;
+	    rxBytesPerSec: number;
+	    txBytesPerSec: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Point(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.time = source["time"];
+	        this.rxBytesPerSec = source["rxBytesPerSec"];
+	        this.txBytesPerSec = source["txBytesPerSec"];
+	    }
+	}
+	export class ProcessConnectionSummary {
+	    key: string;
+	    process: string;
+	    pids: number[];
+	    total: number;
+	    established: number;
+	    timeWait: number;
+	    closeWait: number;
+	    sampleRemotes: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessConnectionSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.process = source["process"];
+	        this.pids = source["pids"];
+	        this.total = source["total"];
+	        this.established = source["established"];
+	        this.timeWait = source["timeWait"];
+	        this.closeWait = source["closeWait"];
+	        this.sampleRemotes = source["sampleRemotes"];
+	    }
+	}
+	export class Snapshot {
+	    available: boolean;
+	    warming: boolean;
+	    message: string;
+	    scope: string;
+	    scopeLabel: string;
+	    sampledAt: string;
+	    startedAt: string;
+	    elapsedMs: number;
+	    rxBytesPerSec: number;
+	    txBytesPerSec: number;
+	    peakRxBytesPerSec: number;
+	    peakTxBytesPerSec: number;
+	    avgRxBytesPerSec: number;
+	    avgTxBytesPerSec: number;
+	    sessionRxBytes: number;
+	    sessionTxBytes: number;
+	    linkSpeedBps: number;
+	    utilizationPercent: number;
+	    totalErrors: number;
+	    activeAdapters: number;
+	    history: Point[];
+	    adapters: Adapter[];
+	    connections: Connection[];
+	    processConnections: ProcessConnectionSummary[];
+	    establishedCount: number;
+	    totalConnCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.warming = source["warming"];
+	        this.message = source["message"];
+	        this.scope = source["scope"];
+	        this.scopeLabel = source["scopeLabel"];
+	        this.sampledAt = source["sampledAt"];
+	        this.startedAt = source["startedAt"];
+	        this.elapsedMs = source["elapsedMs"];
+	        this.rxBytesPerSec = source["rxBytesPerSec"];
+	        this.txBytesPerSec = source["txBytesPerSec"];
+	        this.peakRxBytesPerSec = source["peakRxBytesPerSec"];
+	        this.peakTxBytesPerSec = source["peakTxBytesPerSec"];
+	        this.avgRxBytesPerSec = source["avgRxBytesPerSec"];
+	        this.avgTxBytesPerSec = source["avgTxBytesPerSec"];
+	        this.sessionRxBytes = source["sessionRxBytes"];
+	        this.sessionTxBytes = source["sessionTxBytes"];
+	        this.linkSpeedBps = source["linkSpeedBps"];
+	        this.utilizationPercent = source["utilizationPercent"];
+	        this.totalErrors = source["totalErrors"];
+	        this.activeAdapters = source["activeAdapters"];
+	        this.history = this.convertValues(source["history"], Point);
+	        this.adapters = this.convertValues(source["adapters"], Adapter);
+	        this.connections = this.convertValues(source["connections"], Connection);
+	        this.processConnections = this.convertValues(source["processConnections"], ProcessConnectionSummary);
+	        this.establishedCount = source["establishedCount"];
+	        this.totalConnCount = source["totalConnCount"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

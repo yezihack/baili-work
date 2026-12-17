@@ -13,7 +13,7 @@ func Nodes() []*navigation.Node {
 			Label:       "系统工具",
 			Icon:        "Tools",
 			Kind:        navigation.KindGroup,
-			Description: "本机系统状态查看工具：监听端口、GPU 使用率与显存占用。",
+			Description: "本机系统状态查看工具：监听端口、GPU 监控、进程资源与实时流量监听。",
 			Children: []*navigation.Node{
 				{
 					ID:      "page.tool.ports",

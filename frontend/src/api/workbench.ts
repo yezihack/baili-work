@@ -96,6 +96,36 @@ export function subscribeAINewsResetAlert(handler: (alert: AINewsResetAlert) => 
   })
 }
 
+/** 订阅系统托盘右键菜单触发的页面跳转事件（由 Go 侧 tray:navigate 广播）。 */
+export function subscribeTrayNavigate(handler: (viewKey: string) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('tray:navigate', (payload: unknown) => {
+    if (typeof payload === 'string' && payload.trim()) {
+      handler(payload.trim())
+    }
+  })
+}
+
+/** 订阅系统托盘右键菜单触发的主题切换事件（由 Go 侧 tray:theme 广播）。 */
+export function subscribeTrayTheme(handler: (theme: string) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('tray:theme', (payload: unknown) => {
+    if (typeof payload === 'string' && payload.trim()) {
+      handler(payload.trim())
+    }
+  })
+}
+
+/** 订阅开机启动开关变化事件（如在系统托盘直接勾选/取消），保持设置页实时同步。 */
+export function subscribeAutoStartChanged(handler: (enabled: boolean) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('settings:autostart:changed', (payload: unknown) => {
+    if (typeof payload === 'boolean') {
+      handler(payload)
+    }
+  })
+}
+
 /** 按 viewKey 打开指定工作台页面（受导航树与模块插拔开关约束）。 */
 export function openWorkbenchView(viewKey: string): boolean {
   const navStore = useNavigationStore()

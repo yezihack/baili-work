@@ -8,10 +8,20 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { init, use } from 'echarts/core'
 import type { EChartsCoreOption } from 'echarts/core'
-import { BarChart, GaugeChart, GraphChart, HeatmapChart, LineChart, PieChart, TreemapChart } from 'echarts/charts'
+import {
+  BarChart,
+  CandlestickChart,
+  GaugeChart,
+  GraphChart,
+  HeatmapChart,
+  LineChart,
+  PieChart,
+  TreemapChart,
+} from 'echarts/charts'
 import {
   AxisPointerComponent,
   CalendarComponent,
+  DataZoomComponent,
   GridComponent,
   LegendComponent,
   LegendScrollComponent,
@@ -27,6 +37,7 @@ import { useTabActive } from '@/composables/useTabActive'
 
 use([
   BarChart,
+  CandlestickChart,
   LineChart,
   PieChart,
   GaugeChart,
@@ -36,6 +47,7 @@ use([
   GridComponent,
   TooltipComponent,
   AxisPointerComponent,
+  DataZoomComponent,
   MarkPointComponent,
   MarkLineComponent,
   LegendComponent,

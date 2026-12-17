@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/yezihack/baili-work/internal/ai"
 	"github.com/yezihack/baili-work/internal/ainews"
+	"github.com/yezihack/baili-work/internal/autostart"
 	"github.com/yezihack/baili-work/internal/badge"
 	"github.com/yezihack/baili-work/internal/checkin"
 	"github.com/yezihack/baili-work/internal/config"
@@ -39,9 +41,12 @@ import (
 	"github.com/yezihack/baili-work/internal/ports"
 	"github.com/yezihack/baili-work/internal/poetry"
 	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/stockmarket"
 	"github.com/yezihack/baili-work/internal/store"
 	"github.com/yezihack/baili-work/internal/themeauto"
 	"github.com/yezihack/baili-work/internal/todo"
+	"github.com/yezihack/baili-work/internal/traffic"
+	"github.com/yezihack/baili-work/internal/tray"
 	"github.com/yezihack/baili-work/internal/trendshift"
 	"github.com/yezihack/baili-work/internal/trendstore"
 	"github.com/yezihack/baili-work/internal/version"
@@ -61,6 +66,8 @@ type App struct {
 	// procs 进程资源采集服务：CPU / 内存由它自己采，显存来自 gpu 的按 PID 数据，
 	// 在 GetProcessSnapshot 里按 PID 合并成软件视图。
 	procs *processes.Service
+	// traffic 实时网络流量监听服务：网卡 64 位计数差值算速率、活跃 TCP 连接与状态栏/任务栏流量读数。
+	traffic *traffic.Service
 	// names 进程中文标注解析器：内置字典 + 本地缓存 + 后台 AI 批量补全。
 	// 与 procs 解耦，AI 请求失败不会影响进程占用采集。
 	names *processNameResolver
@@ -80,6 +87,9 @@ type App struct {
 	fav *favorites.Service
 	// ledger 跨平台投资管理服务（持仓 / 快照 / 报告），复用 store 的共享连接。
 	ledger *investledger.Service
+	// stockMarket 股票市场全景情报与个股 AI 投研服务，复用 store 的共享连接；
+	// 与 ledger 同受 modules.Invest 开关控制，为 nil 时相关接口返回明确降级提示。
+	stockMarket *stockmarket.Service
 	// noteSvc 笔记服务（journal 表 + 本地图片资源），复用 store 的共享连接。
 	// 为 nil 时笔记功能不可用；不参与灵石/修为/徽章体系。
 	noteSvc *note.Service
@@ -143,9 +153,17 @@ type App struct {
 
 	// aiTestBackoff 记录设置页「测试连接」失败后的指数退避冻结状态，
 	// 按候选下标统计连续失败次数；与限速冷却一起决定候选是否可用。
-	// 与限速冷却一样只在进程内存中保留，重启应用自动清空。
+	// aiProbeMeta 记录各候选最近一次真实探测的时间与耗时，供界面区分「已验证」与「待检测」。
+	// 两者均只在进程内存中保留，重启应用自动清空。
 	aiTestBackoffMu sync.Mutex
 	aiTestBackoff   map[int]candidateTestBackoff
+	aiProbeMeta     map[int]candidateProbeMeta
+
+	// 后台 AI 模型可用性自动检查调度（启动后自动探测 + 按配置定时复检）。
+	aiHealthMu      sync.Mutex
+	aiHealthStop    chan struct{}
+	aiHealthDone    chan struct{}
+	aiHealthRunning atomic.Bool
 
 	// 状态栏 / 任务栏 / 托盘：一份 2 秒采样缓存供全局共用，避免多页面重复枚举进程。
 	resourceBarMu   sync.RWMutex
@@ -167,6 +185,30 @@ type App struct {
 	themeAutoMu       sync.Mutex
 	themeAutoLoc      themeauto.Location
 	themeAutoFetching bool
+
+	// 开机启动设置：默认开启；持久化在 SQLite settings 表，并同步到系统启动项与托盘菜单。
+	autoStartMu      sync.RWMutex
+	autoStartEnabled bool
+	autoStartLoaded  bool
+	autoStartMgr     autostart.Manager
+}
+
+// Option 是 New 的可选装配项，用于按需注入扩展领域服务而不破坏既有调用签名。
+// 定义为包级类型与函数，避免被 Wails 绑定生成器导出到前端。
+type Option func(*App)
+
+// WithStockMarket 注入股票市场全景情报与个股 AI 投研服务。
+func WithStockMarket(svc *stockmarket.Service) Option {
+	return func(a *App) {
+		a.stockMarket = svc
+	}
+}
+
+// WithTraffic 注入实时流量监听服务。
+func WithTraffic(svc *traffic.Service) Option {
+	return func(a *App) {
+		a.traffic = svc
+	}
 }
 
 // New 创建应用实例。
@@ -190,6 +232,7 @@ func New(
 	likedSvc *liked.Service,
 	noteService *note.Service,
 	mods modules.Config,
+	opts ...Option,
 ) *App {
 	a := &App{
 		cfg:          cfg,
@@ -213,7 +256,14 @@ func New(
 		musicDLNA:    dlna.NewRenderer(log),
 		poetryClient: poetry.New(),
 		modules:      mods,
+		autoStartMgr: autostart.Default(),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(a)
+		}
+	}
+	a.initAutoStartState()
 	// 名称解析器需要回调 App 读取最新 AI 配置（含解密密钥），故在 a 构造完后创建。
 	// 属于「系统工具」模块的后台能力，模块禁用时不启动。
 	if mods.Enabled(modules.Tools) {
@@ -317,6 +367,13 @@ func (a *App) Startup(ctx context.Context) {
 	// 窗口隐藏到托盘后 WebView 定时器被节流也不会断档。
 	a.startResourceBar()
 
+	// 开机启动：默认开启，按持久化偏好幂等同步到系统启动项并更新托盘菜单状态。
+	a.syncAutoStartOnStartup()
+
+	// AI 模型可用性后台自动检查：开启后在启动约 10 秒自动探测各模型真实连通性，
+	// 避免重启后未探测却误显示「全部可用」。
+	a.startAIHealthCheck(aiHealthStartupDelay)
+
 	// 应用已持久化的主题（含原生窗口标题栏/边框明暗）；窗口创建后由 Wails 调用本回调，
 	// 此时 FindMainWindow 可定位到主窗口。前端 init 会再次调用以兜底窗口就绪时序。
 	a.SetTheme(a.GetTheme())
@@ -336,6 +393,8 @@ func (a *App) Shutdown(ctx context.Context) {
 	a.stopTodoReminder()
 	// AI 额度重置通知轮询会读写 SQLite 去重基线与发系统通知，同样在 store.Close 之前停掉
 	a.stopAINewsNotify()
+	// AI 模型可用性自动检查会读 SQLite 密钥并可能持有网络探测请求，须在 store.Close 之前停掉
+	a.stopAIHealthCheck()
 	a.cleanupNotifications()
 	// 资源采样会读进程与 GPU 计数器，必须在 procs/gpu 释放之前停掉
 	a.stopResourceBar()
@@ -357,6 +416,11 @@ func (a *App) Shutdown(ctx context.Context) {
 	if a.procs != nil {
 		if err := a.procs.Close(); err != nil {
 			a.log.Warn().Err(err).Msg("释放进程采集资源失败")
+		}
+	}
+	if a.traffic != nil {
+		if err := a.traffic.Close(); err != nil {
+			a.log.Warn().Err(err).Msg("释放流量监听资源失败")
 		}
 	}
 	// TODO / 收藏复用 store 的共享连接，其 Close 为空操作；先走一遍保持接口一致，
@@ -518,6 +582,7 @@ func (a *App) SetTheme(theme string) error {
 	if err := winui.SetWindowThemeMode(dark); err != nil {
 		a.log.Warn().Bool("dark", dark).Err(err).Msg("应用原生窗口主题失败")
 	}
+	tray.SetTheme(theme)
 	return nil
 }
 
@@ -789,9 +854,11 @@ type AICandidate struct {
 // 候选列表。读取 SQLite 时会自动把旧记录迁移成只含一个候选的列表，
 // 用户无需手动重新配置。
 type AISettings struct {
-	Enabled    bool          `json:"enabled"`
-	TimeoutSec int           `json:"timeoutSec"`
-	Candidates []AICandidate `json:"candidates"`
+	Enabled              bool          `json:"enabled"`
+	TimeoutSec           int           `json:"timeoutSec"`
+	AutoCheckEnabled     bool          `json:"autoCheckEnabled"`
+	AutoCheckIntervalMin int           `json:"autoCheckIntervalMin"`
+	Candidates           []AICandidate `json:"candidates"`
 }
 
 // AppSettings 设置页所需的全部配置。
@@ -799,6 +866,8 @@ type AppSettings struct {
 	AI                   AISettings           `json:"ai"`
 	AutoRefreshMinutes   int                  `json:"autoRefreshMinutes"`
 	AutoInterpretOnFetch bool                 `json:"autoInterpretOnFetch"`
+	AutoStart            bool                 `json:"autoStart"`
+	AutoStartSupported   bool                 `json:"autoStartSupported"`
 	ResourceBar          ResourceBarSettings  `json:"resourceBar"`
 	Modules              modules.Config       `json:"modules"`
 	AINewsNotify         AINewsNotifySettings `json:"aiNewsNotify"`
@@ -813,6 +882,8 @@ func (a *App) GetSettings() AppSettings {
 		AI:                   a.getAISettings(),
 		AutoRefreshMinutes:   a.cfg.TrendShift.AutoRefreshMinutes,
 		AutoInterpretOnFetch: a.cfg.TrendShift.AutoInterpretOnFetch,
+		AutoStart:            a.GetAutoStart(),
+		AutoStartSupported:   a.autoStartSupported(),
 		ResourceBar:          a.getResourceBarSettings(),
 		Modules:              a.currentModules(),
 		AINewsNotify:         a.getAINewsNotifySettings(),
@@ -826,8 +897,15 @@ func (a *App) GetSettings() AppSettings {
 func (a *App) SaveSettings(s AppSettings) error {
 	// 1) AI 配置 → SQLite（apiKey 加密落库，明文不落盘）。store 不可用时降级：
 	//    仅记录告警，不阻断后面的「榜单自动更新间隔 → config.yaml」等设置。
+	prevAI := a.getAISettings()
+	prevFP := aiFingerprint(prevAI, a.aiEndpoints(prevAI))
+	s.AI.AutoCheckIntervalMin = normalizeAIAutoCheckInterval(s.AI.AutoCheckIntervalMin)
 	if err := a.saveAIToStore(s.AI); err != nil {
 		a.log.Warn().Err(err).Msg("保存 AI 配置失败（已跳过，不影响其他设置）")
+	}
+	newFP := aiFingerprint(s.AI, a.aiEndpoints(s.AI))
+	if newFP != prevFP {
+		a.resetAIProbeState()
 	}
 	// 内存配置即时生效（旧版单档镜像），供 config.yaml 回退路径与超时计算使用。
 	// 真正的请求入口每次仍从 SQLite 重读完整候选列表。
@@ -859,8 +937,14 @@ func (a *App) SaveSettings(s AppSettings) error {
 	if err := modules.Save(a.store, snapshot); err != nil {
 		a.log.Warn().Err(err).Msg("保存模块开关失败（已跳过，不影响其他设置）")
 	}
+	tray.SetEnabledModules(ModuleEnabledMap(snapshot))
 
-	// 5) AI 额度重置通知设置 → SQLite，并按新配置重启后台轮询（若 AI 新闻模块已加载）。
+	// 5) 开机启动开关 → 系统启动项 + SQLite + 托盘菜单。
+	if err := a.saveAutoStartFromSettings(s.AutoStart); err != nil {
+		return err
+	}
+
+	// 6) AI 额度重置通知设置 → SQLite，并按新配置重启后台轮询（若 AI 新闻模块已加载）。
 	if err := a.saveAINewsNotifySettings(s.AINewsNotify); err != nil {
 		a.log.Warn().Err(err).Msg("保存 AI 新闻通知设置失败（已跳过，不影响其他设置）")
 	}
@@ -872,6 +956,9 @@ func (a *App) SaveSettings(s AppSettings) error {
 
 	// 自动更新间隔变化：重启后台定时器
 	a.startAutoRefresh()
+
+	// AI 自动检查配置变化或模型配置变化：同步重启/停止后台健康检查调度
+	a.restartAIHealthCheck(newFP != prevFP || (!prevAI.AutoCheckEnabled && s.AI.AutoCheckEnabled))
 
 	a.log.Info().Msg("设置已保存")
 	return nil
@@ -890,20 +977,26 @@ type aiCandidateStored struct {
 // Protocol / BaseURL / Model 三个顶层字段是旧版单档配置留下的痕迹，
 // 仅用于读取旧记录时迁移成 Candidates[0]；写入时不再产生这些字段。
 type aiSettingsStored struct {
-	Enabled    bool                `json:"enabled"`
-	TimeoutSec int                 `json:"timeoutSec"`
-	Candidates []aiCandidateStored `json:"candidates"`
-	Protocol   string              `json:"protocol,omitempty"`
-	BaseURL    string              `json:"baseURL,omitempty"`
-	Model      string              `json:"model,omitempty"`
+	Enabled              bool                `json:"enabled"`
+	TimeoutSec           int                 `json:"timeoutSec"`
+	AutoCheckEnabled     *bool               `json:"autoCheckEnabled,omitempty"`
+	AutoCheckIntervalMin *int                `json:"autoCheckIntervalMin,omitempty"`
+	Candidates           []aiCandidateStored `json:"candidates"`
+	Protocol             string              `json:"protocol,omitempty"`
+	BaseURL              string              `json:"baseURL,omitempty"`
+	Model                string              `json:"model,omitempty"`
 }
 
 // aiToStored 把视图模型映射为可落库结构（剔除所有 API Key）。
 func aiToStored(s AISettings) aiSettingsStored {
+	autoCheck := s.AutoCheckEnabled
+	interval := normalizeAIAutoCheckInterval(s.AutoCheckIntervalMin)
 	out := aiSettingsStored{
-		Enabled:    s.Enabled,
-		TimeoutSec: s.TimeoutSec,
-		Candidates: make([]aiCandidateStored, 0, len(s.Candidates)),
+		Enabled:              s.Enabled,
+		TimeoutSec:           s.TimeoutSec,
+		AutoCheckEnabled:     &autoCheck,
+		AutoCheckIntervalMin: &interval,
+		Candidates:           make([]aiCandidateStored, 0, len(s.Candidates)),
 	}
 	for _, c := range s.Candidates {
 		out.Candidates = append(out.Candidates, aiCandidateStored{
@@ -915,8 +1008,22 @@ func aiToStored(s AISettings) aiSettingsStored {
 
 // storedToAI 还原视图模型（API Key 由 secrets 表另行填充）。
 // 旧记录没有 candidates 字段时，按单档配置合成一个候选，实现无感升级。
+// 旧记录尚未写入 autoCheckEnabled 时默认开启自动检查（每 60 分钟，启动后探测一次）。
 func storedToAI(s aiSettingsStored) AISettings {
-	out := AISettings{Enabled: s.Enabled, TimeoutSec: s.TimeoutSec}
+	autoCheck := true
+	if s.AutoCheckEnabled != nil {
+		autoCheck = *s.AutoCheckEnabled
+	}
+	interval := defaultAIAutoCheckIntervalMin
+	if s.AutoCheckIntervalMin != nil {
+		interval = normalizeAIAutoCheckInterval(*s.AutoCheckIntervalMin)
+	}
+	out := AISettings{
+		Enabled:              s.Enabled,
+		TimeoutSec:           s.TimeoutSec,
+		AutoCheckEnabled:     autoCheck,
+		AutoCheckIntervalMin: interval,
+	}
 	if len(s.Candidates) == 0 {
 		out.Candidates = []AICandidate{{Protocol: s.Protocol, BaseURL: s.BaseURL, Model: s.Model}}
 		return out
@@ -949,8 +1056,10 @@ func applyAIToConfig(cfg *config.Config, s AISettings) {
 // （SecretAIKeys），旧版单密钥（SecretAIKey）作为兼容来源。明文密钥不落盘。
 func (a *App) getAISettings() AISettings {
 	base := AISettings{
-		Enabled:    a.cfg.AI.Enabled,
-		TimeoutSec: a.cfg.AI.TimeoutSec,
+		Enabled:              a.cfg.AI.Enabled,
+		TimeoutSec:           a.cfg.AI.TimeoutSec,
+		AutoCheckEnabled:     true,
+		AutoCheckIntervalMin: defaultAIAutoCheckIntervalMin,
 		Candidates: []AICandidate{{
 			Protocol: a.cfg.AI.Protocol,
 			BaseURL:  a.cfg.AI.BaseURL,
@@ -1148,6 +1257,13 @@ type candidateTestBackoff struct {
 	reason   string    // 展示在设置页的冻结原因
 }
 
+// candidateProbeMeta 记录单个候选最近一次真实连通性探测的元信息。
+type candidateProbeMeta struct {
+	checkedAt time.Time
+	latencyMs int64
+	ok        bool
+}
+
 // aiTestBackoffMinutes 返回第 failures 次连续失败后的冻结分钟数：
 // 1→2、2→4、3→8、4→16、5→32，之后保持 32 分钟。
 func aiTestBackoffMinutes(failures int) int {
@@ -1175,14 +1291,27 @@ func shortAITestMessage(s string) string {
 // 使批量补全等实际调用立即跳过该候选、改用其它可用模型。
 // 所有异常（网络、超时、404、429、鉴权等）一视同仁。
 func (a *App) noteAITestResult(index int, ok bool, message string) {
+	a.noteAITestResultWithLatency(index, ok, message, 0)
+}
+
+func (a *App) noteAITestResultWithLatency(index int, ok bool, message string, latencyMs int64) {
 	if index < 0 {
 		return
 	}
 	var until time.Time
 	var reason string
+	now := time.Now()
 	a.aiTestBackoffMu.Lock()
 	if a.aiTestBackoff == nil {
 		a.aiTestBackoff = map[int]candidateTestBackoff{}
+	}
+	if a.aiProbeMeta == nil {
+		a.aiProbeMeta = map[int]candidateProbeMeta{}
+	}
+	a.aiProbeMeta[index] = candidateProbeMeta{
+		checkedAt: now,
+		latencyMs: latencyMs,
+		ok:        ok,
 	}
 	if ok {
 		delete(a.aiTestBackoff, index)
@@ -1190,7 +1319,7 @@ func (a *App) noteAITestResult(index int, ok bool, message string) {
 		cur := a.aiTestBackoff[index]
 		cur.failures++
 		minutes := aiTestBackoffMinutes(cur.failures)
-		cur.until = time.Now().Add(time.Duration(minutes) * time.Minute)
+		cur.until = now.Add(time.Duration(minutes) * time.Minute)
 		cur.reason = fmt.Sprintf("测试连接失败（连续 %d 次），冻结 %d 分钟：%s",
 			cur.failures, minutes, shortAITestMessage(message))
 		a.aiTestBackoff[index] = cur
@@ -1209,6 +1338,13 @@ func (a *App) noteAITestResult(index int, ok bool, message string) {
 	} else {
 		r.Freeze(index, until, reason)
 	}
+}
+
+func (a *App) resetAIProbeState() {
+	a.aiTestBackoffMu.Lock()
+	a.aiTestBackoff = map[int]candidateTestBackoff{}
+	a.aiProbeMeta = map[int]candidateProbeMeta{}
+	a.aiTestBackoffMu.Unlock()
 }
 
 // applyAITestBackoffLocked 把仍有效的测试冻结重新注入新建的 Router。
@@ -1461,7 +1597,8 @@ func (a *App) TestAICandidate(index int, s AppSettings) (AITestResult, error) {
 		},
 	}
 	res = a.testSingleEndpoint(ep, s.AI.TimeoutSec)
-	a.noteAITestResult(index, res.OK, res.Message)
+	a.noteAITestResultWithLatency(index, res.OK, res.Message, res.LatencyMs)
+	a.broadcastAIHealth(false)
 	return res, nil
 }
 
@@ -1481,10 +1618,11 @@ func (a *App) TestAllAICandidates(s AppSettings) ([]AITestResult, error) {
 		go func(pos int, ep ai.Endpoint) {
 			defer wg.Done()
 			results[pos] = a.testSingleEndpoint(ep, s.AI.TimeoutSec)
-			a.noteAITestResult(ep.Index, results[pos].OK, results[pos].Message)
+			a.noteAITestResultWithLatency(ep.Index, results[pos].OK, results[pos].Message, results[pos].LatencyMs)
 		}(pos, ep)
 	}
 	wg.Wait()
+	a.broadcastAIHealth(false)
 	return results, nil
 }
 
@@ -1494,6 +1632,9 @@ type AIModelStatus struct {
 	Name          string `json:"name"`
 	Model         string `json:"model"`
 	Available     bool   `json:"available"`
+	Checked       bool   `json:"checked"`
+	LastCheckedAt string `json:"lastCheckedAt"`
+	LastLatencyMs int64  `json:"lastLatencyMs"`
 	CooldownUntil string `json:"cooldownUntil"`
 	Reason        string `json:"reason"`
 }
@@ -1504,34 +1645,45 @@ type AIModelStatus struct {
 // 失败原因放在 Message 中（不通过 error 返回），便于批量测试时逐条展示各自结果，
 // 而不是被第一条失败中断。
 type AITestResult struct {
-	Index   int    `json:"index"`
-	Name    string `json:"name"`
-	Model   string `json:"model"`
-	OK      bool   `json:"ok"`
-	Message string `json:"message"`
+	Index     int    `json:"index"`
+	Name      string `json:"name"`
+	Model     string `json:"model"`
+	OK        bool   `json:"ok"`
+	Message   string `json:"message"`
+	LatencyMs int64  `json:"latencyMs"`
 }
 
 // testSingleEndpoint 用临时客户端测试单个端点连通性。
 //
 // 自身不碰主 Router 的冷却表；冻结由调用方通过 noteAITestResult 统一处理
 // （一键测试会并行调用，集中记录避免重复计数）。
-// 返回结构里带上候选名，便于前端逐条回显。
+// 返回结构里带上候选名与耗时，便于前端逐条回显。
 func (a *App) testSingleEndpoint(ep ai.Endpoint, timeoutSec int) AITestResult {
+	return a.testSingleEndpointCtx(context.Background(), ep, timeoutSec)
+}
+
+func (a *App) testSingleEndpointCtx(parent context.Context, ep ai.Endpoint, timeoutSec int) AITestResult {
+	start := time.Now()
 	res := AITestResult{Index: ep.Index, Name: ep.Name, Model: ep.Config.Model}
 	client, err := ai.New(ep.Config)
 	if err != nil {
 		res.Message = err.Error()
+		res.LatencyMs = time.Since(start).Milliseconds()
 		return res
 	}
 	sec := timeoutSec
 	if sec <= 0 {
 		sec = 60 // 与 ai.timeout() 默认值一致，避免 0 秒超时
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sec)*time.Second)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Duration(sec)*time.Second)
 	defer cancel()
 	reply, err := client.Chat(ctx, []ai.Message{
 		{Role: "user", Content: "请只回复「连接正常」四个字，不要多余内容。"},
 	})
+	res.LatencyMs = time.Since(start).Milliseconds()
 	if err != nil {
 		res.Message = err.Error()
 		return res
@@ -1541,10 +1693,10 @@ func (a *App) testSingleEndpoint(ep ai.Endpoint, timeoutSec int) AITestResult {
 	return res
 }
 
-// GetAIModelStatus 返回每个候选当前的可用 / 冷却状态。
+// GetAIModelStatus 返回每个候选当前的可用 / 冷却状态与最近探测元信息。
 //
 // 冷却包括限速与「测试连接失败」的退避冻结，均为进程内存状态，
-// 重启应用后自动清空；配置尚未就绪时返回「全部可用」而不是报错，
+// 重启应用后自动清空；配置尚未就绪时返回「全部可用（未探测）」而不是报错，
 // 避免 AI 未启用时设置页整体加载失败。
 func (a *App) GetAIModelStatus() []AIModelStatus {
 	s := a.getAISettings()
@@ -1559,21 +1711,27 @@ func (a *App) GetAIModelStatus() []AIModelStatus {
 		}
 		out[i] = AIModelStatus{Index: i, Name: name, Model: c.Model, Available: true}
 	}
-	r, err := a.ensureAIRouter()
-	if err != nil {
-		return out
-	}
-	for _, st := range r.Status() {
-		if st.Index < 0 || st.Index >= len(out) {
-			continue
+	if r, err := a.ensureAIRouter(); err == nil {
+		for _, st := range r.Status() {
+			if st.Index < 0 || st.Index >= len(out) {
+				continue
+			}
+			out[st.Index].Available = st.Available
+			out[st.Index].CooldownUntil = st.CooldownUntil
+			out[st.Index].Reason = st.Reason
 		}
-		out[st.Index].Available = st.Available
-		out[st.Index].CooldownUntil = st.CooldownUntil
-		out[st.Index].Reason = st.Reason
 	}
-	// 测试失败冻结是最终真相源：Router 尚未初始化或重建失败时也能如实反映。
+	// 测试失败冻结与最近探测记录是最终真相源：Router 尚未初始化或重建失败时也能如实反映。
 	a.aiTestBackoffMu.Lock()
 	now := time.Now()
+	for index, m := range a.aiProbeMeta {
+		if index < 0 || index >= len(out) {
+			continue
+		}
+		out[index].Checked = true
+		out[index].LastCheckedAt = m.checkedAt.Format(time.RFC3339)
+		out[index].LastLatencyMs = m.latencyMs
+	}
 	for index, b := range a.aiTestBackoff {
 		if index < 0 || index >= len(out) || !b.until.After(now) {
 			continue
@@ -1589,13 +1747,20 @@ func (a *App) GetAIModelStatus() []AIModelStatus {
 // ClearAICooldowns 手动解除所有模型的限速冷却（设置页「清除冷却」按钮）。
 func (a *App) ClearAICooldowns() {
 	a.aiRouterMu.Lock()
-	defer a.aiRouterMu.Unlock()
 	a.aiTestBackoffMu.Lock()
 	a.aiTestBackoff = map[int]candidateTestBackoff{}
+	// 仅清理失败探测记录，使刚解冻的候选回到「待检测」；已验证正常的候选保留其探测记录。
+	for idx, m := range a.aiProbeMeta {
+		if !m.ok {
+			delete(a.aiProbeMeta, idx)
+		}
+	}
 	a.aiTestBackoffMu.Unlock()
 	if a.aiRouter != nil {
 		a.aiRouter.Clear()
 	}
+	a.aiRouterMu.Unlock()
+	a.broadcastAIHealth(false)
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,6 @@
 import { Clock, Expand, Fold, Moon, Search, Sunny } from '@element-plus/icons-vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
-import logoUrl from '@/assets/images/bl-work-mark.svg'
 import NavTree from '@/components/nav/NavTree.vue'
 import TodoFocusCard from '@/components/todo/TodoFocusCard.vue'
 import { useAppStore } from '@/stores/app'
@@ -109,18 +108,21 @@ watch(
     :class="{ 'is-resizing': resizing }"
     :style="widthStyle"
   >
-    <!-- 顶部品牌行（36px，与右侧 TabBar 等高对齐，取代旧版 48px AppHeader） -->
-    <div class="flex h-9 shrink-0 items-center justify-between border-b border-c-border-soft px-2.5">
-      <div v-if="!appStore.sidebarCollapsed" class="flex min-w-0 items-center gap-2">
-        <img
-          :src="logoUrl"
-          alt="BL-Work"
-          class="h-5 w-5 shrink-0 rounded ring-1 ring-c-border"
-        />
-        <span class="truncate text-[12.5px] font-semibold tracking-tight text-c-strong">
-          {{ appStore.appTitle }}
+    <!-- 顶部工具行（36px，与右侧 TabBar 等高对齐；窗口标题栏已承载应用 LOGO 与名称，此处不再重复堆叠） -->
+    <div class="flex h-9 shrink-0 items-center gap-1.5 border-b border-c-border-soft px-2">
+      <button
+        v-if="!appStore.sidebarCollapsed"
+        type="button"
+        class="wb-cmd-btn"
+        aria-label="打开全局命令面板 (Ctrl+K)"
+        @click="appStore.openCommandPalette()"
+      >
+        <span class="flex min-w-0 items-center gap-1.5">
+          <el-icon :size="12.5" class="shrink-0 text-c-placeholder"><Search /></el-icon>
+          <span class="truncate">快速跳转…</span>
         </span>
-      </div>
+        <span class="wb-kbd shrink-0">Ctrl K</span>
+      </button>
 
       <el-tooltip
         :content="appStore.sidebarCollapsed ? '展开侧栏 (Ctrl+B)' : '收起侧栏 (Ctrl+B)'"
@@ -139,44 +141,29 @@ watch(
       </el-tooltip>
     </div>
 
-    <!-- 全局命令面板入口 (Ctrl+K) + 导航过滤 -->
-    <div v-if="!appStore.sidebarCollapsed" class="flex shrink-0 flex-col gap-1.5 px-2.5 pb-1.5 pt-2.5">
-      <button
-        type="button"
-        class="wb-cmd-btn"
-        aria-label="打开全局命令面板 (Ctrl+K)"
-        @click="appStore.openCommandPalette()"
-      >
-        <span class="flex min-w-0 items-center gap-2">
-          <el-icon :size="13" class="shrink-0 text-c-placeholder"><Search /></el-icon>
-          <span class="truncate">快速跳转 / 命令…</span>
-        </span>
-        <span class="wb-kbd shrink-0">Ctrl K</span>
-      </button>
-
-      <div class="flex items-center gap-1">
-        <input
-          v-model="navStore.keyword"
-          type="search"
-          placeholder="筛选导航…"
-          aria-label="筛选导航菜单"
-          class="wb-filter-input"
-        />
-        <el-tooltip content="收起全部菜单分组" placement="bottom" :show-after="240">
-          <button
-            type="button"
-            aria-label="收起全部菜单"
-            class="grid h-6 w-6 shrink-0 place-items-center rounded text-c-muted transition-colors hover:bg-c-hover hover:text-c-strong"
-            @click="navTreeRef?.collapseAll()"
-          >
-            <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" aria-hidden="true">
-              <rect x="6.5" y="3.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
-              <rect x="4.5" y="7.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
-              <line x1="8" y1="14" x2="14" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-            </svg>
-          </button>
-        </el-tooltip>
-      </div>
+    <!-- 导航过滤 / 折叠态命令面板入口 -->
+    <div v-if="!appStore.sidebarCollapsed" class="flex shrink-0 items-center gap-1 px-2.5 pb-1.5 pt-2">
+      <input
+        v-model="navStore.keyword"
+        type="search"
+        placeholder="筛选导航…"
+        aria-label="筛选导航菜单"
+        class="wb-filter-input"
+      />
+      <el-tooltip content="收起全部菜单分组" placement="bottom" :show-after="240">
+        <button
+          type="button"
+          aria-label="收起全部菜单"
+          class="grid h-6 w-6 shrink-0 place-items-center rounded text-c-muted transition-colors hover:bg-c-hover hover:text-c-strong"
+          @click="navTreeRef?.collapseAll()"
+        >
+          <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" aria-hidden="true">
+            <rect x="6.5" y="3.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
+            <rect x="4.5" y="7.5" width="13" height="13" rx="3" stroke="currentColor" stroke-width="1.8" />
+            <line x1="8" y1="14" x2="14" y2="14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </button>
+      </el-tooltip>
     </div>
 
     <div v-else class="flex shrink-0 flex-col items-center pt-2">
@@ -323,17 +310,18 @@ watch(
 
 .wb-cmd-btn {
   display: flex;
-  width: 100%;
-  height: 30px;
+  min-width: 0;
+  flex: 1;
+  height: 26px;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  border-radius: 7px;
+  gap: 6px;
+  border-radius: 6px;
   border: 1px solid var(--c-border);
   background: var(--c-surface-2);
-  padding: 0 8px;
+  padding: 0 7px;
   color: var(--c-muted);
-  font-size: 12px;
+  font-size: 11.5px;
   transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 
