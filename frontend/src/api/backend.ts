@@ -100,6 +100,7 @@ import {
 import { ClipboardSetText, EventsOn } from '../../wailsjs/runtime/runtime'
 
 import { PREVIEW_APP_INFO } from '@/api/preview'
+import { previewNotesService } from '@/api/preview-notes'
 import { t } from '@/i18n'
 
 import type {
@@ -853,37 +854,56 @@ export async function setFavoriteNote(repo: string, note: string): Promise<void>
 
 /** 拉取笔记列表；includeDeleted=true 时返回回收站内容。 */
 export async function noteList(opt: NoteListOptions = {}): Promise<NoteSummary[]> {
+  if (!isWailsRuntime()) return previewNotesService.list(opt)
   const raw = await NoteList(opt.query ?? '', opt.tag ?? '', opt.includeDeleted ?? false)
   return (raw ?? []) as unknown as NoteSummary[]
 }
 
 /** 读取一篇笔记完整正文。 */
 export async function noteGet(id: number): Promise<Note> {
+  if (!isWailsRuntime()) return previewNotesService.get(id)
   return (await NoteGet(id)) as unknown as Note
 }
 
 /** 新建笔记；标题留空时后端回退为「无标题笔记」。 */
 export async function noteCreate(title = ''): Promise<Note> {
+  if (!isWailsRuntime()) return previewNotesService.create(title)
   return (await NoteCreate(title)) as unknown as Note
 }
 
 /** 保存笔记标题、正文与标签。 */
 export async function noteUpdate(id: number, title: string, body: string, tags: string[]): Promise<void> {
+  if (!isWailsRuntime()) {
+    previewNotesService.update(id, title, body, tags)
+    return
+  }
   await NoteUpdate(id, title, body, JSON.stringify(tags))
 }
 
 /** 软删除到回收站。 */
 export async function noteDelete(id: number): Promise<void> {
+  if (!isWailsRuntime()) {
+    previewNotesService.remove(id)
+    return
+  }
   await NoteDelete(id)
 }
 
 /** 从回收站恢复。 */
 export async function noteRestore(id: number): Promise<void> {
+  if (!isWailsRuntime()) {
+    previewNotesService.restore(id)
+    return
+  }
   await NoteRestore(id)
 }
 
 /** 彻底删除（图片资源保留）。 */
 export async function notePurge(id: number): Promise<void> {
+  if (!isWailsRuntime()) {
+    previewNotesService.purge(id)
+    return
+  }
   await NotePurge(id)
 }
 
@@ -892,6 +912,7 @@ export async function notePurge(id: number): Promise<void> {
  * dataBase64 为不含 data URL 前缀的纯 base64。
  */
 export async function noteSaveAsset(dataBase64: string, ext: string): Promise<string> {
+  if (!isWailsRuntime()) return previewNotesService.saveAsset(dataBase64, ext)
   return (await NoteSaveAsset(dataBase64, ext)) as string
 }
 
