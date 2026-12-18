@@ -1,3 +1,6 @@
+# Normalize line endings for text files across platforms
+* text=auto
+
 # Windows batch & Inno Setup scripts require CRLF
 *.cmd text eol=crlf
 *.bat text eol=crlf

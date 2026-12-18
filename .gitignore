@@ -6,6 +6,7 @@ build/windows/installer/
 # 依赖
 node_modules
 frontend/package.json.md5
+vendor/
 
 # 前端构建输出（由 vite 生成，随 Go 二进制一起 embed）
 internal/web/dist/*
@@ -22,6 +23,11 @@ configs/config.yaml
 # 日志
 *.log
 logs/
+
+# 临时文件 / 合并备份
+*.tmp
+*.orig
+tmp/
 
 # 编辑器
 .idea/
