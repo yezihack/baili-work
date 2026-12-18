@@ -43,6 +43,11 @@ jobs:
           go vet ./...
           go test ./...
 
+      - name: Go vulnerability scan
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
       - name: Cross-platform Go vet (Windows / macOS / Linux x amd64 / arm64)
         run: |
           for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
