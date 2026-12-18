@@ -1045,7 +1045,12 @@ watch(
 )
 
 onMounted(async () => {
-  assetPrefix.value = await noteAssetURLPrefix()
+  // 图片前缀只影响正文图片 URL，取不到时用默认值；不能让它阻断笔记列表加载。
+  try {
+    assetPrefix.value = await noteAssetURLPrefix()
+  } catch {
+    assetPrefix.value = '/__notes_assets/'
+  }
   if (handoff.pendingNoteId > 0) {
     await applyPendingNoteJump()
     return
