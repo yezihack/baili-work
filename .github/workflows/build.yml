@@ -400,9 +400,10 @@ jobs:
         shell: bash
         env:
           LDFLAGS: ${{ steps.meta.outputs.ldflags }}
-          # Go 1.26 校验 pkg-config --libs 的链接输入；Ubuntu 24.04 的 libc.so 是 GNU ld 文本脚本，
-          # 会被误判为非法二进制。此变量允许该链接输入通过校验（链接实际用 libc.so.6 真实 ELF）。
-          CGO_LDFLAGS_ALLOW: '.*libc\.so'
+          # Go 1.26.12 会校验 pkg-config --libs 的每个链接输入文件；Ubuntu 24.04 sysroot 中
+          # libc.so / libm.a 等是 GNU ld 文本脚本或别名，会被误判为"非法二进制格式"。
+          # 该 sysroot 由本步骤在容器内 apt 安装、完全受控，故整体豁免其链接输入校验。
+          CGO_LDFLAGS_ALLOW: '.*arm64-sysroot.*'
         run: |
           # 用纯净 linux/arm64 ubuntu:24.04 容器只安装 GTK3 + WebKit2GTK 4.1 导出 sysroot，
           # 再回到原生 x86_64 宿主机用 Go + aarch64-linux-gnu-gcc 交叉编译：
