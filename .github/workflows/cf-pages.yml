@@ -8,7 +8,7 @@ name: Deploy Promo Landing Page (Cloudflare Pages)
 # 首次使用需在仓库 Settings -> Secrets and variables -> Actions -> New repository secret 配置：
 #   CLOUDFLARE_API_TOKEN   Token 权限建议：Account -> Cloudflare Pages -> Edit
 #   CLOUDFLARE_ACCOUNT_ID  CF 控制台右下角「账户 ID」
-# 项目名为 bailiwork，首次部署 wrangler 会自动创建该项目；自定义域名可在 CF 后台绑定。
+# 项目名为 bailiwork；`wrangler pages deploy` 不会自动创建项目，部署前由 Ensure 步骤幂等创建；自定义域名可在 CF 后台绑定。
 
 on:
   push:
@@ -36,6 +36,24 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+
+      # wrangler pages deploy 只认已存在的项目（否则报 8000007 Project not found），
+      # 这里先按项目名查询，缺失时通过 Cloudflare API 创建，已存在则直接跳过。
+      - name: Ensure Cloudflare Pages project exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          base="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects"
+          auth="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          if curl -fsS -H "$auth" "${base}/bailiwork" >/dev/null 2>&1; then
+            echo "Pages project bailiwork already exists"
+          else
+            echo "Creating Pages project bailiwork..."
+            curl -fsS -X POST -H "$auth" -H "Content-Type: application/json" \
+              -d '{"name":"bailiwork","production_branch":"main"}' "$base"
+          fi
 
       - name: Deploy landing/ to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
