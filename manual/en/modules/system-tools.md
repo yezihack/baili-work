@@ -8,7 +8,7 @@ The **System Tools** group targets development and debugging, network troublesho
 
 "System Tools → Process Resources" breaks free of the traditional Task Manager's flat list of scattered PIDs by automatically **aggregating multi-process applications by software name** for CPU, **Working Set** memory and dedicated GPU memory usage, so you can see at a glance "which piece of software is eating the resources".
 
-![System Tools process resources: software-aggregated usage, global share pie chart, AI Chinese software names and hardware specs](/images/system-processes.webp)
+![System Tools process resources: software-aggregated usage, global share pie chart, AI Chinese software names and hardware specs](/images/en/system-processes.webp)
 *Process Resources page: whole-machine summary and local hardware spec panel at the top, global CPU/memory/GPU-memory share pie charts, and a resource detail table aggregated by software*
 
 ### Core Capabilities
@@ -27,7 +27,7 @@ The **System Tools** group targets development and debugging, network troublesho
 
 "System Tools → GPU Monitoring" collects in real time GPU engine utilization, dedicated and shared GPU memory usage, GPU temperature, power draw and fan-speed curves, and lists all processes using GPU memory (ideal for monitoring memory headroom when running local LLM inference, video rendering or graphics debugging).
 
-![System Tools GPU monitoring: utilization/memory/temperature/power curves and GPU process list](/images/system-gpu.webp)
+![System Tools GPU monitoring: utilization/memory/temperature/power curves and GPU process list](/images/en/system-gpu.webp)
 *GPU Monitoring page: live scrolling curves of GPU utilization, GPU memory, temperature and power draw, with per-process GPU memory and compute usage listed below*
 
 - **Pause and filtering**: Pause curve scrolling with one click to freeze and observe peaks; the process list below supports keyword filtering and a "Active GPU Processes Only" toggle;
@@ -40,7 +40,7 @@ The **System Tools** group targets development and debugging, network troublesho
 
 "System Tools → Ports" scans in real time all **TCP and UDP ports** in the listening state (`LISTEN`) on the local machine, helping developers instantly locate the process occupying a port when facing `address already in use` or investigating the LAN exposure surface.
 
-![System Tools port viewing: listening TCP/UDP ports, exposure-scope filter and process paths](/images/system-ports.webp)
+![System Tools port viewing: listening TCP/UDP ports, exposure-scope filter and process paths](/images/en/system-ports.webp)
 *Ports page: shows the listening protocol, local address and port, exposure-scope tag, PID, process name and full executable path*
 
 - **Three instant local filters**:
@@ -55,7 +55,7 @@ The **System Tools** group targets development and debugging, network troublesho
 
 "System Tools → Traffic" uses Windows-native `iphlpapi.dll` (`GetIfTable2Ex` 64-bit byte counters and `GetExtendedTcpTable`) to monitor in real time the machine-wide and per-NIC upstream/downstream throughput and active TCP networking processes, sharing the same underlying sampling source as the bottom Status Bar's real-time traffic and the Windows taskbar bandwidth progress bar (the waveform keeps filling from a background ring buffer after you leave the page, and resumes seamlessly when you return).
 
-![System Tools traffic monitoring: live download/upload waveforms, NIC traffic details and active TCP connections](/images/system-traffic.webp)
+![System Tools traffic monitoring: live download/upload waveforms, NIC traffic details and active TCP connections](/images/en/system-traffic.webp)
 *Traffic page: monitoring scope and time-window switches at the top, four rate/cumulative/bandwidth KPI cards, live upstream/downstream waveform charts, plus NIC traffic details and a process-aggregated active TCP connection table*
 
 ### Core Capabilities

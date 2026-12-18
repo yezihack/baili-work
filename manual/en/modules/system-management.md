@@ -12,7 +12,7 @@ At the top of "System Management → Basic Settings" are five group tabs: **"AI 
 
 Enable **AI Model Integration** in "System Management → Basic Settings → AI Model" to power intelligent capabilities such as batch Chinese interpretations of GitHub Boards, automatic Chinese process-name completion, investment **Holding Analysis Reports** and stock **AI Research Records / Policy Digests**.
 
-![Basic Settings AI Model group: tri-state health ring, automatic availability check and collapsible candidate model list](/images/settings-ai.webp)
+![Basic Settings AI Model group: tri-state health ring, automatic availability check and collapsible candidate model list](/images/en/settings-ai.webp)
 *AI Model group: an honest tri-state health ring at the top (verified / pending / cooldown-failed), an automatic availability-check control bar, a collapsible multi-candidate list and batch completion of Chinese interpretations*
 
 - **Honest tri-state health overview**: The ring strictly distinguishes **Verified (green)**, **Pending (gray)** and **Cooldown/Failed (amber)**; it never falsely reports full availability before a real probe has run;
@@ -27,7 +27,7 @@ Enable **AI Model Integration** in "System Management → Basic Settings → AI 
 
 Switch to the **"Modules & Interface"** group to configure start-on-boot, the eight pluggable business modules, and the resource display preferences of the bottom Status Bar and Windows taskbar.
 
-![Basic Settings Modules & Interface group: start-on-boot, eight pluggable module toggles, Status Bar and taskbar progress bar](/images/settings-workspace.webp)
+![Basic Settings Modules & Interface group: start-on-boot, eight pluggable module toggles, Status Bar and taskbar progress bar](/images/en/settings-workspace.webp)
 *Modules & Interface group: one-stop management of start-on-boot, on-demand toggling of eight business modules, Status Bar display items, exit confirmation behavior and the Windows taskbar resource progress bar*
 
 - **Start on boot**: Enabled by default, writing to the current user's login startup entry on Windows (`HKCU\...\Run`, no admin rights needed) and auto-syncing the path when the program is moved; can also be toggled quickly from the system-tray right-click menu.
@@ -43,7 +43,7 @@ Switch to the **"Modules & Interface"** group to configure start-on-boot, the ei
 
 Switch to the **"Boards & Reminders"** group to configure unattended daily Board fetching and AI coding quota reset desktop notifications.
 
-![Basic Settings Boards & Reminders group: GitHub Board delayed auto-update on startup and AI News quota reset desktop notification](/images/settings-automation.webp)
+![Basic Settings Boards & Reminders group: GitHub Board delayed auto-update on startup and AI News quota reset desktop notification](/images/en/settings-automation.webp)
 *Boards & Reminders group: configure delayed auto-update of GitHub Boards on startup with a post-fetch Chinese interpretation pass, and the product scope and inspection frequency of AI News quota reset desktop reminders*
 
 - **GitHub Board auto-update**: Choose off or a delayed 1 / 3 / 5 / 10 / 30 minutes after startup to run one Go-native collection; on the same calendar day (including manual updates), once a successful update occurs it does not repeat; with **"Complete Chinese Interpretations Once After Fetching"** checked, a successful auto-fetch immediately fills in any missing Chinese interpretations in that Board (silently skipped if AI is off or fails, without affecting collection results).
@@ -55,7 +55,7 @@ Switch to the **"Boards & Reminders"** group to configure unattended daily Board
 
 Switch to the **"Backup & Music"** group to use full hot-backup restore and music account QR login (the backup export, restore and music QR login within this group take effect immediately, without clicking the bottom save button).
 
-![Basic Settings Backup & Music group: Workbench data hot backup/restore and music account QR management](/images/settings-backup.webp)
+![Basic Settings Backup & Music group: Workbench data hot backup/restore and music account QR management](/images/en/settings-backup.webp)
 *Backup & Music group: view statistics for the Workbench DB, Note Assets and local security snapshots, one-click hot-export a ZIP backup or import, verify and stage a restore, with a music account QR login panel below*
 
 - **Hot-export of a consistent snapshot**: Uses SQLite's native hot snapshot to package the **Workbench DB (`baili-work.db`), `config.yaml` and all Note Assets (`notes/assets/`)** into a ZIP archive with a SHA-256 manifest; by default **excludes encryption keys** — when you need a private machine migration, you can opt to export AI Keys and the **Music Credential** as well.
@@ -70,7 +70,7 @@ Switch to the **"Backup & Music"** group to use full hot-backup restore and musi
 
 "System Management → About" serves as the product card and troubleshooting entry, centrally presenting version environment, key file path locations and direct links.
 
-![System Management About page: user manual entry, one-click diagnostic copy and local file path location](/images/about.webp)
+![System Management About page: user manual entry, one-click diagnostic copy and local file path location](/images/en/about.webp)
 *About page: a direct "User Manual" button, one-click copy of plain-text diagnostic information, runtime environment checks, plus local key-path copy and file-explorer location*
 
 - **Quick entries**: The top card directly offers **"User Manual"**, **"Copy Diagnostic Information"**, the GitHub repository and issue-feedback entries;

@@ -6,7 +6,7 @@ hero:
   text: ローカルファーストのフルスタック・デスクトップワークベンチ
   tagline: AIニュース、GitHubランキング、TODOと修練システム、Markdownノート、投資管理と株式投研、ヘルスケアと強制休憩、音楽キャスト、通信量・ハードウェア監視を一か所に集約。個人データはすべてこの端末にのみ保存されます。
   image:
-    src: /images/home-dashboard.webp
+    src: /images/ja/home-dashboard.webp
     alt: 百里ワークベンチのホームダッシュボード・プレビュー
   actions:
     - theme: brand

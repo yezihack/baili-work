@@ -12,7 +12,7 @@ Go to the music account section in **System Management → Basic Settings** and 
 
 "Music → Discover" aggregates **popular recommended Playlists, daily recommended Tracks, personalized recommendations and mainstream charts** in one place, ideal for quickly picking background music when you open the workbench.
 
-![Music module Discover page: popular recommendations, personalized recommendations and charts](/images/music-discover.webp)
+![Music module Discover page: popular recommendations, personalized recommendations and charts](/images/en/music-discover.webp)
 *Discover page: popular Playlists, daily recommendations, personalized recommendations and charts in one view; click a Playlist to see details or play the whole list*
 
 - Clicking a Playlist or chart card opens its detail page with the full Track list, or you can click the card's play button "Play All" to fill the local **Play Queue**;
@@ -24,7 +24,7 @@ Go to the music account section in **System Management → Basic Settings** and 
 
 "Music → Player" is the immersive main stage for the current Track: the left shows the high-resolution album cover (automatically extracting the cover's dominant color to render a soft ambient glow) and the core control area, while the right scrolls **Word Lyrics** with a timeline in sync.
 
-![Music player page: cover-derived ambient glow, playback controls and Word Lyrics](/images/music-player.webp)
+![Music player page: cover-derived ambient glow, playback controls and Word Lyrics](/images/en/music-player.webp)
 *Music player page: the current Track's cover, mode switching, progress controls and Play Queue drawer on the left, with word-level highlighted lyrics on a timeline on the right*
 
 - **Four local play modes**: One-click switching among **Sequential → Loop → Shuffle → Single Track Loop** (persisted locally, does not modify queue contents and does not sync with your account);
@@ -39,7 +39,7 @@ Go to the music account section in **System Management → Basic Settings** and 
 
 "Music → Search" searches **Tracks, Playlists and artists** in one go by keyword, with quick entry points for popular searches.
 
-![Music Search page: categorized results for Tracks, Playlists and artists](/images/music-search.webp)
+![Music Search page: categorized results for Tracks, Playlists and artists](/images/en/music-search.webp)
 *Music Search page: enter a keyword and press Enter to show results in three categories — Tracks, Playlists and artists — with click-to-play and one-click hearting*
 
 - Clicking any **Track** in the results inserts it **after the current Track** and starts playing immediately; when it finishes, playback continues naturally along the subsequent Play Queue.
@@ -50,7 +50,7 @@ Go to the music account section in **System Management → Basic Settings** and 
 
 "Music → Playlists" browses the **"Created by Me"** and **"Favorited by Me"** **Playlists** in the logged-in account's cloud.
 
-![Music Playlists page: cover grid of created and favorited Playlists](/images/music-playlists.webp)
+![Music Playlists page: cover grid of created and favorited Playlists](/images/en/music-playlists.webp)
 *Music Playlists page: switch between "Created by Me / Favorited by Me" at the top, click a cover to open the Playlist detail and "Play All" with one click*
 
 - In a Playlist detail, "Play All" loads the whole Playlist into the local Play Queue in cloud order;
@@ -62,7 +62,7 @@ Go to the music account section in **System Management → Basic Settings** and 
 
 "Music → Liked Music" gathers every Track you have hearted.
 
-![Liked Music: local liked Track snapshot list](/images/music-liked.webp)
+![Liked Music: local liked Track snapshot list](/images/en/music-liked.webp)
 *Liked Music: hearted Tracks are persisted as snapshots in the local Workbench DB, viewable offline and best-effort synced to the cloud after login*
 
 - Clicking a Track's heart first writes a local **Workbench DB** snapshot (title, artist, album, cover and duration), then makes a best-effort sync to the cloud catalog account;

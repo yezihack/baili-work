@@ -11,11 +11,15 @@
      并压缩为无锯齿 WebP 输出至 manual/public/images/。
 
 用法：
-  python scripts/capture-manual-screenshots.py
+  python scripts/capture-manual-screenshots.py                    # 中文（根目录 images/）
+  python scripts/capture-manual-screenshots.py --locale en        # 英文（images/en/）
+  python scripts/capture-manual-screenshots.py --locale ja        # 日文（images/ja/）
+  python scripts/capture-manual-screenshots.py --locale ja todo   # 仅采集指定模块
 """
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -30,21 +34,98 @@ from playwright.sync_api import sync_playwright, Page
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
-OUT_DIR = ROOT / "manual" / "public" / "images"
+IMAGES_ROOT = ROOT / "manual" / "public" / "images"
+OUT_DIR = IMAGES_ROOT
 PORT = 4179
 BASE_URL = f"http://127.0.0.1:{PORT}"
 VIEWPORT = {"width": 1440, "height": 900}
 
+# 当前采集语言；由 main() 解析 --locale 后设置。中文为站点根路径，英/日位于子目录。
+LOCALE = "zh-CN"
+LOCALE_DIR = {"zh-CN": "", "en": "en", "ja": "ja"}
 
-def build_init_script() -> str:
+# 仅翻译「界面文案」定位符；注入的模拟数据（任务标题、股票名、笔记标题、搜索词）保持中文。
+# 值取自 frontend/src/i18n/locales/*.ts，键为脚本内使用的中文定位文本。
+UI_LABELS: dict[str, tuple[str, str, str]] = {
+    # 导航叶子（click_nav_item）
+    "任务": ("任务", "Tasks", "タスク"),
+    "打卡": ("打卡", "Check-in", "チェックイン"),
+    "日历": ("日历", "Calendar", "カレンダー"),
+    "统计": ("统计", "Analytics", "統計"),
+    "修行": ("修行", "Cultivation", "修行"),
+    "全部笔记": ("全部笔记", "All Notes", "すべてのノート"),
+    "回收站": ("回收站", "Trash", "ゴミ箱"),
+    "最新资讯": ("最新资讯", "Latest Feed", "最新記事"),
+    "热点事件": ("热点事件", "Hot Topics", "注目の話題"),
+    "周期简报": ("周期简报", "Periodic Briefs", "定期レポート"),
+    "额度重置": ("额度重置", "Quota Resets", "クォータリセット"),
+    "今日榜": ("今日榜", "Daily", "デイリー"),
+    "仓库星图": ("仓库星图", "Repo Atlas", "リポジトリ星図"),
+    "收藏": ("收藏", "Favorites", "お気に入り"),
+    "持仓管理": ("持仓管理", "Holdings", "保有資産"),
+    "股票市场": ("股票市场", "Stock Market", "株式市場"),
+    "健康提醒": ("健康提醒", "Reminders", "ヘルス通知"),
+    "提醒设置": ("提醒设置", "Health Settings", "通知設定"),
+    "发现音乐": ("发现音乐", "Discover", "音楽を発見"),
+    "播放": ("播放", "Now Playing", "プレーヤー"),
+    "搜索": ("搜索", "Search", "検索"),
+    "歌单": ("歌单", "Playlists", "プレイリスト"),
+    "我的喜欢": ("我的喜欢", "Liked Music", "お気に入りの曲"),
+    "我喜欢的音乐": ("我的喜欢", "Liked Music", "お気に入りの曲"),
+    "进程资源": ("进程资源", "Processes", "プロセスリソース"),
+    "GPU 监控": ("GPU 监控", "GPU Monitor", "GPUモニター"),
+    "端口查看": ("端口查看", "Listening Ports", "ポート一覧"),
+    "流量监听": ("流量监听", "Network Traffic", "通信量モニター"),
+    "基础设置": ("基础设置", "General Settings", "基本設定"),
+    "关于": ("关于", "About", "このアプリについて"),
+    # 交互控件 / 页签 / aria-label
+    "看板": ("看板", "Board", "ボード"),
+    "显示预览": ("显示预览", "Show Preview", "プレビューを表示"),
+    "TODO 子菜单": ("TODO 子菜单", "TODO submenu", "TODO サブメニュー"),
+    "搜索关键词": ("搜索关键词", "Search keyword", "検索キーワード"),
+    "设置分组": ("设置分组", "Settings categories", "設定カテゴリ"),
+    "板块轮动": ("板块轮动", "Sectors", "セクター"),
+    "快讯与政策": ("快讯与政策", "News & Policy", "速報・政策"),
+    "全市场选股": ("全市场选股", "Screener", "銘柄検索"),
+    "AI 研报库": ("AI 研报库", "AI Reports", "AIレポート"),
+    "模块与界面": ("模块与界面", "Workspace & UI", "モジュールとUI"),
+    "榜单与提醒": ("榜单与提醒", "Automation & Alerts", "自動更新と通知"),
+    "备份与音乐": ("备份与音乐", "Backup & Music", "バックアップと音楽"),
+}
+
+_LOCALE_INDEX = {"zh-CN": 0, "en": 1, "ja": 2}
+
+# 命令面板演示检索词：各语言都能命中导航别名与模拟检索结果。
+CMD_QUERY = {"zh-CN": "工作台", "en": "dashboard", "ja": "ダッシュボード"}
+
+
+def L(zh: str) -> str:
+    """将界面文案定位符翻译到当前采集语言；未登记的文本原样返回（模拟数据）。"""
+    entry = UI_LABELS.get(zh)
+    if not entry:
+        return zh
+    return entry[_LOCALE_INDEX[LOCALE]]
+
+
+def build_init_script(locale: str = "zh-CN") -> str:
     """生成注入浏览器的完整 Wails 后端模拟脚本（覆盖全部 32+ 视图数据）。"""
-    return r"""
+    # 强制界面语言：wb-locale 决定生效语言，wb-locale-system 固定系统语言候选，
+    # 避免 auto 模式随容器 navigator.language 漂移。
+    locale_preamble = (
+        "try {\n"
+        f"    localStorage.setItem('wb-locale', '{locale}');\n"
+        f"    localStorage.setItem('wb-locale-system', '{locale}');\n"
+        "  } catch {}\n"
+    )
+    script = r"""
 (() => {
   const params = new URLSearchParams(window.location.search);
   const initialTheme = params.get('shot_theme') || 'dark';
   const sidebarCollapsed = params.get('shot_collapsed') === '1';
   const expandAI = params.get('shot_expand_ai') === '1';
   const openPlayerBar = params.get('shot_player_bar') !== '0';
+
+  __LOCALE_PREAMBLE__
 
   const GB = 1024 ** 3;
   const MB = 1024 ** 2;
@@ -1526,6 +1607,7 @@ def build_init_script() -> str:
   };
 })();
 """
+    return script.replace("__LOCALE_PREAMBLE__", locale_preamble)
 
 
 def wait_for_server(url: str, timeout: float = 30.0) -> None:
@@ -1551,11 +1633,12 @@ def save_webp(page: Page, filename: str) -> None:
 
 
 def click_nav_item(page: Page, label: str, group: str | None = None) -> None:
-    """在左侧导航树精准点击指定子页面。"""
+    """在左侧导航树精准点击指定子页面（定位文本按当前采集语言翻译）。"""
+    label = L(label)
     aside = page.locator("aside.wb-sidebar-shell")
     if group:
         # 找到指定分组节点内的叶子按钮，避免不同分组下同名菜单冲突（如「收藏」）
-        group_el = aside.locator(f".nav-group:has-text('{group}')").first
+        group_el = aside.locator(f".nav-group:has-text('{L(group)}')").first
         if group_el.count() > 0:
             item = group_el.get_by_text(label, exact=True).first
             item.scroll_into_view_if_needed()
@@ -1594,7 +1677,22 @@ def open_fresh_page(context, query: str = "") -> Page:
 
 
 def main() -> None:
-    only_filters = set(sys.argv[1:])
+    global LOCALE, OUT_DIR
+
+    parser = argparse.ArgumentParser(description="采集百里觅码工作台使用手册实机截图")
+    parser.add_argument(
+        "--locale",
+        choices=sorted(LOCALE_DIR),
+        default="zh-CN",
+        help="界面语言：zh-CN（默认，根目录 images/）/ en（images/en/）/ ja（images/ja/）",
+    )
+    parser.add_argument("sections", nargs="*", help="仅采集指定模块，可省略以采集全部")
+    args = parser.parse_args()
+
+    LOCALE = args.locale
+    OUT_DIR = IMAGES_ROOT / LOCALE_DIR[LOCALE]
+    only_filters = set(args.sections)
+
     def want(section: str) -> bool:
         return not only_filters or section in only_filters
 
@@ -1620,9 +1718,10 @@ def main() -> None:
             context = browser.new_context(
                 viewport=VIEWPORT,
                 device_scale_factor=1.5,
-                locale="zh-CN",
+                locale=LOCALE,
             )
-            context.add_init_script(build_init_script())
+            print(f"==> Capturing UI locale: {LOCALE} -> {OUT_DIR}")
+            context.add_init_script(build_init_script(LOCALE))
 
             # 1. 仪表盘（暗色：上半屏 + 下半屏）
             if want("dashboard"):
@@ -1638,7 +1737,7 @@ def main() -> None:
                 page.keyboard.press("Control+k")
                 page.wait_for_timeout(350)
                 cmd_input = page.locator("dialog input").first
-                cmd_input.fill("工作台")
+                cmd_input.fill(CMD_QUERY[LOCALE])
                 page.wait_for_timeout(500)
                 save_webp(page, "command-palette.webp")
                 page.close()
@@ -1650,7 +1749,7 @@ def main() -> None:
 
                 # 4. 侧边栏折叠图标轨 + 原生 Popover 子菜单
                 page = open_fresh_page(context, "shot_theme=dark&shot_collapsed=1")
-                rail_btn = page.locator("aside button[aria-label='TODO 子菜单']").first
+                rail_btn = page.locator(f"aside button[aria-label='{L('TODO 子菜单')}']").first
                 if rail_btn.count() > 0:
                     rail_btn.click()
                     page.wait_for_timeout(300)
@@ -1672,7 +1771,7 @@ def main() -> None:
                     click_nav_item(page, label)
                     page.wait_for_timeout(1100)
                     if extra == "board":
-                        btn = page.locator("button:has-text('看板')").first
+                        btn = page.locator(f"button:has-text('{L('看板')}')").first
                         if btn.count() > 0:
                             btn.click()
                             page.wait_for_timeout(500)
@@ -1693,7 +1792,7 @@ def main() -> None:
                 if first_note.count() > 0:
                     first_note.click()
                     page.wait_for_timeout(450)
-                preview_btn = page.locator("button:has-text('显示预览')").first
+                preview_btn = page.locator(f"button:has-text('{L('显示预览')}')").first
                 if preview_btn.count() > 0:
                     preview_btn.click()
                     page.wait_for_timeout(450)
@@ -1755,19 +1854,19 @@ def main() -> None:
                 save_webp(page, "stock-barometer.webp")
 
                 for tab_label, fname in [
-                    ("板块轮动与图谱", "stock-sectors.webp"),
+                    ("板块轮动", "stock-sectors.webp"),
                     ("快讯与政策", "stock-news.webp"),
                     ("全市场选股", "stock-screener.webp"),
-                    ("AI 投研记录", "stock-ai-history.webp"),
+                    ("AI 研报库", "stock-ai-history.webp"),
                 ]:
-                    tab_btn = page.locator(f"button[role='tab']:has-text('{tab_label}')").first
+                    tab_btn = page.locator(f"button[role='tab']:has-text('{L(tab_label)}')").first
                     if tab_btn.count() > 0:
                         tab_btn.click()
                         page.wait_for_timeout(1200)
                     save_webp(page, fname)
 
                 # 从全市场选股点击宁德时代进入页内全宽个股研究台
-                screener_tab = page.locator("button[role='tab']:has-text('全市场选股')").first
+                screener_tab = page.locator(f"button[role='tab']:has-text('{L('全市场选股')}')").first
                 if screener_tab.count() > 0:
                     screener_tab.click()
                     page.wait_for_timeout(800)
@@ -1807,7 +1906,7 @@ def main() -> None:
                     click_nav_item(page, label)
                     page.wait_for_timeout(1000)
                     if do_search:
-                        sinput = page.locator("input[aria-label='搜索关键词']").first
+                        sinput = page.locator(f"input[aria-label='{L('搜索关键词')}']").first
                         if sinput.count() > 0:
                             sinput.fill("夜航星")
                             sinput.press("Enter")
@@ -1843,7 +1942,7 @@ def main() -> None:
                     ("榜单与提醒", "settings-automation.webp"),
                     ("备份与音乐", "settings-backup.webp"),
                 ]:
-                    tab_btn = page.locator(f"nav[aria-label='设置分组'] button[role='tab']:has-text('{tab_label}')").first
+                    tab_btn = page.locator(f"nav[aria-label='{L('设置分组')}'] button[role='tab']:has-text('{L(tab_label)}')").first
                     if tab_btn.count() > 0:
                         tab_btn.click()
                         page.wait_for_timeout(600)

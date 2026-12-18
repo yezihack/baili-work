@@ -6,7 +6,7 @@ The **Dashboard** is the default home page of Baili Workbench (pinned in the tab
 
 The upper area of the Dashboard is laid out in the rhythm of "top status band → daily poem (compact classic verse) → tasks and AI news side by side → daily check-ins and Now Playing Card → Market Barometer snapshot → health guard", ensuring high-frequency tasks and AI news land in the golden area of the first screen by default. When any module is turned off via "Module Toggle" or its collector degrades, the corresponding card collapses or degrades independently, never affecting the whole page.
 
-![Home Dashboard upper area: status band, daily poem, tasks and AI news, check-ins and Now Playing Card](/images/home-dashboard.webp)
+![Home Dashboard upper area: status band, daily poem, tasks and AI news, check-ins and Now Playing Card](/images/en/home-dashboard.webp)
 *Home Dashboard upper area: an all-in-one view of the status band, compact daily poem, unfinished tasks, AI news snapshot, today's check-in progress and the Now Playing Card*
 
 - **Top toolbar and status band**: Shows running health, a per-second live clock and lunar date, app uptime, the latest GitHub Board snapshot date and its freshness, with an "Auto Refresh" toggle and a manual "Refresh" button on the right (polling pauses automatically for 10 seconds when you leave the Dashboard tab and resumes immediately when you return).
@@ -23,7 +23,7 @@ The upper area of the Dashboard is laid out in the rhythm of "top status band �
 
 Scroll down the Dashboard to see GitHub Board history and language distribution, monitored ports and live GPU readings, plus a summary of the local runtime environment.
 
-![Home Dashboard lower area: four Board readings, calendar heatmap, trends and language Top10, ports and GPU status](/images/home-dashboard-charts.webp)
+![Home Dashboard lower area: four Board readings, calendar heatmap, trends and language Top10, ports and GPU status](/images/en/home-dashboard-charts.webp)
 *Home Dashboard lower area: four core Board readings, a calendar heatmap of the past year, the trend of listed items over the past 30 days, the Top10 programming languages and compact port/GPU status tiles*
 
 - **Four core readings**: Intuitively show the total number of deduplicated "Board repos" in the **Workbench DB**, "New Today" items, the count and coverage of "Chinese Interpretations", and the "snapshot span" in days with the latest snapshot date.

@@ -8,7 +8,7 @@ The **AI News** module connects directly from the Go backend to the public [AIHO
 
 "AI News → Latest" aggregates editor's picks and the full set of public AI updates, with multi-dimensional filtering and one-click knowledge capture.
 
-![AI News latest feed and filter bar](/images/ainews-feed.webp)
+![AI News latest feed and filter bar](/images/en/ainews-feed.webp)
 *Latest page: supports editor's picks / all updates switching, category filtering, time window, sorting, Chinese/English switching and Convert to Note / Convert to TODO*
 
 - **Multi-dimensional filter bar**:
@@ -25,7 +25,7 @@ The **AI News** module connects directly from the Go backend to the public [AIHO
 
 "AI News → Hot Events" presents the current **Top 10 AI hot events** cross-verified by multiple sources, helping you grasp the ins and outs of major industry events in the shortest time.
 
-![AI News Top 10 hot events and right-side event timeline drawer](/images/ainews-hot.webp)
+![AI News Top 10 hot events and right-side event timeline drawer](/images/en/ainews-hot.webp)
 *Hot Events page: the left shows the Top 10 hotness ranking and covering media count; click any event to expand its timeline and AI summary on the right*
 
 - Each hot card is labeled with its rank, number of participating sources, signal strength and representative reporting media;
@@ -40,7 +40,7 @@ The **AI News** module connects directly from the Go backend to the public [AIHO
 
 "AI News → Periodic Briefings" presents AIHOT Chinese/English **daily, weekly and monthly reports** in a newspaper-style reading layout, ideal for a daily morning or weekend wrap-up.
 
-![AI News periodic briefing newspaper-style reading interface](/images/ainews-reports.webp)
+![AI News periodic briefing newspaper-style reading interface](/images/en/ainews-reports.webp)
 *Periodic Briefings page: an archive list of past issues on the left and headline intro, highlights of the day, category summaries and the news feed on the right*
 
 - One-click switching at the top between **Daily / Weekly / Monthly** reports and between Chinese and English versions;
@@ -53,7 +53,7 @@ The **AI News** module connects directly from the Go backend to the public [AIHO
 
 "AI News → Quota Reset" specifically tracks official quota resets and reset-card issuance events for mainstream AI coding subscription services, currently covering four platforms: **Codex, Antigravity, Claude and Grok Bot**.
 
-![AI News quota reset monitoring panel](/images/ainews-resets.webp)
+![AI News quota reset monitoring panel](/images/en/ainews-resets.webp)
 *Quota Reset page: switch providers to view reset events from the last 7 days or the full history, impact scope, translations of official posts and side-by-side English originals*
 
 - **Lightweight and full switching**: By default fetches lightweight records from the last 7 days; switch to the full history when you need to check past patterns;

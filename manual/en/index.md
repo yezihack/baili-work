@@ -6,7 +6,7 @@ hero:
   text: A local-first, full-stack desktop workbench
   tagline: AI news, GitHub Boards, TODO and the Cultivation system, Markdown Notes, Investment Management and stock research, health management and forced breaks, music casting, and traffic and hardware monitoring — all in one place, with all personal data stored only on your machine.
   image:
-    src: /images/home-dashboard.webp
+    src: /images/en/home-dashboard.webp
     alt: Baili Workbench home dashboard preview
   actions:
     - theme: brand

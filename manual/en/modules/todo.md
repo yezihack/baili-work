@@ -10,7 +10,7 @@ The **TODO** group brings together task management, focus timing, standalone hab
 
 ### List View and Natural-Language Entry
 
-![TODO task list view and natural-language quick entry bar](/images/todo-list.webp)
+![TODO task list view and natural-language quick entry bar](/images/en/todo-list.webp)
 *Task list view: completion-rate ring at the top, natural-language quick entry bar, group filters, tree subtasks and a focus timer card in the lower-left corner*
 
 - **Top status bar**: Shows the current completion-rate progress ring and key counts for to-do, in-progress, completed and Archived tasks.
@@ -30,7 +30,7 @@ The **TODO** group brings together task management, focus timing, standalone hab
 
 Click the **"Board"** button in the toolbar to expand a three-column board by **Important / Normal / Minor** priority.
 
-![TODO three-column priority board view](/images/todo-board.webp)
+![TODO three-column priority board view](/images/en/todo-board.webp)
 *Board view: three columns by priority, with cross-column drag to adjust priority and a "+" in the column header to pre-fill that priority in the entry bar*
 
 - Clicking `+` in any column header pre-fills that column's priority into the top entry bar and focuses the input;
@@ -43,7 +43,7 @@ Click the **"Board"** button in the toolbar to expand a three-column board by **
 
 "TODO → Check-ins" is a habit-building module **independent of TODO tasks** — a **Check-in Goal** does not reference, trigger or depend on any task, focusing solely on recording daily actions sustained over the long term.
 
-![TODO standalone habit check-in card and annual contribution heatmap](/images/todo-checkin.webp)
+![TODO standalone habit check-in card and annual contribution heatmap](/images/en/todo-checkin.webp)
 *Check-ins page: new-goal bar at the top, goal progress cards (including streak days and Milestone Credit hints) and an annual contribution heatmap at the bottom*
 
 - **Flexible durations**: When creating a Check-in Goal, choose a preset duration (3 days / 7 days / 1 month) or any custom number of days.
@@ -58,7 +58,7 @@ Click the **"Board"** button in the toolbar to expand a three-column board by **
 
 "TODO → Calendar" uses a standard Monday-start, 6-row month view to lay out all tasks **with a deadline** by day, so you can see at a glance "what is due when, and how urgent".
 
-![TODO Calendar overview month view](/images/todo-calendar.webp)
+![TODO Calendar overview month view](/images/en/todo-calendar.webp)
 *Calendar overview: shows only tasks with deadlines, color bars indicate priority, and clicking a task block toggles its completion status directly*
 
 - Tasks without a deadline do not appear in the month view, keeping the schedule uncluttered by long-term backlog;
@@ -71,7 +71,7 @@ Click the **"Board"** button in the toolbar to expand a three-column board by **
 
 "TODO → Stats" provides a fully charted personal-productivity review dashboard covering three perspectives: base KPIs, task structure and execution rhythm health.
 
-![TODO multi-dimensional statistical reports page](/images/todo-stats.webp)
+![TODO multi-dimensional statistical reports page](/images/en/todo-stats.webp)
 *Statistical reports: 6 KPI progress cards, task status ring, priority stacked bars, deadline health, pending-duration distribution, 14-day trend and completion heatmap*
 
 - **Base KPIs**: Total tasks, completed, in-progress, completed yesterday, 7-day completion trend comparison, **Completion Streak** days and Archived count;
@@ -84,10 +84,10 @@ Click the **"Board"** button in the toolbar to expand a three-column board by **
 
 "TODO → Cultivation" provides restrained, auditable positive feedback for daily tasks and habit check-ins through a cultivation-growth system.
 
-![TODO Cultivation Realm and Badge Wall](/images/todo-game.webp)
+![TODO Cultivation Realm and Badge Wall](/images/en/todo-game.webp)
 *Upper Cultivation page: current Realm progress ring, Spirit Stone and Cultivation balances, Completion Streak days and a switchable Badge Wall*
 
-![TODO Cultivation reward shop, redemption records and Spirit Stone Ledger](/images/todo-game-rewards.webp)
+![TODO Cultivation reward shop, redemption records and Spirit Stone Ledger](/images/en/todo-game-rewards.webp)
 *Lower Cultivation page: Spirit Stone / Cultivation rules, default and custom reward shop, pending / redeemed records and the immutable Ledger*
 
 ### Core Rules and Domain Definitions

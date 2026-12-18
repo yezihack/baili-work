@@ -1,4 +1,26 @@
-# 百里觅码工作台（Bailiwork）
+<h1 align="center">
+  <img src="./manual/public/logo.svg" alt="百里觅码工作台 Bailiwork" width="120"><br>
+  百里觅码工作台 · Bailiwork
+</h1>
+
+<p align="center">
+  <a href="https://github.com/yezihack/baili-work/actions/workflows/verify.yml"><img src="https://github.com/yezihack/baili-work/actions/workflows/verify.yml/badge.svg" alt="Verify"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go" alt="Go 1.26+">
+  <img src="https://img.shields.io/badge/Vue-3-4FC08D?logo=vue.js" alt="Vue 3">
+  <img src="https://img.shields.io/badge/Wails-v2.16-e5352b" alt="Wails v2.16">
+  <img src="https://img.shields.io/badge/Windows-0078D4?logo=windows&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white" alt="macOS">
+  <img src="https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black" alt="Linux">
+</p>
+
+<p align="center"><b>本地优先，数据仅在本机 —— 一个工作台，装下你的全部数字生活。</b></p>
+
+<p align="center">
+  <img src="./manual/public/images/home-dashboard.webp" alt="百里觅码工作台首页仪表盘" width="1100">
+</p>
+
+🌐 **语言 / Language / 言語**：[简体中文](./README.md) · [English](./README.en.md) · [日本語](./README.ja.md)
 
 > 作者：**百里觅码（yezihack）** · 个人主页：[7778880.xyz](https://7778880.xyz) · 联系邮箱：[findhtop@163.com](mailto:findhtop@163.com) · 开源协议：[Apache-2.0](./LICENSE)（含 [NOTICE](./NOTICE)） · [免责声明](./DISCLAIMER.md)
 
@@ -35,72 +57,11 @@
 
 ## 二、技术栈
 
-| 层次 | 选型 |
-| --- | --- |
-| 桌面框架 | Wails v2（`github.com/wailsapp/wails/v2` v2.16） |
-| 命令行 / 配置 / 日志 | `spf13/cobra`、`spf13/viper`、`rs/zerolog` |
-| 本地数据库 | `modernc.org/sqlite`（纯 Go，无 CGO，单文件工作台库） |
-| 工具库 | `samber/lo` |
-| 前端框架 | Vue 3（`<script setup lang="ts">`）+ Pinia + Vite |
-| UI 与可视化 | Element Plus（按需注册于 `src/plugins/element-plus.ts`）、TailwindCSS、ECharts |
+桌面端为 **Go + Wails v2**（`github.com/wailsapp/wails/v2` v2.16），命令行 / 配置 / 日志分别用 `spf13/cobra`、`spf13/viper`、`rs/zerolog`，本地库为纯 Go、无 CGO 的 `modernc.org/sqlite`（配合 `samber/lo`）；前端为 **Vue 3**（`<script setup lang="ts">`）+ Pinia + Vite，UI 与可视化用 Element Plus（按需注册于 `src/plugins/element-plus.ts`）、TailwindCSS 与 ECharts。
 
 ---
 
-## 三、目录结构
-
-```text
-work-platform/
-├── main.go                     # Wails 构建入口（薄封装，调用 internal/cli.Main）
-├── wails.json                  # Wails 工程配置
-├── cmd/baili-work/main.go      # 标准 project-layout 等价入口
-├── internal/                   # Go 业务与基础设施（33 个子包）
-│   ├── cli/                    # cobra 命令定义与依赖装配
-│   ├── app/                    # Wails 绑定层（暴露给前端的 Go API）
-│   ├── config/                 # viper 配置加载/写回 + embed 默认模板 config.example.yaml
-│   ├── userdir/                # ~/.bailiwork 路径真相源与旧布局自动迁移
-│   ├── store/                  # 工作台库共享连接 + AES-GCM 密钥存储 + 迁移
-│   ├── backup/                 # VACUUM INTO 热备份 ZIP 与启动期恢复
-│   ├── modules/                # 左侧导航 7 大可插拔业务模块开关
-│   ├── navigation/             # 两级导航树领域模型与挂载服务
-│   ├── ainews/                 # AI 新闻与模型配额重置客户端/缓存
-│   ├── collector/              # TrendShift 榜单内置 Go 采集器
-│   ├── trendstore/             # 榜单快照与仓库画像 SQLite 读写
-│   ├── trendshift/             # TrendShift 榜单查询与历史上下文
-│   ├── favorites/              # 仓库收藏
-│   ├── ai/                     # 多协议（OpenAI/Anthropic/Gemini）多候选轮询与冷却
-│   ├── todo/ / game/ / checkin/ / badge/  # TODO、修行流水、独立打卡、徽章
-│   ├── note/                   # 笔记正文与本地图片资产
-│   ├── investledger/           # 投资管理、A 股股票市场与深度分析素材
-│   ├── music/                  # 曲库直连、音频代理、红心、DLNA 投屏
-│   ├── ports/ / processes/ / gpu/ / hardware/  # 本机监控与硬件信息
-│   ├── poetry/ / themeauto/ / tray/ / singleinstance/ / winui/ / logging/ / version/
-│   └── web/                    # 前端产物 embed（dist/ 为 Vite 输出目录）
-├── frontend/                   # Vue 3 前端工程
-│   ├── index.html              # 零外网字体阻塞 + 首屏主题防闪烁脚本
-│   ├── vite.config.ts
-│   ├── tailwind.config.js
-│   ├── wailsjs/                # Wails 自动生成的 TS 绑定（勿手改）
-│   └── src/
-│       ├── main.ts             # 启动流程：引导数据 -> 按需注册 UI -> 挂载
-│       ├── plugins/            # element-plus.ts 集中式按需组件/图标注册
-│       ├── api/                # Go 绑定封装（backend/todo/game/checkin/invest/ainews/backup）与浏览器预览降级
-│       ├── types/              # 与 Go 结构体对应的本地镜像类型
-│       ├── stores/             # Pinia 状态（app/tabs/navigation/music/drafts/handoff 等）
-│       ├── composables/        # 生命周期与交互复用（useTabActive 等）
-│       ├── layouts/            # MainLayout 外壳骨架
-│       ├── components/         # layout / nav / tabs / baili-work / todo / trend / ainews / 音乐组件
-│       ├── views/              # 32 个按需懒加载视图 + registry.ts
-│       └── utils/              # 纯函数规则与工具
-├── build/                      # 图标、清单与 Inno Setup 安装脚本（installer.iss）
-├── docs/                       # ADR（docs/adr/）、设计文档（docs/design/）与专题记录
-├── manual/                     # VitePress 在线使用手册站点（GitHub Actions 自动部署至 Pages）
-├── configs/triage-labels.json  # Issue 分诊标签真相源（CI 校验）
-└── scripts/                    # check-conventions.mjs、check.ps1 与手册截图采集脚本
-```
-
----
-
-## 四、快速开始
+## 三、快速开始
 
 ### 前置依赖
 
@@ -145,22 +106,9 @@ npm run dev        # 纯浏览器预览模式（自动启用 api/preview-*.ts �
 
 > 前端 Vite `outDir` 指向 `../internal/web/dist`，因为 `go:embed` 不支持 `..` 路径。
 
-### 在线使用手册本地预览与发布
+### 在线使用手册
 
-使用手册位于 `manual/`（基于 VitePress），通过 [.github/workflows/pages.yml](./.github/workflows/pages.yml) 在推送 `main` 或手动触发时自动构建并部署至 GitHub Pages（首次启用需在仓库 `Settings → Pages → Build and deployment → Source` 选择 **GitHub Actions**）：
-
-```bash
-# 本地实时预览使用手册
-cd manual
-npm install
-npm run dev
-
-# 构建静态站点（同步执行死链检查）
-npm run build
-
-# 界面迭代后一键重新采集全部功能高清截图（需 Python + Playwright + Pillow）
-python scripts/capture-manual-screenshots.py
-```
+手册源码位于 `manual/`（VitePress），推送 `main` 时由 [pages.yml](./.github/workflows/pages.yml) 自动部署至 GitHub Pages。
 
 ### 打包与发布
 
@@ -189,7 +137,7 @@ bailiwork version                # 打印版本信息
 
 ---
 
-## 五、界面结构与快捷键
+## 四、界面结构与快捷键
 
 ```text
 ┌────────────┬──────────────────────────────────────────────┐
@@ -219,35 +167,14 @@ bailiwork version                # 打印版本信息
 
 ---
 
-## 六、扩展指南
+## 五、扩展指南
 
-### 1. 新增一个页面
-
-1. 在 `frontend/src/views/` 新建组件，例如 `OrderView.vue`；
-2. 在 `frontend/src/views/registry.ts` 中通过 `defineAsyncComponent` 懒加载登记（CI 门禁 `scripts/check-conventions.mjs` 禁止除 `PlaceholderView` 外的同步视图导入）：
-
-   ```ts
-   const OrderAsync = defineAsyncComponent(() => import('./OrderView.vue'))
-
-   const registry: Record<string, Component> = {
-     // ...
-     order: OrderAsync,
-   }
-   ```
-
-3. 在 Go 侧 `internal/navigation/defaults.go` 或对应业务模块 `Nodes()` 中声明同 `viewKey` 的页面节点；若新增一级业务模块，按 [ADR-0009](./docs/adr/0009-pluggable-modules.md) 同步登记至 `internal/modules`。
-
-> 未在 `registry.ts` 中登记的 `viewKey` 会回退到 `PlaceholderView`，不会白屏。若视图使用了尚未注册的 Element Plus 组件或图标，请一并补充到 `frontend/src/plugins/element-plus.ts`。
-
-### 2. 新增一个 Go API
-
-1. 在 `internal/app/` 中为 `*App` 增加导出方法；
-2. 运行 `wails generate module`（或依赖 `wails dev` 自动刷新）同步 `frontend/wailsjs/`；
-3. 在 `frontend/src/api/` 对应封装模块中调用绑定，**不要**使用 `fetch` 直连本地服务。
+- **新增页面**：在 `frontend/src/views/` 新建组件 → 在 `frontend/src/views/registry.ts` 用 `defineAsyncComponent` 懒加载登记 → 在 Go 侧 `internal/navigation/defaults.go` 或对应模块 `Nodes()` 声明同 `viewKey` 的节点（新增一级模块另需登记至 `internal/modules`，见 [ADR-0009](./docs/adr/0009-pluggable-modules.md)）。未登记的 `viewKey` 会回退到 `PlaceholderView`，不会白屏；用到的 Element Plus 组件 / 图标请补进 `frontend/src/plugins/element-plus.ts`。
+- **新增 Go API**：在 `internal/app/` 为 `*App` 增加导出方法 → 运行 `wails generate module` 同步 `frontend/wailsjs/` → 在 `frontend/src/api/` 封装中调用绑定，**不要**用 `fetch` 直连本地服务。
 
 ---
 
-## 七、用户数据目录与配置
+## 六、用户数据目录与配置
 
 所有可变数据统一放在当前用户主目录 `~/.bailiwork/`（Windows 为 `%USERPROFILE%\.bailiwork\`），不写入安装目录：
 
@@ -272,7 +199,7 @@ bailiwork version                # 打印版本信息
 
 ---
 
-## 八、GitHub 榜单（TrendShift）模块说明
+## 七、GitHub 榜单（TrendShift）模块说明
 
 侧边栏「GitHub 榜单」分组下共 8 个页面：
 
@@ -283,14 +210,11 @@ bailiwork version                # 打印版本信息
 
 ---
 
-## 九、规范与参考文档
+## 八、规范与参考文档
 
-- **领域术语**：[GLOSSARY.md](./GLOSSARY.md)
-- **架构决策记录**：[docs/adr/](./docs/adr/)（如单库无 DuckDB 的 [ADR-0001](./docs/adr/0001-remove-duckdb.md)、笔记模块 [ADR-0007](./docs/adr/0007-notes-module.md)、可插拔模块 [ADR-0009](./docs/adr/0009-pluggable-modules.md)）
-- **工程约定与浏览器策略**：[AGENTS.md](./AGENTS.md)
-- **Wails 根目录约束**：`wails` CLI 要求项目根目录存在 `main` 包，因此根目录 `main.go` 与 `cmd/baili-work/main.go` 均为 `internal/cli.Main()` 的薄封装。
+领域术语见 [GLOSSARY.md](./GLOSSARY.md)，架构决策见 [docs/adr/](./docs/adr/)，工程约定见 [AGENTS.md](./AGENTS.md)。
 
-## 十、参考借鉴、数据来源与开源许可
+## 九、参考借鉴、数据来源与开源许可
 
 本项目自研源代码以 **[Apache License 2.0](./LICENSE)** 开源（`Copyright 2026 百里觅码 (yezihack)`），二次分发或衍生作品须按协议第 4(d) 条保留 **[NOTICE](./NOTICE)** 归属声明。完整的第三方版权、上游 `NOTICE` 摘录及接口条款边界请见 **[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)**。
 
@@ -323,7 +247,7 @@ bailiwork version                # 打印版本信息
 
 ---
 
-## 十一、免责声明（Disclaimer）
+## 十、免责声明（Disclaimer）
 
 完整条款请阅读 **[DISCLAIMER.md](./DISCLAIMER.md)**（软件内「系统管理 → 关于」页亦可随时离线查看全文）。使用本软件即视为您理解并同意以下核心原则：
 

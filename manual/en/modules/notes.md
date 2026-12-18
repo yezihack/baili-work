@@ -8,7 +8,7 @@ The **Note** module provides a lightweight, immersive and fully offline Markdown
 
 Open "Notes → All Notes" and the interface by default uses a three-column workspace of "left list and filters + center Markdown editor + toggleable right live preview and table of contents (TOC)".
 
-![Markdown Note editing, live preview and automatic TOC](/images/notes-editor.webp)
+![Markdown Note editing, live preview and automatic TOC](/images/en/notes-editor.webp)
 *All Notes view: full-text search and Tag filtering on the left, focused Markdown writing in the center, and live rendered preview with automatically extracted heading TOC on the right*
 
 ### Core Writing and Management Capabilities
@@ -32,7 +32,7 @@ Open "Notes → All Notes" and the interface by default uses a three-column work
 
 Deleting a Note does not destroy data immediately; it is first moved to "Notes → Recycle Bin" for a second layer of protection.
 
-![Note Recycle Bin: batch restore and permanent deletion](/images/notes-trash.webp)
+![Note Recycle Bin: batch restore and permanent deletion](/images/en/notes-trash.webp)
 *Note Recycle Bin: shows soft-deleted Note summaries and deletion times, with single / batch restore or permanent purge*
 
 - **Single and batch operations**: Select any Note to "Restore" or "Delete Permanently", or select all to process them in one action.

@@ -36,7 +36,7 @@ Go to [GitHub Releases](https://github.com/yezihack/baili-work/releases) and dow
 
 On first launch, the app automatically initializes `~/.bailiwork/config.yaml` and the local **Workbench DB** (`baili-work.db`), then opens the home Dashboard.
 
-![Baili Workbench dark theme full view](/images/home-dashboard.webp)
+![Baili Workbench dark theme full view](/images/en/home-dashboard.webp)
 *Baili Workbench dark theme overview: left Sidebar, top multi-tab bar, main content area, bottom Player Bar and global Status Bar*
 
 The interface is divided into five persistent areas, from left to right and top to bottom:
@@ -62,7 +62,7 @@ The workbench offers three theme modes; switch instantly by clicking the three-s
 - **Light**: A high-contrast pure-white paper scheme, suited to bright daytime office environments;
 - **Auto**: Automatically calculates local sunrise and sunset from your latitude and longitude, switching to Light during the day and back to Dark at night.
 
-![Baili Workbench light theme interface](/images/theme-light.webp)
+![Baili Workbench light theme interface](/images/en/theme-light.webp)
 *Home Dashboard in light theme: a pure-white paper background with clear card boundaries and chart colors*
 
 ## 4. Recommended First-Time Setup

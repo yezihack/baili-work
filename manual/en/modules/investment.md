@@ -8,7 +8,7 @@ The **Investment Management** group contains two core views: "Holding Management
 
 "Investment Management → Holding Management" lets you track the funds, stocks, bonds, QDII and cash holdings you hold across platforms such as TianTian Fund, Alipay, brokerages and Qieman, avoiding constant app switching to calculate returns.
 
-![Investment Management Holding Management page: total assets, yesterday and cumulative returns, asset distribution and holding details](/images/invest-ledger.webp)
+![Investment Management Holding Management page: total assets, yesterday and cumulative returns, asset distribution and holding details](/images/en/invest-ledger.webp)
 *Holding Management: total assets, yesterday's return, cumulative return and return rate at the top, with asset distribution and daily return bars, holding details, and entries for historical analysis / Holding Analysis Reports*
 
 ### Core Capabilities and Definitions
@@ -36,7 +36,7 @@ The quantitative statistics, **Holding Analysis Reports**, **Stock AI Research R
 
 The **Market Barometer** focuses on a full-picture pulse of the day's market; open the Stock Market to grasp market sentiment and the main structure in seconds.
 
-![Market Barometer: core A-share indices, global bellwethers, 0-100 sentiment gauge and 7-tier advance/decline distribution](/images/stock-barometer.webp)
+![Market Barometer: core A-share indices, global bellwethers, 0-100 sentiment gauge and 7-tier advance/decline distribution](/images/en/stock-barometer.webp)
 *Market Barometer: aggregates six core A-share indices and global bellwethers, an explainable 0–100 sentiment gauge with 5 component factors, a 7-tier advance/decline histogram, a sector-leader snapshot and a limit-up / consecutive-limit ladder*
 
 - **Core indices and global bellwethers**: The top shows A-share indices such as the SSE Composite, SZSE Component, ChiNext, STAR 50, CSI 300 and CSI 1000 side by side, plus collapsible live data for the Hang Seng, Hang Seng Tech, Nasdaq, S&P 500, A50, gold and offshore RMB.
@@ -47,7 +47,7 @@ The **Market Barometer** focuses on a full-picture pulse of the day's market; op
 
 **Sector Rotation and Heatmap** strictly distinguishes **Industries** (main-business classification) from **Concept Themes** (thematic catalysts), supporting both "Ranking View" and "Heatmap" perspectives to track the direction of capital rotation.
 
-![Sector rotation and heatmap: Industry/Concept Theme switching, returns and main-force rankings and heatmap](/images/stock-sectors.webp)
+![Sector rotation and heatmap: Industry/Concept Theme switching, returns and main-force rankings and heatmap](/images/en/stock-sectors.webp)
 *Sector rotation and heatmap: switch between Industries and Concept Themes, with dual rankings by return / main-force flow and an upgraded heatmap with customizable color and area mapping; click a sector to drill into its constituents*
 
 - **Ranking view**: The left column shows top gainers / losers, and the right shows net main-force inflow / outflow rankings, making it easy to spot directions where capital and price gains resonate;
@@ -58,7 +58,7 @@ The **Market Barometer** focuses on a full-picture pulse of the day's market; op
 
 **News and Policy** combines a real-time financial wire feed with on-demand AI **Policy Digests** in a two-column layout, helping you quickly locate catalyst logic during and after market hours.
 
-![7×24 news and Policy Digest: left categorized timeline and single-item AI breakdown, right daily review and bullish/bearish list](/images/stock-news.webp)
+![7×24 news and Policy Digest: left categorized timeline and single-item AI breakdown, right daily review and bullish/bearish list](/images/en/stock-news.webp)
 *News and Policy: the left has a 7×24 timeline filterable by macro policy / industry catalyst / company announcement / overseas market / market anomaly, while the right generates and archives today's market and policy review with one click*
 
 - **Left 7×24 live wire**: Filter by "All / Macro Policy / Industry Catalyst / Company Announcement / Overseas Market / Market Anomaly", check "Key Only" or search by keyword; each item has a source badge and clickable linked sector/stock tags, and you can click **"AI Impact Breakdown"** on a single item to trace its transmission chain;
@@ -68,7 +68,7 @@ The **Market Barometer** focuses on a full-picture pulse of the day's market; op
 
 **Market Screening** locally includes all A-shares on the three **Exchanges** of Shanghai, Shenzhen and Beijing (delisted stocks without quotes are hidden by default, and active names are shown first by turnover in descending order); all multi-dimensional filters and sorting run locally in milliseconds.
 
-![Market screening: multi-dimensional filters by Exchange, Market Segment, Industry, market cap and price range, with Watchlist](/images/stock-screener.webp)
+![Market screening: multi-dimensional filters by Exchange, Market Segment, Industry, market cap and price range, with Watchlist](/images/en/stock-screener.webp)
 *Market screening: filter by Exchange, Market Segment, Industry, market-cap tier, price range, watchlist-only and holdings-only, with a "Held" micro-badge and shortcuts for AI research reports and adding to holdings*
 
 - **Independent classification dimensions**: Strictly distinguishes **Exchange** (SSE / SZSE / BSE), **Market Segment** (SSE Main Board / STAR Market / SZSE Main Board / ChiNext / BSE) and **Industry** (main-business classification, with missing values grouped as "Uncategorized"), avoiding interchangeable terms;
@@ -80,7 +80,7 @@ The **Market Barometer** focuses on a full-picture pulse of the day's market; op
 
 Clicking any stock in the Barometer, sector constituents, news tags, screener list or research records smoothly opens the in-page full-width **Stock Research Desk** (returning to the original tab restores its filters and scroll position).
 
-![In-page full-width Stock Research Desk: sticky quote header, K-line and quantitative indicators, historical valuation percentiles and AI deep research](/images/stock-detail.webp)
+![In-page full-width Stock Research Desk: sticky quote header, K-line and quantitative indicators, historical valuation percentiles and AI deep research](/images/en/stock-detail.webp)
 *Stock Research Desk: a sticky quote header with 8 order-book items and Concept Theme tags at the top, daily/weekly/monthly K-lines with MA/MACD/RSI/BOLL and valuation/F10/capital-flow on the left, and dual-mode quick/bull-bear-debate AI deep analysis with multi-turn follow-ups on the right*
 
 - **Sticky quote header and core order book**: Shows the stock name, code, Exchange, Market Segment, Industry and core **Concept Theme** tags, a "Held" jump badge, a large live quote and 8 core order-book metrics (open, high, low, turnover, turnover rate, volume ratio, total market cap, float market cap), with one-click watch, add-to-holdings or refresh on the right;
@@ -95,7 +95,7 @@ Clicking any stock in the Barometer, sector constituents, news tags, screener li
 
 The **AI Research Records** tab archives all **Stock AI Research Records** you have generated in the Stock Research Desk (strictly independent of **Holding Analysis Reports** for held positions in both data tables and business semantics).
 
-![Stock AI Research Records: history of AI analyses, dual-mode filtering and post-analysis return verification](/images/stock-ai-history.webp)
+![Stock AI Research Records: history of AI analyses, dual-mode filtering and post-analysis return verification](/images/en/stock-ai-history.webp)
 *Stock AI Research Records: filter all historical stock research reports by keyword, rating and mode (quick / debate), with a live "return since analysis" verification badge computed against the current price, and links to the corresponding historical version in the Research Desk*
 
 - **Frozen analysis-time snapshot and return tracking**: Every record freezes the stock price, valuation and market sentiment at the time of analysis; in list view the **"Return Since Analysis"** badge is computed automatically against the latest price, helping you objectively review how the AI's judgment actually performed;

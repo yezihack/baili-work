@@ -6,7 +6,7 @@ Baili Workbench is designed for high-frequency keyboard operation, supporting in
 
 Press <kbd>Ctrl</kbd> + <kbd>K</kbd> on any screen (<kbd>⌘</kbd> + <kbd>K</kbd> on macOS), or click the "Quick Jump / Command…" button at the top of the left Sidebar, to open the global Command Palette.
 
-![Global Command Palette Ctrl+K cross-module search and quick actions](/images/command-palette.webp)
+![Global Command Palette Ctrl+K cross-module search and quick actions](/images/en/command-palette.webp)
 *Global Command Palette: typing a keyword matches quick actions, page entries and local workbench content such as Notes / tasks / Favorites / holdings at once*
 
 The Command Palette integrates four capabilities:
@@ -24,7 +24,7 @@ The Command Palette and all input fields have built-in IME composition guards, s
 
 When you need more horizontal space on a small screen or for focused reading, press <kbd>Ctrl</kbd> + <kbd>B</kbd> (<kbd>⌘</kbd> + <kbd>B</kbd> on macOS) or click the collapse button at the top of the Sidebar to collapse the navigation into a compact 56px icon rail.
 
-![Collapsed Sidebar and native Popover submenu](/images/sidebar-collapsed.webp)
+![Collapsed Sidebar and native Popover submenu](/images/en/sidebar-collapsed.webp)
 *Left icon rail in collapsed state: clicking any group icon expands all of that group's sub-pages in a native Popover on the right*
 
 - When expanded, drag the right edge of the Sidebar to freely adjust its width, which is remembered automatically;

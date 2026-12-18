@@ -8,7 +8,7 @@ The **Health Management** group is built for developers and knowledge workers wh
 
 "Health Management → Health Reminder" centrally presents the current guard status, a summary of core policies, today's break statistics, all reminder task cards and the 7-day break and active-focus trends.
 
-![Health Reminder overview: running status, today's KPIs, multi-task countdown cards and 7-day break trends](/images/health-overview.webp)
+![Health Reminder overview: running status, today's KPIs, multi-task countdown cards and 7-day break trends](/images/en/health-overview.webp)
 *Health Reminder main view: live status and quick actions at the top, policy status bar, today's KPIs and multi-task countdown cards in the middle, and 7-day break and focus trends with recent records at the bottom*
 
 ### Core Features at a Glance
@@ -32,7 +32,7 @@ The **Health Management** group is built for developers and knowledge workers wh
 
 "Health Management → Reminder Settings" holds the core constraint policies and native system capabilities for health guarding; all changes take effect immediately and are persisted to the **Workbench DB**.
 
-![Health Management reminder settings: forced break mode, lock-screen media handling, max snoozes, 3 built-in chimes and idle detection](/images/health-settings.webp)
+![Health Management reminder settings: forced break mode, lock-screen media handling, max snoozes, 3 built-in chimes and idle detection](/images/en/health-settings.webp)
 *Reminder Settings page: configure forced-break full-keyboard blocking, three tiers of lock-screen media handling, max snoozes with near-task merging, 3 built-in chimes / custom audio and smart idle detection*
 
 ### Four Core Guard Policies

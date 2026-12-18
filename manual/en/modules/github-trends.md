@@ -13,7 +13,7 @@ Under "GitHub Boards" in the left navigation are six independent periodic **Boar
 - **Live Mentions**: Instant discussion heat from technical communities such as Hacker News, Reddit and X;
 - **GitHub Trending**: An evergreen project list built from historical listing heat.
 
-![GitHub Daily Board view: rank changes, AI Chinese interpretations, historical snapshot stepper and Convert to Note / Favorite](/images/trend-daily.webp)
+![GitHub Daily Board view: rank changes, AI Chinese interpretations, historical snapshot stepper and Convert to Note / Favorite](/images/en/trend-daily.webp)
 *GitHub Boards (Daily Board): intuitively shows stars gained in the interval, NEW / rank-change markers, AI Chinese summary and "what it solves", with historical snapshot replay by date*
 
 ### Main Interactions
@@ -34,7 +34,7 @@ Under "GitHub Boards" in the left navigation are six independent periodic **Boar
 
 "GitHub Boards → Repo Atlas" answers not "who grew fastest today" but "which open-source projects have actually accumulated in your Workbench DB". The system deduplicates across all six Boards and all historical snapshots by `owner/name`, then aggregates them into a visual constellation atlas by theme.
 
-![GitHub Repo Atlas: interactive constellation atlas aggregated by theme with a repo list on the right](/images/trend-atlas.webp)
+![GitHub Repo Atlas: interactive constellation atlas aggregated by theme with a repo list on the right](/images/en/trend-atlas.webp)
 *Repo Atlas: the left visualizes all deduplicated repos as a galaxy (node size maps logarithmically to stars), while the right synchronously shows the filtered result list*
 
 - **Deterministic galaxy layout**: Repos are grouped into thematic constellations such as **AI Agents, Models & Infrastructure, AI Coding, Multimodal Creation, Crawling & Automation, Skills & Resources, Engineering & Web, Games & Simulation**; even thousands of repos render in milliseconds, with free scroll zoom and drag exploration.
@@ -47,7 +47,7 @@ Under "GitHub Boards" in the left navigation are six independent periodic **Boar
 
 "GitHub Boards → Favorites" centrally manages all the open-source repos you have actively saved, focused on the knowledge-capture scenario of "why I kept it".
 
-![GitHub repo Favorites: snapshot display, manual URL entry and free notes](/images/trend-favorites.webp)
+![GitHub repo Favorites: snapshot display, manual URL entry and free notes](/images/en/trend-favorites.webp)
 *Favorites page: preserves the repo display snapshot from the time of favoriting, with filtering by Source, manual GitHub URL entry and free editing of personal notes*
 
 - **Independent identity and failure-proof snapshots**: A **Favorite** uses the repo name `owner/name` as its sole identity, so only one entry per repo is stored; the **Source** is display-only. On favoriting, the backend automatically captures a display-field snapshot, so the card remains fully renderable even if the repo later drops off all Boards.
