@@ -278,7 +278,7 @@ export const PREVIEW_APP_INFO: AppInfo = {
   version: '0.1.0',
   commit: 'preview',
   buildTime: 'unknown',
-  goVersion: 'go1.26.0',
+  goVersion: 'go1.26.12',
   osVersion: 'Windows 11 专业版 24H2 (26100.2314)',
   arch: 'amd64',
   debug: true,
