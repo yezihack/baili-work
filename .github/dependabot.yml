@@ -42,11 +42,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # github-actions 生态仅支持 default-days，不支持 semver-*-days 细分
     cooldown:
-      default-days: 7
-      semver-major-days: 30
-      semver-minor-days: 7
-      semver-patch-days: 3
+      default-days: 30
     groups:
       actions-minor-patch:
         patterns:
