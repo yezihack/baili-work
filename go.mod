@@ -7,7 +7,7 @@ require (
 	github.com/chaunsin/netease-cloud-music v0.8.1
 	github.com/getlantern/systray v1.2.2
 	github.com/rs/zerolog v1.35.1
-	github.com/samber/lo v1.49.1
+	github.com/samber/lo v1.53.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	github.com/wailsapp/wails/v2 v2.16.0
