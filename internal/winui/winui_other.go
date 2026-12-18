@@ -24,6 +24,17 @@ func ActivateExistingWindow() bool { return false }
 // BringMainWindowToFront 在非 Windows 平台为空操作。
 func BringMainWindowToFront() bool { return false }
 
+// MainWindowSnapshot 在非 Windows 平台始终无效，宿主据此跳过窗口状态恢复。
+type MainWindowSnapshot struct {
+	Valid   bool
+	Visible bool
+	Iconic  bool
+	Zoomed  bool
+}
+
+// CaptureMainWindowState 在非 Windows 平台返回无效快照。
+func CaptureMainWindowState() MainWindowSnapshot { return MainWindowSnapshot{} }
+
 // ShowWarningBox 在非 Windows 平台为空操作。
 func ShowWarningBox(_, _ string) {}
 

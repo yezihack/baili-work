@@ -164,6 +164,8 @@ const taskForm = reactive<HealthTaskConfig>({
 })
 
 const LOCK_DUR_PRESETS = HEALTH_LOCK_DURATION_PRESETS
+const INTERVAL_MAX = 60
+const INTERVAL_MARKS: Record<number, string> = { 10: '10', 20: '20', 30: '30', 40: '40', 50: '50' }
 
 function openCreateDialog(): void {
   Object.assign(taskForm, {
@@ -921,7 +923,22 @@ onMounted(() => {
         </el-form-item>
 
         <el-form-item v-if="taskForm.scheduleType === 'interval'" :label="tr('health.dialog.intervalMinutes')">
-          <el-input-number v-model="taskForm.intervalMinutes" :min="1" :max="720" />
+          <div class="flex w-full items-center gap-4 pt-2">
+            <el-input-number
+              v-model="taskForm.intervalMinutes"
+              :min="1"
+              :max="INTERVAL_MAX"
+              class="!w-32 shrink-0"
+            />
+            <el-slider
+              v-model="taskForm.intervalMinutes"
+              :min="1"
+              :max="INTERVAL_MAX"
+              :step="1"
+              :marks="INTERVAL_MARKS"
+              class="interval-slider min-w-0 flex-1"
+            />
+          </div>
         </el-form-item>
 
         <el-form-item v-else :label="tr('health.dialog.dailyTimes')">
@@ -1013,3 +1030,17 @@ onMounted(() => {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.interval-slider :deep(.el-slider__marks-text) {
+  top: -15px;
+  margin-top: 0;
+  font-size: 10px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-muted);
+  pointer-events: none;
+}
+</style>

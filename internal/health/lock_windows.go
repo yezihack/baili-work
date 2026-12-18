@@ -25,7 +25,6 @@ var (
 	procGetLastInputInfo         = modUser32.NewProc("GetLastInputInfo")
 	procEnumWindows              = modUser32.NewProc("EnumWindows")
 	procIsWindowVisible          = modUser32.NewProc("IsWindowVisible")
-	procIsIconic                 = modUser32.NewProc("IsIconic")
 	procGetWindowThreadProcessId = modUser32.NewProc("GetWindowThreadProcessId")
 	procGetWindowTextLengthW     = modUser32.NewProc("GetWindowTextLengthW")
 	procGetWindowTextW           = modUser32.NewProc("GetWindowTextW")
@@ -44,14 +43,6 @@ var (
 	procDefWindowProcW           = modUser32.NewProc("DefWindowProcW")
 	procShowWindow               = modUser32.NewProc("ShowWindow")
 	procSetWindowPos             = modUser32.NewProc("SetWindowPos")
-	procGetWindowLongPtrW        = modUser32.NewProc("GetWindowLongPtrW")
-	procSetWindowLongPtrW        = modUser32.NewProc("SetWindowLongPtrW")
-	procGetWindowPlacement       = modUser32.NewProc("GetWindowPlacement")
-	procSetWindowPlacement       = modUser32.NewProc("SetWindowPlacement")
-	procGetForegroundWindow      = modUser32.NewProc("GetForegroundWindow")
-	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
-	procBringWindowToTop         = modUser32.NewProc("BringWindowToTop")
-	procAttachThreadInput        = modUser32.NewProc("AttachThreadInput")
 	procEnumDisplayMonitors      = modUser32.NewProc("EnumDisplayMonitors")
 	procMonitorFromWindow        = modUser32.NewProc("MonitorFromWindow")
 	procGetMonitorInfoW          = modUser32.NewProc("GetMonitorInfoW")
@@ -96,31 +87,18 @@ const (
 
 	maNoActivateAndEat = 4
 
-	swHide           = 0
 	swShowNoActivate = 4
-	swShow           = 5
-	swRestore        = 9
 
-	hwndTopmost   = ^uintptr(0) // (HWND)-1
-	hwndNoTopmost = ^uintptr(1) // (HWND)-2
-	hwndMessage   = ^uintptr(2) // (HWND)-3
+	hwndTopmost = ^uintptr(0) // (HWND)-1
+	hwndMessage = ^uintptr(2) // (HWND)-3
 
-	swpNoSize       = 0x0001
-	swpNoMove       = 0x0002
-	swpNoActivate   = 0x0010
-	swpFrameChanged = 0x0020
-	swpShowWindow   = 0x0040
+	swpNoSize     = 0x0001
+	swpNoMove     = 0x0002
+	swpNoActivate = 0x0010
+	swpShowWindow = 0x0040
 
-	gwlStyle   = ^uintptr(15) // -16
-	gwlExStyle = ^uintptr(19) // -20
-
-	wsPopup       = 0x80000000
-	wsVisible     = 0x10000000
-	wsCaption     = 0x00C00000
-	wsSysMenu     = 0x00080000
-	wsThickFrame  = 0x00040000
-	wsMinimizeBox = 0x00020000
-	wsMaximizeBox = 0x00010000
+	wsPopup    = 0x80000000
+	wsVisible  = 0x10000000
 
 	wsExTopmost    = 0x00000008
 	wsExToolWindow = 0x00000080
@@ -147,15 +125,6 @@ type monitorInfo struct {
 	RcMonitor rect
 	RcWork    rect
 	DwFlags   uint32
-}
-
-type windowPlacement struct {
-	Length           uint32
-	Flags            uint32
-	ShowCmd          uint32
-	PtMinPosition    point
-	PtMaxPosition    point
-	RcNormalPosition rect
 }
 
 type winMsg struct {
@@ -401,24 +370,13 @@ func monitorRectForWindow(hwnd uintptr) (rect, bool) {
 }
 
 // ---------------------------------------------------------------------------
-// Windows 锁屏生命周期控制器（主窗全屏置顶 + 副屏遮罩 + WH_KEYBOARD_LL + 看门狗）
+// Windows 锁屏生命周期控制器（副屏遮罩 + WH_KEYBOARD_LL + 看门狗）
+// 主窗口全屏/恢复由宿主的 Wails WindowFullscreen/WindowUnfullscreen 对称管理，原生层不接管。
 // ---------------------------------------------------------------------------
-
-type savedMainWindow struct {
-	hwnd       uintptr
-	valid      bool
-	wasVisible bool
-	wasIconic  bool
-	style      uintptr
-	exStyle    uintptr
-	placement  windowPlacement
-	monRect    rect
-}
 
 type winLockController struct {
 	mu           sync.Mutex
 	active       bool
-	saved        savedMainWindow
 	lockThreadID uint32
 	threadDone   chan struct{}
 	watchdogStop chan struct{}
@@ -438,18 +396,16 @@ func (c *winLockController) Enter(spec LockOverlaySpec) (bool, error) {
 
 	updateShieldText(spec.Title, spec.RemainingSec, false, spec.StrictMode)
 
-	// 1. 定位并接管 Wails 主窗口：保存原几何/样式 -> 强制全屏置顶
+	// 1. 仅定位主窗口所在显示器，用于副屏去重；主屏由 Wails 全屏窗口 + 前端覆层覆盖。
+	//    原生锁屏层完全不接管主窗口（不改样式/几何/置顶/可见性），避免与 Wails 内部
+	//    isFullscreen 状态机冲突导致 WebView2 黑屏或退出后停留在全屏态。
 	var primaryRect rect
 	hasPrimary := false
-	var saved savedMainWindow
 	if hwnd, err := winui.FindMainWindow(); err == nil && hwnd != 0 {
-		saved = captureMainWindow(hwnd)
 		if mr, ok := monitorRectForWindow(hwnd); ok {
 			primaryRect = mr
-			saved.monRect = mr
 			hasPrimary = true
 		}
-		applyMainWindowFullscreen(hwnd, primaryRect, hasPrimary)
 	}
 
 	// 2. 收集除主屏外的全部副屏（复制屏已按几何去重）
@@ -537,12 +493,11 @@ func (c *winLockController) Enter(spec LockOverlaySpec) (bool, error) {
 
 	res := <-readyCh
 
-	// 4. 启动 250ms 置顶保活看门狗（防主窗失焦/被最小化/副屏被盖住）
+	// 4. 启动 250ms 置顶保活看门狗（仅保活副屏原生遮罩，不触碰主窗口）
 	wdStop := make(chan struct{})
 	wdDone := make(chan struct{})
 
 	c.mu.Lock()
-	c.saved = saved
 	c.lockThreadID = res.tid
 	c.threadDone = doneCh
 	c.shieldHwnds = res.shields
@@ -550,8 +505,8 @@ func (c *winLockController) Enter(spec LockOverlaySpec) (bool, error) {
 	c.watchdogDone = wdDone
 	c.mu.Unlock()
 
-	if saved.valid {
-		go runLockWatchdog(saved.hwnd, primaryRect, hasPrimary, res.shields, wdStop, wdDone)
+	if len(res.shields) > 0 {
+		go runLockWatchdog(res.shields, wdStop, wdDone)
 	} else {
 		close(wdDone)
 	}
@@ -585,13 +540,11 @@ func (c *winLockController) Exit() {
 	doneCh := c.threadDone
 	wdStop := c.watchdogStop
 	wdDone := c.watchdogDone
-	saved := c.saved
 	c.lockThreadID = 0
 	c.threadDone = nil
 	c.watchdogStop = nil
 	c.watchdogDone = nil
 	c.shieldHwnds = nil
-	c.saved = savedMainWindow{}
 	c.mu.Unlock()
 
 	if wdStop != nil {
@@ -615,9 +568,8 @@ func (c *winLockController) Exit() {
 		}
 	}
 
-	if saved.valid {
-		restoreMainWindow(saved)
-	}
+	// 锁屏结束原生层不对主窗口做任何操作：不恢复样式/几何、不 ShowWindow、不置前。
+	// 主窗口由宿主在 OnLockEnd 中调用 Wails WindowUnfullscreen 对称恢复到锁屏前状态。
 }
 
 func updateShieldText(title string, remainingSec int, waitingConfirm bool, strictMode bool) {
@@ -686,88 +638,7 @@ func createSecondaryShields(rects []rect) []uintptr {
 	return out
 }
 
-func captureMainWindow(hwnd uintptr) savedMainWindow {
-	vis, _, _ := procIsWindowVisible.Call(hwnd)
-	ico, _, _ := procIsIconic.Call(hwnd)
-	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlStyle)
-	exStyle, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-	var wp windowPlacement
-	wp.Length = uint32(unsafe.Sizeof(wp))
-	_, _, _ = procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
-	return savedMainWindow{
-		hwnd:       hwnd,
-		valid:      true,
-		wasVisible: vis != 0,
-		wasIconic:  ico != 0,
-		style:      style,
-		exStyle:    exStyle,
-		placement:  wp,
-	}
-}
-
-func applyMainWindowFullscreen(hwnd uintptr, mr rect, hasRect bool) {
-	_, _, _ = procShowWindow.Call(hwnd, swRestore)
-	style, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlStyle)
-	newStyle := (style &^ (wsCaption | wsThickFrame | wsMinimizeBox | wsMaximizeBox | wsSysMenu)) | wsPopup | wsVisible
-	_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlStyle, newStyle)
-
-	exStyle, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlExStyle)
-	_, _, _ = procSetWindowLongPtrW.Call(hwnd, gwlExStyle, exStyle|wsExTopmost)
-
-	if hasRect {
-		w := mr.Right - mr.Left
-		h := mr.Bottom - mr.Top
-		_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(mr.Left), uintptr(mr.Top), uintptr(w), uintptr(h), swpFrameChanged|swpShowWindow)
-	} else {
-		_, _, _ = procSetWindowPos.Call(hwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpFrameChanged|swpShowWindow)
-	}
-	forceWindowForeground(hwnd)
-}
-
-func restoreMainWindow(s savedMainWindow) {
-	if !s.valid || s.hwnd == 0 {
-		return
-	}
-	_, _, _ = procSetWindowLongPtrW.Call(s.hwnd, gwlStyle, s.style)
-	_, _, _ = procSetWindowLongPtrW.Call(s.hwnd, gwlExStyle, s.exStyle)
-	_, _, _ = procSetWindowPos.Call(s.hwnd, hwndNoTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpFrameChanged)
-	if !s.wasVisible {
-		if s.placement.Length > 0 {
-			wp := s.placement
-			wp.ShowCmd = swHide
-			_, _, _ = procSetWindowPlacement.Call(s.hwnd, uintptr(unsafe.Pointer(&wp)))
-		}
-		_, _, _ = procShowWindow.Call(s.hwnd, swHide)
-		return
-	}
-	if s.placement.Length > 0 {
-		_, _, _ = procSetWindowPlacement.Call(s.hwnd, uintptr(unsafe.Pointer(&s.placement)))
-	}
-	_, _, _ = procShowWindow.Call(s.hwnd, swShow)
-	forceWindowForeground(s.hwnd)
-}
-
-func forceWindowForeground(hwnd uintptr) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-
-	fg, _, _ := procGetForegroundWindow.Call()
-	fgTid, _, _ := procGetWindowThreadProcessId.Call(fg, 0)
-	curTid, _, _ := procGetCurrentThreadId.Call()
-	attached := false
-	if fg != 0 && fgTid != 0 && curTid != 0 && fgTid != curTid {
-		if r, _, _ := procAttachThreadInput.Call(curTid, fgTid, 1); r != 0 {
-			attached = true
-		}
-	}
-	_, _, _ = procBringWindowToTop.Call(hwnd)
-	_, _, _ = procSetForegroundWindow.Call(hwnd)
-	if attached {
-		_, _, _ = procAttachThreadInput.Call(curTid, fgTid, 0)
-	}
-}
-
-func runLockWatchdog(mainHwnd uintptr, mr rect, hasRect bool, shields []uintptr, stop <-chan struct{}, done chan<- struct{}) {
+func runLockWatchdog(shields []uintptr, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -777,22 +648,6 @@ func runLockWatchdog(mainHwnd uintptr, mr rect, hasRect bool, shields []uintptr,
 		case <-stop:
 			return
 		case <-ticker.C:
-			if vis, _, _ := procIsWindowVisible.Call(mainHwnd); vis == 0 {
-				_, _, _ = procShowWindow.Call(mainHwnd, swShow)
-			}
-			if ico, _, _ := procIsIconic.Call(mainHwnd); ico != 0 {
-				_, _, _ = procShowWindow.Call(mainHwnd, swRestore)
-			}
-			if hasRect {
-				w := mr.Right - mr.Left
-				h := mr.Bottom - mr.Top
-				_, _, _ = procSetWindowPos.Call(mainHwnd, hwndTopmost, uintptr(mr.Left), uintptr(mr.Top), uintptr(w), uintptr(h), swpShowWindow)
-			} else {
-				_, _, _ = procSetWindowPos.Call(mainHwnd, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpShowWindow)
-			}
-			if fg, _, _ := procGetForegroundWindow.Call(); fg != mainHwnd {
-				forceWindowForeground(mainHwnd)
-			}
 			for _, sh := range shields {
 				if sh != 0 {
 					_, _, _ = procSetWindowPos.Call(sh, hwndTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate|swpShowWindow)

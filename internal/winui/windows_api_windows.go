@@ -28,6 +28,8 @@ var (
 	procGetClassNameW            = modUser32.NewProc("GetClassNameW")
 	procShowWindow               = modUser32.NewProc("ShowWindow")
 	procIsIconic                 = modUser32.NewProc("IsIconic")
+	procIsZoomed                 = modUser32.NewProc("IsZoomed")
+	procIsWindowVisible          = modUser32.NewProc("IsWindowVisible")
 	procGetForegroundWindow      = modUser32.NewProc("GetForegroundWindow")
 	procAttachThreadInput        = modUser32.NewProc("AttachThreadInput")
 	procSetForegroundWindow      = modUser32.NewProc("SetForegroundWindow")
@@ -146,6 +148,34 @@ func BringMainWindowToFront() bool {
 	}
 	bringWindowToFront(hwnd)
 	return true
+}
+
+// MainWindowSnapshot 记录主窗口在某一时刻的显示状态（可见 / 最小化 / 最大化），
+// 供锁屏等临时接管窗口的场景在结束后按原样恢复（例如锁屏前隐藏到托盘则结束后仍隐藏）。
+// Valid=false 表示未找到主窗口或平台不支持，调用方应跳过恢复动作。
+type MainWindowSnapshot struct {
+	Valid   bool
+	Visible bool
+	Iconic  bool
+	Zoomed  bool
+}
+
+// CaptureMainWindowState 读取当前进程 Wails 主窗口的显示状态快照。
+// 任意 goroutine 均可调用；不修改窗口，只读查询。
+func CaptureMainWindowState() MainWindowSnapshot {
+	hwnd, err := FindMainWindow()
+	if err != nil || hwnd == 0 {
+		return MainWindowSnapshot{}
+	}
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	ico, _, _ := procIsIconic.Call(hwnd)
+	zoom, _, _ := procIsZoomed.Call(hwnd)
+	return MainWindowSnapshot{
+		Valid:   true,
+		Visible: vis != 0,
+		Iconic:  ico != 0,
+		Zoomed:  zoom != 0,
+	}
 }
 
 // bringWindowToFront 把 hwnd 真正置前（调用方已先 ShowWindow 恢复显示）。

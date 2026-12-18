@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"sync"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/yezihack/baili-work/internal/health"
+	"github.com/yezihack/baili-work/internal/winui"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,6 +28,10 @@ func (a *App) startHealthService() {
 		return
 	}
 	a.ensureNotificationsInit()
+	var (
+		preLockWindowMu sync.Mutex
+		preLockWindow   winui.MainWindowSnapshot
+	)
 	a.healthSvc.SetHooks(health.EventHooks{
 		OnStateUpdate: func(snap health.Snapshot) {
 			if a.ctx != nil {
@@ -58,7 +65,17 @@ func (a *App) startHealthService() {
 		},
 		OnLockEnd: func() {
 			if a.ctx != nil {
+				// 先让前端卸载全屏覆层，再由 Wails 自身退出全屏恢复锁屏前的窗口几何/样式。
+				// 必须走 Wails 的 WindowFullscreen/WindowUnfullscreen 对称 API，
+				// 否则 Wails 内部 isFullscreen 状态与 WebView2 尺寸不同步会出现黑屏。
 				wailsruntime.EventsEmit(a.ctx, "health:lock-end", true)
+				wailsruntime.WindowUnfullscreen(a.ctx)
+				// 按锁屏前记录的主窗口状态收尾：托盘隐藏的仍回托盘，任务栏可见的保持原样。
+				preLockWindowMu.Lock()
+				prev := preLockWindow
+				preLockWindow = winui.MainWindowSnapshot{}
+				preLockWindowMu.Unlock()
+				applyLockEndWindowState(a.ctx, prev)
 			}
 		},
 		OnDynamicAdjust: func(ev health.DynamicAdjustEvent) {
@@ -78,8 +95,20 @@ func (a *App) startHealthService() {
 		},
 		OnShowWindow: func() {
 			if a.ctx != nil {
+				// 在唤出/全屏主窗口之前记录其原始显示状态，供锁屏结束后按原样恢复。
+				preLockWindowMu.Lock()
+				preLockWindow = winui.CaptureMainWindowState()
+				preLockWindowMu.Unlock()
 				wailsruntime.WindowUnminimise(a.ctx)
 				wailsruntime.WindowShow(a.ctx)
+				// 主屏锁屏覆层由前端全屏组件承载，用 Wails 原生全屏 API 让主窗口铺满主屏；
+				// 原生锁屏层不再接管主窗口，退出时由 OnLockEnd 对称恢复。
+				wailsruntime.WindowFullscreen(a.ctx)
+				// 工作台此前隐藏到托盘时，Wails WindowShow 内部的 SetForegroundWindow 会被
+				// Windows 前台锁拦截，锁屏窗口虽已是全屏尺寸却停在其它前台应用后面
+				// （用户看到“锁屏开始时没有全屏”）。复用托盘唤醒的 AttachThreadInput
+				// 置前流程，确保锁屏窗口真正盖住屏幕并拿到焦点。
+				winui.BringMainWindowToFront()
 			}
 		},
 		OnLogRecorded: func(kind string) {
@@ -89,6 +118,50 @@ func (a *App) startHealthService() {
 		},
 	})
 	a.healthSvc.Start()
+}
+
+// lockEndWindowAction 是锁屏结束后对主窗口的收尾动作，由锁屏前记录的显示状态决定。
+type lockEndWindowAction int
+
+const (
+	lockEndWindowKeep lockEndWindowAction = iota
+	lockEndWindowHideToTray
+	lockEndWindowMinimise
+	lockEndWindowMaximise
+)
+
+// decideLockEndWindowAction 依据锁屏前的主窗口状态推导解锁后的动作：
+//   - 锁屏前已隐藏到托盘 → 保持托盘隐藏，不弹出主窗口；
+//   - 锁屏前在任务栏可见 → 保持原有的普通/最小化/最大化状态；
+//   - 没有有效快照（非 Windows 平台等）→ 不做额外操作。
+//
+// 注意：最大化后隐藏到托盘的窗口同时带有 WS_MAXIMIZE 与不可见，必须先判 !Visible。
+func decideLockEndWindowAction(prev winui.MainWindowSnapshot) lockEndWindowAction {
+	if !prev.Valid {
+		return lockEndWindowKeep
+	}
+	switch {
+	case !prev.Visible:
+		return lockEndWindowHideToTray
+	case prev.Iconic:
+		return lockEndWindowMinimise
+	case prev.Zoomed:
+		return lockEndWindowMaximise
+	default:
+		return lockEndWindowKeep
+	}
+}
+
+// applyLockEndWindowState 在 Wails 退出全屏恢复几何/样式之后，再按动作恢复主窗口显示状态。
+func applyLockEndWindowState(ctx context.Context, prev winui.MainWindowSnapshot) {
+	switch decideLockEndWindowAction(prev) {
+	case lockEndWindowHideToTray:
+		wailsruntime.WindowHide(ctx)
+	case lockEndWindowMinimise:
+		wailsruntime.WindowMinimise(ctx)
+	case lockEndWindowMaximise:
+		wailsruntime.WindowMaximise(ctx)
+	}
 }
 
 // stopHealthService 在关闭工作台库前安全停机并无条件卸载任何键盘钩子与副屏遮罩。
