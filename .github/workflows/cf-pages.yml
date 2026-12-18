@@ -35,7 +35,7 @@ jobs:
       url: https://bailiwork.pages.dev
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       # wrangler pages deploy 只认已存在的项目（否则报 8000007 Project not found），
       # 这里先按项目名查询，缺失时通过 Cloudflare API 创建，已存在则直接跳过。
