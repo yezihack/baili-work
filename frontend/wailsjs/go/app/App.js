@@ -66,6 +66,10 @@ export function BackupStageRestore(arg1) {
   return window['go']['app']['App']['BackupStageRestore'](arg1);
 }
 
+export function CheckForUpdate() {
+  return window['go']['app']['App']['CheckForUpdate']();
+}
+
 export function CheckinDo(arg1, arg2) {
   return window['go']['app']['App']['CheckinDo'](arg1, arg2);
 }
@@ -144,6 +148,10 @@ export function CountdownUpdate(arg1, arg2) {
 
 export function Ctx() {
   return window['go']['app']['App']['Ctx']();
+}
+
+export function DownloadUpdate() {
+  return window['go']['app']['App']['DownloadUpdate']();
 }
 
 export function FillPendingInterpretations(arg1) {
@@ -286,6 +294,10 @@ export function GetTrendShiftMeta() {
   return window['go']['app']['App']['GetTrendShiftMeta']();
 }
 
+export function GetUpdateStatus() {
+  return window['go']['app']['App']['GetUpdateStatus']();
+}
+
 export function GetZreadBrief(arg1) {
   return window['go']['app']['App']['GetZreadBrief'](arg1);
 }
@@ -356,6 +368,10 @@ export function HealthTriggerNow(arg1, arg2, arg3) {
 
 export function HealthUpdateSettings(arg1) {
   return window['go']['app']['App']['HealthUpdateSettings'](arg1);
+}
+
+export function InstallUpdate() {
+  return window['go']['app']['App']['InstallUpdate']();
 }
 
 export function IsHealthLockActive() {
@@ -560,6 +576,10 @@ export function OpenAppPath(arg1) {
 
 export function OpenExternalLink(arg1) {
   return window['go']['app']['App']['OpenExternalLink'](arg1);
+}
+
+export function OpenUpdateAsset() {
+  return window['go']['app']['App']['OpenUpdateAsset']();
 }
 
 export function Quit() {

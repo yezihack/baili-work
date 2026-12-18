@@ -2,6 +2,7 @@
 import { h, onBeforeUnmount, onMounted } from 'vue'
 import { ElNotification } from 'element-plus'
 
+import { subscribeAppUpdateStatus } from '@/api/backend'
 import { subscribeCountdownEvents } from '@/api/countdown'
 import { subscribeBadgeEarned } from '@/api/game'
 import {
@@ -54,6 +55,7 @@ let offCountdownRemind: (() => void) | null = null
 let offTrayNavigate: (() => void) | null = null
 let offTrayTheme: (() => void) | null = null
 let offBadgeEarned: (() => void) | null = null
+let offUpdateStatus: (() => void) | null = null
 
 function onKeydown(event: KeyboardEvent): void {
   // 健康休息锁屏期间禁止工作台全局快捷键（Ctrl+K / Ctrl+W / Ctrl+Tab 等）穿透触发
@@ -149,6 +151,26 @@ onMounted(() => {
       themeStore.setMode(theme as ThemeMode)
     }
   })
+  offUpdateStatus = subscribeAppUpdateStatus((ev) => {
+    if (ev.state !== 'available' || !ev.notify) return
+    ElNotification({
+      title: t('layout.updateAvailableTitle'),
+      type: 'info',
+      duration: 8000,
+      message: h('div', { class: 'space-y-1 text-xs' }, [
+        h('div', ev.message),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'font-medium text-brand-400 hover:underline',
+            onClick: () => openWorkbenchView('about'),
+          },
+          t('layout.openAboutAction'),
+        ),
+      ]),
+    })
+  })
   offBadgeEarned = subscribeBadgeEarned((ids) => {
     // 正在修行页浏览时由 TodoGameView 内部提示，避免重复弹窗
     if (tabsStore.activeTab?.viewKey === 'todo-game') return
@@ -192,6 +214,8 @@ onBeforeUnmount(() => {
   offTrayTheme = null
   offBadgeEarned?.()
   offBadgeEarned = null
+  offUpdateStatus?.()
+  offUpdateStatus = null
   healthStore.dispose()
 })
 </script>

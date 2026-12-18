@@ -121,9 +121,10 @@ Official packaging is automated with GitHub Actions ([.github/workflows/build.ym
 | **Linux** | `amd64` (x86_64) / `arm64` (aarch64) | archive `bailiwork-linux-<arch>.tar.gz` (executable, `bailiwork.desktop` and icons) |
 
 - **Tag-based release**: `git tag v1.1.0 && git push origin v1.1.0` automatically builds all 6 targets and creates a GitHub Release with all 10 assets uploaded.
+- **Automatic updates**: enabled by default; checks GitHub for the latest stable release ~10s after launch and every 6 hours. After confirmation it downloads, verifies with the release's `SHA256SUMS.txt`, installs for the current platform, and restarts. The check can be disabled under General Settings → Workspace & UI.
 - **macOS first-launch prompt**: if Gatekeeper blocks the unsigned and unnotarized app, run `xattr -cr /Applications/bailiwork.app` once in Terminal, or right-click and choose "Open".
 - **Linux runtime dependencies**: requires system-installed `libgtk-3` and `libwebkit2gtk-4.1` (Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-0`).
-- **Generate a Windows installer locally**: run `dev.cmd build installer` (or `make package`); requires Inno Setup 6 (`iscc`), with the script located at `build/installer.iss`.
+- **Generate a Windows installer locally**: run `dev.cmd build installer` (or `make package`); requires Inno Setup 6 (`iscc`), with the script located at `build/installer.iss`. Each build output directory also gets a `SHA256SUMS.txt` (`build/bin/` for the app, `build/Output/` for the installer).
 - **Data directory**: every distribution format on all three platforms reads and writes `~/.bailiwork/` (on Windows, `%USERPROFILE%\.bailiwork\`); user data is preserved on uninstall.
 
 ### Command-Line Arguments

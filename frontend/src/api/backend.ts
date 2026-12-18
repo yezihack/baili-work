@@ -10,6 +10,11 @@
 import {
   GetAppInfo,
   GetBootstrap,
+  GetUpdateStatus,
+  CheckForUpdate,
+  DownloadUpdate,
+  InstallUpdate,
+  OpenUpdateAsset,
   GetProcessMonitor,
   GetProcessSnapshot,
   GetTrendAtlas,
@@ -159,6 +164,8 @@ import type {
 } from '@/types/processes'
 
 import type { AIHealthEvent, AIModelStatus, AITestResult, AppSettings, FillInterpretResult, ResourceOverview, UpdateResult } from '@/types/settings'
+
+import { emptyUpdateStatus, type UpdateInstallResult, type UpdateStatus } from '@/types/update'
 
 import type { Dashboard, DashboardPoem } from '@/types/dashboard'
 
@@ -352,6 +359,13 @@ function writePreviewConfirmOnQuit(confirm: boolean): void {
   }
 }
 
+function previewUpdateStatus(): UpdateStatus {
+  const status = emptyUpdateStatus(PREVIEW_APP_INFO.version)
+  status.state = 'error'
+  status.message = t('update.previewUnsupported')
+  return status
+}
+
 /** 读取当前设置（AI 配置 + 榜单自动更新 + 路径信息） */
 export async function getSettings(): Promise<AppSettings> {
   if (!isWailsRuntime()) {
@@ -361,6 +375,7 @@ export async function getSettings(): Promise<AppSettings> {
       autoInterpretOnFetch: false,
       autoStart: true,
       autoStartSupported: true,
+      autoUpdate: { enabled: true },
       resourceBar: {
         showCpu: true,
         showMemory: true,
@@ -406,6 +421,52 @@ export function subscribeAIHealthStatus(handler: (ev: AIHealthEvent) => void): (
   return EventsOn('ai:status:updated', (payload: unknown) => {
     if (payload && typeof payload === 'object') {
       handler(payload as AIHealthEvent)
+    }
+  })
+}
+
+/** 读取最近一次应用更新检查/下载/安装状态 */
+export async function fetchUpdateStatus(): Promise<UpdateStatus> {
+  if (!isWailsRuntime()) return previewUpdateStatus()
+  const raw = await GetUpdateStatus()
+  return raw as unknown as UpdateStatus
+}
+
+/** 手动检查 GitHub 最新稳定版 */
+export async function checkForUpdate(): Promise<UpdateStatus> {
+  if (!isWailsRuntime()) return previewUpdateStatus()
+  const raw = await CheckForUpdate()
+  return raw as unknown as UpdateStatus
+}
+
+/** 下载与当前平台匹配的更新包，并通过 SHA256SUMS.txt 校验 */
+export async function downloadUpdate(): Promise<UpdateStatus> {
+  if (!isWailsRuntime()) return previewUpdateStatus()
+  const raw = await DownloadUpdate()
+  return raw as unknown as UpdateStatus
+}
+
+/** 安装已校验的更新包；成功后由后端拉起新版本并退出当前进程 */
+export async function installUpdate(): Promise<UpdateInstallResult> {
+  if (!isWailsRuntime()) {
+    return { started: false, restarting: false, manualInstall: false, path: '', message: t('update.previewUnsupported') }
+  }
+  const raw = await InstallUpdate()
+  return raw as unknown as UpdateInstallResult
+}
+
+/** 在文件管理器中定位已下载的更新包或手动安装目录 */
+export async function openUpdateAsset(): Promise<void> {
+  if (!isWailsRuntime()) return
+  await OpenUpdateAsset()
+}
+
+/** 订阅应用更新状态推送（app:update:status） */
+export function subscribeAppUpdateStatus(handler: (ev: UpdateStatus) => void): () => void {
+  if (!isWailsRuntime()) return () => {}
+  return EventsOn('app:update:status', (payload: unknown) => {
+    if (payload && typeof payload === 'object') {
+      handler(payload as UpdateStatus)
     }
   })
 }

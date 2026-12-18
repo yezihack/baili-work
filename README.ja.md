@@ -121,9 +121,10 @@ npm run dev        # ブラウザのみのプレビューモード（api/preview
 | **Linux** | `amd64` (x86_64) / `arm64` (aarch64) | 圧縮パッケージ `bailiwork-linux-<arch>.tar.gz`（実行ファイル、`bailiwork.desktop`、アイコンを含む） |
 
 - **タグ付けリリース**：`git tag v1.1.0 && git push origin v1.1.0` で6ターゲットすべてを自動ビルドし、GitHub Release に10個のアセットをアップロードします。
+- **自動更新**：既定で有効。起動約10秒後とその後6時間ごとに GitHub の最新安定版を確認します。ユーザーがダウンロードを確認すると、Release 同梱の `SHA256SUMS.txt` で検証し、プラットフォームに合わせてインストールして再起動します。確認自体は「基本設定 → モジュールとUI」から無効化できます。
 - **macOS 初回起動時の注意**：公証署名されていないアプリで Gatekeeper にブロックされた場合、ターミナルで `xattr -cr /Applications/bailiwork.app` を一度実行するか、右クリックから「開く」を選択してください。
 - **Linux の実行依存関係**：システムに `libgtk-3` と `libwebkit2gtk-4.1` のインストールが必要です（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-0`）。
-- **ローカルで Windows インストーラーを生成**：`dev.cmd build installer`（または `make package`）を実行します。Inno Setup 6（`iscc`）のインストールが必要で、スクリプトは `build/installer.iss` にあります。
+- **ローカルで Windows インストーラーを生成**：`dev.cmd build installer`（または `make package`）を実行します。Inno Setup 6（`iscc`）のインストールが必要で、スクリプトは `build/installer.iss` にあります。成果物ディレクトリには `SHA256SUMS.txt` も同時生成されます（アプリは `build/bin/`、インストーラーは `build/Output/`）。
 - **データディレクトリ**：3プラットフォームのすべての配布形態で `~/.bailiwork/`（Windows では `%USERPROFILE%\.bailiwork\`）を共通で読み書きし、アンインストール時もユーザーデータは保持されます。
 
 ### コマンドライン引数

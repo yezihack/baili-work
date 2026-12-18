@@ -144,6 +144,10 @@ jobs:
           if (-not (Test-Path $setup)) { throw "installer not found: $setup" }
           Move-Item -Force $setup "${{ matrix.output_name }}-Setup.exe"
 
+      - name: Generate Windows checksums
+        shell: pwsh
+        run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.zip" "${{ matrix.output_name }}-Setup.exe"
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -151,6 +155,7 @@ jobs:
           path: |
             ${{ matrix.output_name }}.zip
             ${{ matrix.output_name }}-Setup.exe
+            SHA256SUMS-${{ matrix.output_name }}.txt
           retention-days: 5
 
   build-macos:
@@ -286,6 +291,10 @@ jobs:
           rm -rf "$STAGE"
           ls -lh "${{ matrix.output_name }}.dmg" "${{ matrix.output_name }}.zip"
 
+      - name: Generate macOS checksums
+        shell: bash
+        run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.dmg" "${{ matrix.output_name }}.zip"
+
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -293,6 +302,7 @@ jobs:
           path: |
             ${{ matrix.output_name }}.dmg
             ${{ matrix.output_name }}.zip
+            SHA256SUMS-${{ matrix.output_name }}.txt
           retention-days: 5
 
   build-linux:
@@ -483,11 +493,17 @@ jobs:
           rm -rf "$STAGE"
           ls -lh "${{ matrix.output_name }}.tar.gz"
 
+      - name: Generate Linux checksums
+        shell: bash
+        run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.tar.gz"
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-build-${{ matrix.arch }}-${{ github.sha }}
-          path: ${{ matrix.output_name }}.tar.gz
+          path: |
+            ${{ matrix.output_name }}.tar.gz
+            SHA256SUMS-${{ matrix.output_name }}.txt
           retention-days: 5
 
   release:
@@ -496,6 +512,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Get version from tag
         id: meta
         shell: bash
@@ -510,6 +529,11 @@ jobs:
 
       - name: List artifacts
         run: ls -lh artifacts
+
+      - name: Generate SHA256 checksums
+        run: |
+          node scripts/generate-sha256.mjs artifacts/SHA256SUMS.txt artifacts
+          cat artifacts/SHA256SUMS.txt
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
@@ -533,12 +557,16 @@ jobs:
             | **Linux** | x86_64 (`amd64`) | — | `bailiwork-linux-amd64.tar.gz` |
             | **Linux** | ARM64 / aarch64 (`arm64`) | — | `bailiwork-linux-arm64.tar.gz` |
 
+            校验：每个 Release 附带 `SHA256SUMS.txt`，下载后可用 `sha256sum -c SHA256SUMS.txt` 校验完整性。
+
             ### 运行说明
             - **Windows**：Windows 10 / 11，依赖 WebView2 Runtime（Win11 自带）；数据保存在 `%USERPROFILE%\.bailiwork`。
             - **macOS**：支持 Apple Silicon（M 系列芯片）与 Intel 芯片。未公证签名应用首次打开若提示“无法验证开发者”或“已损坏”，在终端执行 `xattr -cr /Applications/bailiwork.app` 后打开；数据保存在 `~/.bailiwork`。
             - **Linux**：依赖 GTK3 与 WebKit2GTK 4.1（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-0`）；数据保存在 `~/.bailiwork`。
             - **自动配置初始化**：所有平台均内嵌默认配置模板，首次启动自动生成 `~/.bailiwork/config.yaml`，无需手动复制。
-          files: artifacts/*
+          files: |
+            artifacts/bailiwork-*
+            artifacts/SHA256SUMS.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
         env:

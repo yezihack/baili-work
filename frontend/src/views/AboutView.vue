@@ -11,16 +11,28 @@
  * 信息来自后端 GetAppInfo（internal/app/app_info.go）；浏览器预览下走
  * api/preview.ts 的演示数据，保证脱离 Wails 也能完整渲染。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { CopyDocument, Document, FolderOpened, Reading } from '@element-plus/icons-vue'
 
 import logoUrl from '@/assets/images/bl-work-mark.svg'
-import { copyText, fetchAppInfo, openAppPath, openExternal } from '@/api/backend'
+import {
+  checkForUpdate,
+  copyText,
+  downloadUpdate,
+  fetchAppInfo,
+  fetchUpdateStatus,
+  installUpdate,
+  openAppPath,
+  openExternal,
+  openUpdateAsset,
+  subscribeAppUpdateStatus,
+} from '@/api/backend'
 import { localizedAppTitle, useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { getManualUrl, WORKBENCH_REPO_URL } from '@/utils/links'
 import type { AppInfo, AppPathKey } from '@/types/baili-work'
+import { emptyUpdateStatus, type UpdateStatus } from '@/types/update'
 import type { TabItem } from '@/types/tab'
 
 defineProps<{ tab?: TabItem }>()
@@ -33,6 +45,24 @@ const manualUrl = computed(() => getManualUrl(locale.value))
 const info = ref<AppInfo | null>(null)
 const loading = ref(true)
 const disclaimerOpen = ref(false)
+const updateStatus = ref<UpdateStatus>(emptyUpdateStatus())
+let offUpdateStatus: (() => void) | null = null
+
+const updateBusy = computed(() =>
+  ['checking', 'downloading', 'installing'].includes(updateStatus.value.state),
+)
+const canDownload = computed(() => updateStatus.value.state === 'available')
+const canInstall = computed(
+  () => updateStatus.value.state === 'downloaded' && !!updateStatus.value.downloadPath,
+)
+const updateStateLabel = computed(() => t(`about.update.state.${updateStatus.value.state}`))
+const updatePercent = computed(() => Math.round(updateStatus.value.percent))
+const publishedText = computed(() => {
+  const raw = updateStatus.value.publishedAt
+  if (!raw) return '-'
+  const d = new Date(raw)
+  return Number.isNaN(d.getTime()) ? raw : d.toLocaleString()
+})
 
 /** 作者与个人 IP 信息（与根目录 NOTICE / DISCLAIMER.md 保持一致）。 */
 const AUTHOR_NAME = '百里觅码'
@@ -204,6 +234,14 @@ const fileRows = computed<{ key: AppPathKey; label: string; hint: string; path: 
 ])
 
 onMounted(async () => {
+  offUpdateStatus = subscribeAppUpdateStatus((ev) => {
+    updateStatus.value = ev
+  })
+  try {
+    updateStatus.value = await fetchUpdateStatus()
+  } catch {
+    // 更新状态属于附加信息，取不到时保留 idle，不影响关于页主体。
+  }
   try {
     info.value = await fetchAppInfo()
   } catch (e) {
@@ -214,6 +252,54 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+onBeforeUnmount(() => {
+  offUpdateStatus?.()
+  offUpdateStatus = null
+})
+
+function updateError(e: unknown): void {
+  ElMessage.error(e instanceof Error ? e.message : String(e))
+}
+
+async function onCheckUpdate(): Promise<void> {
+  try {
+    updateStatus.value = await checkForUpdate()
+  } catch (e) {
+    updateError(e)
+  }
+}
+
+async function onDownloadUpdate(): Promise<void> {
+  try {
+    updateStatus.value = await downloadUpdate()
+  } catch (e) {
+    updateError(e)
+  }
+}
+
+async function onInstallUpdate(): Promise<void> {
+  try {
+    const result = await installUpdate()
+    if (result.message) {
+      if (result.manualInstall) ElMessage.warning(result.message)
+      else ElMessage.success(result.message)
+    }
+    if (result.manualInstall || !result.restarting) {
+      updateStatus.value = await fetchUpdateStatus()
+    }
+  } catch (e) {
+    updateError(e)
+  }
+}
+
+async function onOpenUpdateAsset(): Promise<void> {
+  try {
+    await openUpdateAsset()
+  } catch (e) {
+    updateError(e)
+  }
+}
 
 function buildDiagnostics(): string {
   const i = info.value
@@ -349,6 +435,99 @@ function openLink(url: string): void {
                   {{ link.label }}
                 </el-button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 应用更新：检查 / 下载 / 校验 / 确认安装 -->
+        <section class="wb-card overflow-hidden">
+          <header class="flex flex-wrap items-center justify-between gap-2 border-b border-c-border-soft px-5 py-3">
+            <h2 class="wb-section-title">{{ t('about.update.title') }}</h2>
+            <el-tag size="small" effect="plain" type="info">{{ updateStateLabel }}</el-tag>
+          </header>
+          <div class="space-y-3 px-5 py-4">
+            <div class="grid gap-2 text-xs sm:grid-cols-2">
+              <div>
+                <span class="text-c-muted">{{ t('about.update.current') }}：</span>
+                <span class="font-mono text-c-text">v{{ updateStatus.currentVersion || version }}</span>
+              </div>
+              <div>
+                <span class="text-c-muted">{{ t('about.update.latest') }}：</span>
+                <span class="font-mono text-c-text">
+                  {{ updateStatus.latestVersion ? `v${updateStatus.latestVersion}` : '-' }}
+                </span>
+              </div>
+              <div>
+                <span class="text-c-muted">{{ t('about.update.published') }}：</span>
+                <span class="text-c-text">{{ publishedText }}</span>
+              </div>
+              <div>
+                <span class="text-c-muted">{{ t('about.update.asset') }}：</span>
+                <span class="break-all font-mono text-c-text">{{ updateStatus.assetName || '-' }}</span>
+              </div>
+            </div>
+
+            <p v-if="updateStatus.message" class="text-xs leading-relaxed text-c-secondary">
+              {{ updateStatus.message }}
+            </p>
+
+            <el-progress
+              v-if="updateStatus.state === 'downloading'"
+              :percentage="updatePercent"
+              :stroke-width="8"
+            />
+
+            <pre
+              v-if="updateStatus.releaseNotes"
+              class="max-h-36 overflow-auto whitespace-pre-wrap rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-secondary"
+            >{{ updateStatus.releaseNotes }}</pre>
+
+            <div
+              v-if="updateStatus.manualInstall && updateStatus.downloadPath"
+              class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-[11px] leading-relaxed text-amber-200"
+            >
+              <div class="break-all font-mono">{{ updateStatus.downloadPath }}</div>
+              <el-button class="mt-2" size="small" @click="onOpenUpdateAsset">
+                {{ t('about.update.openAsset') }}
+              </el-button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <el-button size="small" :loading="updateStatus.state === 'checking'" @click="onCheckUpdate">
+                {{ t('about.update.checkBtn') }}
+              </el-button>
+              <el-button
+                v-if="canDownload"
+                size="small"
+                type="primary"
+                @click="onDownloadUpdate"
+              >
+                {{ t('about.update.downloadBtn') }}
+              </el-button>
+              <el-button
+                v-if="canInstall"
+                size="small"
+                type="primary"
+                @click="onInstallUpdate"
+              >
+                {{ t('about.update.installBtn') }}
+              </el-button>
+              <el-button
+                v-if="updateStatus.downloadPath && !canInstall"
+                size="small"
+                plain
+                @click="onOpenUpdateAsset"
+              >
+                {{ t('about.update.openAsset') }}
+              </el-button>
+              <el-button
+                v-if="updateStatus.releaseURL"
+                size="small"
+                text
+                @click="openLink(updateStatus.releaseURL)"
+              >
+                {{ t('about.update.releasePage') }}
+              </el-button>
             </div>
           </div>
         </section>

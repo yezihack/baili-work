@@ -582,6 +582,9 @@ export const commonMessages: MessageDict = {
   },
 
   // 主布局通知
+  'layout.updateAvailableTitle': { 'zh-CN': '发现新版本', en: 'Update Available', ja: '新しいバージョンがあります' },
+  'layout.openAboutAction': { 'zh-CN': '前往关于页查看', en: 'View in About', ja: '情報ページを開く' },
+  'update.previewUnsupported': { 'zh-CN': '浏览器预览模式不支持应用更新', en: 'App updates are unavailable in browser preview', ja: 'ブラウザプレビューではアプリ更新を利用できません' },
   'layout.openResetsAction': {
     'zh-CN': '前往额度重置页查看',
     en: 'View Quota Resets',

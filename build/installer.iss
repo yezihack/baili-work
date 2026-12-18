@@ -23,6 +23,8 @@ AppSupportURL={#MyAppRepoURL}/issues
 AppUpdatesURL={#MyAppRepoURL}/releases
 DefaultDirName={autopf}\bailiwork
 DisableProgramGroupPage=yes
+CloseApplications=yes
+ForceCloseApplications=yes
 OutputDir=Output
 OutputBaseFilename=bailiwork-Setup-{#MyAppVersion}
 SetupIconFile=windows\icon.ico
@@ -55,4 +57,4 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "BailiWork"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "立即运行百里觅码"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "立即运行百里觅码"; Flags: nowait postinstall runascurrentuser

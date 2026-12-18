@@ -185,6 +185,11 @@ export function defaultAINewsNotify(): AINewsNotifySettings {
   }
 }
 
+/** 应用自动检查新版本开关（与 app.AutoUpdateSettings 对应） */
+export interface AutoUpdateSettings {
+  enabled: boolean
+}
+
 /** 设置页整体配置 */
 export interface AppSettings {
   ai: AISettings
@@ -196,6 +201,8 @@ export interface AppSettings {
   autoStart: boolean
   /** 当前运行平台是否支持配置开机启动（只读能力标记） */
   autoStartSupported?: boolean
+  /** 是否自动检查 GitHub 新版本（默认开启） */
+  autoUpdate: AutoUpdateSettings
   /** 状态栏 / 任务栏资源显示偏好 */
   resourceBar: ResourceBarSettings
   /** 可插拔模块开关；关闭后导航即时隐藏，后端服务在重启时不再加载 */

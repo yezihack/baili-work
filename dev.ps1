@@ -11,7 +11,8 @@
       1. Wails v2.16 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
       2. Windows 上用 npm.cmd（而非 npm）调用，规避 PowerShell 执行策略 / 沙箱拦截；
       3. 纯 Go 构建，无 CGO 依赖，直接 `wails build` 即可，
-         工作台库与配置统一存放在用户目录 ~/.bailiwork/。
+         工作台库与配置统一存放在用户目录 ~/.bailiwork/；
+      4. 构建完成后在产物目录生成 SHA256SUMS.txt，供 Release 与应用内更新器校验。
 
     用法：
       .\dev.cmd                 （双击，默认 dev 模式）
@@ -57,6 +58,14 @@ trap {
 # 脚本所在目录即项目根目录，保证从任意位置执行都正确
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Definition
 Set-Location $ProjectRoot
+
+function New-ChecksumFile([string]$dir) {
+    if (-not (Test-Path $dir)) { return }
+    $script = Join-Path $ProjectRoot 'scripts\generate-sha256.mjs'
+    $output = Join-Path $dir 'SHA256SUMS.txt'
+    & node $script $output $dir
+    if ($LASTEXITCODE -ne 0) { throw "生成校验清单失败：$dir" }
+}
 
 function Write-Step($msg) {
     Write-Host "`n==> $msg" -ForegroundColor Cyan
@@ -194,6 +203,7 @@ elseif ($Mode -eq 'build') {
     }
 
     Write-Host "构建完成！输出目录：$buildDir" -ForegroundColor Green
+    New-ChecksumFile $buildDir
 
     if ($Installer) {
         Write-Step "生成 Inno Setup 安装包 ..."
@@ -205,6 +215,7 @@ elseif ($Mode -eq 'build') {
         if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup 打包失败（退出码 $LASTEXITCODE）"
         }
+        New-ChecksumFile (Join-Path $ProjectRoot 'build\Output')
     }
 
     # 如果指定了 -Run，运行构建产物

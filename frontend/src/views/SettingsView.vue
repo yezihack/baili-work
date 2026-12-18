@@ -40,6 +40,7 @@ import {
   selectAndInspectBackup,
   stageWorkbenchRestore,
   subscribeAutoStartChanged,
+  openWorkbenchView,
 } from '@/api/workbench'
 import {
   AI_PROTOCOLS,
@@ -175,6 +176,7 @@ const form = reactive<AppSettings>({
   autoRefreshMinutes: 0,
   autoInterpretOnFetch: false,
   autoStart: true,
+  autoUpdate: { enabled: true },
   resourceBar: defaultResourceBar(),
   modules: defaultModules(),
   aiNewsNotify: defaultAINewsNotify(),
@@ -367,6 +369,7 @@ async function load(): Promise<void> {
     form.autoInterpretOnFetch = s.autoInterpretOnFetch ?? false
     form.autoStart = s.autoStart ?? true
     autoStartSupported.value = s.autoStartSupported ?? true
+    form.autoUpdate = { enabled: s.autoUpdate?.enabled ?? true }
     // 旧版本没有该段或缺少新增字段时回退默认值，避免 reactive 表单出现 undefined 导致复选框失控
     form.resourceBar = {
       ...defaultResourceBar(),
@@ -1268,7 +1271,27 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-        <!-- 模块插拔 -->
+          <!-- 应用更新 -->
+          <section v-if="showSection('workspace')" class="wb-card p-5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="text-sm font-semibold text-c-text">{{ t('settings.update.title') }}</h2>
+                <p class="mt-1 text-xs text-c-placeholder">
+                  {{ t('settings.update.desc') }}
+                </p>
+              </div>
+              <el-switch v-model="form.autoUpdate.enabled" />
+            </div>
+
+            <div class="mt-3 rounded-md border border-c-border bg-c-bg p-3 text-[11px] leading-relaxed text-c-muted">
+              {{ t('settings.update.note') }}
+              <el-button class="ml-1" link type="primary" size="small" @click="openWorkbenchView('about')">
+                {{ t('settings.update.openAbout') }}
+              </el-button>
+            </div>
+          </section>
+
+          <!-- 模块插拔 -->
         <section v-if="showSection('workspace')" class="wb-card p-5">
           <h2 class="text-sm font-semibold text-c-text">{{ t('settings.modules.title') }}</h2>
           <p class="mt-1 text-xs text-c-placeholder">

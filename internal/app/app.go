@@ -43,6 +43,7 @@ import (
 	"github.com/yezihack/baili-work/internal/ports"
 	"github.com/yezihack/baili-work/internal/poetry"
 	"github.com/yezihack/baili-work/internal/processes"
+	"github.com/yezihack/baili-work/internal/selfupdate"
 	"github.com/yezihack/baili-work/internal/stockmarket"
 	"github.com/yezihack/baili-work/internal/store"
 	"github.com/yezihack/baili-work/internal/themeauto"
@@ -203,6 +204,16 @@ type App struct {
 	autoStartEnabled bool
 	autoStartLoaded  bool
 	autoStartMgr     autostart.Manager
+
+	// 应用自更新：启动后检查一次，此后每 6 小时检查一次。
+	// updateOpMu 串行化检查/下载/安装；updateStateMu 保护状态、定时器与最近发现的版本。
+	updateOpMu            sync.Mutex
+	updateStateMu         sync.RWMutex
+	updateTimer           *time.Timer
+	updateStopping        bool
+	updateState           UpdateStatus
+	updateRelease         *selfupdate.Release
+	updateNotifiedVersion string
 }
 
 // Option 是 New 的可选装配项，用于按需注入扩展领域服务而不破坏既有调用签名。
@@ -396,6 +407,9 @@ func (a *App) Startup(ctx context.Context) {
 	// 开机启动：默认开启，按持久化偏好幂等同步到系统启动项并更新托盘菜单状态。
 	a.syncAutoStartOnStartup()
 
+	// 应用自更新：默认开启，启动约 10 秒后检查 GitHub 最新稳定版，之后每 6 小时一次。
+	a.startUpdateCheck()
+
 	// AI 模型可用性后台自动检查：开启后在启动约 10 秒自动探测各模型真实连通性，
 	// 避免重启后未探测却误显示「全部可用」。
 	a.startAIHealthCheck(aiHealthStartupDelay)
@@ -412,6 +426,8 @@ func (a *App) Shutdown(ctx context.Context) {
 		a.autoRefreshTimer.Stop()
 		a.autoRefreshTimer = nil
 	}
+	// 自更新定时器会访问 SQLite 并可能广播事件，必须在 store.Close 之前停掉。
+	a.stopUpdateCheck()
 	if a.ledgerStop != nil {
 		close(a.ledgerStop)
 		a.ledgerStop = nil
@@ -906,6 +922,7 @@ type AppSettings struct {
 	AutoInterpretOnFetch bool                 `json:"autoInterpretOnFetch"`
 	AutoStart            bool                 `json:"autoStart"`
 	AutoStartSupported   bool                 `json:"autoStartSupported"`
+	AutoUpdate           AutoUpdateSettings   `json:"autoUpdate"`
 	ResourceBar          ResourceBarSettings  `json:"resourceBar"`
 	Modules              modules.Config       `json:"modules"`
 	AINewsNotify         AINewsNotifySettings `json:"aiNewsNotify"`
@@ -922,6 +939,7 @@ func (a *App) GetSettings() AppSettings {
 		AutoInterpretOnFetch: a.cfg.TrendShift.AutoInterpretOnFetch,
 		AutoStart:            a.GetAutoStart(),
 		AutoStartSupported:   a.autoStartSupported(),
+		AutoUpdate:           AutoUpdateSettings{Enabled: a.autoUpdateEnabled()},
 		ResourceBar:          a.getResourceBarSettings(),
 		Modules:              a.currentModules(),
 		AINewsNotify:         a.getAINewsNotifySettings(),
@@ -981,6 +999,12 @@ func (a *App) SaveSettings(s AppSettings) error {
 	if err := a.saveAutoStartFromSettings(s.AutoStart); err != nil {
 		return err
 	}
+
+	// 5.5) 自动检查新版本开关 → SQLite，保存后立即重排后台检查。
+	if err := a.saveAutoUpdateEnabled(s.AutoUpdate.Enabled); err != nil {
+		a.log.Warn().Err(err).Msg("保存自动更新开关失败（已跳过，不影响其他设置）")
+	}
+	a.startUpdateCheck()
 
 	// 6) AI 额度重置通知设置 → SQLite，并按新配置重启后台轮询（若 AI 新闻模块已加载）。
 	if err := a.saveAINewsNotifySettings(s.AINewsNotify); err != nil {

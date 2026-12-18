@@ -154,6 +154,20 @@ export const settingsMessages: MessageDict = {
     ja: '現在の実行環境ではログイン時自動起動に対応していません。',
   },
 
+  // 应用自动更新
+  'settings.update.title': { 'zh-CN': '应用更新', en: 'App Updates', ja: 'アプリの更新' },
+  'settings.update.desc': {
+    'zh-CN': '自动检查 GitHub 上的最新稳定版（默认开启）。',
+    en: 'Automatically check GitHub for the latest stable release (enabled by default).',
+    ja: 'GitHub上の最新安定版を自動的に確認します（既定で有効）。',
+  },
+  'settings.update.note': {
+    'zh-CN': '启动后约 10 秒检查一次，此后每 6 小时一次；发现新版本会提示下载并用 SHA256 清单校验后安装。',
+    en: 'Checks ~10s after launch and every 6 hours; downloads with SHA256 verification before install.',
+    ja: '起動約10秒後とその後6時間ごとに確認します。新着時はSHA256で検証してからインストールします。',
+  },
+  'settings.update.openAbout': { 'zh-CN': '检查更新', en: 'Check now', ja: '今すぐ確認' },
+
   // 模块插拔
   'settings.modules.title': { 'zh-CN': '模块插拔', en: 'Pluggable Modules', ja: 'モジュール管理' },
   'settings.modules.desc': {
@@ -409,6 +423,26 @@ export const settingsMessages: MessageDict = {
   'about.copyDiag': { 'zh-CN': '复制诊断信息', en: 'Copy Diagnostics', ja: '診断情報をコピー' },
   'about.diagCopied': { 'zh-CN': '诊断信息已复制', en: 'Diagnostics copied', ja: '診断情報をコピーしました' },
   'about.diagTitle': { 'zh-CN': '{title} 诊断信息', en: '{title} Diagnostics', ja: '{title} 診断情報' },
+  // AboutView 应用更新卡片
+  'about.update.title': { 'zh-CN': '应用更新', en: 'App Updates', ja: 'アプリの更新' },
+  'about.update.current': { 'zh-CN': '当前版本', en: 'Current', ja: '現在のバージョン' },
+  'about.update.latest': { 'zh-CN': '最新版本', en: 'Latest', ja: '最新バージョン' },
+  'about.update.published': { 'zh-CN': '发布时间', en: 'Published', ja: '公開日時' },
+  'about.update.asset': { 'zh-CN': '安装包', en: 'Asset', ja: 'インストーラ' },
+  'about.update.checkBtn': { 'zh-CN': '检查更新', en: 'Check for Updates', ja: '更新を確認' },
+  'about.update.downloadBtn': { 'zh-CN': '下载更新包', en: 'Download Update', ja: '更新ファイルをダウンロード' },
+  'about.update.installBtn': { 'zh-CN': '确认安装', en: 'Install Now', ja: 'インストールする' },
+  'about.update.openAsset': { 'zh-CN': '打开所在目录', en: 'Open Location', ja: '場所を開く' },
+  'about.update.releasePage': { 'zh-CN': '查看发布说明', en: 'Release Notes', ja: 'リリースノート' },
+  'about.update.state.idle': { 'zh-CN': '未检查', en: 'Not checked', ja: '未確認' },
+  'about.update.state.checking': { 'zh-CN': '检查中', en: 'Checking', ja: '確認中' },
+  'about.update.state.available': { 'zh-CN': '发现新版本', en: 'Update available', ja: '更新あり' },
+  'about.update.state.latest': { 'zh-CN': '已是最新', en: 'Up to date', ja: '最新です' },
+  'about.update.state.downloading': { 'zh-CN': '下载校验中', en: 'Downloading', ja: 'ダウンロード中' },
+  'about.update.state.downloaded': { 'zh-CN': '已就绪', en: 'Ready to install', ja: 'インストール準備完了' },
+  'about.update.state.installing': { 'zh-CN': '安装中', en: 'Installing', ja: 'インストール中' },
+  'about.update.state.error': { 'zh-CN': '检查失败', en: 'Check failed', ja: '確認に失敗' },
+
   'about.env.title': { 'zh-CN': '运行环境', en: 'Runtime Environment', ja: '実行環境' },
   'about.env.sub': { 'zh-CN': '核对版本与兼容性', en: 'Verify version & compatibility', ja: 'バージョンと互換性の確認' },
   'about.env.appId': { 'zh-CN': '应用标识', en: 'App ID', ja: 'アプリID' },

@@ -21,6 +21,7 @@ function sampleSettings() {
     autoRefreshMinutes: 5,
     autoInterpretOnFetch: false,
     autoStart: true,
+    autoUpdate: { enabled: true },
     resourceBar: {
       showCpu: true,
       showMemory: true,
@@ -154,6 +155,18 @@ test('diffSettingsDirty detects autoStart changes under workspace tab', () => {
 
   const edited = sampleSettings()
   edited.autoStart = false
+  const res = diffSettingsDirty(edited, snap)
+  assert.equal(res.dirty, true)
+  assert.equal(res.tabs.workspace, true)
+  assert.deepEqual(res.dirtyLabels, ['模块与界面'])
+})
+
+test('diffSettingsDirty detects autoUpdate changes under workspace tab', () => {
+  const base = sampleSettings()
+  const snap = snapshotSettingsSections(base)
+
+  const edited = sampleSettings()
+  edited.autoUpdate.enabled = false
   const res = diffSettingsDirty(edited, snap)
   assert.equal(res.dirty, true)
   assert.equal(res.tabs.workspace, true)

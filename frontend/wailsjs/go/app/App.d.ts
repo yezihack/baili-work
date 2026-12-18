@@ -53,6 +53,8 @@ export function BackupSelectAndInspect():Promise<backup.InspectResult>;
 
 export function BackupStageRestore(arg1:string):Promise<backup.PendingInfo>;
 
+export function CheckForUpdate():Promise<app.UpdateStatus>;
+
 export function CheckinDo(arg1:number,arg2:string):Promise<checkin.Record>;
 
 export function CheckinGoalAdd(arg1:string,arg2:number):Promise<checkin.Goal>;
@@ -92,6 +94,8 @@ export function CountdownUnarchive(arg1:number):Promise<void>;
 export function CountdownUpdate(arg1:number,arg2:countdown.Input):Promise<countdown.Detail>;
 
 export function Ctx():Promise<context.Context>;
+
+export function DownloadUpdate():Promise<app.UpdateStatus>;
 
 export function FillPendingInterpretations(arg1:number):Promise<app.FillInterpretResult>;
 
@@ -163,6 +167,8 @@ export function GetTrendRepoDetail(arg1:string):Promise<trendshift.RepoDetail>;
 
 export function GetTrendShiftMeta():Promise<trendshift.Meta>;
 
+export function GetUpdateStatus():Promise<app.UpdateStatus>;
+
 export function GetZreadBrief(arg1:string):Promise<app.ZreadBrief>;
 
 export function HealthCompleteActiveLock():Promise<health.Snapshot>;
@@ -198,6 +204,8 @@ export function HealthSnoozeActiveLock():Promise<health.Snapshot>;
 export function HealthTriggerNow(arg1:string,arg2:boolean,arg3:number):Promise<health.Snapshot>;
 
 export function HealthUpdateSettings(arg1:health.Settings):Promise<health.Snapshot>;
+
+export function InstallUpdate():Promise<app.UpdateInstallResult>;
 
 export function IsHealthLockActive():Promise<boolean>;
 
@@ -300,6 +308,8 @@ export function NoteUpdate(arg1:number,arg2:string,arg3:string,arg4:string):Prom
 export function OpenAppPath(arg1:string):Promise<void>;
 
 export function OpenExternalLink(arg1:string):Promise<void>;
+
+export function OpenUpdateAsset():Promise<void>;
 
 export function Quit():Promise<void>;
 

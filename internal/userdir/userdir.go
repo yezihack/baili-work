@@ -67,6 +67,12 @@ func RestoreStagingDir() string {
 	return filepath.Join(Dir(), ".restore-staging")
 }
 
+// UpdatesDir 返回应用更新下载与解压目录：~/.bailiwork/updates。
+// 安装包、DMG 与 Linux 归档都先落到这里校验，绝不写入程序安装目录。
+func UpdatesDir() string {
+	return filepath.Join(Dir(), "updates")
+}
+
 // LogDir 返回日志目录：~/.bailiwork/logs。
 func LogDir() string {
 	return filepath.Join(Dir(), "logs")
@@ -87,5 +93,8 @@ func Ensure() error {
 	if err := os.MkdirAll(Dir(), 0o755); err != nil {
 		return err
 	}
-	return os.MkdirAll(LogDir(), 0o755)
+	if err := os.MkdirAll(LogDir(), 0o755); err != nil {
+		return err
+	}
+	return os.MkdirAll(UpdatesDir(), 0o755)
 }

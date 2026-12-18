@@ -59,6 +59,11 @@ function normalizeResourceBar(bar) {
   }
 }
 
+function normalizeAutoUpdate(update) {
+  const src = update && typeof update === 'object' ? update : {}
+  return { enabled: src.enabled === undefined ? true : Boolean(src.enabled) }
+}
+
 function normalizeAINewsNotify(notify) {
   const src = notify && typeof notify === 'object' ? notify : {}
   const providers = Array.isArray(src.providers)
@@ -87,6 +92,7 @@ export function snapshotSettingsSections(settings) {
     }),
     workspace: JSON.stringify({
       autoStart: settings?.autoStart === undefined ? true : Boolean(settings.autoStart),
+      autoUpdate: normalizeAutoUpdate(settings?.autoUpdate),
       modules: normalizeModules(settings?.modules),
       resourceBar: normalizeResourceBar(settings?.resourceBar),
     }),

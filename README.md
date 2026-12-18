@@ -121,9 +121,10 @@ npm run dev        # 纯浏览器预览模式（自动启用 api/preview-*.ts �
 | **Linux** | `amd64` (x86_64) / `arm64` (aarch64) | 压缩包 `bailiwork-linux-<arch>.tar.gz`（含可执行文件、`bailiwork.desktop` 与图标） |
 
 - **打标签发布**：`git tag v1.1.0 && git push origin v1.1.0`，自动构建全部 6 个目标并创建 GitHub Release 上传 10 份资产。
+- **自动更新**：默认开启，启动后约 10 秒、此后每 6 小时检查 GitHub 最新稳定版；用户确认下载后用随 Release 发布的 `SHA256SUMS.txt` 校验，再按平台安装并自动重启。可在「基础设置 → 模块与界面」关闭检查。
 - **macOS 首次启动提示**：未公证签名应用若触发 Gatekeeper 拦截，在终端执行一次 `xattr -cr /Applications/bailiwork.app` 或右键「打开」即可。
 - **Linux 运行依赖**：需系统安装 `libgtk-3` 与 `libwebkit2gtk-4.1`（Ubuntu/Debian：`sudo apt install libwebkit2gtk-4.1-0`）。
-- **本机生成 Windows 安装包**：执行 `dev.cmd build installer`（或 `make package`），需安装 Inno Setup 6（`iscc`），脚本位于 `build/installer.iss`。
+- **本机生成 Windows 安装包**：执行 `dev.cmd build installer`（或 `make package`），需安装 Inno Setup 6（`iscc`），脚本位于 `build/installer.iss`。构建产物目录会同步生成 `SHA256SUMS.txt`（程序在 `build/bin/`，安装包在 `build/Output/`）。
 - **数据目录**：三端所有分发形态统一读写 `~/.bailiwork/`（Windows 为 `%USERPROFILE%\.bailiwork\`），卸载保留用户数据。
 
 ### 命令行参数

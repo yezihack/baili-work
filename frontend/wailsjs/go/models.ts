@@ -1736,12 +1736,25 @@ export namespace app {
 	        this.trafficBandwidthMbps = source["trafficBandwidthMbps"];
 	    }
 	}
+	export class AutoUpdateSettings {
+	    enabled: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new AutoUpdateSettings(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	    }
+	}
 	export class AppSettings {
 	    ai: AISettings;
 	    autoRefreshMinutes: number;
 	    autoInterpretOnFetch: boolean;
 	    autoStart: boolean;
 	    autoStartSupported: boolean;
+	    autoUpdate: AutoUpdateSettings;
 	    resourceBar: ResourceBarSettings;
 	    modules: modules.Config;
 	    aiNewsNotify: AINewsNotifySettings;
@@ -1757,6 +1770,7 @@ export namespace app {
 	        this.autoInterpretOnFetch = source["autoInterpretOnFetch"];
 	        this.autoStart = source["autoStart"];
 	        this.autoStartSupported = source["autoStartSupported"];
+	        this.autoUpdate = this.convertValues(source["autoUpdate"], AutoUpdateSettings);
 	        this.resourceBar = this.convertValues(source["resourceBar"], ResourceBarSettings);
 	        this.modules = this.convertValues(source["modules"], modules.Config);
 	        this.aiNewsNotify = this.convertValues(source["aiNewsNotify"], AINewsNotifySettings);
@@ -1802,6 +1816,7 @@ export namespace app {
 	        this.source = source["source"];
 	    }
 	}
+
 	export class BackupLocalRecord {
 	    name: string;
 	    path: string;
@@ -3091,6 +3106,70 @@ export namespace app {
 	}
 	
 	
+	export class UpdateInstallResult {
+	    started: boolean;
+	    restarting: boolean;
+	    manualInstall: boolean;
+	    path: string;
+	    message: string;
+
+	    static createFrom(source: any = {}) {
+	        return new UpdateInstallResult(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.started = source["started"];
+	        this.restarting = source["restarting"];
+	        this.manualInstall = source["manualInstall"];
+	        this.path = source["path"];
+	        this.message = source["message"];
+	    }
+	}
+	export class UpdateStatus {
+	    state: string;
+	    message: string;
+	    currentVersion: string;
+	    latestVersion: string;
+	    releaseName: string;
+	    releaseNotes: string;
+	    releaseURL: string;
+	    publishedAt: string;
+	    assetName: string;
+	    assetURL: string;
+	    assetSize: number;
+	    downloadedBytes: number;
+	    percent: number;
+	    downloadPath: string;
+	    manualInstall: boolean;
+	    notify: boolean;
+	    updatedAt: string;
+
+	    static createFrom(source: any = {}) {
+	        return new UpdateStatus(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.state = source["state"];
+	        this.message = source["message"];
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.releaseName = source["releaseName"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.releaseURL = source["releaseURL"];
+	        this.publishedAt = source["publishedAt"];
+	        this.assetName = source["assetName"];
+	        this.assetURL = source["assetURL"];
+	        this.assetSize = source["assetSize"];
+	        this.downloadedBytes = source["downloadedBytes"];
+	        this.percent = source["percent"];
+	        this.downloadPath = source["downloadPath"];
+	        this.manualInstall = source["manualInstall"];
+	        this.notify = source["notify"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
 	export class WorkbenchSearchHit {
 	    kind: string;
 	    id: string;
@@ -8185,4 +8264,3 @@ export namespace trendshift {
 	}
 
 }
-

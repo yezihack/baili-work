@@ -76,6 +76,8 @@ const (
 	// SettingModules 存放可插拔模块开关（JSON：modules.Config）。
 	// 设置页即时读写；后端服务的真正启停由装配层在启动时读取本键决定。
 	SettingModules = "modules"
+	// SettingAutoUpdate 存放「自动检查 GitHub 新版本」开关（"true" / "false"；未设置时默认开启）。
+	SettingAutoUpdate = "update.autoCheckEnabled"
 	// SettingAINewsNotify 存放 AI 新闻额度重置桌面通知配置（JSON）。
 	SettingAINewsNotify = "ainews.notify"
 	// SettingAINewsSeenResets 存放已提醒过的 AI 额度重置事件基线与状态（JSON），跨重启去重。
