@@ -59,6 +59,26 @@ export function compactHealthTitle(title) {
   return raw
 }
 
+/** 后端下发的 3 项内建任务短标签（状态栏宽度有限，按当前语言展示）。 */
+const BUILTIN_TASK_SHORT_KEYS = new Map([
+  ['sit', 'health.task.sit.short'],
+  ['water', 'health.task.water.short'],
+  ['eye', 'health.task.eye.short'],
+])
+
+/**
+ * 状态栏健康标题：内建任务走三语短标签，自定义任务保留用户原文并去掉末尾「提醒」。
+ */
+export function compactLocalizedHealthTitle(task, t) {
+  const id = String(task?.id ?? '').trim().toLowerCase()
+  const key = BUILTIN_TASK_SHORT_KEYS.get(id)
+  if (key && typeof t === 'function') {
+    const localized = t(key)
+    if (localized && localized !== key) return localized
+  }
+  return compactHealthTitle(task?.title)
+}
+
 /**
  * 排序进行中任务列表：已到点排最前，其次按最快到期升序（与 nextDueSession 保持一致）。
  */

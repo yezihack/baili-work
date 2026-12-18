@@ -43,10 +43,10 @@ import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import { useNavigationStore } from '@/stores/navigation'
 import { useTabsStore } from '@/stores/tabs'
 import { useTodoFocusStore } from '@/stores/todo-focus'
-import { formatHealthCountdown } from '@/utils/health-rules'
+import { formatHealthCountdown, localizedTaskTitle } from '@/utils/health-rules'
 import { playModeMeta } from '@/utils/musicPlayMode'
 import {
-  compactHealthTitle,
+  compactLocalizedHealthTitle,
   formatCompactGBPair,
   formatExactGBPair,
   formatPercentCompact,
@@ -141,7 +141,7 @@ const focusBadgeClass = computed(() => {
 })
 
 // ---------------------------------------------------------------------------
-// 左侧：健康提醒（状态栏精简去「提醒」二字，悬停浮层展开全部启用排程）
+// 左侧：健康提醒（状态栏用当前语言的短标签，悬停浮层展开全部启用排程）
 // ---------------------------------------------------------------------------
 const healthPopoverOpen = ref(false)
 const showHealthPill = computed(
@@ -157,7 +157,7 @@ const healthShortLabel = computed(() => {
   if (healthPaused.value) return t('statusBar.healthPausedShort')
   if (healthIdle.value) return t('statusBar.healthIdleShort')
   if (!healthNext.value) return t('statusBar.healthShort')
-  return compactHealthTitle(healthNext.value.task.title)
+  return compactLocalizedHealthTitle(healthNext.value.task, t)
 })
 const healthIconClass = computed(() => {
   if (healthPaused.value || healthIdle.value) return 'text-amber-400'
@@ -179,7 +179,7 @@ const healthAriaLabel = computed(() => {
   if (healthIdle.value) return t('statusBar.healthAriaIdle')
   if (!healthNext.value) return t('statusBar.healthAriaNone')
   return t('statusBar.healthAriaNext', {
-    title: healthNext.value.task.title,
+    title: localizedTaskTitle(healthNext.value.task, t),
     countdown: formatHealthCountdown(healthNext.value.runtime.remainingSec),
   })
 })
@@ -588,7 +588,7 @@ onBeforeUnmount(() => {
         </el-popover>
       </template>
 
-      <!-- 健康提醒迷你倒计时：精简去「提醒」后缀，悬停浮层展开全部已启用排程 -->
+      <!-- 健康提醒迷你倒计时：内建任务按语言显示短标签，悬停浮层展开全部已启用排程 -->
       <template v-if="showHealthPill">
         <span class="sb-sep" aria-hidden="true" />
         <el-popover
@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
                       : 'bg-emerald-500'
                   "
                 />
-                <span class="min-w-0 flex-1 truncate text-c-text">{{ item.task.title }}</span>
+                <span class="min-w-0 flex-1 truncate text-c-text">{{ localizedTaskTitle(item.task, t) }}</span>
                 <span class="shrink-0 font-mono text-[11px] tabular-nums text-c-secondary">
                   {{
                     item.runtime.taskPaused

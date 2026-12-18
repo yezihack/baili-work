@@ -480,18 +480,21 @@ export const healthMessages: MessageDict = {
   // health-rules 内建选项与格式化输出
   // -------------------------------------------------------------------------
   'health.task.sit.title': { 'zh-CN': '久坐提醒', en: 'Sitting reminder', ja: '座りすぎ通知' },
+  'health.task.sit.short': { 'zh-CN': '久坐', en: 'Sitting', ja: '座りすぎ' },
   'health.task.sit.desc': {
     'zh-CN': '该起来活动筋骨了，起身走动两三分钟、舒展一下肩颈吧',
     en: 'Time to move — stand up, walk for a couple of minutes, and stretch your shoulders and neck',
     ja: 'そろそろ立ち上がりましょう。2〜3分歩いて肩と首を伸ばしてください',
   },
   'health.task.water.title': { 'zh-CN': '喝水提醒', en: 'Hydration reminder', ja: '水分補給通知' },
+  'health.task.water.short': { 'zh-CN': '喝水', en: 'Hydration', ja: '水分補給' },
   'health.task.water.desc': {
     'zh-CN': '补水时间到，喝几口温水保持专注与代谢',
     en: 'Hydration time — sip some warm water to stay focused and energized',
     ja: '水分補給の時間です。白湯を少しずつ飲んで集中力を保ちましょう',
   },
   'health.task.eye.title': { 'zh-CN': '护眼提醒', en: 'Eye-care reminder', ja: '目の休息通知' },
+  'health.task.eye.short': { 'zh-CN': '护眼', en: 'Eye care', ja: '目の休息' },
   'health.task.eye.desc': {
     'zh-CN': '遵循 20-20-20 法则，向 6 米外远眺放松睫状肌',
     en: 'Follow the 20-20-20 rule: look at something 6 m away to relax your eye muscles',

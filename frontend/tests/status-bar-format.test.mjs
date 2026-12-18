@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
   compactHealthTitle,
+  compactLocalizedHealthTitle,
   formatCompactGBPair,
   formatExactGBPair,
   formatPercentCompact,
@@ -46,6 +47,27 @@ test('compactHealthTitle strips redundant trailing 提醒 without emptying short
   assert.equal(compactHealthTitle('提醒'), '提醒')
   assert.equal(compactHealthTitle('伸展一下'), '伸展一下')
   assert.equal(compactHealthTitle(''), '健康')
+})
+
+test('compactLocalizedHealthTitle uses short labels for built-in tasks and keeps custom titles', () => {
+  const dict = {
+    'health.task.sit.short': { 'zh-CN': '久坐', en: 'Sitting', ja: '座りすぎ' },
+    'health.task.water.short': { 'zh-CN': '喝水', en: 'Hydration', ja: '水分補給' },
+    'health.task.eye.short': { 'zh-CN': '护眼', en: 'Eye care', ja: '目の休息' },
+  }
+  const translatorFor = (locale) => (key) => dict[key]?.[locale] ?? key
+
+  assert.equal(compactLocalizedHealthTitle({ id: 'eye', title: '护眼提醒' }, translatorFor('zh-CN')), '护眼')
+  assert.equal(compactLocalizedHealthTitle({ id: 'eye', title: '护眼提醒' }, translatorFor('en')), 'Eye care')
+  assert.equal(compactLocalizedHealthTitle({ id: 'sit', title: '久坐提醒' }, translatorFor('en')), 'Sitting')
+  assert.equal(compactLocalizedHealthTitle({ id: 'water', title: '喝水提醒' }, translatorFor('ja')), '水分補給')
+  // 自定义任务保留用户原文，并沿用去掉「提醒」后缀的逻辑
+  assert.equal(
+    compactLocalizedHealthTitle({ id: 'custom-1', title: '肩颈拉伸提醒' }, translatorFor('en')),
+    '肩颈拉伸',
+  )
+  // 无翻译函数时回退到原文
+  assert.equal(compactLocalizedHealthTitle({ id: 'eye', title: '护眼提醒' }), '护眼')
 })
 
 test('sortFocusSessionsForBar puts expired sessions first and sorts remaining by due time', () => {
@@ -94,4 +116,7 @@ test('AppStatusBar layout guards against left/right overflow overlap and verbose
   assert.doesNotMatch(src, /已打开\s*\{\{.*\}\}\s*个选项卡/, 'must not render verbose tab count inline')
   assert.doesNotMatch(src, /<span[^>]*>\s*当前视图：\{\{/, 'must not render verbose 当前视图： prefix inline')
   assert.doesNotMatch(src, /<span[^>]*>\s*流量\s*<\/span>/, 'must not render redundant 流量 prefix before ↓/↑')
+  assert.match(src, /compactLocalizedHealthTitle\(healthNext\.value\.task, t\)/, 'status bar label must be localized')
+  assert.match(src, /localizedTaskTitle\(item\.task, t\)/, 'health popover titles must be localized')
+  assert.doesNotMatch(src, /\{\{\s*item\.task\.title\s*\}\}/, 'must not render raw backend task titles')
 })
