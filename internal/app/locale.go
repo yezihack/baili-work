@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/yezihack/baili-work/internal/store"
@@ -109,6 +110,18 @@ func localizedAppTitle(locale, configuredTitle string) string {
 		return defaultAppTitleJa
 	default:
 		return defaultAppTitleZh
+	}
+}
+
+// localizedHealthPreNotify 按当前界面语言生成健康提醒的预告系统通知文案。
+func localizedHealthPreNotify(locale, title string, seconds int) (string, string) {
+	switch locale {
+	case LocaleEn:
+		return fmt.Sprintf("Upcoming: %s", title), fmt.Sprintf("Rest lock starts in %d seconds — please save your work.", seconds)
+	case LocaleJa:
+		return fmt.Sprintf("まもなく通知：%s", title), fmt.Sprintf("あと %d 秒で休息ロックに入ります。作業を保存してください。", seconds)
+	default:
+		return fmt.Sprintf("即将休息：%s", title), fmt.Sprintf("还有 %d 秒进入休息提醒，请先保存手头工作。", seconds)
 	}
 }
 

@@ -10,10 +10,12 @@ import { ArrowRight, Lock, VideoPause, VideoPlay } from '@element-plus/icons-vue
 
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { openWorkbenchView } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useHealthStore } from '@/stores/health'
-import { formatDynamicDeltaShort, formatHealthCountdown } from '@/utils/health-rules'
+import { formatDynamicDeltaShort, formatHealthCountdown, localizedTaskTitle } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
+const { t } = useI18n()
 
 const snap = computed(() => healthStore.snapshot)
 const nextDue = computed(() => healthStore.nextDue)
@@ -28,19 +30,19 @@ onMounted(() => {
     <header class="dash-head">
       <div class="flex min-w-0 items-center gap-2">
         <span class="dash-mark">健</span>
-        <span class="wb-eyebrow">Health Guard · 健康守护</span>
+        <span class="wb-eyebrow">{{ t('health.dash.eyebrow') }}</span>
         <span
           v-if="snap?.dynamicSchedule?.active"
           class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
-          :title="`多闹钟动态错峰联动中（${snap.dynamicSchedule.activeTaskCount} 项）`"
+          :title="t('health.dash.dynamicTitle', { count: snap.dynamicSchedule.activeTaskCount })"
         >
-          动态联动
+          {{ t('health.dash.dynamicBadge') }}
         </span>
         <span
           v-if="snap?.config.settings.strictMode"
           class="rounded bg-rose-500/12 px-1.5 py-0.5 text-[10px] font-medium text-rose-400"
         >
-          强制模式
+          {{ t('health.dash.strictBadge') }}
         </span>
       </div>
       <div class="flex shrink-0 items-center gap-2">
@@ -48,7 +50,7 @@ onMounted(() => {
           v-if="snap"
           type="button"
           class="dash-icon-btn"
-          :title="snap.paused ? '继续健康计时' : '暂停健康计时'"
+          :title="snap.paused ? t('health.dash.resumeTip') : t('health.dash.pauseTip')"
           @click="healthStore.toggleGlobalPause()"
         >
           <el-icon :size="12"><component :is="snap.paused ? VideoPlay : VideoPause" /></el-icon>
@@ -57,19 +59,19 @@ onMounted(() => {
           v-if="snap"
           type="button"
           class="dash-icon-btn"
-          title="立即进入休息锁屏"
+          :title="t('health.dash.lockTip')"
           @click="healthStore.triggerNow('', false, 0)"
         >
           <el-icon :size="12"><Lock /></el-icon>
         </button>
         <button type="button" class="dash-link" @click="openWorkbenchView('health-overview')">
-          <span>健康提醒</span>
+          <span>{{ t('health.dash.link') }}</span>
           <el-icon :size="12"><ArrowRight /></el-icon>
         </button>
       </div>
     </header>
 
-    <div v-if="!snap" class="mt-2.5 text-xs text-c-placeholder">正在加载健康排程…</div>
+    <div v-if="!snap" class="mt-2.5 text-xs text-c-placeholder">{{ t('health.dash.loading') }}</div>
     <div v-else class="mt-2.5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex min-w-0 items-center gap-2.5">
         <div
@@ -80,7 +82,13 @@ onMounted(() => {
         <div class="min-w-0">
           <div class="flex items-center gap-2 text-xs">
             <span class="truncate font-medium text-c-strong">
-              {{ snap.paused ? '已全局暂停' : nextDue ? `下一项：${nextDue.task.title}` : '暂无活动提醒' }}
+              {{
+                snap.paused
+                  ? t('health.dash.paused')
+                  : nextDue
+                    ? t('health.dash.next', { title: localizedTaskTitle(nextDue.task, t) })
+                    : t('health.dash.none')
+              }}
             </span>
             <span
               v-if="nextDue && !snap.paused"
@@ -93,19 +101,25 @@ onMounted(() => {
               class="shrink-0 rounded bg-sky-300/12 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-sky-300"
               :title="nextDue.runtime.dynamicReason"
             >
-              动态 {{ formatDynamicDeltaShort(nextDue.runtime.dynamicShiftSec) }}
+              {{ t('health.task.dynamicBadge', { delta: formatDynamicDeltaShort(nextDue.runtime.dynamicShiftSec) }) }}
             </span>
           </div>
           <div class="mt-0.5 text-[11px] text-c-muted">
-            今日已完成休息 {{ snap.todayStats.totalRests }} 次（久坐 {{ snap.todayStats.sitBreaks }} · 喝水
-            {{ snap.todayStats.waterCups }} · 护眼 {{ snap.todayStats.eyeRests }}）
+            {{
+              t('health.dash.today', {
+                total: snap.todayStats.totalRests,
+                sit: snap.todayStats.sitBreaks,
+                water: snap.todayStats.waterCups,
+                eye: snap.todayStats.eyeRests,
+              })
+            }}
           </div>
         </div>
       </div>
 
       <div class="flex shrink-0 items-center gap-3 text-[11px] text-c-muted">
         <span>
-          活跃专注
+          {{ t('health.dash.focus') }}
           <strong class="ml-0.5 font-mono tabular-nums text-c-strong">{{ snap.todayStats.workMinutes }}m</strong>
         </span>
       </div>

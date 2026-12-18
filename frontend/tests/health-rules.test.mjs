@@ -18,6 +18,7 @@ import {
   formatDynamicDuration,
   formatHealthCountdown,
   formatLockClock,
+  localizedTaskTitle,
   parseDailyTimesList,
   pickLockMedicalFact,
   pickNextDueTask,
@@ -135,6 +136,27 @@ test('dynamic alarm rules expose 3 strategies and format dynamic spacing outputs
     adjustments: [{ taskTitle: '久坐提醒', addedSec: 300 }],
   })
   assert.ok(summary.includes('护眼提醒') && summary.includes('久坐提醒') && summary.includes('5 分钟'))
+})
+
+test('localized formatters and built-in task text follow the supplied translator', () => {
+  const en = (key, params = {}) => {
+    const table = {
+      'health.duration.minutes': '{n} min',
+      'health.duration.mixed': '{m}m {s}s',
+      'health.snooze.remaining': '{count} snoozes remaining',
+      'health.task.sit.title': 'Sitting reminder',
+    }
+    return (table[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(params[k]))
+  }
+
+  assert.equal(formatDynamicDuration(300, en), '5 min')
+  assert.equal(formatDynamicDuration(90, en), '1m 30s')
+  assert.equal(
+    evaluateLockSnooze({ canSnooze: true, maxSnoozeCount: 2, currentSnooze: 1 }, en).hint,
+    '1 snoozes remaining',
+  )
+  assert.equal(localizedTaskTitle({ id: 'sit', title: '久坐提醒' }, en), 'Sitting reminder')
+  assert.equal(localizedTaskTitle({ id: 'custom-1', title: 'My task' }, en), 'My task')
 })
 
 test('medical facts library covers all reminder categories and matches merged locks by priority', () => {

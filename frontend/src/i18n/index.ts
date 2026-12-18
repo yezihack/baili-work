@@ -10,15 +10,18 @@ import {
   resolveLocale,
   type SupportedLocale,
 } from '@/utils/locale'
+import { aboutMessages } from './locales/about'
 import { ainewsMessages } from './locales/ainews'
 import { commonMessages } from './locales/common'
 import { dashboardMessages } from './locales/dashboard'
+import { healthMessages } from './locales/health'
 import { investMessages } from './locales/invest'
 import { musicMessages } from './locales/music'
 import { notesMessages } from './locales/notes'
 import { settingsMessages } from './locales/settings'
 import { todoMessages } from './locales/todo'
 import { toolsMessages } from './locales/tools'
+import { trafficMessages } from './locales/traffic'
 import { trendMessages } from './locales/trend'
 import type { MessageDict, MessageParams } from './types'
 
@@ -46,8 +49,10 @@ const activeLocaleRef = ref<SupportedLocale>(detectInitialLocale())
 
 /** 全站翻译词典（按领域模块合并注册，所有键均强制提供 zh-CN / en / ja 三语）。 */
 const catalog: MessageDict = {
+  ...aboutMessages,
   ...commonMessages,
   ...dashboardMessages,
+  ...healthMessages,
   ...settingsMessages,
   ...todoMessages,
   ...notesMessages,
@@ -56,6 +61,7 @@ const catalog: MessageDict = {
   ...investMessages,
   ...musicMessages,
   ...toolsMessages,
+  ...trafficMessages,
 }
 
 export function registerMessages(dict: MessageDict): void {

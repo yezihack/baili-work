@@ -38,10 +38,11 @@ func (a *App) startHealthService() {
 			wailsruntime.EventsEmit(a.ctx, "health:pre-notify", ev)
 			snap := a.healthSvc.Snapshot()
 			if snap.Config.Settings.PreNotifyToast {
+				noticeTitle, noticeBody := localizedHealthPreNotify(a.currentLocale(), ev.Title, ev.RemainingSeconds)
 				_ = wailsruntime.SendNotification(a.ctx, wailsruntime.NotificationOptions{
 					ID:    fmt.Sprintf("health-pre-%s", ev.TaskID),
-					Title: fmt.Sprintf("即将休息：%s", ev.Title),
-					Body:  fmt.Sprintf("还有 %d 秒进入休息提醒，请先保存手头工作。", ev.RemainingSeconds),
+					Title: noticeTitle,
+					Body:  noticeBody,
 				})
 			}
 		},

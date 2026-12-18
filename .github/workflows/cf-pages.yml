@@ -1,0 +1,45 @@
+name: Deploy Promo Landing Page (Cloudflare Pages)
+
+# 把 landing/ 下的项目宣传首页部署到 Cloudflare Pages：
+#   - 推送 main 且 landing/ 或本工作流变动时自动部署
+#   - 支持在 Actions 页面手动 workflow_dispatch 触发
+#   - 与 pages.yml 互不干扰：手册仍走 GitHub Pages，宣传首页走 Cloudflare Pages
+#
+# 首次使用需在仓库 Settings -> Secrets and variables -> Actions -> New repository secret 配置：
+#   CLOUDFLARE_API_TOKEN   Token 权限建议：Account -> Cloudflare Pages -> Edit
+#   CLOUDFLARE_ACCOUNT_ID  CF 控制台右下角「账户 ID」
+# 项目名为 bailiwork，首次部署 wrangler 会自动创建该项目；自定义域名可在 CF 后台绑定。
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'landing/**'
+      - '.github/workflows/cf-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cf-pages-landing
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: cloudflare-pages
+      url: https://bailiwork.pages.dev
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Deploy landing/ to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy landing --project-name=bailiwork --branch=main

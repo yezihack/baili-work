@@ -31,7 +31,7 @@ import { useWorkbenchHandoffStore } from '@/stores/workbenchHandoff'
 import type { WorkbenchSearchHit } from '@/types/workbench'
 import { aliasesForView, rankCommandItems, type CommandPaletteItem } from '@/utils/command-palette'
 import { isImeComposing } from '@/utils/ime'
-import { WORKBENCH_MANUAL_URL } from '@/utils/links'
+import { getManualUrl } from '@/utils/links'
 import { parseQuickTodoCommand } from '@/utils/workbench-handoff'
 
 const appStore = useAppStore()
@@ -41,7 +41,7 @@ const tabsStore = useTabsStore()
 const themeStore = useThemeStore()
 const player = useMusicPlayerStore()
 const handoff = useWorkbenchHandoffStore()
-const { t, translateNavLabel, translateNavDescription } = useI18n()
+const { t, locale, translateNavLabel, translateNavDescription } = useI18n()
 
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -340,7 +340,7 @@ const staticItems = computed<CommandPaletteItem[]>(() => {
       icon: 'Reading',
       keywords: 'manual docs guide help shouce wendang bangzhu 使用手册 手册 文档 帮助 教程 指南 マニュアル',
       run: () => {
-        void openExternal(WORKBENCH_MANUAL_URL)
+        void openExternal(getManualUrl(locale.value))
       },
     },
   )

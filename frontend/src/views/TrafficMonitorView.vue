@@ -12,6 +12,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import { useTabActive } from '@/composables/useTabActive'
 import TrafficChart from '@/components/baili-work/TrafficChart.vue'
 import {
@@ -36,11 +37,13 @@ import {
 
 const POLL_MS = 1000
 
-const WINDOW_OPTIONS = [
-  { label: '60 秒', value: 60 },
-  { label: '5 分钟', value: 300 },
-  { label: '15 分钟', value: 900 },
-] as const
+const { t } = useI18n()
+
+const WINDOW_OPTIONS = computed(() => [
+  { label: t('traffic.window.60'), value: 60 },
+  { label: t('traffic.window.300'), value: 300 },
+  { label: t('traffic.window.900'), value: 900 },
+])
 
 const snapshot = shallowRef<TrafficSnapshot | null>(null)
 const error = ref('')
@@ -76,25 +79,63 @@ const processConnections = computed<ProcessConnectionSummary[]>(
 
 const scopeOptions = computed(() => {
   const base = [
-    { label: '活跃物理网卡汇总（自动去重）', value: 'physical', meta: '' },
-    { label: '全部活跃网卡汇总（含虚拟/VPN）', value: 'all', meta: '' },
+    { label: t('traffic.scope.physical'), value: 'physical', meta: '' },
+    { label: t('traffic.scope.all'), value: 'all', meta: '' },
   ]
   const activeList = adapters.value
     .filter((a) => a.up || a.id === scope.value)
     .map((a) => ({
       label: a.alias || a.description || a.id,
       value: a.id,
-      meta: `${a.kindLabel}${a.linkSpeedBps > 0 ? ' · ' + formatLinkSpeed(a.linkSpeedBps) : ''}`,
+      meta: `${localizedKindLabel(a.kind, a.kindLabel)}${a.linkSpeedBps > 0 ? ' · ' + formatLinkSpeed(a.linkSpeedBps) : ''}`,
     }))
   return [...base, ...activeList]
 })
+
+/** Go 侧下发的是中文 KindLabel，前端按 kind 映射到当前语言；未知类型沿用后端文案。 */
+function localizedKindLabel(kind: string, fallback: string): string {
+  const key = `traffic.kind.${kind}`
+  const value = t(key)
+  return value === key ? fallback : value
+}
+
+/** Go 侧下发的 scopeLabel / message 是中文，按已知文案映射到当前语言。 */
+const scopeLabelText = computed(() => {
+  const raw = snapshot.value?.scopeLabel || ''
+  if (raw === '活跃物理网卡汇总') return t('traffic.scopeLabel.physical')
+  if (raw === '全部活跃网卡汇总') return t('traffic.scopeLabel.all')
+  return raw || t('traffic.scopeLabel.physical')
+})
+
+const messageText = computed(() => {
+  const raw = snapshot.value?.message || ''
+  if (!raw) return ''
+  const prefix = '活跃连接读取失败：'
+  if (raw.startsWith(prefix)) {
+    return t('traffic.msg.connReadFailed', { error: raw.slice(prefix.length) })
+  }
+  if (raw === '流量采集不可用') return t('traffic.msg.unavailable')
+  return raw
+})
+
+const lastWindowText = computed(() => {
+  const time =
+    windowSec.value >= 60
+      ? t('traffic.minutes', { n: windowSec.value / 60 })
+      : t('traffic.seconds', { n: windowSec.value })
+  return t('traffic.lastWindow', { time })
+})
+
+function morePidsText(count: number): string {
+  return count > 3 ? ' ' + t('traffic.morePids', { count }) : ''
+}
 
 const sampledAtText = computed(() => {
   const raw = snapshot.value?.sampledAt
   if (!raw) return '—'
   const d = new Date(raw)
   if (Number.isNaN(d.getTime())) return raw
-  return d.toLocaleTimeString('zh-CN', { hour12: false })
+  return d.toLocaleTimeString(getDateLocale(), { hour12: false })
 })
 
 const sessionDurationText = computed(() => {
@@ -231,9 +272,11 @@ async function onResetSession(): Promise<void> {
       await resetTrafficSession()
     }
     await tick(true)
-    ElMessage.success('已重置本次流量统计与历史波形')
+    ElMessage.success(t('traffic.resetDone'))
   } catch (err) {
-    ElMessage.error('重置失败：' + (err instanceof Error ? err.message : String(err)))
+    ElMessage.error(
+      t('traffic.resetFailed', { error: err instanceof Error ? err.message : String(err) }),
+    )
   } finally {
     resetting.value = false
   }
@@ -316,7 +359,7 @@ onMounted(() => {
     startPolling()
     return
   }
-  error.value = '当前处于浏览器预览模式，实时流量采集需要运行桌面应用。'
+  error.value = t('traffic.previewError')
 })
 
 onBeforeUnmount(() => {
@@ -337,38 +380,39 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
-            <h1 class="truncate text-base font-semibold text-c-strong">流量监听</h1>
-            <el-tag size="small" effect="plain" type="info">
-              {{ snapshot?.scopeLabel || '活跃物理网卡汇总' }}
-            </el-tag>
+            <h1 class="truncate text-base font-semibold text-c-strong">{{ t('traffic.title') }}</h1>
+            <el-tag size="small" effect="plain" type="info">{{ scopeLabelText }}</el-tag>
             <el-tag
               v-if="snapshot && snapshot.linkSpeedBps > 0"
               size="small"
               effect="plain"
               type="success"
             >
-              协商速率 {{ formatLinkSpeed(snapshot.linkSpeedBps) }}
+              {{ t('traffic.linkSpeed', { speed: formatLinkSpeed(snapshot.linkSpeedBps) }) }}
             </el-tag>
-            <el-tag v-if="paused" size="small" effect="light" type="warning">已暂停</el-tag>
+            <el-tag v-if="paused" size="small" effect="light" type="warning">
+              {{ t('traffic.paused') }}
+            </el-tag>
             <el-tag v-if="snapshot?.warming" size="small" effect="light" type="warning">
-              基线建立中
+              {{ t('traffic.warming') }}
             </el-tag>
           </div>
           <p class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-c-muted">
             <span>
-              采样于 <span class="font-medium text-c-secondary">{{ sampledAtText }}</span>
+              {{ t('traffic.sampledAt') }}
+              <span class="font-medium text-c-secondary">{{ sampledAtText }}</span>
               <template v-if="snapshot && snapshot.elapsedMs > 0">
-                （耗时 {{ snapshot.elapsedMs }} ms）
+                （{{ t('traffic.elapsed', { ms: snapshot.elapsedMs }) }}）
               </template>
             </span>
-            <span>· 本次监听 {{ sessionDurationText }}</span>
-            <span v-if="history.length">· 波形 {{ history.length }} 点</span>
-            <span>· 状态栏实时流量与任务栏进度条共用本采集源</span>
+            <span>· {{ t('traffic.session', { duration: sessionDurationText }) }}</span>
+            <span v-if="history.length">· {{ t('traffic.points', { count: history.length }) }}</span>
+            <span>· {{ t('traffic.sharedSource') }}</span>
           </p>
         </div>
 
         <div class="flex shrink-0 flex-wrap items-center gap-2">
-          <el-select v-model="scope" size="small" class="!w-56" aria-label="监听网卡范围">
+          <el-select v-model="scope" size="small" class="!w-56" :aria-label="t('traffic.scopeAria')">
             <el-option
               v-for="item in scopeOptions"
               :key="item.value"
@@ -392,7 +436,7 @@ onBeforeUnmount(() => {
 
           <el-button size="small" :loading="resetting" @click="onResetSession">
             <el-icon class="mr-1"><RefreshLeft /></el-icon>
-            重置累计
+            {{ t('traffic.reset') }}
           </el-button>
 
           <el-button size="small" :type="paused ? 'primary' : 'default'" @click="togglePause">
@@ -400,7 +444,7 @@ onBeforeUnmount(() => {
               <VideoPause v-if="!paused" />
               <VideoPlay v-else />
             </el-icon>
-            {{ paused ? '继续' : '暂停' }}
+            {{ paused ? t('traffic.resume') : t('traffic.pause') }}
           </el-button>
         </div>
       </div>
@@ -413,7 +457,7 @@ onBeforeUnmount(() => {
         v-if="snapshot?.message && !error"
         type="info"
         :closable="false"
-        :title="snapshot.message"
+        :title="messageText"
         class="!py-1.5"
       />
 
@@ -421,9 +465,9 @@ onBeforeUnmount(() => {
       <div class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4">
         <section class="wb-panel px-4 py-3">
           <div class="flex items-center justify-between text-[11px] tracking-wide text-c-muted">
-            <span>实时下载</span>
+            <span>{{ t('traffic.kpi.rx') }}</span>
             <span class="font-mono text-[10.5px] text-c-placeholder">
-              峰值 {{ snapshot ? formatSpeed(snapshot.peakRxBytesPerSec) : '—' }}
+              {{ t('traffic.peak', { speed: snapshot ? formatSpeed(snapshot.peakRxBytesPerSec) : '—' }) }}
             </span>
           </div>
           <div class="mt-1 font-mono text-xl font-semibold tabular-nums text-emerald-400">
@@ -436,15 +480,15 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="mt-1 text-[10.5px] text-c-placeholder">
-            窗口均值 {{ snapshot ? formatSpeed(snapshot.avgRxBytesPerSec) : '—' }}
+            {{ t('traffic.avg', { speed: snapshot ? formatSpeed(snapshot.avgRxBytesPerSec) : '—' }) }}
           </div>
         </section>
 
         <section class="wb-panel px-4 py-3">
           <div class="flex items-center justify-between text-[11px] tracking-wide text-c-muted">
-            <span>实时上传</span>
+            <span>{{ t('traffic.kpi.tx') }}</span>
             <span class="font-mono text-[10.5px] text-c-placeholder">
-              峰值 {{ snapshot ? formatSpeed(snapshot.peakTxBytesPerSec) : '—' }}
+              {{ t('traffic.peak', { speed: snapshot ? formatSpeed(snapshot.peakTxBytesPerSec) : '—' }) }}
             </span>
           </div>
           <div class="mt-1 font-mono text-xl font-semibold tabular-nums text-rose-400">
@@ -457,15 +501,15 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="mt-1 text-[10.5px] text-c-placeholder">
-            窗口均值 {{ snapshot ? formatSpeed(snapshot.avgTxBytesPerSec) : '—' }}
+            {{ t('traffic.avg', { speed: snapshot ? formatSpeed(snapshot.avgTxBytesPerSec) : '—' }) }}
           </div>
         </section>
 
         <section class="wb-panel px-4 py-3">
           <div class="flex items-center justify-between text-[11px] tracking-wide text-c-muted">
-            <span>本次监听累计</span>
+            <span>{{ t('traffic.kpi.session') }}</span>
             <span class="font-mono text-[10.5px] text-c-placeholder">
-              共 {{ snapshot ? formatTrafficBytes(snapshot.sessionRxBytes + snapshot.sessionTxBytes) : '—' }}
+              {{ t('traffic.total', { bytes: snapshot ? formatTrafficBytes(snapshot.sessionRxBytes + snapshot.sessionTxBytes) : '—' }) }}
             </span>
           </div>
           <div class="mt-1.5 flex items-baseline gap-3 font-mono text-[15px] font-semibold tabular-nums">
@@ -477,22 +521,22 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <div class="mt-2 text-[10.5px] text-c-placeholder">
-            错误/丢包
+            {{ t('traffic.kpi.errors') }}
             <span
               class="font-mono"
               :class="(snapshot?.totalErrors ?? 0) > 0 ? 'text-amber-400' : 'text-c-secondary'"
             >
               {{ snapshot?.totalErrors ?? 0 }}
             </span>
-            · 活跃网卡 {{ snapshot?.activeAdapters ?? 0 }} 个
+            · {{ t('traffic.activeAdapters', { count: snapshot?.activeAdapters ?? 0 }) }}
           </div>
         </section>
 
         <section class="wb-panel px-4 py-3">
           <div class="flex items-center justify-between text-[11px] tracking-wide text-c-muted">
-            <span>带宽占用 · 活跃连接</span>
+            <span>{{ t('traffic.kpi.bandwidth') }}</span>
             <span class="font-mono text-[10.5px] text-c-placeholder">
-              {{ snapshot && snapshot.linkSpeedBps > 0 ? formatLinkSpeed(snapshot.linkSpeedBps) : '按 100 Mbps' }}
+              {{ snapshot && snapshot.linkSpeedBps > 0 ? formatLinkSpeed(snapshot.linkSpeedBps) : t('traffic.defaultLink') }}
             </span>
           </div>
           <div class="mt-1 flex items-baseline gap-2.5 font-mono tabular-nums">
@@ -510,7 +554,7 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="mt-1 text-[10.5px] text-c-placeholder">
-            非监听 TCP 连接总计 {{ snapshot?.totalConnCount ?? 0 }} 条
+            {{ t('traffic.totalConns', { count: snapshot?.totalConnCount ?? 0 }) }}
           </div>
         </section>
       </div>
@@ -519,10 +563,8 @@ onBeforeUnmount(() => {
       <section class="wb-panel flex h-[212px] shrink-0 flex-col px-4 pb-2 pt-3">
         <div class="mb-1 flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <h2 class="wb-section-title">实时速率波形</h2>
-            <span class="text-[11px] text-c-placeholder">
-              最近 {{ windowSec >= 60 ? `${windowSec / 60} 分钟` : `${windowSec} 秒` }}
-            </span>
+            <h2 class="wb-section-title">{{ t('traffic.chart.title') }}</h2>
+            <span class="text-[11px] text-c-placeholder">{{ lastWindowText }}</span>
           </div>
           <div class="flex items-center gap-3 text-[11.5px]">
             <button
@@ -532,7 +574,7 @@ onBeforeUnmount(() => {
               @click="showRx = !showRx"
             >
               <span class="h-2 w-2 rounded-full bg-emerald-400" />
-              <span class="text-c-secondary">下载</span>
+              <span class="text-c-secondary">{{ t('traffic.download') }}</span>
               <span class="font-mono font-medium tabular-nums text-emerald-400">
                 {{ snapshot && !snapshot.warming ? formatSpeed(snapshot.rxBytesPerSec) : '—' }}
               </span>
@@ -544,7 +586,7 @@ onBeforeUnmount(() => {
               @click="showTx = !showTx"
             >
               <span class="h-2 w-2 rounded-full bg-rose-400" />
-              <span class="text-c-secondary">上传</span>
+              <span class="text-c-secondary">{{ t('traffic.upload') }}</span>
               <span class="font-mono font-medium tabular-nums text-rose-400">
                 {{ snapshot && !snapshot.warming ? formatSpeed(snapshot.txBytesPerSec) : '—' }}
               </span>
@@ -566,21 +608,21 @@ onBeforeUnmount(() => {
         <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-c-border-soft px-4 py-2.5">
           <el-radio-group v-model="activePanel" size="small">
             <el-radio-button value="adapters">
-              网卡流量明细（{{ filteredAdapters.length }}/{{ adapters.length }}）
+              {{ t('traffic.tabs.adapters', { shown: filteredAdapters.length, total: adapters.length }) }}
             </el-radio-button>
             <el-radio-button value="connections">
-              活跃 TCP 连接（{{ snapshot?.establishedCount ?? 0 }}）
+              {{ t('traffic.tabs.connections', { count: snapshot?.establishedCount ?? 0 }) }}
             </el-radio-button>
           </el-radio-group>
 
           <!-- 网卡明细筛选 -->
           <template v-if="activePanel === 'adapters'">
             <div class="ml-auto flex flex-wrap items-center gap-2">
-              <el-switch v-model="showVirtualAdapters" size="small" active-text="显示虚拟与回环网卡" />
+              <el-switch v-model="showVirtualAdapters" size="small" :active-text="t('traffic.showVirtual')" />
               <el-input
                 v-model="adapterKeyword"
                 size="small"
-                placeholder="搜索网卡名 / 描述 / IP"
+                :placeholder="t('traffic.searchAdapter')"
                 clearable
                 class="!w-52"
               >
@@ -594,12 +636,12 @@ onBeforeUnmount(() => {
           <!-- 活跃连接筛选 -->
           <template v-else>
             <div class="ml-auto flex flex-wrap items-center gap-2">
-              <el-switch v-model="connGroupByProcess" size="small" active-text="按进程聚合" />
-              <el-switch v-model="onlyEstablished" size="small" active-text="仅看已建立" />
+              <el-switch v-model="connGroupByProcess" size="small" :active-text="t('traffic.groupByProcess')" />
+              <el-switch v-model="onlyEstablished" size="small" :active-text="t('traffic.onlyEstablished')" />
               <el-input
                 v-model="connKeyword"
                 size="small"
-                placeholder="搜索进程 / IP / 端口 / 状态"
+                :placeholder="t('traffic.searchConn')"
                 clearable
                 class="!w-56"
               >
@@ -619,18 +661,18 @@ onBeforeUnmount(() => {
             :height="tableHeight"
             size="small"
             stripe
-            empty-text="未检测到符合条件的网络接口"
+            :empty-text="t('traffic.empty.adapters')"
           >
-            <el-table-column label="网卡" min-width="230">
+            <el-table-column :label="t('traffic.col.adapter')" min-width="230">
               <template #default="{ row }">
                 <div class="min-w-0 py-0.5">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <span class="font-medium text-c-text">{{ row.alias || row.description }}</span>
                     <el-tag size="small" effect="plain" :type="adapterKindTagType(row.kind)">
-                      {{ row.kindLabel }}
+                      {{ localizedKindLabel(row.kind, row.kindLabel) }}
                     </el-tag>
                     <el-tag v-if="row.included" size="small" effect="light" type="success">
-                      计入总流量
+                      {{ t('traffic.included') }}
                     </el-tag>
                   </div>
                   <div v-if="row.description && row.description !== row.alias" class="truncate text-[11px] text-c-placeholder">
@@ -640,15 +682,15 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="状态" width="84">
+            <el-table-column :label="t('traffic.col.status')" width="84">
               <template #default="{ row }">
                 <el-tag size="small" :type="row.up ? 'success' : 'info'" effect="plain">
-                  {{ row.up ? '已连接' : '未连接' }}
+                  {{ row.up ? t('traffic.connected') : t('traffic.disconnected') }}
                 </el-tag>
               </template>
             </el-table-column>
 
-            <el-table-column label="IP 地址" min-width="145">
+            <el-table-column :label="t('traffic.col.ip')" min-width="145">
               <template #default="{ row }">
                 <div class="font-mono text-[11.5px] text-c-secondary">
                   <div v-if="row.ipv4.length">{{ row.ipv4.join(', ') }}</div>
@@ -660,7 +702,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="linkSpeedBps" label="协商速率" width="102" sortable>
+            <el-table-column prop="linkSpeedBps" :label="t('traffic.col.linkSpeed')" width="102" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-secondary">
                   {{ formatLinkSpeed(row.linkSpeedBps) }}
@@ -668,7 +710,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="rxBytesPerSec" label="实时下载" width="116" sortable>
+            <el-table-column prop="rxBytesPerSec" :label="t('traffic.col.rx')" width="116" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] font-medium tabular-nums text-emerald-400">
                   {{ formatSpeed(row.rxBytesPerSec) }}
@@ -676,7 +718,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="txBytesPerSec" label="实时上传" width="116" sortable>
+            <el-table-column prop="txBytesPerSec" :label="t('traffic.col.tx')" width="116" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] font-medium tabular-nums text-rose-400">
                   {{ formatSpeed(row.txBytesPerSec) }}
@@ -684,7 +726,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="本次累计（下 / 上）" width="168">
+            <el-table-column :label="t('traffic.col.session')" width="168">
               <template #default="{ row }">
                 <div class="font-mono text-[11.5px] tabular-nums">
                   <span class="text-emerald-400">↓{{ formatTrafficBytes(row.sessionRxBytes) }}</span>
@@ -694,7 +736,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="开机累计（下 / 上）" width="168">
+            <el-table-column :label="t('traffic.col.boot')" width="168">
               <template #default="{ row }">
                 <div class="font-mono text-[11.5px] tabular-nums text-c-muted">
                   <span>↓{{ formatTrafficBytes(row.totalRxBytes) }}</span>
@@ -704,7 +746,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="操作" width="106" fixed="right">
+            <el-table-column :label="t('traffic.col.actions')" width="106" fixed="right">
               <template #default="{ row }">
                 <el-button
                   size="small"
@@ -712,7 +754,7 @@ onBeforeUnmount(() => {
                   plain
                   @click="selectAdapterScope(row.id)"
                 >
-                  {{ scope === row.id ? '恢复汇总' : '单独监听' }}
+                  {{ scope === row.id ? t('traffic.restoreSummary') : t('traffic.onlyThis') }}
                 </el-button>
               </template>
             </el-table-column>
@@ -725,18 +767,18 @@ onBeforeUnmount(() => {
             :height="tableHeight"
             size="small"
             stripe
-            empty-text="当前没有符合条件的活跃联网进程"
+            :empty-text="t('traffic.empty.processes')"
           >
-            <el-table-column prop="process" label="进程" min-width="180" sortable>
+            <el-table-column prop="process" :label="t('traffic.col.process')" min-width="180" sortable>
               <template #default="{ row }">
                 <span class="font-medium text-c-text">{{ row.process }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column label="PID" width="130">
+            <el-table-column :label="t('traffic.col.pid')" width="130">
               <template #default="{ row }">
                 <span class="font-mono text-[11.5px] text-c-muted">
-                  {{ row.pids.slice(0, 3).join(', ') }}{{ row.pids.length > 3 ? ` 等 ${row.pids.length} 个` : '' }}
+                  {{ row.pids.slice(0, 3).join(', ') }}{{ morePidsText(row.pids.length) }}
                 </span>
               </template>
             </el-table-column>
@@ -766,13 +808,13 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="total" label="总连接" width="88" sortable>
+            <el-table-column prop="total" :label="t('traffic.col.total')" width="88" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] font-medium text-c-secondary">{{ row.total }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column label="主要远端目标" min-width="260">
+            <el-table-column :label="t('traffic.col.remotes')" min-width="260">
               <template #default="{ row }">
                 <span class="font-mono text-[11.5px] text-c-muted">
                   {{ row.sampleRemotes.length ? row.sampleRemotes.join('  ·  ') : '—' }}
@@ -788,27 +830,27 @@ onBeforeUnmount(() => {
             :height="tableHeight"
             size="small"
             stripe
-            empty-text="当前没有符合条件的活跃 TCP 连接"
+            :empty-text="t('traffic.empty.connections')"
           >
-            <el-table-column prop="process" label="进程" min-width="150" sortable>
+            <el-table-column prop="process" :label="t('traffic.col.process')" min-width="150" sortable>
               <template #default="{ row }">
-                <span class="text-[12.5px] text-c-text">{{ row.process || '（系统进程）' }}</span>
+                <span class="text-[12.5px] text-c-text">{{ row.process || t('traffic.systemProcess') }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column prop="pid" label="PID" width="86" sortable>
+            <el-table-column prop="pid" :label="t('traffic.col.pid')" width="86" sortable>
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-muted">{{ row.pid }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column prop="family" label="协议族" width="76">
+            <el-table-column prop="family" :label="t('traffic.col.family')" width="76">
               <template #default="{ row }">
                 <span class="font-mono text-[11.5px] text-c-placeholder">{{ row.family }}</span>
               </template>
             </el-table-column>
 
-            <el-table-column label="本地地址" min-width="180">
+            <el-table-column :label="t('traffic.col.local')" min-width="180">
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-secondary">
                   {{ fmtEndpoint(row.localAddr, row.localPort) }}
@@ -816,7 +858,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column label="远端地址" min-width="190">
+            <el-table-column :label="t('traffic.col.remote')" min-width="190">
               <template #default="{ row }">
                 <span class="font-mono text-[12px] text-c-text">
                   {{ fmtEndpoint(row.remoteAddr, row.remotePort) }}
@@ -824,7 +866,7 @@ onBeforeUnmount(() => {
               </template>
             </el-table-column>
 
-            <el-table-column prop="state" label="状态" width="124" sortable>
+            <el-table-column prop="state" :label="t('traffic.col.status')" width="124" sortable>
               <template #default="{ row }">
                 <el-tag size="small" effect="plain" :type="stateTagType(row.state)">
                   {{ row.state }}

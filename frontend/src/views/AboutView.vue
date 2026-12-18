@@ -19,14 +19,16 @@ import logoUrl from '@/assets/images/bl-work-mark.svg'
 import { copyText, fetchAppInfo, openAppPath, openExternal } from '@/api/backend'
 import { localizedAppTitle, useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
-import { WORKBENCH_MANUAL_URL, WORKBENCH_REPO_URL } from '@/utils/links'
+import { getManualUrl, WORKBENCH_REPO_URL } from '@/utils/links'
 import type { AppInfo, AppPathKey } from '@/types/baili-work'
 import type { TabItem } from '@/types/tab'
 
 defineProps<{ tab?: TabItem }>()
 
 const appStore = useAppStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+
+const manualUrl = computed(() => getManualUrl(locale.value))
 
 const info = ref<AppInfo | null>(null)
 const loading = ref(true)
@@ -58,75 +60,28 @@ interface DisclaimerClause {
   detail: string
 }
 
-/** 离线内置完整免责声明（与仓库根目录 DISCLAIMER.md 同步）。 */
-const DISCLAIMER_CLAUSES: DisclaimerClause[] = [
-  {
-    id: 'as-is',
-    title: '1. 软件性质与「按现状提供」',
-    summary: '免费开源软件，按现状（AS IS）提供，不作明示或暗示担保，使用风险由使用者自担。',
-    detail:
-      '本软件由百里觅码（yezihack）个人发起并以 Apache License 2.0 开源提供，按「现状（AS IS）」及「可用（AS AVAILABLE）」状态免费分发。作者不对本软件的完整性、准确性、稳定性、持续可用性、无错误运行或对任何特定用途的适用性作任何明示或暗示的担保。在适用法律允许的最大范围内，因使用或无法使用本软件所导致的任何直接、间接、附带、特殊或后果性损失，作者均不承担任何法律责任。',
-  },
-  {
-    id: 'third-party',
-    title: '2. 第三方数据来源与接口合规责任',
-    summary: '开源协议仅覆盖自研源码，不替代任何第三方接口授权；严禁违反上游条款商用或再分发。',
-    detail:
-      '本软件部分功能在用户本机运行时按需直连公开网络接口或第三方服务（含 AIHOT、TrendShift、zread.ai、诗泉古诗词 API、GitHub REST API、东方财富/天天基金/新浪财经/腾讯财经、网易云音乐及 IP 定位服务等）。本软件不托管、不镜像、不保证任何第三方数据的真实性或持续可用性，相关著作权归原提供方所有。Apache-2.0 仅适用于本仓库自研源码，不代表获得第三方服务商业授权；因违反第三方条款、超出频控或对外商用再分发引发的限流、封号及法律纠纷均由使用者自行承担。',
-  },
-  {
-    id: 'finance',
-    title: '3. 金融行情与 AI 投研非投资建议',
-    summary: '行情、指标及 AI 投研分析可能存在延迟或幻觉，仅供参考，绝不构成任何投资建议。',
-    detail:
-      '本软件「投资管理」与「股票市场」模块展示的指数、个股行情、基金净值、资金流向、公告快讯、技术指标及 AI 生成的分析报告与多空辩论内容，可能因网络、接口变动、缓存或大模型局限性存在延迟、偏差、缺失或幻觉，仅供个人学习与信息整理参考，绝对不构成任何证券买卖建议、投资咨询或收益承诺。市场有风险，投资需谨慎，依据本软件信息作出的任何投资决策及盈亏均由使用者自行承担。',
-  },
-  {
-    id: 'ai',
-    title: '4. AI 生成内容与自有密钥责任',
-    summary: 'AI 响应来自用户自配模型服务，请自行甄别内容准确性并妥善保管 API Key 与额度。',
-    detail:
-      '本软件内置的 AI 能力仅作为本地协议客户端，实际推理结果由用户自行配置的第三方或本地大模型服务生成。作者不对模型输出内容的准确性、合法性或合规性负责。请妥善保管自行配置的 API Key、账号与调用额度，并遵守对应模型服务商的使用规范与所在地法律法规。',
-  },
-  {
-    id: 'system-ops',
-    title: '5. 系统级高权限功能使用风险',
-    summary: '健康管理严格锁屏（全局键盘钩子）与结束进程属系统级操作，请在非关键场景谨慎使用。',
-    detail:
-      '开启健康管理严格模式时，本软件会通过操作系统原生接口（如 Windows 全局低级键盘钩子 WH_KEYBOARD_LL 与全屏遮罩）辅助中断操作以保护健康，请勿在关键生产作业或紧急事务期间开启；如遇异常可通过系统安全快捷键（如 Ctrl + Alt + Del）恢复控制。系统工具中的结束进程功能可能导致目标程序未保存数据丢失或系统不稳定，请在执行前自行核实目标进程。',
-  },
-  {
-    id: 'health',
-    title: '6. 健康提醒非医疗建议',
-    summary: '久坐、饮水、护眼提醒仅作日常办公作息辅助，不构成任何医学诊断或治疗指导。',
-    detail:
-      '本软件「健康管理」模块提供的久坐、饮水、护眼等定时提醒及统计数据，仅作为日常办公作息辅助工具，不构成任何医学建议、诊断或治疗指导。如有眼部、颈椎或其他健康问题，请及时咨询专业医疗机构。',
-  },
-  {
-    id: 'music',
-    title: '7. 音乐模块与版权声明',
-    summary: '仅供个人学习研究与本人账号在线播放，不提供离线下载、不绕过付费或版权限制。',
-    detail:
-      '本软件「音乐」模块仅作为个人学习研究与技术验证用途，支持用户在自主扫码登录本人账号后进行在线播放与局域网 DLNA 投屏。本软件不提供音频离线下载、不绕过付费/VIP 版权限制、不存储或分发任何受版权保护的音视频内容。所有音乐、歌词与封面版权均归原权利人及对应平台所有，严禁用于任何商业用途或侵权行为。',
-  },
-  {
-    id: 'privacy',
-    title: '8. 本地数据安全与隐私责任',
-    summary: '所有个人数据仅存本机 ~/.bailiwork/，不设云端服务器；请做好设备防护与定期备份。',
-    detail:
-      '本软件遵循本地优先原则，不设自有云端服务器，不收集、追踪或上传您的个人待办、笔记、投资记录、加密密钥或登录凭证，所有数据仅保存在本机用户目录（~/.bailiwork/）。请妥善保护本机设备安全，定期使用内置热备份功能并安全保管备份文件；因设备遗失、恶意软件、误操作、硬件故障或备份外泄造成的损毁或泄露，作者不承担责任。',
-  },
-  {
-    id: 'ip-takedown',
-    title: '9. 品牌标识保护与侵权反馈通道',
-    summary: '「百里觅码」「Bailiwork」及原创图标归作者所有；侵权反馈请联系 findhtop@163.com。',
-    detail:
-      '「百里觅码」「百里觅码工作台」「Bailiwork」及本软件原创品牌图标归作者百里觅码（yezihack）所有。基于 Apache-2.0 二次分发须保留 NOTICE 归属声明，且不得冒充官方发布或误导用户。如任何权利人认为本软件的代码、界面、文档或外部接口调用侵犯了您的合法权益，请发送邮件至 findhtop@163.com 或提交 GitHub Issue，作者将在核实后第一时间更正、致谢或下线相关模块。',
-  },
-]
+/** 离线内置完整免责声明（与仓库根目录 DISCLAIMER.md 同步，按当前语言实时切换）。 */
+const DISCLAIMER_CLAUSES = computed<DisclaimerClause[]>(() =>
+  [
+    'as-is',
+    'third-party',
+    'finance',
+    'ai',
+    'system-ops',
+    'health',
+    'music',
+    'privacy',
+    'ip-takedown',
+  ].map((id) => ({
+    id,
+    title: t(`about.disclaimer.${id}.title`),
+    summary: t(`about.disclaimer.${id}.summary`),
+    detail: t(`about.disclaimer.${id}.detail`),
+  })),
+)
 
 /** 主要开源依赖与许可，按「运行时 → 桌面框架 → 界面 → 数据与系统」排列。 */
-const COMPONENTS: { name: string; license: string }[] = [
+const COMPONENTS = computed<{ name: string; license: string }[]>(() => [
   { name: 'Go', license: 'BSD-3-Clause' },
   { name: 'Wails v2', license: 'MIT' },
   { name: 'Vue 3', license: 'MIT' },
@@ -143,82 +98,45 @@ const COMPONENTS: { name: string; license: string }[] = [
   { name: 'samber/lo', license: 'MIT' },
   { name: 'getlantern/systray', license: 'Apache-2.0' },
   { name: 'yaml.v3', license: 'MIT / Apache-2.0' },
-  { name: 'chaunsin/netease-cloud-music', license: 'MIT (仅个人学习)' },
-]
+  { name: 'chaunsin/netease-cloud-music', license: `MIT (${t('about.oss.licensePersonal')})` },
+])
 
 interface AttributionItem {
   name: string
-  category: '借鉴参考' | '数据来源'
+  /** 仅供模板决定标签配色，展示文案走 category。 */
+  categoryKind: 'reference' | 'data'
+  category: string
   module: string
   note: string
   url?: string
 }
 
 /** 灵感借鉴项目与外部公开数据来源声明，明示版权归属与使用边界。 */
-const ATTRIBUTIONS: AttributionItem[] = [
-  {
-    name: 'Health Reminder',
-    category: '借鉴参考',
-    module: '健康管理',
-    note: 'MIT (© 2025 健康办公助手项目组) · 产品理念与交互设计参考，Go / Vue 独立实现',
-    url: 'https://github.com/kaima2022/Health-reminder',
-  },
-  {
-    name: 'AIHOT',
-    category: '数据来源',
-    module: 'AI 新闻',
-    note: '公开只读 API · 个人/公益/内部非商业免费，对外商用须书面授权',
-    url: 'https://aihot.news/',
-  },
-  {
-    name: 'TrendShift',
-    category: '数据来源',
-    module: 'GitHub 榜单',
-    note: '榜单排名与分析归 TrendShift 所有 · 仅限本机浏览，禁止公开再分发',
-    url: 'https://trendshift.io/',
-  },
-  {
-    name: 'zread.ai',
-    category: '数据来源',
-    module: '仓库解读',
-    note: '按需实时速览与原站跳转 · 不落库、不用于模型训练',
-    url: 'https://zread.ai/',
-  },
-  {
-    name: '诗泉 (chinese-poetry-api)',
-    category: '数据来源',
-    module: '每日诗词',
-    note: '低频调用公开随机诗词接口 (poetry.palemoky.com) · 未嵌入服务端源码',
-    url: 'https://github.com/palemoky/chinese-poetry-api',
-  },
-  {
-    name: 'GitHub REST API',
-    category: '数据来源',
-    module: '仓库收藏',
-    note: '按地址收藏时的公开元数据兜底 · 遵循 GitHub 服务条款',
-    url: 'https://api.github.com/',
-  },
-  {
-    name: '东方财富 / 天天基金 / 新浪财经 / 腾讯财经',
-    category: '数据来源',
-    module: '投资与股市',
-    note: '公开行情与财经快讯 · 版权归各数据源方，仅供参考、不构成投资建议',
-  },
-  {
-    name: '网易云音乐 (via chaunsin/netease-cloud-music)',
-    category: '数据来源',
-    module: '音乐模块',
-    note: '仅本人扫码在线播放 · 上游库声明仅供个人学习，严禁商业用途',
-    url: 'https://github.com/chaunsin/netease-cloud-music',
-  },
-  {
-    name: 'ipwho.is / ipapi.co + NOAA 太阳算法',
-    category: '数据来源',
-    module: '自动主题',
-    note: '粗略经纬度定位与公有领域日出日落公式 · 仅本机缓存',
-    url: 'https://ipwho.is/',
-  },
-]
+const ATTRIBUTIONS = computed<AttributionItem[]>(() =>
+  (
+    [
+      { slug: 'health-reminder', categoryKind: 'reference', url: 'https://github.com/kaima2022/Health-reminder' },
+      { slug: 'aihot', categoryKind: 'data', url: 'https://aihot.news/' },
+      { slug: 'trendshift', categoryKind: 'data', url: 'https://trendshift.io/' },
+      { slug: 'zread', categoryKind: 'data', url: 'https://zread.ai/' },
+      { slug: 'poetry', categoryKind: 'data', url: 'https://github.com/palemoky/chinese-poetry-api' },
+      { slug: 'github-api', categoryKind: 'data', url: 'https://api.github.com/' },
+      { slug: 'finance', categoryKind: 'data', url: undefined },
+      { slug: 'netease-music', categoryKind: 'data', url: 'https://github.com/chaunsin/netease-cloud-music' },
+      { slug: 'ip-geo', categoryKind: 'data', url: 'https://ipwho.is/' },
+    ] as const
+  ).map(({ slug, categoryKind, url }) => ({
+    name: t(`about.attr.${slug}.name`),
+    categoryKind,
+    category:
+      categoryKind === 'reference'
+        ? t('about.attr.category.reference')
+        : t('about.attr.category.data'),
+    module: t(`about.attr.${slug}.module`),
+    note: t(`about.attr.${slug}.note`),
+    url,
+  })),
+)
 
 const appTitle = computed(() => localizedAppTitle(info.value?.appTitle || appStore.runtime.appTitle))
 
@@ -360,7 +278,7 @@ function openLink(url: string): void {
         <!-- 产品标识：logo + 名称 + 版本 + 个人 IP 名片 -->
         <section class="wb-card p-6">
           <div class="flex items-start gap-4">
-            <img :src="logoUrl" alt="百里觅码工作台" class="h-14 w-14 shrink-0 rounded-xl ring-1 ring-c-border-soft" />
+            <img :src="logoUrl" :alt="t('about.logoAlt')" class="h-14 w-14 shrink-0 rounded-xl ring-1 ring-c-border-soft" />
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
                 <h1 class="font-display text-xl font-semibold tracking-tight text-c-strong">
@@ -385,7 +303,7 @@ function openLink(url: string): void {
               </p>
               <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-c-muted">
                 <span>
-                  作者：<strong class="font-medium text-c-text">{{ AUTHOR_NAME }}</strong>
+                  {{ t('about.authorLabel') }}<strong class="font-medium text-c-text">{{ AUTHOR_NAME }}</strong>
                   <span class="ml-1 font-mono text-[11px] text-c-placeholder">({{ AUTHOR_HANDLE }})</span>
                 </span>
                 <span class="text-c-border-strong" aria-hidden="true">·</span>
@@ -400,8 +318,8 @@ function openLink(url: string): void {
                 <button
                   type="button"
                   class="font-mono text-[11px] text-c-secondary underline decoration-c-border underline-offset-2 transition-colors hover:text-c-strong"
-                  title="点击复制联系邮箱"
-                  @click="onCopy(AUTHOR_EMAIL, '联系邮箱已复制')"
+                  :title="t('about.copyEmailTip')"
+                  @click="onCopy(AUTHOR_EMAIL, t('about.emailCopied'))"
                 >
                   {{ AUTHOR_EMAIL }}
                 </button>
@@ -411,7 +329,7 @@ function openLink(url: string): void {
                   size="small"
                   type="primary"
                   :icon="Reading"
-                  @click="openLink(WORKBENCH_MANUAL_URL)"
+                  @click="openLink(manualUrl)"
                 >
                   {{ t('about.userManual') }}
                 </el-button>
@@ -419,7 +337,7 @@ function openLink(url: string): void {
                   {{ t('about.copyDiag') }}
                 </el-button>
                 <el-button size="small" plain :icon="Document" @click="disclaimerOpen = true">
-                  免责声明
+                  {{ t('about.disclaimer.title') }}
                 </el-button>
                 <el-button
                   v-for="link in LINKS"
@@ -501,21 +419,19 @@ function openLink(url: string): void {
         <section class="wb-card overflow-hidden">
           <header class="flex flex-wrap items-center justify-between gap-2 border-b border-c-border-soft px-5 py-3">
             <div>
-              <h2 class="wb-section-title">免责声明</h2>
-              <p class="mt-0.5 text-[11px] text-c-muted">
-                继续使用本软件即视为您已阅读并同意以下条款
-              </p>
+              <h2 class="wb-section-title">{{ t('about.disclaimer.title') }}</h2>
+              <p class="mt-0.5 text-[11px] text-c-muted">{{ t('about.disclaimer.sub') }}</p>
             </div>
             <div class="flex items-center gap-1">
               <el-button size="small" text type="primary" @click="disclaimerOpen = true">
-                阅读完整全文
+                {{ t('about.disclaimer.readFull') }}
               </el-button>
               <el-button
                 size="small"
                 text
                 @click="openLink(`${REPO_URL}/blob/main/DISCLAIMER.md`)"
               >
-                GitHub 原文
+                {{ t('about.disclaimer.githubOriginal') }}
               </el-button>
             </div>
           </header>
@@ -531,11 +447,11 @@ function openLink(url: string): void {
           </ul>
           <div class="flex flex-wrap items-center justify-between gap-2 border-t border-c-border-soft bg-c-bg/50 px-5 py-2.5 text-[11px] text-c-muted">
             <span>
-              侵权反馈与合规联系：
+              {{ t('about.disclaimer.contactLabel') }}
               <button
                 type="button"
                 class="font-mono text-c-text underline decoration-c-border underline-offset-2 hover:text-brand-400"
-                @click="onCopy(AUTHOR_EMAIL, '联系邮箱已复制')"
+                @click="onCopy(AUTHOR_EMAIL, t('about.emailCopied'))"
               >
                 {{ AUTHOR_EMAIL }}
               </button>
@@ -545,7 +461,7 @@ function openLink(url: string): void {
               class="text-brand-400 hover:underline"
               @click="openLink(`${REPO_URL}/issues`)"
             >
-              前往 GitHub Issues
+              {{ t('about.disclaimer.gotoIssues') }}
             </button>
           </div>
         </section>
@@ -553,8 +469,8 @@ function openLink(url: string): void {
         <!-- 参考借鉴与数据来源 -->
         <section class="wb-card overflow-hidden">
           <header class="flex items-baseline justify-between border-b border-c-border-soft px-5 py-3">
-            <h2 class="wb-section-title">参考借鉴与数据来源</h2>
-            <span class="text-[11px] text-c-muted">第三方内容与服务受各自条款约束</span>
+            <h2 class="wb-section-title">{{ t('about.attr.title') }}</h2>
+            <span class="text-[11px] text-c-muted">{{ t('about.attr.sub') }}</span>
           </header>
           <ul class="divide-y divide-c-border-soft">
             <li
@@ -567,7 +483,7 @@ function openLink(url: string): void {
                   <span
                     class="rounded border px-1.5 py-0.5 text-[10px] font-medium"
                     :class="
-                      item.category === '借鉴参考'
+                      item.categoryKind === 'reference'
                         ? 'border-brand-500/35 bg-brand-500/10 text-brand-300'
                         : 'border-c-border bg-c-bg text-c-muted'
                     "
@@ -608,19 +524,18 @@ function openLink(url: string): void {
             </li>
           </ul>
           <p class="border-t border-c-border-soft px-5 py-2.5 text-[11px] leading-relaxed text-c-muted">
-            包含 Apache ECharts（© The Apache Software Foundation）及 yaml.v3（© Canonical Ltd.）等遵循
-            Apache-2.0 许可的组件；本项目归属声明与完整第三方许可详见仓库根目录
+            {{ t('about.oss.notePre') }}
             <a
               :href="`${REPO_URL}/blob/main/NOTICE`"
               class="underline decoration-c-border hover:text-c-text"
               @click.prevent="openLink(`${REPO_URL}/blob/main/NOTICE`)"
             >NOTICE</a>
-            与
+            {{ t('about.oss.noteJoin') }}
             <a
               :href="`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`"
               class="underline decoration-c-border hover:text-c-text"
               @click.prevent="openLink(`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES.md`)"
-            >THIRD_PARTY_NOTICES.md</a>。
+            >THIRD_PARTY_NOTICES.md</a>{{ t('about.oss.notePost') }}
           </p>
         </section>
 
@@ -648,14 +563,14 @@ function openLink(url: string): void {
     <!-- 完整免责声明弹窗：便于离线完整逐条查阅 -->
     <el-dialog
       v-model="disclaimerOpen"
-      title="百里觅码工作台（Bailiwork）免责声明"
+      :title="t('about.disclaimer.dialogTitle')"
       width="680px"
       align-center
       append-to-body
     >
       <div class="max-h-[64vh] space-y-4 overflow-y-auto pr-1 text-xs leading-relaxed text-c-secondary">
         <p class="rounded-lg border border-c-border-soft bg-c-bg px-3.5 py-2.5 text-[11.5px] text-c-muted">
-          欢迎使用 <strong class="text-c-strong">百里觅码工作台（Bailiwork）</strong>。在下载、安装、编译、运行或基于本软件进行二次开发前，请仔细阅读以下条款；继续使用即视为您理解并同意接受全部内容。
+          {{ t('about.disclaimer.dialogIntroPre') }}<strong class="text-c-strong">{{ t('about.disclaimer.dialogIntroApp') }}</strong>{{ t('about.disclaimer.dialogIntroPost') }}
         </p>
 
         <section
@@ -669,8 +584,8 @@ function openLink(url: string): void {
 
         <div class="rounded-lg border border-c-border-soft bg-c-bg px-3.5 py-2.5 text-[11.5px] text-c-muted">
           <p>
-            作者：<strong class="text-c-text">{{ AUTHOR_NAME }} ({{ AUTHOR_HANDLE }})</strong>
-            · 主页：
+            {{ t('about.disclaimer.dialogAuthor') }}<strong class="text-c-text">{{ AUTHOR_NAME }} ({{ AUTHOR_HANDLE }})</strong>
+            · {{ t('about.disclaimer.dialogHomepage') }}
             <button
               type="button"
               class="text-brand-400 underline underline-offset-2"
@@ -678,11 +593,11 @@ function openLink(url: string): void {
             >
               7778880.xyz
             </button>
-            · 联系邮箱：
+            · {{ t('about.disclaimer.dialogEmail') }}
             <button
               type="button"
               class="font-mono text-c-text underline underline-offset-2"
-              @click="onCopy(AUTHOR_EMAIL, '联系邮箱已复制')"
+              @click="onCopy(AUTHOR_EMAIL, t('about.emailCopied'))"
             >
               {{ AUTHOR_EMAIL }}
             </button>
@@ -696,10 +611,10 @@ function openLink(url: string): void {
             text
             @click="openLink(`${REPO_URL}/blob/main/DISCLAIMER.md`)"
           >
-            在 GitHub 查看 DISCLAIMER.md
+            {{ t('about.disclaimer.viewOnGithub') }}
           </el-button>
           <el-button size="small" type="primary" @click="disclaimerOpen = false">
-            我已了解
+            {{ t('about.disclaimer.understood') }}
           </el-button>
         </div>
       </template>

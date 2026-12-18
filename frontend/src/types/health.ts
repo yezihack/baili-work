@@ -13,23 +13,33 @@ export interface HealthMedicalFact {
   id: string
   category: HealthTaskIcon
   categoryLabel: string
+  categoryLabelKey?: string
   badge: string
+  badgeKey?: string
   headline: string
+  headlineKey?: string
   detail: string
+  detailKey?: string
   action: string
+  actionKey?: string
   source: string
+  sourceKey?: string
 }
 
 export interface HealthSoundPreset {
   id: HealthSoundPresetId
   name: string
+  nameKey?: string
   description: string
+  descriptionKey?: string
 }
 
 export interface HealthTaskConfig {
   id: string
   title: string
+  titleKey?: string
   desc: string
+  descKey?: string
   icon: HealthTaskIcon | string
   builtin: boolean
   enabled: boolean

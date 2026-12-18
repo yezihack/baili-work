@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<!--
+  百里觅码工作台 · 项目宣传首页（中 / 英 / 日 三语）
+  ------------------------------------------------------------------
+  DESIGN ASSUMPTIONS (junior pass, 经用户确认后进入 full pass)
+  - 主目标：访客下载安装包（次级：GitHub star / 读手册）
+  - 视觉方向：信息建筑派（Pentagram 式理性网格），非运动/非极简留白
+  - 观众距离：1m 笔记本屏 ~ 桌面浏览器；信息密度偏高，忠实还原工作台气质
+  - 视觉温度：冷静、专业、可信赖 —— 单一强调色金色，不用紫渐变/emoji 图标
+
+  ASSET SOURCES (核心资产协议：数字产品 = logo + 真实 UI 截图，均已就位)
+  - logo.svg            ← manual/public/logo.svg（原始品牌资产，未重画）
+  - *.webp              ← manual/public/images/（脚本从运行中的程序采集的实机截图）
+  - 色值来自 logo.svg 与前端 index.html，非凭空发明
+
+  FACTS 来源：README.md / manual/index.md（本项目为第一方产品，代码库即真相源）
+  I18N 来源：frontend/src/i18n/locales/common.ts 的 app.title（Baili Workbench / 百里ワークベンチ）
+            与 nav.view.* 术语，保持宣传页与软件内用词一致。
+  ------------------------------------------------------------------
+-->
+<html lang="zh-CN" class="i18n-loading">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#070a08" />
+  <title id="m-title">百里觅码工作台 Bailiwork · 本地优先的全栈桌面工作台</title>
+  <meta id="m-desc" name="description" content="将 AI 新闻、GitHub 榜单、TODO 与修行、Markdown 笔记、投资投研、健康强制休息、音乐投屏与系统监控集于一处。Go + Wails + Vue 3 构建，全部个人数据仅存本机。免费开源 Apache-2.0。" />
+  <meta property="og:type" content="website" />
+  <meta id="m-ogtitle" property="og:title" content="百里觅码工作台 Bailiwork · 本地优先的全栈桌面工作台" />
+  <meta id="m-ogdesc" property="og:description" content="九大模块，一处工作台。AI 新闻、GitHub 榜单、TODO、笔记、投资、健康、音乐、系统监控 —— 数据只留在你的机器上。" />
+  <meta property="og:image" content="./assets/home-dashboard.webp" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="alternate" hreflang="zh-CN" href="?lang=zh-CN" />
+  <link rel="alternate" hreflang="en" href="?lang=en" />
+  <link rel="alternate" hreflang="ja" href="?lang=ja" />
+  <link rel="alternate" hreflang="x-default" href="?lang=zh-CN" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Noto+Serif+SC:wght@500;600&family=Noto+Serif+JP:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    html.i18n-loading body { opacity: 0; }
+    :root {
+      /* 色板：取自 logo.svg（墨绿 + 金）与前端 index.html（近黑底） */
+      --bg:        #070a08;
+      --bg-2:      #0a0f0c;
+      --panel:     #0d1310;
+      --panel-2:   #111a15;
+      --emerald:   #114229;
+      --emerald-d: #051a11;
+      --gold:      #FFD300;
+      --amber:     #d97706;
+      --ink:       #edf1ec;
+      --ink-2:     #b9c3ba;
+      --ink-3:     #7d8a80;
+      --line:      rgba(233, 241, 234, .10);
+      --line-2:    rgba(233, 241, 234, .055);
+      --gold-soft: rgba(255, 211, 0, .16);
+
+      --font-display: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
+      --font-body: 'Noto Sans SC', 'Segoe UI Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+      --font-serif: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+
+      --wrap: 1240px;
+      --gut: clamp(20px, 4.5vw, 64px);
+      --ease: cubic-bezier(.2, .7, .2, 1);
+    }
+    html[lang="en"] { --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; --font-serif: Georgia, serif; }
+    html[lang="ja"] { --font-body: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', system-ui, sans-serif; --font-display: 'Space Grotesk', 'Noto Sans JP', system-ui, sans-serif; --font-serif: 'Noto Serif JP', 'Yu Mincho', Georgia, serif; }
+    html[lang="ja"] .h1, html[lang="ja"] .h2, html[lang="ja"] .quote { letter-spacing: 0; }
+    html[lang="en"] .h1 { font-size: clamp(38px, 4.6vw, 60px); }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; }
+    ::selection { background: var(--gold); color: #0a0f0c; }
+
+    .skip {
+      position: fixed; left: 16px; top: -60px; z-index: 100;
+      background: var(--gold); color: #0a0f0c; padding: 10px 18px;
+      font: 600 13px/1 var(--font-mono); border-radius: 2px;
+      transition: top .2s var(--ease);
+    }
+    .skip:focus { top: 14px; }
+
+    .wrap { width: min(100% - var(--gut) * 2, var(--wrap)); margin-inline: auto; }
+
+    /* ── 顶部导航 ───────────────────────────────── */
+    .nav {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(7, 10, 8, .82);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-in { height: 68px; display: flex; align-items: center; gap: 24px; }
+    .brand { display: flex; align-items: center; gap: 11px; flex-shrink: 0; }
+    .brand img { width: 34px; height: 34px; }
+    .brand-txt { display: flex; flex-direction: column; line-height: 1.1; }
+    .brand-cn { font-size: 15px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+    .brand-en { font: 500 9px/1.6 var(--font-mono); letter-spacing: .18em; color: var(--ink-3); text-transform: uppercase; }
+    .nav-links { display: flex; gap: 24px; margin-left: auto; }
+    .nav-links a {
+      font-size: 13px; color: var(--ink-2); position: relative; padding: 6px 0;
+      transition: color .2s var(--ease); white-space: nowrap;
+    }
+    .nav-links a::after {
+      content: ''; position: absolute; left: 0; bottom: 0; height: 1px; width: 0;
+      background: var(--gold); transition: width .28s var(--ease);
+    }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-links a:hover::after { width: 100%; }
+    .btn-nav {
+      display: inline-flex; align-items: center; gap: 8px;
+      font: 600 13px/1 var(--font-mono); letter-spacing: .02em;
+      padding: 10px 16px; border: 1px solid var(--gold); color: var(--gold);
+      border-radius: 2px; transition: background .2s var(--ease), color .2s var(--ease);
+      flex-shrink: 0; white-space: nowrap;
+    }
+    .btn-nav:hover { background: var(--gold); color: #0a0f0c; }
+    .lang-switch {
+      display: inline-flex; border: 1px solid var(--line); border-radius: 2px;
+      overflow: hidden; flex-shrink: 0;
+    }
+    .lang-switch button {
+      background: none; border: 0; border-right: 1px solid var(--line);
+      color: var(--ink-3); font: 600 10px/1 var(--font-mono);
+      padding: 10px 9px; cursor: pointer;
+      transition: background .2s var(--ease), color .2s var(--ease);
+    }
+    .lang-switch button:last-child { border-right: 0; }
+    .lang-switch button:hover:not([aria-pressed="true"]) { color: var(--ink); background: rgba(255,255,255,.04); }
+    .lang-switch button[aria-pressed="true"] { background: var(--gold); color: #0a0f0c; }
+    .lang-switch button:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+    .nav-toggle { display: none; }
+
+    /* ── 通用区块节奏 ───────────────────────────── */
+    section { position: relative; }
+    .sec { padding-block: clamp(72px, 10vw, 132px); }
+    .sec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 44px; }
+    .kicker {
+      font: 500 11px/1 var(--font-mono); letter-spacing: .22em; text-transform: uppercase;
+      color: var(--gold); display: inline-flex; align-items: center; gap: 12px;
+    }
+    .kicker::before { content: ''; width: 26px; height: 1px; background: var(--gold); }
+    .h2 {
+      font-family: var(--font-display); font-weight: 600;
+      font-size: clamp(30px, 4.4vw, 52px); line-height: 1.18; letter-spacing: -.02em;
+      margin: 16px 0 0; text-wrap: balance;
+    }
+    .sec-note { max-width: 380px; color: var(--ink-3); font-size: 14px; text-align: right; }
+
+    /* ── Hero ──────────────────────────────────── */
+    .hero { padding-top: clamp(64px, 8vw, 104px); padding-bottom: 0; overflow: hidden; }
+    .hero::before {
+      content: ''; position: absolute; inset: 0 0 auto 0; height: 620px;
+      background:
+        radial-gradient(ellipse 60% 55% at 78% 12%, rgba(17, 66, 41, .42), transparent 70%),
+        radial-gradient(ellipse 40% 40% at 10% 0%, rgba(255, 211, 0, .045), transparent 70%);
+      pointer-events: none;
+    }
+    .hero-grid {
+      display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+      gap: clamp(32px, 5vw, 76px); align-items: center; position: relative;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 9px;
+      font: 500 11px/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase;
+      color: var(--ink-2); border: 1px solid var(--line); padding: 8px 13px;
+      border-radius: 2px; margin-bottom: 26px;
+    }
+    .dot { width: 6px; height: 6px; background: var(--gold); border-radius: 50%; box-shadow: 0 0 0 4px var(--gold-soft); }
+    .h1 {
+      font-family: var(--font-display); font-weight: 700;
+      font-size: clamp(40px, 5.6vw, 74px); line-height: 1.06; letter-spacing: -.035em;
+      margin: 0; text-wrap: balance;
+    }
+    .h1 .gold { color: var(--gold); }
+    .h1 .sub { display: block; font-size: .52em; font-weight: 500; color: var(--ink-2); letter-spacing: -.01em; margin-top: 18px; line-height: 1.45; }
+    .hero-desc { color: var(--ink-2); font-size: 16px; line-height: 1.9; margin: 26px 0 32px; max-width: 500px; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      font: 600 14px/1 var(--font-body); padding: 15px 24px; border-radius: 2px;
+      border: 1px solid transparent; transition: transform .2s var(--ease), background .2s var(--ease), border-color .2s var(--ease);
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary { background: var(--gold); color: #0a0f0c; }
+    .btn-primary:hover { background: #ffdb3d; }
+    .btn-primary svg { width: 17px; height: 17px; }
+    .btn-ghost { border-color: var(--line); color: var(--ink); }
+    .btn-ghost:hover { border-color: var(--ink-3); background: rgba(255,255,255,.03); }
+    .hero-meta { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 26px; font: 400 11px/1.6 var(--font-mono); color: var(--ink-3); }
+    .hero-meta span { display: inline-flex; align-items: center; gap: 7px; }
+    .hero-meta span::before { content: '—'; color: var(--gold); }
+
+    .hero-visual { position: relative; }
+    .shot-frame {
+      border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+      background: var(--panel); box-shadow: 0 40px 90px -30px rgba(0,0,0,.85), 0 0 0 1px rgba(255,211,0,.05);
+    }
+    .shot-bar {
+      display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px;
+      border-bottom: 1px solid var(--line); background: var(--bg-2);
+      font: 400 10px/1 var(--font-mono); color: var(--ink-3);
+    }
+    .shot-bar i { width: 8px; height: 8px; border-radius: 50%; background: #2a352d; }
+    .shot-bar i:nth-child(1) { background: #43352a; }
+    .shot-bar i:nth-child(2) { background: #3a3a24; }
+    .shot-bar span { margin-left: 8px; }
+    .shot-frame img { width: 100%; height: auto; }
+    .shot-cap {
+      display: flex; justify-content: space-between; gap: 16px; margin-top: 12px;
+      font: 400 10px/1.5 var(--font-mono); color: var(--ink-3); letter-spacing: .04em;
+    }
+    .float-chip {
+      position: absolute; right: -14px; bottom: 54px; z-index: 2;
+      background: var(--panel-2); border: 1px solid var(--gold-soft); border-radius: 4px;
+      padding: 10px 14px; box-shadow: 0 16px 40px -12px rgba(0,0,0,.8);
+      display: flex; align-items: center; gap: 10px;
+      font: 500 11px/1 var(--font-mono); color: var(--ink-2);
+    }
+    kbd {
+      font: 600 11px/1 var(--font-mono); color: var(--gold);
+      border: 1px solid var(--gold-soft); background: rgba(255,211,0,.06);
+      padding: 5px 8px; border-radius: 3px;
+    }
+
+    /* ── 事实条 ────────────────────────────────── */
+    .facts { border-block: 1px solid var(--line); background: var(--bg-2); }
+    .facts-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .fact { padding: 30px 24px 30px 0; border-right: 1px solid var(--line); }
+    .fact:not(:first-child) { padding-left: 28px; }
+    .fact:last-child { border-right: 0; }
+    .fact-n { font: 600 clamp(28px, 3.4vw, 42px)/1 var(--font-display); color: var(--gold); letter-spacing: -.03em; }
+    .fact-n small { font-size: .45em; color: var(--ink-3); margin-left: 5px; font-weight: 500; }
+    .fact-l { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+    .fact-l b { display: block; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+
+    /* ── 模块网格 ──────────────────────────────── */
+    .modules { background: var(--bg); }
+    .mod-grid { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+    .mod {
+      border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+      padding: 26px; position: relative; background: var(--bg);
+      transition: background .25s var(--ease); overflow: hidden;
+    }
+    .mod:hover { background: var(--panel); }
+    .mod-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 18px; }
+    .mod-idx { font: 500 11px/1 var(--font-mono); color: var(--gold); letter-spacing: .1em; }
+    .mod-tag { font: 500 10px/1 var(--font-mono); color: var(--ink-3); letter-spacing: .1em; text-transform: uppercase; }
+    .mod h3 { font-size: 18px; font-weight: 600; margin: 0 0 9px; letter-spacing: -.01em; }
+    .mod p { color: var(--ink-3); font-size: 13px; line-height: 1.75; margin: 0; }
+    .mod-shot {
+      margin-top: 20px; border: 1px solid var(--line-2); border-radius: 3px; overflow: hidden;
+      background: #050807; transition: border-color .25s var(--ease), transform .35s var(--ease);
+    }
+    .mod:hover .mod-shot { border-color: var(--gold-soft); transform: translateY(-3px); }
+    .mod-shot img { width: 100%; height: auto; opacity: .92; }
+    .mod-link {
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 18px;
+      font: 500 11px/1 var(--font-mono); color: var(--ink-2); transition: color .2s var(--ease), gap .2s var(--ease);
+    }
+    .mod-link:hover { color: var(--gold); gap: 10px; }
+    .mod-link .arrow { color: var(--gold); }
+
+    /* ── Spotlight：Ctrl+K ─────────────────────── */
+    .spotlight { border-top: 1px solid var(--line); }
+    .spot-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(32px, 6vw, 88px); align-items: center; }
+    .spot-copy .h2 { margin-bottom: 22px; }
+    .spot-list { list-style: none; padding: 0; margin: 28px 0 0; border-top: 1px solid var(--line); }
+    .spot-list li { display: flex; gap: 18px; padding: 17px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+    .spot-list .n { font: 500 11px/1.8 var(--font-mono); color: var(--gold); flex-shrink: 0; }
+    .spot-list strong { font-weight: 600; font-size: 14px; display: block; }
+    .spot-list span { color: var(--ink-3); font-size: 13px; }
+    .keycap-lg {
+      display: inline-flex; align-items: center; gap: 9px; margin-top: 30px;
+      font: 500 12px/1 var(--font-mono); color: var(--ink-3);
+    }
+    .keycap-lg kbd { font-size: 14px; padding: 9px 13px; }
+    .spot-visual .shot-frame { box-shadow: 0 40px 90px -34px rgba(0,0,0,.9), 0 0 0 1px rgba(255,211,0,.06); }
+
+    /* ── 引语：本地优先 ────────────────────────── */
+    .quote-sec { text-align: center; border-top: 1px solid var(--line); background: var(--bg-2); }
+    .quote-sec .kicker { justify-content: center; }
+    .quote {
+      font-family: var(--font-serif); font-weight: 500;
+      font-size: clamp(28px, 4.6vw, 56px); line-height: 1.5; letter-spacing: .01em;
+      max-width: 900px; margin: 30px auto 22px; text-wrap: balance;
+    }
+    .quote em { font-style: normal; color: var(--gold); }
+    .quote-sub { color: var(--ink-3); font-size: 15px; max-width: 620px; margin: 0 auto; }
+    .privacy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); margin-top: 56px; border: 1px solid var(--line); text-align: left; }
+    .pv { background: var(--bg-2); padding: 26px; }
+    .pv-num { font: 500 10px/1 var(--font-mono); color: var(--gold); letter-spacing: .1em; }
+    .pv h4 { font-size: 15px; margin: 14px 0 8px; font-weight: 600; }
+    .pv p { margin: 0; font-size: 13px; color: var(--ink-3); line-height: 1.7; }
+
+    /* ── 技术栈 ────────────────────────────────── */
+    .stack { border-top: 1px solid var(--line); }
+    .stack-head { text-align: center; margin-bottom: 36px; }
+    .stack-row { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); }
+    .stack-cell {
+      padding: 26px 22px; text-align: center;
+      border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    }
+    .stack-cell:nth-child(4n) { border-right: 0; }
+    .stack-cell:nth-child(n+5) { border-bottom: 0; }
+    .stack-cell .s-name { font: 600 17px/1 var(--font-display); letter-spacing: -.01em; }
+    .stack-cell .s-desc { font: 400 10px/1.5 var(--font-mono); color: var(--ink-3); margin-top: 10px; letter-spacing: .05em; }
+
+    /* ── 下载 CTA ──────────────────────────────── */
+    .download { border-top: 1px solid var(--line); overflow: hidden; }
+    .download::before {
+      content: ''; position: absolute; inset: 0;
+      background: radial-gradient(ellipse 55% 80% at 50% 120%, rgba(17,66,41,.5), transparent 65%);
+      pointer-events: none;
+    }
+    .dl-inner { position: relative; text-align: center; }
+    .dl-inner .h2 { font-size: clamp(34px, 5vw, 60px); }
+    .dl-sub { color: var(--ink-2); max-width: 560px; margin: 20px auto 34px; }
+    .dl-platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; max-width: 820px; margin: 0 auto; }
+    .plat {
+      border: 1px solid var(--line); border-radius: 3px; padding: 24px 18px;
+      background: rgba(13,19,16,.7); transition: border-color .25s var(--ease), transform .25s var(--ease), background .25s var(--ease);
+    }
+    .plat:hover { border-color: var(--gold-soft); transform: translateY(-4px); background: var(--panel); }
+    .plat svg { width: 22px; height: 22px; color: var(--gold); margin-bottom: 14px; }
+    .plat b { display: block; font-size: 15px; font-weight: 600; }
+    .plat small { display: block; font: 400 10px/1.6 var(--font-mono); color: var(--ink-3); margin: 6px 0 16px; }
+    .plat a { font: 500 11px/1 var(--font-mono); color: var(--gold); border-bottom: 1px solid var(--gold-soft); padding-bottom: 3px; }
+    .plat a:hover { border-bottom-color: var(--gold); }
+    .dl-foot { margin-top: 28px; font: 400 11px/1.7 var(--font-mono); color: var(--ink-3); }
+    .dl-foot a { color: var(--ink-2); border-bottom: 1px solid var(--line); }
+    .dl-foot a:hover { color: var(--gold); }
+
+    /* ── 页脚 ──────────────────────────────────── */
+    footer { border-top: 1px solid var(--line); padding-block: 40px; }
+    .foot-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; }
+    .foot-brand { display: flex; align-items: center; gap: 10px; }
+    .foot-brand img { width: 28px; height: 28px; }
+    .foot-brand span { font-size: 13px; font-weight: 600; }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 20px; font: 400 11px/1 var(--font-mono); color: var(--ink-3); }
+    .foot-links a:hover { color: var(--gold); }
+    .foot-copy { font: 400 11px/1.6 var(--font-mono); color: var(--ink-3); }
+
+    /* ── 滚动渐显（统一编排） ──────────────────── */
+    .reveal { opacity: 0; transform: translateY(22px); transition: opacity .7s var(--ease), transform .7s var(--ease); transition-delay: calc(var(--i, 0) * 70ms); }
+    .reveal.in { opacity: 1; transform: none; }
+
+    @media (max-width: 1120px) {
+      .nav-in { gap: 16px; }
+      .nav-links { gap: 16px; }
+      .btn-nav { display: none; }
+    }
+    @media (max-width: 980px) {
+      .hero-grid, .spot-grid { grid-template-columns: 1fr; }
+      .mod-grid { grid-template-columns: repeat(2, 1fr); }
+      .facts-grid { grid-template-columns: repeat(2, 1fr); }
+      .fact:nth-child(2) { border-right: 0; }
+      .fact:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+      .fact:nth-child(3) { padding-left: 0; }
+      .sec-note { display: none; }
+    }
+    @media (max-width: 680px) {
+      .nav-links { display: none; }
+      .nav-links.open {
+        display: flex; flex-direction: column; gap: 4px; position: absolute; top: 68px; left: 0; right: 0;
+        background: var(--bg-2); border-bottom: 1px solid var(--line); padding: 16px var(--gut);
+      }
+      .lang-switch { margin-left: auto; }
+      .nav-toggle { display: inline-flex; margin-left: 8px; background: none; border: 1px solid var(--line); color: var(--ink); padding: 8px 11px; border-radius: 2px; font: 500 12px/1 var(--font-mono); cursor: pointer; }
+      .mod-grid { grid-template-columns: 1fr; }
+      .facts-grid { grid-template-columns: 1fr 1fr; }
+      .privacy-grid { grid-template-columns: 1fr; }
+      .dl-platforms { grid-template-columns: 1fr; max-width: 420px; }
+      .stack-row { grid-template-columns: repeat(2, 1fr); }
+      .stack-cell:nth-child(n+5) { border-bottom: 1px solid var(--line); }
+      .stack-cell:nth-child(n+7) { border-bottom: 0; }
+      .stack-cell:nth-child(2n) { border-right: 0; }
+      .float-chip { right: 8px; bottom: 12px; }
+      .hero-meta { font-size: 10px; }
+      html[lang="ja"] .h1 { font-size: 34px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+      .reveal { opacity: 1; transform: none; }
+    }
+  </style>
+  <noscript><style>html.i18n-loading body { opacity: 1 !important; }</style></noscript>
+  <script>
+    // 首屏定语言：避免先渲染中文再切换造成的闪烁（FOUC）
+    (function () {
+      function ok(l) { return l === 'zh-CN' || l === 'en' || l === 'ja'; }
+      var q = new URLSearchParams(location.search).get('lang');
+      var saved = '';
+      try { saved = localStorage.getItem('wb-locale') || ''; } catch (e) {}
+      var nav = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+      var guessed = /^ja/i.test(nav) ? 'ja' : /^zh/i.test(nav) ? 'zh-CN' : 'en';
+      window.__initialLocale = ok(q) ? q : (ok(saved) ? saved : guessed);
+      document.documentElement.lang = window.__initialLocale;
+    })();
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main" data-i18n="skip">跳到主要内容</a>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="#top" data-i18n-aria="brand.aria" aria-label="百里觅码工作台首页">
+        <img src="./assets/logo.svg" data-i18n-alt="brand.logo" alt="百里觅码工作台 logo" width="34" height="34" />
+        <span class="brand-txt">
+          <span class="brand-cn" data-i18n="brand">百里觅码工作台</span>
+          <span class="brand-en">Bailiwork</span>
+        </span>
+      </a>
+      <nav class="nav-links" id="navLinks" data-i18n-aria="nav.aria" aria-label="主导航">
+        <a href="#modules" data-i18n="nav.modules">功能矩阵</a>
+        <a href="#command" data-i18n="nav.command">命令面板</a>
+        <a href="#privacy" data-i18n="nav.privacy">本地优先</a>
+        <a href="#download" data-i18n="nav.download">下载</a>
+        <a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener" data-i18n="nav.manual">使用手册</a>
+      </nav>
+      <div class="lang-switch" role="group" data-i18n-aria="lang.switch" aria-label="切换语言">
+        <button type="button" data-locale="zh-CN" aria-pressed="true" title="简体中文">中</button>
+        <button type="button" data-locale="en" aria-pressed="false" title="English">EN</button>
+        <button type="button" data-locale="ja" aria-pressed="false" title="日本語">日</button>
+      </div>
+      <a class="btn-nav" href="#download" data-i18n="nav.cta">获取安装包 →</a>
+      <button class="nav-toggle" id="navToggle" data-i18n-aria="nav.toggleAria" aria-label="展开导航" aria-expanded="false"><span data-i18n="nav.toggle">菜单</span></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" id="top">
+      <div class="wrap hero-grid">
+        <div class="hero-copy reveal" style="--i:0">
+          <span class="badge"><i class="dot" aria-hidden="true"></i><span data-i18n="hero.badge">本地优先 · 桌面工作台</span></span>
+          <h1 class="h1">
+            <span data-i18n-html="hero.h1">你的数字工作<br /><span class="gold">收进一台</span><br />本地工作台</span>
+            <span class="sub" data-i18n="hero.sub">AI 资讯、代码榜单、任务、笔记、投资、健康、音乐与系统监控 —— 九大模块，一处沉着。</span>
+          </h1>
+          <p class="hero-desc" data-i18n-html="hero.desc">基于 Go + Wails + Vue 3 构建的桌面工作台。开机即见今日全貌，<kbd>Ctrl+K</kbd> 直达一切；所有个人数据只写入本机，不上传、不联网留存。</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#download">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
+              <span data-i18n="cta.download">下载安装包</span>
+            </a>
+            <a class="btn btn-ghost" href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener" data-i18n="cta.manual">阅读使用手册</a>
+          </div>
+          <div class="hero-meta">
+            <span data-i18n="meta.oss">Apache-2.0 开源</span>
+            <span>Windows / macOS / Linux</span>
+            <span data-i18n="meta.local">数据仅存本机</span>
+          </div>
+        </div>
+
+        <div class="hero-visual reveal" style="--i:1">
+          <figure style="margin:0">
+            <div class="shot-frame">
+              <div class="shot-bar"><i></i><i></i><i></i><span data-i18n="hero.shotTitle">bailiwork — 系统运行仪表盘</span></div>
+              <img src="./assets/home-dashboard.webp" data-i18n-alt="hero.shotAlt" alt="百里觅码工作台首页仪表盘实机截图：每日诗词、待办、AI 资讯、打卡、正在播放与股市晴雨表" width="1920" height="982" fetchpriority="high" />
+            </div>
+            <figcaption class="shot-cap"><span data-i18n="hero.cap1">图 01 · 系统运行仪表盘</span><span data-i18n="hero.cap2">实机截图 / 深色主题</span></figcaption>
+          </figure>
+          <div class="float-chip"><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span data-i18n="hero.chip">全局命令面板</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FACTS -->
+    <section class="facts" data-i18n-aria="facts.aria" aria-label="产品概览">
+      <div class="wrap facts-grid">
+        <div class="fact reveal" style="--i:0"><div class="fact-n" data-i18n-html="f1.n">9<small>模块</small></div><div class="fact-l" data-i18n-html="f1.l"><b>一体覆盖</b>从资讯到投研，从任务到健康</div></div>
+        <div class="fact reveal" style="--i:1"><div class="fact-n" data-i18n-html="f2.n">3<small>平台</small></div><div class="fact-l" data-i18n-html="f2.l"><b>6 目标 · 10 份产物</b>Windows / macOS / Linux 双架构</div></div>
+        <div class="fact reveal" style="--i:2"><div class="fact-n" data-i18n-html="f3.n">0<small>上传</small></div><div class="fact-l" data-i18n-html="f3.l"><b>本地优先</b>数据写入 ~/.bailiwork/</div></div>
+        <div class="fact reveal" style="--i:3"><div class="fact-n" data-i18n-html="f4.n">1<small>键</small></div><div class="fact-l" data-i18n-html="f4.l"><b>Ctrl+K 命令面板</b>跳转、检索、新建，一步到位</div></div>
+      </div>
+    </section>
+
+    <!-- MODULES -->
+    <section class="sec modules" id="modules">
+      <div class="wrap">
+        <div class="sec-head reveal">
+          <div>
+            <span class="kicker" data-i18n="k1">01 — Module Matrix</span>
+            <h2 class="h2" data-i18n-html="mod.h2">九个模块，<br />一张工作台。</h2>
+          </div>
+          <p class="sec-note" data-i18n="mod.note">按需插拔：不用的模块可即时隐藏入口，下次启动彻底卸载后端服务。</p>
+        </div>
+
+        <div class="mod-grid">
+          <article class="mod reveal" style="--i:0">
+            <div class="mod-top"><span class="mod-idx">01 / DASH</span><span class="mod-tag" data-i18n="m1.tag">Overview</span></div>
+            <h3 data-i18n="m1.t">首页仪表盘</h3>
+            <p data-i18n="m1.d">每日诗词、今日待办、打卡进度、AI 资讯速览、正在播放卡与整机资源占用，一屏掌握。</p>
+            <div class="mod-shot"><img src="./assets/home-dashboard-charts.webp" data-i18n-alt="m1.a" alt="仪表盘图表与资源占用实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/dashboard" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:1">
+            <div class="mod-top"><span class="mod-idx">02 / AINEWS</span><span class="mod-tag" data-i18n="m2.tag">Intelligence</span></div>
+            <h3 data-i18n="m2.t">AI 新闻与额度监控</h3>
+            <p data-i18n="m2.d">直连 AIHOT，编辑精选、Top 10 热点脉络、日报周报月报与主流编码服务额度重置提醒。</p>
+            <div class="mod-shot"><img src="./assets/ainews-hot.webp" data-i18n-alt="m2.a" alt="AI 新闻热点追踪实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/ai-news" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:2">
+            <div class="mod-top"><span class="mod-idx">03 / TRENDS</span><span class="mod-tag" data-i18n="m3.tag">Open Source</span></div>
+            <h3 data-i18n="m3.t">GitHub 榜单与星图</h3>
+            <p data-i18n="m3.d">TrendShift 六周期榜单内置采集，历史快照回看、AI 中文解读、主题星图与仓库收藏。</p>
+            <div class="mod-shot"><img src="./assets/trend-atlas.webp" data-i18n-alt="m3.a" alt="GitHub 仓库主题星图实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/github-trends" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:0">
+            <div class="mod-top"><span class="mod-idx">04 / TODO</span><span class="mod-tag" data-i18n="m4.tag">Productivity</span></div>
+            <h3 data-i18n="m4.t">TODO 任务与修行</h3>
+            <p data-i18n="m4.d">自然语言录入、列表与看板双视图，配合专注计时、习惯打卡热力图、灵石修为与徽章墙。</p>
+            <div class="mod-shot"><img src="./assets/todo-board.webp" data-i18n-alt="m4.a" alt="TODO 看板视图实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/todo" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:1">
+            <div class="mod-top"><span class="mod-idx">05 / NOTES</span><span class="mod-tag" data-i18n="m5.tag">Writing</span></div>
+            <h3 data-i18n="m5.t">Markdown 自由笔记</h3>
+            <p data-i18n="m5.d">实时预览、自动目录、标签全文检索、本地图片资产隔离，支持资讯与榜单一键转笔记。</p>
+            <div class="mod-shot"><img src="./assets/notes-editor.webp" data-i18n-alt="m5.a" alt="Markdown 笔记编辑器实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/notes" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:2">
+            <div class="mod-top"><span class="mod-idx">06 / INVEST</span><span class="mod-tag" data-i18n="m6.tag">Research</span></div>
+            <h3 data-i18n="m6.t">投资管理与股票投研</h3>
+            <p data-i18n="m6.d">跨平台持仓追踪、股市晴雨表、板块热力图、全市场选股与带收益回溯的 AI 投研记录。</p>
+            <div class="mod-shot"><img src="./assets/stock-detail.webp" data-i18n-alt="m6.a" alt="个股研究台实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/investment" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:0">
+            <div class="mod-top"><span class="mod-idx">07 / HEALTH</span><span class="mod-tag" data-i18n="m7.tag">Wellbeing</span></div>
+            <h3 data-i18n="m7.t">健康管理与强制休息</h3>
+            <p data-i18n="m7.d">久坐、补水、护眼精准排程，多屏强制锁屏与全局键锁，智能空闲重置与近 7 日统计。</p>
+            <div class="mod-shot"><img src="./assets/health-overview.webp" data-i18n-alt="m7.a" alt="健康管理概览实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/health" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:1">
+            <div class="mod-top"><span class="mod-idx">08 / MUSIC</span><span class="mod-tag" data-i18n="m8.tag">Listening</span></div>
+            <h3 data-i18n="m8.t">音乐与 DLNA 投屏</h3>
+            <p data-i18n="m8.d">发现音乐、逐字歌词播放页、歌单与红心曲目、跨重启续播，一键投屏至局域网音箱。</p>
+            <div class="mod-shot"><img src="./assets/music-player.webp" data-i18n-alt="m8.a" alt="音乐播放页实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/music" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+
+          <article class="mod reveal" style="--i:2">
+            <div class="mod-top"><span class="mod-idx">09 / SYSTEM</span><span class="mod-tag" data-i18n="m9.tag">Diagnostics</span></div>
+            <h3 data-i18n="m9.t">系统监控与热备份</h3>
+            <p data-i18n="m9.d">物理网卡流量波形、进程 TCP 连接、GPU 曲线与端口排查；SQLite 热备份与启动期恢复。</p>
+            <div class="mod-shot"><img src="./assets/system-processes.webp" data-i18n-alt="m9.a" alt="系统进程监控实机截图" loading="lazy" /></div>
+            <a class="mod-link" href="https://yezihack.github.io/baili-work/modules/system-tools" target="_blank" rel="noopener"><span class="arrow">↗</span> <span data-i18n="mod.link">查看模块详情</span></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SPOTLIGHT -->
+    <section class="sec spotlight" id="command">
+      <div class="wrap spot-grid">
+        <div class="spot-copy reveal">
+          <span class="kicker" data-i18n="k2">02 — Command Palette</span>
+          <h2 class="h2" data-i18n-html="spot.h2">一个快捷键，<br />抵达任何地方。</h2>
+          <p class="hero-desc" style="margin-bottom:0" data-i18n-html="spot.desc"><kbd>Ctrl+K</kbd> 是工作台的中枢：跨页面跳转、新建笔记与待办、全局检索笔记、待办、收藏与 AI 资讯。手指不必离开键盘。</p>
+          <ul class="spot-list">
+            <li><span class="n">01</span><div><strong data-i18n="s1.t">全局检索</strong><span data-i18n="s1.d">笔记、TODO、收藏、AI 资讯与持仓，一处搜齐</span></div></li>
+            <li><span class="n">02</span><div><strong data-i18n="s2.t">快捷动作</strong><span data-i18n="s2.d">新建笔记、创建待办、导出热备份，键入即执行</span></div></li>
+            <li><span class="n">03</span><div><strong data-i18n="s3.t">跨模块联动</strong><span data-i18n="s3.d">资讯与榜单一键转笔记 / 转待办，自动跳转定位</span></div></li>
+          </ul>
+          <div class="keycap-lg"><kbd>Ctrl</kbd> + <kbd>K</kbd><span data-i18n="spot.keyhint">随时唤起 · Esc 关闭</span></div>
+        </div>
+        <div class="spot-visual reveal" style="--i:1">
+          <figure style="margin:0">
+            <div class="shot-frame">
+              <div class="shot-bar"><i></i><i></i><i></i><span data-i18n="spot.shotTitle">Command Palette — 全局命令面板</span></div>
+              <img src="./assets/command-palette.webp" data-i18n-alt="spot.shotAlt" alt="Ctrl+K 全局命令面板实机截图：搜索工作台内容、快捷动作与分组结果" loading="lazy" />
+            </div>
+            <figcaption class="shot-cap"><span data-i18n="spot.cap1">图 02 · 全局命令面板</span><span data-i18n="spot.cap2">实机截图 / 检索与快捷动作</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUOTE / LOCAL-FIRST -->
+    <section class="sec quote-sec" id="privacy">
+      <div class="wrap">
+        <span class="kicker reveal" data-i18n="k3">03 — Local First</span>
+        <p class="quote reveal" style="--i:1" data-i18n-html="quote.text">「你的数据，<em>只属于你的机器</em>。」</p>
+        <p class="quote-sub reveal" style="--i:2" data-i18n-html="quote.sub">所有可变数据统一存放于本机 <kbd style="font-size:11px">~/.bailiwork/</kbd>，不收集、不上传。一键 VACUUM INTO 热备份导出完整 ZIP，恢复采用启动期暂存替换并保留安全回滚副本。</p>
+        <div class="privacy-grid">
+          <div class="pv reveal" style="--i:0"><span class="pv-num">P/01</span><h4 data-i18n="p1.t">本地存储</h4><p data-i18n="p1.d">笔记、待办、持仓、收藏与个人偏好全部落在单文件 SQLite，安装目录不含用户数据。</p></div>
+          <div class="pv reveal" style="--i:1"><span class="pv-num">P/02</span><h4 data-i18n="p2.t">热备份</h4><p data-i18n="p2.d">库 + 配置 + 笔记图片一并打包导出，后台导出不中断当前使用。</p></div>
+          <div class="pv reveal" style="--i:2"><span class="pv-num">P/03</span><h4 data-i18n="p3.t">安全恢复</h4><p data-i18n="p3.d">启动期暂存替换，保留回滚副本，误操作也有退路。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STACK -->
+    <section class="sec stack">
+      <div class="wrap">
+        <div class="stack-head reveal">
+          <span class="kicker" style="justify-content:center" data-i18n="k4">04 — Under the Hood</span>
+          <h2 class="h2" style="font-size:clamp(26px,3.4vw,40px);margin-top:14px" data-i18n="stack.h2">扎实的工程底座</h2>
+        </div>
+        <div class="stack-row reveal" style="--i:1">
+          <div class="stack-cell"><div class="s-name">Go 1.26</div><div class="s-desc">BUSINESS LOGIC</div></div>
+          <div class="stack-cell"><div class="s-name">Wails v2</div><div class="s-desc">DESKTOP SHELL</div></div>
+          <div class="stack-cell"><div class="s-name">Vue 3</div><div class="s-desc">REACTIVE UI</div></div>
+          <div class="stack-cell"><div class="s-name">SQLite</div><div class="s-desc">LOCAL STORAGE</div></div>
+          <div class="stack-cell"><div class="s-name">Pinia</div><div class="s-desc">STATE</div></div>
+          <div class="stack-cell"><div class="s-name">ECharts</div><div class="s-desc">VISUALIZATION</div></div>
+          <div class="stack-cell"><div class="s-name">Vite</div><div class="s-desc">BUILD</div></div>
+          <div class="stack-cell"><div class="s-name">Tailwind</div><div class="s-desc">STYLING</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD -->
+    <section class="sec download" id="download">
+      <div class="wrap dl-inner">
+        <span class="kicker reveal" style="justify-content:center" data-i18n="k5">05 — Get Started</span>
+        <h2 class="h2 reveal" style="--i:1" data-i18n="dl.h2">现在，把工作台装到本机。</h2>
+        <p class="dl-sub reveal" style="--i:2" data-i18n="dl.sub">免费开源（Apache-2.0）。选择你的平台，安装包与便携版均在 GitHub Releases 提供。</p>
+        <div class="dl-platforms">
+          <div class="plat reveal" style="--i:0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="1"/><path d="M8 21h8M12 17v4"/></svg>
+            <b>Windows</b>
+            <small data-i18n="dl.winNote">AMD64 / ARM64 · 安装包 + 便携版</small>
+            <a href="https://github.com/yezihack/baili-work/releases" target="_blank" rel="noopener" data-i18n="dl.go">前往下载 →</a>
+          </div>
+          <div class="plat reveal" style="--i:1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M16.5 3.5a4 4 0 0 0-3 5.5 3.5 3.5 0 0 0 2 6 4 4 0 0 0 5-4 3.5 3.5 0 0 0-4-7.5Z"/><path d="M19 10c1-2 2-2 2-2"/></svg>
+            <b>macOS</b>
+            <small>Apple Silicon / Intel · DMG + ZIP</small>
+            <a href="https://github.com/yezihack/baili-work/releases" target="_blank" rel="noopener" data-i18n="dl.go">前往下载 →</a>
+          </div>
+          <div class="plat reveal" style="--i:2">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h12"/></svg>
+            <b>Linux</b>
+            <small>AMD64 / ARM64 · tar.gz</small>
+            <a href="https://github.com/yezihack/baili-work/releases" target="_blank" rel="noopener" data-i18n="dl.go">前往下载 →</a>
+          </div>
+        </div>
+        <p class="dl-foot reveal" style="--i:3" data-i18n-html="dl.foot">
+          首次启动自动生成配置 · 数据目录 <span style="color:var(--ink-2)">~/.bailiwork/</span><br />
+          也欢迎 <a href="https://github.com/yezihack/baili-work" target="_blank" rel="noopener">Star 仓库</a> 或 <a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener">先读手册</a> 再决定。
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-in">
+      <div class="foot-brand">
+        <img src="./assets/logo.svg" alt="" width="28" height="28" />
+        <span data-i18n="foot.brand">百里觅码工作台 · Bailiwork</span>
+      </div>
+      <nav class="foot-links" data-i18n-aria="foot.aria" aria-label="页脚导航">
+        <a href="https://github.com/yezihack/baili-work" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener" data-i18n="foot.manual">使用手册</a>
+        <a href="https://github.com/yezihack/baili-work/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://7778880.xyz" target="_blank" rel="noopener" data-i18n="foot.author">作者主页</a>
+      </nav>
+      <span class="foot-copy" data-i18n="foot.copy">© 2026 百里觅码 (yezihack) · Apache-2.0</span>
+    </div>
+  </footer>
+
+  <script>
+  (function () {
+    'use strict';
+
+    /* ── 三语词典 ───────────────────────────────────────────────
+       键与软件内 i18n 术语对齐；所有展示文案、alt、aria 均在此集中管理。 */
+    var DICT = {
+      'zh-CN': {
+        skip: '跳到主要内容',
+        'brand.aria': '百里觅码工作台首页', 'brand.logo': '百里觅码工作台 logo', brand: '百里觅码工作台',
+        'nav.aria': '主导航', 'nav.modules': '功能矩阵', 'nav.command': '命令面板', 'nav.privacy': '本地优先',
+        'nav.download': '下载', 'nav.manual': '使用手册', 'nav.cta': '获取安装包 →',
+        'nav.toggle': '菜单', 'nav.toggleAria': '展开导航', 'lang.switch': '切换语言',
+        'm.title': '百里觅码工作台 Bailiwork · 本地优先的全栈桌面工作台',
+        'm.desc': '将 AI 新闻、GitHub 榜单、TODO 与修行、Markdown 笔记、投资投研、健康强制休息、音乐投屏与系统监控集于一处。Go + Wails + Vue 3 构建，全部个人数据仅存本机。免费开源 Apache-2.0。',
+        'm.ogdesc': '九大模块，一处工作台。AI 新闻、GitHub 榜单、TODO、笔记、投资、健康、音乐、系统监控 —— 数据只留在你的机器上。',
+        'hero.badge': '本地优先 · 桌面工作台',
+        'hero.h1': '你的数字工作<br /><span class="gold">收进一台</span><br />本地工作台',
+        'hero.sub': 'AI 资讯、代码榜单、任务、笔记、投资、健康、音乐与系统监控 —— 九大模块，一处沉着。',
+        'hero.desc': '基于 Go + Wails + Vue 3 构建的桌面工作台。开机即见今日全貌，<kbd>Ctrl+K</kbd> 直达一切；所有个人数据只写入本机，不上传、不联网留存。',
+        'cta.download': '下载安装包', 'cta.manual': '阅读使用手册',
+        'meta.oss': 'Apache-2.0 开源', 'meta.local': '数据仅存本机',
+        'hero.shotTitle': 'bailiwork — 系统运行仪表盘',
+        'hero.shotAlt': '百里觅码工作台首页仪表盘实机截图：每日诗词、待办、AI 资讯、打卡、正在播放与股市晴雨表',
+        'hero.cap1': '图 01 · 系统运行仪表盘', 'hero.cap2': '实机截图 / 深色主题', 'hero.chip': '全局命令面板',
+        'facts.aria': '产品概览',
+        'f1.n': '9<small>模块</small>', 'f1.l': '<b>一体覆盖</b>从资讯到投研，从任务到健康',
+        'f2.n': '3<small>平台</small>', 'f2.l': '<b>6 目标 · 10 份产物</b>Windows / macOS / Linux 双架构',
+        'f3.n': '0<small>上传</small>', 'f3.l': '<b>本地优先</b>数据写入 ~/.bailiwork/',
+        'f4.n': '1<small>键</small>', 'f4.l': '<b>Ctrl+K 命令面板</b>跳转、检索、新建，一步到位',
+        k1: '01 — Module Matrix', 'k2': '02 — Command Palette', 'k3': '03 — Local First',
+        k4: '04 — Under the Hood', 'k5': '05 — Get Started',
+        'mod.h2': '九个模块，<br />一张工作台。',
+        'mod.note': '按需插拔：不用的模块可即时隐藏入口，下次启动彻底卸载后端服务。',
+        'mod.link': '查看模块详情',
+        'm1.tag': 'Overview', 'm1.t': '首页仪表盘', 'm1.d': '每日诗词、今日待办、打卡进度、AI 资讯速览、正在播放卡与整机资源占用，一屏掌握。', 'm1.a': '仪表盘图表与资源占用实机截图',
+        'm2.tag': 'Intelligence', 'm2.t': 'AI 新闻与额度监控', 'm2.d': '直连 AIHOT，编辑精选、Top 10 热点脉络、日报周报月报与主流编码服务额度重置提醒。', 'm2.a': 'AI 新闻热点追踪实机截图',
+        'm3.tag': 'Open Source', 'm3.t': 'GitHub 榜单与星图', 'm3.d': 'TrendShift 六周期榜单内置采集，历史快照回看、AI 中文解读、主题星图与仓库收藏。', 'm3.a': 'GitHub 仓库主题星图实机截图',
+        'm4.tag': 'Productivity', 'm4.t': 'TODO 任务与修行', 'm4.d': '自然语言录入、列表与看板双视图，配合专注计时、习惯打卡热力图、灵石修为与徽章墙。', 'm4.a': 'TODO 看板视图实机截图',
+        'm5.tag': 'Writing', 'm5.t': 'Markdown 自由笔记', 'm5.d': '实时预览、自动目录、标签全文检索、本地图片资产隔离，支持资讯与榜单一键转笔记。', 'm5.a': 'Markdown 笔记编辑器实机截图',
+        'm6.tag': 'Research', 'm6.t': '投资管理与股票投研', 'm6.d': '跨平台持仓追踪、股市晴雨表、板块热力图、全市场选股与带收益回溯的 AI 投研记录。', 'm6.a': '个股研究台实机截图',
+        'm7.tag': 'Wellbeing', 'm7.t': '健康管理与强制休息', 'm7.d': '久坐、补水、护眼精准排程，多屏强制锁屏与全局键锁，智能空闲重置与近 7 日统计。', 'm7.a': '健康管理概览实机截图',
+        'm8.tag': 'Listening', 'm8.t': '音乐与 DLNA 投屏', 'm8.d': '发现音乐、逐字歌词播放页、歌单与红心曲目、跨重启续播，一键投屏至局域网音箱。', 'm8.a': '音乐播放页实机截图',
+        'm9.tag': 'Diagnostics', 'm9.t': '系统监控与热备份', 'm9.d': '物理网卡流量波形、进程 TCP 连接、GPU 曲线与端口排查；SQLite 热备份与启动期恢复。', 'm9.a': '系统进程监控实机截图',
+        'spot.h2': '一个快捷键，<br />抵达任何地方。',
+        'spot.desc': '<kbd>Ctrl+K</kbd> 是工作台的中枢：跨页面跳转、新建笔记与待办、全局检索笔记、待办、收藏与 AI 资讯。手指不必离开键盘。',
+        's1.t': '全局检索', 's1.d': '笔记、TODO、收藏、AI 资讯与持仓，一处搜齐',
+        's2.t': '快捷动作', 's2.d': '新建笔记、创建待办、导出热备份，键入即执行',
+        's3.t': '跨模块联动', 's3.d': '资讯与榜单一键转笔记 / 转待办，自动跳转定位',
+        'spot.keyhint': '随时唤起 · Esc 关闭',
+        'spot.shotTitle': 'Command Palette — 全局命令面板',
+        'spot.shotAlt': 'Ctrl+K 全局命令面板实机截图：搜索工作台内容、快捷动作与分组结果',
+        'spot.cap1': '图 02 · 全局命令面板', 'spot.cap2': '实机截图 / 检索与快捷动作',
+        'quote.text': '「你的数据，<em>只属于你的机器</em>。」',
+        'quote.sub': '所有可变数据统一存放于本机 <kbd style="font-size:11px">~/.bailiwork/</kbd>，不收集、不上传。一键 VACUUM INTO 热备份导出完整 ZIP，恢复采用启动期暂存替换并保留安全回滚副本。',
+        'p1.t': '本地存储', 'p1.d': '笔记、待办、持仓、收藏与个人偏好全部落在单文件 SQLite，安装目录不含用户数据。',
+        'p2.t': '热备份', 'p2.d': '库 + 配置 + 笔记图片一并打包导出，后台导出不中断当前使用。',
+        'p3.t': '安全恢复', 'p3.d': '启动期暂存替换，保留回滚副本，误操作也有退路。',
+        'stack.h2': '扎实的工程底座',
+        'dl.h2': '现在，把工作台装到本机。',
+        'dl.sub': '免费开源（Apache-2.0）。选择你的平台，安装包与便携版均在 GitHub Releases 提供。',
+        'dl.winNote': 'AMD64 / ARM64 · 安装包 + 便携版', 'dl.go': '前往下载 →',
+        'dl.foot': '首次启动自动生成配置 · 数据目录 <span style="color:var(--ink-2)">~/.bailiwork/</span><br />也欢迎 <a href="https://github.com/yezihack/baili-work" target="_blank" rel="noopener">Star 仓库</a> 或 <a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener">先读手册</a> 再决定。',
+        'foot.brand': '百里觅码工作台 · Bailiwork', 'foot.aria': '页脚导航',
+        'foot.manual': '使用手册', 'foot.author': '作者主页', 'foot.copy': '© 2026 百里觅码 (yezihack) · Apache-2.0'
+      },
+      en: {
+        skip: 'Skip to main content',
+        'brand.aria': 'Baili Workbench home', 'brand.logo': 'Baili Workbench logo', brand: 'Baili Workbench',
+        'nav.aria': 'Main navigation', 'nav.modules': 'Modules', 'nav.command': 'Command Palette', 'nav.privacy': 'Local-first',
+        'nav.download': 'Download', 'nav.manual': 'Manual', 'nav.cta': 'Get the installer →',
+        'nav.toggle': 'Menu', 'nav.toggleAria': 'Toggle navigation', 'lang.switch': 'Switch language',
+        'm.title': 'Baili Workbench · A local-first desktop workbench',
+        'm.desc': 'AI news, GitHub trends, tasks, notes, investing, health breaks, music casting and system monitoring in one place. Built with Go + Wails + Vue 3. All personal data stays on your machine. Free and open source under Apache-2.0.',
+        'm.ogdesc': 'Nine modules, one workbench. AI news, GitHub trends, tasks, notes, investing, health, music, system monitoring — data stays on your machine.',
+        'hero.badge': 'Local-first · Desktop Workbench',
+        'hero.h1': 'All your work<br /><span class="gold">in one place</span><br />local-first.',
+        'hero.sub': 'AI news, code rankings, tasks, notes, investing, health, music and system monitoring — nine modules, one calm workspace.',
+        'hero.desc': 'Built with Go + Wails + Vue 3. See your day at a glance, reach anything with <kbd>Ctrl+K</kbd>. All personal data is written only to this machine — never collected or uploaded.',
+        'cta.download': 'Download installer', 'cta.manual': 'Read the manual',
+        'meta.oss': 'Apache-2.0 open source', 'meta.local': 'Data stays on this machine',
+        'hero.shotTitle': 'bailiwork — System dashboard',
+        'hero.shotAlt': 'Real screenshot of the Baili Workbench dashboard: daily poem, tasks, AI news, check-ins, now-playing and market barometer',
+        'hero.cap1': 'Fig. 01 · System dashboard', 'hero.cap2': 'Real screenshot / Dark theme', 'hero.chip': 'Global command palette',
+        'facts.aria': 'Product overview',
+        'f1.n': '9<small>modules</small>', 'f1.l': '<b>All in one</b>From news to research, tasks to wellbeing',
+        'f2.n': '3<small>platforms</small>', 'f2.l': '<b>6 targets · 10 artifacts</b>Windows / macOS / Linux, two architectures each',
+        'f3.n': '0<small>uploads</small>', 'f3.l': '<b>Local-first</b>Data written to ~/.bailiwork/',
+        'f4.n': '1<small>key</small>', 'f4.l': '<b>Ctrl+K command palette</b>Jump, search, create — one keystroke',
+        k1: '01 — Module Matrix', 'k2': '02 — Command Palette', 'k3': '03 — Local First',
+        k4: '04 — Under the Hood', 'k5': '05 — Get Started',
+        'mod.h2': 'Nine modules,<br />one workbench.',
+        'mod.note': 'Plug and unplug on demand: hide a module instantly, and fully unload its backend service on next launch.',
+        'mod.link': 'View module',
+        'm1.tag': 'Overview', 'm1.t': 'Dashboard', 'm1.d': 'Daily poem, today’s tasks, check-in progress, AI news, now-playing card and system resources — all on one screen.', 'm1.a': 'Real screenshot of dashboard charts and resource usage',
+        'm2.tag': 'Intelligence', 'm2.t': 'AI News & Quota Watch', 'm2.d': 'Direct from AIHOT: editor picks, Top 10 story threads, daily/weekly/monthly briefs and quota-reset alerts for coding services.', 'm2.a': 'Real screenshot of AI news hot-topic tracking',
+        'm3.tag': 'Open Source', 'm3.t': 'GitHub Trends & Atlas', 'm3.d': 'Built-in collector for six TrendShift periods, history snapshots, AI summaries, topic atlas and repo favorites.', 'm3.a': 'Real screenshot of the GitHub repo topic atlas',
+        'm4.tag': 'Productivity', 'm4.t': 'Tasks & Cultivation', 'm4.d': 'Natural-language entry, list and board views, focus timer, habit heatmaps, spirit-stone progression and a badge wall.', 'm4.a': 'Real screenshot of the TODO board view',
+        'm5.tag': 'Writing', 'm5.t': 'Markdown Notes', 'm5.d': 'Live preview, auto TOC, full-text tag search, isolated local image assets, and one-click notes from news or repos.', 'm5.a': 'Real screenshot of the Markdown note editor',
+        'm6.tag': 'Research', 'm6.t': 'Investing & Stock Research', 'm6.d': 'Cross-platform holdings, market barometer, sector heatmap, stock screener and AI research notes with return tracking.', 'm6.a': 'Real screenshot of the stock research desk',
+        'm7.tag': 'Wellbeing', 'm7.t': 'Health & Forced Breaks', 'm7.d': 'Precise schedules for sitting, hydration and eye care, multi-monitor forced lock, global key lock, idle reset and 7-day stats.', 'm7.a': 'Real screenshot of the health overview',
+        'm8.tag': 'Listening', 'm8.t': 'Music & DLNA Casting', 'm8.d': 'Discover music, word-by-word lyrics, playlists and favorites, resume across restarts, and one-tap DLNA casting.', 'm8.a': 'Real screenshot of the music player',
+        'm9.tag': 'Diagnostics', 'm9.t': 'System Monitor & Hot Backup', 'm9.d': 'Per-NIC traffic waveforms, process TCP connections, GPU curves and port checks; SQLite hot backup and startup recovery.', 'm9.a': 'Real screenshot of system process monitoring',
+        'spot.h2': 'One shortcut,<br />everywhere you need.',
+        'spot.desc': '<kbd>Ctrl+K</kbd> is the hub of the workbench: jump between pages, create notes and tasks, and search notes, tasks, favorites and AI news — without leaving the keyboard.',
+        's1.t': 'Universal search', 's1.d': 'Notes, tasks, favorites, AI news and holdings — search it all in one place',
+        's2.t': 'Quick actions', 's2.d': 'New note, new task, hot-backup export — just type',
+        's3.t': 'Cross-module flow', 's3.d': 'Turn news or rankings into notes or tasks, then jump straight to them',
+        'spot.keyhint': 'Summon anytime · Esc to close',
+        'spot.shotTitle': 'Command Palette — Global command palette',
+        'spot.shotAlt': 'Real screenshot of the Ctrl+K command palette: search, quick actions and grouped results',
+        'spot.cap1': 'Fig. 02 · Command palette', 'spot.cap2': 'Real screenshot / Search & quick actions',
+        'quote.text': '“Your data,<br /><em>only on your machine.</em>”',
+        'quote.sub': 'All mutable data lives on this machine at <kbd style="font-size:11px">~/.bailiwork/</kbd> — nothing collected, nothing uploaded. One-click VACUUM INTO hot backup exports a complete ZIP; restore swaps in at startup and keeps a safe rollback copy.',
+        'p1.t': 'Local storage', 'p1.d': 'Notes, tasks, holdings, favorites and preferences all live in a single SQLite file; the install directory holds no user data.',
+        'p2.t': 'Hot backup', 'p2.d': 'Database, config and note images packed into one export, running in the background without interrupting your session.',
+        'p3.t': 'Safe restore', 'p3.d': 'Staged replacement at startup with a rollback copy, so mistakes are reversible.',
+        'stack.h2': 'Built on solid engineering',
+        'dl.h2': 'Bring the workbench to your machine.',
+        'dl.sub': 'Free and open source (Apache-2.0). Pick your platform — installers and portable builds are on GitHub Releases.',
+        'dl.winNote': 'AMD64 / ARM64 · Installer + portable', 'dl.go': 'Download →',
+        'dl.foot': 'Config is generated on first launch · Data directory <span style="color:var(--ink-2)">~/.bailiwork/</span><br />You can also <a href="https://github.com/yezihack/baili-work" target="_blank" rel="noopener">star the repo</a> or <a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener">read the manual</a> first.',
+        'foot.brand': 'Baili Workbench · Bailiwork', 'foot.aria': 'Footer navigation',
+        'foot.manual': 'Manual', 'foot.author': 'Author', 'foot.copy': '© 2026 Baili (yezihack) · Apache-2.0'
+      },
+      ja: {
+        skip: 'メインコンテンツへ移動',
+        'brand.aria': '百里ワークベンチ ホーム', 'brand.logo': '百里ワークベンチ ロゴ', brand: '百里ワークベンチ',
+        'nav.aria': 'メインナビゲーション', 'nav.modules': 'モジュール', 'nav.command': 'コマンドパレット', 'nav.privacy': 'ローカルファースト',
+        'nav.download': 'ダウンロード', 'nav.manual': 'マニュアル', 'nav.cta': 'インストーラーを入手 →',
+        'nav.toggle': 'メニュー', 'nav.toggleAria': 'ナビゲーションを開く', 'lang.switch': '言語を切り替える',
+        'm.title': '百里ワークベンチ · ローカルファーストのデスクトップ作業台',
+        'm.desc': 'AIニュース、GitHubトレンド、タスク、ノート、投資、健康管理、音楽キャスト、システム監視をひとつに。Go + Wails + Vue 3 で構築。個人データはすべてローカルに保存。Apache-2.0 のオープンソース。',
+        'm.ogdesc': '9つのモジュール、ひとつの作業台。AIニュース、GitHubトレンド、タスク、ノート、投資、健康管理、音楽、システム監視——データはあなたの機械だけに。',
+        'hero.badge': 'ローカルファースト · デスクトップ作業台',
+        'hero.h1': 'あなたの仕事を<br /><span class="gold">ひとつの</span><br />ローカル作業台に。',
+        'hero.sub': 'AIニュース、コードランキング、タスク、ノート、投資、健康管理、音楽、システム監視——9つのモジュールをひとつの場所に。',
+        'hero.desc': 'Go + Wails + Vue 3 で構築したデスクトップ作業台。起動直後に今日の全体像を確認でき、<kbd>Ctrl+K</kbd> でどこへでも移動。個人データはすべてこのマシンにのみ書き込まれ、収集もアップロードもされません。',
+        'cta.download': 'インストーラーをダウンロード', 'cta.manual': 'マニュアルを読む',
+        'meta.oss': 'Apache-2.0 オープンソース', 'meta.local': 'データはローカルのみ',
+        'hero.shotTitle': 'bailiwork — システムダッシュボード',
+        'hero.shotAlt': '百里ワークベンチのダッシュボード実機スクリーンショット：毎日の詩、タスク、AIニュース、チェックイン、再生中カード、市場バロメーター',
+        'hero.cap1': '図 01 · システムダッシュボード', 'hero.cap2': '実機スクリーンショット / ダークテーマ', 'hero.chip': 'グローバルコマンドパレット',
+        'facts.aria': '製品概要',
+        'f1.n': '9<small>モジュール</small>', 'f1.l': '<b>すべてを網羅</b>ニュースから投資研究、タスクから健康管理まで',
+        'f2.n': '3<small>プラットフォーム</small>', 'f2.l': '<b>6ターゲット · 10成果物</b>Windows / macOS / Linux の各アーキテクチャ',
+        'f3.n': '0<small>アップロード</small>', 'f3.l': '<b>ローカルファースト</b>データは ~/.bailiwork/ に保存',
+        'f4.n': '1<small>キー</small>', 'f4.l': '<b>Ctrl+K コマンドパレット</b>移動・検索・作成をワンキーで',
+        k1: '01 — モジュール一覧', 'k2': '02 — コマンドパレット', 'k3': '03 — ローカルファースト',
+        k4: '04 — 内部構造', 'k5': '05 — はじめる',
+        'mod.h2': '9つのモジュール、<br />ひとつの作業台。',
+        'mod.note': '必要に応じて着脱可能。使わないモジュールは入口をすぐ隠し、次回起動時にバックエンドサービスを完全にアンロードします。',
+        'mod.link': 'モジュール詳細へ',
+        'm1.tag': 'Overview', 'm1.t': 'ダッシュボード', 'm1.d': '毎日の詩、今日のタスク、チェックイン状況、AIニュース、再生中カード、システムリソースを一枚に。', 'm1.a': 'ダッシュボードのグラフとリソース使用状況の実機スクリーンショット',
+        'm2.tag': 'Intelligence', 'm2.t': 'AIニュースとクォータ監視', 'm2.d': 'AIHOT 直結。編集部セレクション、トップ10の話題、日次/週次/月次レポート、コーディングサービスのクォータリセット通知。', 'm2.a': 'AIニュースの注目話題追踪の実機スクリーンショット',
+        'm3.tag': 'Open Source', 'm3.t': 'GitHubトレンドと星図', 'm3.d': 'TrendShift の6期間ランキングを内蔵収集。履歴スナップショット、AI解説、トピック星図、リポジトリのお気に入り。', 'm3.a': 'GitHub リポジトリのトピック星図の実機スクリーンショット',
+        'm4.tag': 'Productivity', 'm4.t': 'タスクと修行', 'm4.d': '自然言語入力、リストとボードの2表示、フォーカスタイマー、習慣ヒートマップ、修行報酬、バッジウォール。', 'm4.a': 'TODO ボード表示の実機スクリーンショット',
+        'm5.tag': 'Writing', 'm5.t': 'Markdownノート', 'm5.d': 'ライブプレビュー、自動目次、タグ全文検索、ローカル画像の分離管理。ニュースやランキングからワンクリックでノートへ。', 'm5.a': 'Markdown ノートエディターの実機スクリーンショット',
+        'm6.tag': 'Research', 'm6.t': '投資管理と株式リサーチ', 'm6.d': '複数プラットフォームの保有資産、市場バロメーター、セクターヒートマップ、全市場スクリーナー、AIリサーチ記録。', 'm6.a': '個別銘柄リサーチ画面の実機スクリーンショット',
+        'm7.tag': 'Wellbeing', 'm7.t': '健康管理と強制休憩', 'm7.d': '座りっぱなし・水分・目のケアを正確にスケジュール。複数画面の強制ロック、グローバルキーロック、アイドルリセット、7日間の統計。', 'm7.a': '健康管理概要の実機スクリーンショット',
+        'm8.tag': 'Listening', 'm8.t': '音楽とDLNAキャスト', 'm8.d': '音楽発見、逐次歌詞プレイヤー、プレイリストとお気に入り、再起動後の再開、LANスピーカーへのワンタップDLNAキャスト。', 'm8.a': '音楽プレイヤーの実機スクリーンショット',
+        'm9.tag': 'Diagnostics', 'm9.t': 'システム監視とホットバックアップ', 'm9.d': '物理NICごとの通信波形、プロセスのTCP接続、GPUカーブ、ポート調査。SQLiteホットバックアップと起動時復元。', 'm9.a': 'システムプロセス監視の実機スクリーンショット',
+        'spot.h2': 'ひとつのショートカットで、<br />どこへでも。',
+        'spot.desc': '<kbd>Ctrl+K</kbd> は作業台のハブです。ページ移動、ノートやタスクの作成、ノート・タスク・お気に入り・AIニュースの検索を、キーボードから離れずに。',
+        's1.t': 'ユニバーサル検索', 's1.d': 'ノート、タスク、お気に入り、AIニュース、保有資産を一か所で検索',
+        's2.t': 'クイックアクション', 's2.d': 'ノート作成、タスク追加、ホットバックアップの書き出しを入力だけで実行',
+        's3.t': 'モジュール連携', 's3.d': 'ニュースやランキングからノートやタスクへワンクリックで変換し、自動で移動',
+        'spot.keyhint': 'いつでも起動 · Escで閉じる',
+        'spot.shotTitle': 'Command Palette — グローバルコマンドパレット',
+        'spot.shotAlt': 'Ctrl+K コマンドパレットの実機スクリーンショット：検索、クイックアクション、グループ別の結果',
+        'spot.cap1': '図 02 · コマンドパレット', 'spot.cap2': '実機スクリーンショット / 検索とクイックアクション',
+        'quote.text': '「あなたのデータは、<br /><em>あなたの機械だけのもの。</em>」',
+        'quote.sub': 'すべての可変データはローカルの <kbd style="font-size:11px">~/.bailiwork/</kbd> に保存され、収集もアップロードもされません。ワンクリックの VACUUM INTO ホットバックアップで完全なZIPを書き出し、復元は起動時に差し替え、安全なロールバックコピーを保持します。',
+        'p1.t': 'ローカルストレージ', 'p1.d': 'ノート、タスク、保有資産、お気に入り、設定は単一のSQLiteファイルに。インストール先にユーザーデータはありません。',
+        'p2.t': 'ホットバックアップ', 'p2.d': 'データベース、設定、ノート画像をまとめて書き出し。作業中でも中断しません。',
+        'p3.t': '安全な復元', 'p3.d': '起動時に段階的に差し替え、ロールバック用コピーを保持。誤操作も元に戻せます。',
+        'stack.h2': '堅実な技術基盤',
+        'dl.h2': 'さあ、作業台をあなたのマシンに。',
+        'dl.sub': '無料・オープンソース（Apache-2.0）。プラットフォームを選び、インストーラーとポータブル版はGitHub Releasesで入手できます。',
+        'dl.winNote': 'AMD64 / ARM64 · インストーラー + ポータブル版', 'dl.go': 'ダウンロード →',
+        'dl.foot': '初回起動時に設定を自動生成 · データディレクトリ <span style="color:var(--ink-2)">~/.bailiwork/</span><br />また、<a href="https://github.com/yezihack/baili-work" target="_blank" rel="noopener">リポジトリにStar</a> したり、<a href="https://yezihack.github.io/baili-work/" target="_blank" rel="noopener">先にマニュアルを読む</a>こともできます。',
+        'foot.brand': '百里ワークベンチ · Bailiwork', 'foot.aria': 'フッターナビゲーション',
+        'foot.manual': 'マニュアル', 'foot.author': '作者ホームページ', 'foot.copy': '© 2026 百里 (yezihack) · Apache-2.0'
+      }
+    };
+
+    var LOCALES = ['zh-CN', 'en', 'ja'];
+    var current = LOCALES.indexOf(window.__initialLocale) >= 0 ? window.__initialLocale : 'zh-CN';
+
+    function t(key) {
+      var table = DICT[current];
+      return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : (DICT['zh-CN'][key] || key);
+    }
+
+    function applyLocale(lang) {
+      if (LOCALES.indexOf(lang) < 0) return;
+      current = lang;
+      document.documentElement.lang = lang;
+
+      // 文本 / 富文本 / 属性
+      document.querySelectorAll('[data-i18n]').forEach(function (el) {
+        var v = t(el.getAttribute('data-i18n'));
+        if (el.textContent !== v) el.textContent = v;
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+        var v = t(el.getAttribute('data-i18n-html'));
+        if (el.innerHTML !== v) el.innerHTML = v;
+      });
+      document.querySelectorAll('[data-i18n-alt]').forEach(function (el) {
+        el.setAttribute('alt', t(el.getAttribute('data-i18n-alt')));
+      });
+      document.querySelectorAll('[data-i18n-aria]').forEach(function (el) {
+        el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria')));
+      });
+
+      // SEO 元信息
+      document.getElementById('m-title').textContent = t('m.title');
+      document.title = t('m.title');
+      document.getElementById('m-desc').setAttribute('content', t('m.desc'));
+      document.getElementById('m-ogtitle').setAttribute('content', t('m.title'));
+      document.getElementById('m-ogdesc').setAttribute('content', t('m.ogdesc'));
+
+      // 切换器状态
+      document.querySelectorAll('.lang-switch button').forEach(function (b) {
+        b.setAttribute('aria-pressed', String(b.getAttribute('data-locale') === lang));
+      });
+
+      // 持久化 + 可分享深链（保留 hash，不触发跳转）
+      try { localStorage.setItem('wb-locale', lang); } catch (e) {}
+      var url = new URL(location.href);
+      url.searchParams.set('lang', lang);
+      history.replaceState(null, '', url.pathname + url.search + url.hash);
+
+      document.documentElement.classList.remove('i18n-loading');
+    }
+
+    // 语言切换按钮
+    document.querySelectorAll('.lang-switch button').forEach(function (b) {
+      b.addEventListener('click', function () { applyLocale(b.getAttribute('data-locale')); });
+    });
+    // 浏览器前进/后退也跟随 URL 中的 lang
+    window.addEventListener('popstate', function () {
+      var q = new URLSearchParams(location.search).get('lang');
+      if (LOCALES.indexOf(q) >= 0 && q !== current) applyLocale(q);
+    });
+
+    // 移动端导航
+    var toggle = document.getElementById('navToggle');
+    var links = document.getElementById('navLinks');
+    toggle.addEventListener('click', function () {
+      var open = links.classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    links.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') {
+        links.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    // 统一编排的滚动渐显
+    var items = document.querySelectorAll('.reveal');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !('IntersectionObserver' in window)) {
+      items.forEach(function (el) { el.classList.add('in'); });
+    } else {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in');
+            io.unobserve(entry.target);
+          }
+        });
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+      items.forEach(function (el) { io.observe(el); });
+    }
+
+    applyLocale(current);
+  })();
+  </script>
+</body>
+</html>

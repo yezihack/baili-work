@@ -22,6 +22,7 @@ import {
 } from '@element-plus/icons-vue'
 
 import { openWorkbenchView } from '@/api/workbench'
+import { useI18n } from '@/i18n'
 import { useHealthStore } from '@/stores/health'
 import type {
   HealthDynamicStrategy,
@@ -39,6 +40,7 @@ import {
 } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
+const { t } = useI18n()
 
 const savedNotice = ref('')
 let saveNoticeTimer: number | null = null
@@ -96,7 +98,7 @@ async function persistSettings(): Promise<void> {
   if (syncingFromStore) return
   const ok = await healthStore.saveSettings({ ...form })
   if (ok) {
-    savedNotice.value = '已同步保存'
+    savedNotice.value = t('health.settings.saved')
     if (saveNoticeTimer !== null) window.clearTimeout(saveNoticeTimer)
     saveNoticeTimer = window.setTimeout(() => {
       savedNotice.value = ''
@@ -134,13 +136,13 @@ async function onPickSoundFile(): Promise<void> {
   if (!picked) return
   form.customSoundPath = picked
   await persistSettings()
-  ElMessage.success('已设置自定义提示音')
+  ElMessage.success(t('health.msg.customSoundSet'))
 }
 
 async function onClearCustomSound(): Promise<void> {
   form.customSoundPath = ''
   await persistSettings()
-  ElMessage.success('已恢复使用内置默认提示音')
+  ElMessage.success(t('health.msg.builtinSoundRestored'))
 }
 
 async function onPickBgImage(): Promise<void> {
@@ -148,7 +150,7 @@ async function onPickBgImage(): Promise<void> {
   if (!picked) return
   form.lockBgImagePath = picked
   await persistSettings()
-  ElMessage.success('已设置自定义锁屏背景图')
+  ElMessage.success(t('health.msg.bgImageSet'))
 }
 
 async function onClearBgImage(): Promise<void> {
@@ -174,7 +176,7 @@ onMounted(() => {
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
-            <span class="wb-eyebrow">HEALTH SETTINGS · 守护策略</span>
+            <span class="wb-eyebrow">{{ t('health.settings.eyebrow') }}</span>
             <span
               v-if="savedNotice"
               class="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-400"
@@ -184,21 +186,21 @@ onMounted(() => {
             </span>
           </div>
           <h1 class="mt-1 font-display text-xl font-semibold tracking-tight text-c-strong">
-            提醒设置
+            {{ t('health.settings.title') }}
           </h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            配置强制休息锁屏、锁屏媒体处理、最大推迟次数、提示音与空闲监测，改动实时生效并落盘工作台库。
+            {{ t('health.settings.desc') }}
           </p>
         </div>
 
         <div class="flex items-center gap-2">
           <el-button size="small" @click="openWorkbenchView('health-overview')">
             <el-icon class="mr-1"><ArrowLeft /></el-icon>
-            返回健康提醒
+            {{ t('health.action.backOverview') }}
           </el-button>
           <el-button size="small" type="primary" @click="healthStore.triggerNow('', true, 10)">
             <el-icon class="mr-1"><Lock /></el-icon>
-            测试当前锁屏 (10s)
+            {{ t('health.action.testLock', { sec: 10 }) }}
           </el-button>
         </div>
       </header>
@@ -209,10 +211,10 @@ onMounted(() => {
           <div>
             <h2 class="wb-section-title flex items-center gap-1.5">
               <el-icon :size="15" class="text-brand-400"><Lock /></el-icon>
-              强制休息模式与全屏锁屏
+              {{ t('health.settings.strict.title') }}
             </h2>
             <p class="mt-0.5 text-xs text-c-muted">
-              确保休息倒计时期间不受工作打断，多显示器同步覆盖并保持置顶。
+              {{ t('health.settings.strict.desc') }}
             </p>
           </div>
         </div>
@@ -220,17 +222,16 @@ onMounted(() => {
         <div class="flex items-start justify-between gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2">
-              <span class="text-sm font-semibold text-c-strong">强制休息模式</span>
+              <span class="text-sm font-semibold text-c-strong">{{ t('health.settings.strict.label') }}</span>
               <span
                 v-if="form.strictMode"
                 class="rounded bg-rose-500/15 px-1.5 py-0.5 text-[10.5px] font-semibold text-rose-400"
               >
-                全键盘锁定已启用
+                {{ t('health.settings.strict.badge') }}
               </span>
             </div>
             <p class="text-xs leading-relaxed text-c-muted">
-              开启后将隐藏并禁用后端「长按 3 秒紧急解锁」，同时在 Windows 上启用底层低级键盘钩子（<code class="wb-kbd">WH_KEYBOARD_LL</code>），
-              全面锁屏期间按任何键（含 <code class="wb-kbd">Alt+Tab</code>、<code class="wb-kbd">Win</code>、<code class="wb-kbd">Alt+F4</code>、<code class="wb-kbd">Ctrl+Shift+Esc</code>、<code class="wb-kbd">Esc</code> 及全部字符键）均完全失效，直至休息倒计时结束自动释放。
+              {{ t('health.settings.strict.longDesc', { hook: 'WH_KEYBOARD_LL', keys: t('health.settings.strict.keys') }) }}
             </p>
           </div>
           <el-switch v-model="form.strictMode" @change="persistSettings" />
@@ -242,17 +243,16 @@ onMounted(() => {
         >
           <el-icon :size="15" class="mt-0.5 shrink-0"><WarningFilled /></el-icon>
           <div>
-            强制休息模式下键盘输入将被底层全局拦截；请确认各任务的锁屏时长合理（建议 20–180 秒），
-            并建议同时保持「倒计时结束自动解锁」开启，倒计时归零后会自动解除键盘锁定。
+            {{ t('health.settings.strict.warn') }}
           </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div class="flex items-center justify-between rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-3">
             <div class="pr-3">
-              <div class="text-xs font-medium text-c-strong">强制休息时允许推迟</div>
+              <div class="text-xs font-medium text-c-strong">{{ t('health.settings.strict.allowSnooze') }}</div>
               <div class="mt-0.5 text-[11px] text-c-muted">
-                关闭时强制休息页隐藏推迟按钮；开启后仍受最大推迟次数约束
+                {{ t('health.settings.strict.allowSnoozeHint') }}
               </div>
             </div>
             <el-switch
@@ -264,9 +264,9 @@ onMounted(() => {
 
           <div class="flex items-center justify-between rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-3">
             <div class="pr-3">
-              <div class="text-xs font-medium text-c-strong">倒计时结束自动解锁</div>
+              <div class="text-xs font-medium text-c-strong">{{ t('health.settings.strict.autoUnlock') }}</div>
               <div class="mt-0.5 text-[11px] text-c-muted">
-                开启后倒计时归零自动退出锁屏；关闭后需点击「已完成休息」确认
+                {{ t('health.settings.strict.autoUnlockHint') }}
               </div>
             </div>
             <el-switch v-model="form.autoUnlock" @change="persistSettings" />
@@ -278,18 +278,22 @@ onMounted(() => {
           <div class="min-w-0">
             <div class="flex items-center gap-1.5 text-xs font-medium text-c-strong">
               <el-icon :size="13" class="text-c-muted"><Picture /></el-icon>
-              自定义锁屏背景图
+              {{ t('health.settings.strict.bgImage') }}
             </div>
             <div class="mt-0.5 truncate text-[11px] text-c-muted">
-              {{ form.lockBgImagePath ? `已选择：${baseName(form.lockBgImagePath)}` : '未设置（默认使用精密暗色护眼背景）' }}
+              {{
+                form.lockBgImagePath
+                  ? t('health.settings.strict.bgSelected', { name: baseName(form.lockBgImagePath) })
+                  : t('health.settings.strict.bgNone')
+              }}
             </div>
           </div>
           <div class="flex items-center gap-2">
             <el-button size="small" @click="onPickBgImage">
-              {{ form.lockBgImagePath ? '更换图片' : '选择图片' }}
+              {{ form.lockBgImagePath ? t('health.settings.strict.bgChange') : t('health.settings.strict.bgPick') }}
             </el-button>
             <el-button v-if="form.lockBgImagePath" size="small" plain @click="onClearBgImage">
-              清除
+              {{ t('health.settings.strict.bgClear') }}
             </el-button>
           </div>
         </div>
@@ -298,9 +302,9 @@ onMounted(() => {
       <!-- 2. 锁屏媒体处理 -->
       <section class="wb-card space-y-4 p-5">
         <div class="border-b border-c-divider pb-3">
-          <h2 class="wb-section-title">锁屏媒体处理</h2>
+          <h2 class="wb-section-title">{{ t('health.settings.media.title') }}</h2>
           <p class="mt-0.5 text-xs text-c-muted">
-            进入休息锁屏前对正在播放的视频、浏览器媒体会话及工作台内置音乐的处理策略（限时 800ms，不拖延锁屏）。
+            {{ t('health.settings.media.desc') }}
           </p>
         </div>
 
@@ -319,12 +323,12 @@ onMounted(() => {
           >
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-1.5">
-                <span class="text-xs font-semibold text-c-strong">{{ item.label }}</span>
+                <span class="text-xs font-semibold text-c-strong">{{ t(item.labelKey) }}</span>
                 <span
                   v-if="item.value === HEALTH_DEFAULT_MEDIA_MODE"
                   class="rounded bg-brand-500/12 px-1.5 py-0.5 text-[10px] font-medium text-brand-400"
                 >
-                  默认
+                  {{ t('health.settings.default') }}
                 </span>
               </div>
               <span
@@ -339,7 +343,7 @@ onMounted(() => {
               </span>
             </div>
             <p class="mt-2 text-[11.5px] leading-relaxed text-c-muted">
-              {{ item.description }}
+              {{ t(item.descriptionKey) }}
             </p>
           </button>
         </div>
@@ -348,17 +352,17 @@ onMounted(() => {
       <!-- 3. 最大推迟次数、任务合并与动态错峰排程 -->
       <section class="wb-card space-y-4 p-5">
         <div class="border-b border-c-divider pb-3">
-          <h2 class="wb-section-title">最大推迟次数、智能合并与动态错峰</h2>
+          <h2 class="wb-section-title">{{ t('health.settings.snooze.title') }}</h2>
           <p class="mt-0.5 text-xs text-c-muted">
-            限制反复拖延休息；通过临近合并与多闹钟动态错峰算法，杜绝刚休息完没几分钟又连续触发下一个提醒的尴尬。
+            {{ t('health.settings.snooze.desc') }}
           </p>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="space-y-0.5">
-            <div class="text-xs font-semibold text-c-strong">最大推迟次数</div>
+            <div class="text-xs font-semibold text-c-strong">{{ t('health.settings.snooze.maxTitle') }}</div>
             <div class="text-[11.5px] text-c-muted">
-              单个任务本轮触发后最多可连续推迟的次数（设为 0 则完全禁止推迟；完成休息后清零）。
+              {{ t('health.settings.snooze.maxDesc') }}
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -375,7 +379,7 @@ onMounted(() => {
                 "
                 @click="form.maxSnoozeCount = n; persistSettings()"
               >
-                {{ n === 0 ? '禁止(0)' : `${n}次` }}
+                {{ n === 0 ? t('health.settings.snooze.forbidden') : t('health.settings.snooze.times', { count: n }) }}
               </button>
             </div>
             <el-input-number
@@ -392,13 +396,13 @@ onMounted(() => {
           <div class="space-y-3 rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-3">
             <div class="flex items-center justify-between">
               <div>
-                <div class="text-xs font-medium text-c-strong">合并临近任务</div>
-                <div class="mt-0.5 text-[11px] text-c-muted">将剩余时间小于阈值的任务合并为一次休息</div>
+                <div class="text-xs font-medium text-c-strong">{{ t('health.settings.snooze.merge') }}</div>
+                <div class="mt-0.5 text-[11px] text-c-muted">{{ t('health.settings.snooze.mergeHint') }}</div>
               </div>
               <el-switch v-model="form.enableMerge" @change="persistSettings" />
             </div>
             <div v-if="form.enableMerge" class="flex items-center justify-between border-t border-c-divider pt-2.5">
-              <span class="text-[11.5px] text-c-secondary">合并阈值（秒）</span>
+              <span class="text-[11.5px] text-c-secondary">{{ t('health.settings.snooze.mergeThreshold') }}</span>
               <el-input-number
                 v-model="form.mergeThresholdSec"
                 size="small"
@@ -412,9 +416,9 @@ onMounted(() => {
 
           <div class="flex items-center justify-between rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-3">
             <div class="pr-3">
-              <div class="text-xs font-medium text-c-strong">提前预告桌面通知</div>
+              <div class="text-xs font-medium text-c-strong">{{ t('health.settings.snooze.preNotify') }}</div>
               <div class="mt-0.5 text-[11px] text-c-muted">
-                锁屏前按任务预告秒数发送系统通知，方便提前保存代码与文档
+                {{ t('health.settings.snooze.preNotifyHint') }}
               </div>
             </div>
             <el-switch v-model="form.preNotifyToast" @change="persistSettings" />
@@ -426,16 +430,16 @@ onMounted(() => {
           <div class="flex items-start justify-between gap-4">
             <div class="space-y-0.5">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="text-xs font-semibold text-c-strong">多闹钟动态错峰（动态闹钟）</span>
+                <span class="text-xs font-semibold text-c-strong">{{ t('health.settings.dynamic.label') }}</span>
                 <span
                   v-if="form.enableDynamicSpacing && dynamicSchedule?.active"
                   class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300"
                 >
-                  {{ dynamicSchedule.activeTaskCount }} 项联动中
+                  {{ t('health.settings.dynamic.linked', { count: dynamicSchedule.activeTaskCount }) }}
                 </span>
               </div>
               <p class="text-[11px] leading-relaxed text-c-muted">
-                同时开启 2 项及以上提醒时，监听任意一项完成休息，综合活跃周期、本次休息时长与后续时间轴空隙，为即将临近的其他闹钟自动追加合理时间，并受单轮防饥饿上限约束。
+                {{ t('health.settings.dynamic.desc') }}
               </p>
             </div>
             <el-switch v-model="form.enableDynamicSpacing" @change="persistSettings" />
@@ -457,12 +461,12 @@ onMounted(() => {
               >
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-semibold text-c-strong">{{ item.label }}</span>
+                    <span class="text-xs font-semibold text-c-strong">{{ t(item.labelKey) }}</span>
                     <span
                       v-if="item.value === HEALTH_DEFAULT_DYNAMIC_STRATEGY"
                       class="rounded bg-sky-300/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
                     >
-                      推荐
+                      {{ t('health.settings.recommended') }}
                     </span>
                   </div>
                   <span
@@ -476,23 +480,27 @@ onMounted(() => {
                     <el-icon v-if="form.dynamicSpacingStrategy === item.value" :size="10"><Check /></el-icon>
                   </span>
                 </div>
-                <p class="mt-1.5 text-[11px] leading-relaxed text-c-muted">{{ item.description }}</p>
+                <p class="mt-1.5 text-[11px] leading-relaxed text-c-muted">{{ t(item.descriptionKey) }}</p>
               </button>
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-300/25 bg-sky-300/8 px-3 py-2 text-[11px] text-sky-300">
               <template v-if="dynamicSchedule?.active">
                 <span>
-                  当前实时演算：{{ dynamicSchedule.activeTaskCount }} 项活跃闹钟联动 · 最短周期
-                  {{ Math.max(1, Math.round(dynamicSchedule.minIntervalSec / 60)) }} 分钟 →
-                  休息后动态安全专注间距约 <strong>{{ formatDynamicDuration(dynamicSchedule.safeGapSec) }}</strong>
+                  {{
+                    t('health.settings.dynamic.activeState', {
+                      count: dynamicSchedule.activeTaskCount,
+                      min: Math.max(1, Math.round(dynamicSchedule.minIntervalSec / 60)),
+                      gap: formatDynamicDuration(dynamicSchedule.safeGapSec, t),
+                    })
+                  }}
                 </span>
                 <span v-if="dynamicSchedule.adjustCountSession > 0" class="font-mono tabular-nums">
-                  本次运行已自动避让 {{ dynamicSchedule.adjustCountSession }} 次
+                  {{ t('health.settings.dynamic.avoidCount', { count: dynamicSchedule.adjustCountSession }) }}
                 </span>
               </template>
               <span v-else>
-                当前仅开启 {{ dynamicSchedule?.activeTaskCount ?? 0 }} 项活跃提醒；开启 2 项及以上提醒后自动激活多闹钟动态联动。
+                {{ t('health.settings.dynamic.standby', { count: dynamicSchedule?.activeTaskCount ?? 0 }) }}
               </span>
             </div>
           </template>
@@ -505,17 +513,17 @@ onMounted(() => {
           <div>
             <h2 class="wb-section-title flex items-center gap-1.5">
               <el-icon :size="15" class="text-brand-400"><Bell /></el-icon>
-              提示音（内置 3 款默认音色）
+              {{ t('health.settings.sound.title') }}
             </h2>
             <p class="mt-0.5 text-xs text-c-muted">
-              由 Go 原生离线合成并经系统音频通道播放，最小化到托盘也能清晰听见；亦可挂载本地自定义音频。
+              {{ t('health.settings.sound.desc') }}
             </p>
           </div>
           <el-switch v-model="form.soundEnabled" @change="persistSettings" />
         </div>
 
         <div class="flex flex-wrap items-center gap-4">
-          <span class="text-xs font-medium text-c-secondary">提醒音量</span>
+          <span class="text-xs font-medium text-c-secondary">{{ t('health.settings.sound.volume') }}</span>
           <div class="min-w-[180px] flex-1 max-w-[320px]">
             <el-slider
               v-model="form.soundVolume"
@@ -546,15 +554,17 @@ onMounted(() => {
           >
             <div>
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-c-strong">{{ preset.name }}</span>
+                <span class="text-xs font-semibold text-c-strong">{{ preset.nameKey ? t(preset.nameKey) : preset.name }}</span>
                 <span
                   v-if="form.soundPreset === preset.id"
                   class="rounded bg-brand-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-brand-400"
                 >
-                  {{ form.customSoundPath ? '兜底音色' : '当前选用' }}
+                  {{ form.customSoundPath ? t('health.settings.sound.fallback') : t('health.settings.sound.current') }}
                 </span>
               </div>
-              <p class="mt-1.5 text-[11.5px] leading-relaxed text-c-muted">{{ preset.description }}</p>
+              <p class="mt-1.5 text-[11.5px] leading-relaxed text-c-muted">
+                {{ preset.descriptionKey ? t(preset.descriptionKey) : preset.description }}
+              </p>
             </div>
             <div class="mt-3 flex justify-end">
               <el-button
@@ -564,7 +574,7 @@ onMounted(() => {
                 @click.stop="onPreviewPreset(preset.id)"
               >
                 <el-icon class="mr-1"><VideoPlay /></el-icon>
-                试听
+                {{ t('health.settings.sound.preview') }}
               </el-button>
             </div>
           </div>
@@ -573,18 +583,18 @@ onMounted(() => {
         <!-- 自定义本地提示音 -->
         <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-3">
           <div class="min-w-0">
-            <div class="text-xs font-medium text-c-strong">自定义本地提示音（可选）</div>
+            <div class="text-xs font-medium text-c-strong">{{ t('health.settings.sound.customTitle') }}</div>
             <div class="mt-0.5 truncate text-[11px] text-c-muted">
               {{
                 form.customSoundPath
-                  ? `当前文件：${baseName(form.customSoundPath)}（文件丢失或播放失败时自动回退所选内置音色）`
-                  : '支持 .wav / .mp3 / .m4a / .ogg；留空则使用上方选中的内置音色'
+                  ? t('health.settings.sound.customCurrent', { name: baseName(form.customSoundPath) })
+                  : t('health.settings.sound.customEmpty')
               }}
             </div>
           </div>
           <div class="flex items-center gap-2">
             <el-button size="small" @click="onPickSoundFile">
-              {{ form.customSoundPath ? '更换音频' : '选择本地音频' }}
+              {{ form.customSoundPath ? t('health.settings.sound.change') : t('health.settings.sound.pick') }}
             </el-button>
             <el-button
               v-if="form.customSoundPath"
@@ -592,7 +602,7 @@ onMounted(() => {
               plain
               @click="onPreviewCustomSound"
             >
-              试听
+              {{ t('health.settings.sound.preview') }}
             </el-button>
             <el-button
               v-if="form.customSoundPath"
@@ -600,7 +610,7 @@ onMounted(() => {
               plain
               @click="onClearCustomSound"
             >
-              使用内置
+              {{ t('health.settings.sound.useBuiltin') }}
             </el-button>
           </div>
         </div>
@@ -611,15 +621,15 @@ onMounted(() => {
         <div class="border-b border-c-divider pb-3">
           <h2 class="wb-section-title flex items-center gap-1.5">
             <el-icon :size="15" class="text-brand-400"><Monitor /></el-icon>
-            智能空闲检测与系统原生能力
+            {{ t('health.settings.idle.title') }}
           </h2>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div class="space-y-0.5">
-            <div class="text-xs font-semibold text-c-strong">空闲时自动重置并暂停任务</div>
+            <div class="text-xs font-semibold text-c-strong">{{ t('health.settings.idle.autoReset') }}</div>
             <div class="text-[11.5px] text-c-muted">
-              无键鼠操作超过阈值或系统锁屏（Win+L）时冻结倒计时，并重置已勾选「空闲重置」的任务。
+              {{ t('health.settings.idle.autoResetHint') }}
             </div>
           </div>
           <el-switch v-model="form.resetOnIdle" @change="persistSettings" />
@@ -629,7 +639,7 @@ onMounted(() => {
           v-if="form.resetOnIdle"
           class="flex items-center justify-between rounded-lg border border-c-border-soft bg-c-surface px-3.5 py-2.5"
         >
-          <span class="text-xs text-c-secondary">空闲判定阈值（分钟）</span>
+          <span class="text-xs text-c-secondary">{{ t('health.settings.idle.threshold') }}</span>
           <el-input-number v-model="idleMinutes" size="small" :min="1" :max="60" />
         </div>
 
@@ -638,25 +648,41 @@ onMounted(() => {
             class="rounded-md border border-c-border-soft bg-c-surface px-2.5 py-1"
             :class="capabilities.keyboardHookSupported ? 'text-emerald-400' : 'text-c-muted'"
           >
-            WH_KEYBOARD_LL 全局键锁：{{ capabilities.keyboardHookSupported ? '就绪' : '不可用' }}
+            {{
+              t('health.settings.capability.keyboard', {
+                state: t(capabilities.keyboardHookSupported ? 'health.capability.ready' : 'health.capability.unavailable'),
+              })
+            }}
           </span>
           <span
             class="rounded-md border border-c-border-soft bg-c-surface px-2.5 py-1"
             :class="capabilities.multiMonitorSupported ? 'text-emerald-400' : 'text-c-muted'"
           >
-            多显示器全屏遮罩：{{ capabilities.multiMonitorSupported ? '就绪' : '不可用' }}
+            {{
+              t('health.settings.capability.multiMonitor', {
+                state: t(capabilities.multiMonitorSupported ? 'health.capability.ready' : 'health.capability.unavailable'),
+              })
+            }}
           </span>
           <span
             class="rounded-md border border-c-border-soft bg-c-surface px-2.5 py-1"
             :class="capabilities.mediaControlSupported ? 'text-emerald-400' : 'text-c-muted'"
           >
-            系统媒体会话暂停：{{ capabilities.mediaControlSupported ? '就绪' : '不可用' }}
+            {{
+              t('health.settings.capability.media', {
+                state: t(capabilities.mediaControlSupported ? 'health.capability.ready' : 'health.capability.unavailable'),
+              })
+            }}
           </span>
           <span
             class="rounded-md border border-c-border-soft bg-c-surface px-2.5 py-1"
             :class="capabilities.sessionLockSupported ? 'text-emerald-400' : 'text-c-muted'"
           >
-            系统锁屏冻结：{{ capabilities.sessionLockSupported ? '就绪' : '不可用' }}
+            {{
+              t('health.settings.capability.sessionLock', {
+                state: t(capabilities.sessionLockSupported ? 'health.capability.ready' : 'health.capability.unavailable'),
+              })
+            }}
           </span>
         </div>
       </section>

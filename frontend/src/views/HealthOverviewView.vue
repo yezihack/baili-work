@@ -21,6 +21,7 @@ import {
 } from '@element-plus/icons-vue'
 import type { EChartsCoreOption } from 'echarts/core'
 
+import { useI18n } from '@/i18n'
 import EChart from '@/components/baili-work/EChart.vue'
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
 import { openWorkbenchView } from '@/api/workbench'
@@ -41,6 +42,8 @@ import {
   formatDynamicDeltaShort,
   formatDynamicDuration,
   formatHealthCountdown,
+  localizedTaskDesc,
+  localizedTaskTitle,
   parseDailyTimesList,
   summarizeDynamicAdjustEvent,
 } from '@/utils/health-rules'
@@ -48,6 +51,7 @@ import {
 const healthStore = useHealthStore()
 const navStore = useNavigationStore()
 const colors = useChartColors()
+const { t: tr } = useI18n()
 const hasGameBadges = computed(() => !!navStore.findByViewKey('todo-game'))
 
 const snap = computed(() => healthStore.snapshot)
@@ -63,53 +67,77 @@ const runtimeMap = computed(() => {
 
 const statusMeta = computed(() => {
   const s = snap.value
-  if (!s) return { label: '初始化中', dot: 'bg-c-placeholder', text: 'text-c-muted' }
-  if (s.activeLock) return { label: '锁屏休息中', dot: 'bg-brand-400 animate-pulse', text: 'text-brand-400' }
-  if (s.systemLocked) return { label: '系统锁屏冻结', dot: 'bg-sky-400', text: 'text-sky-300' }
-  if (s.paused) return { label: '已全局暂停', dot: 'bg-amber-400', text: 'text-amber-400' }
-  if (s.isIdle) return { label: `空闲暂停 (${Math.floor(s.idleSeconds / 60)}m)`, dot: 'bg-violet-400', text: 'text-violet-300' }
-  return { label: '守护运行中', dot: 'bg-emerald-500', text: 'text-emerald-400' }
+  if (!s) return { label: tr('health.status.initializing'), dot: 'bg-c-placeholder', text: 'text-c-muted' }
+  if (s.activeLock) return { label: tr('health.status.locking'), dot: 'bg-brand-400 animate-pulse', text: 'text-brand-400' }
+  if (s.systemLocked) return { label: tr('health.status.systemLocked'), dot: 'bg-sky-400', text: 'text-sky-300' }
+  if (s.paused) return { label: tr('health.status.paused'), dot: 'bg-amber-400', text: 'text-amber-400' }
+  if (s.isIdle) {
+    return {
+      label: tr('health.status.idle', { minutes: Math.floor(s.idleSeconds / 60) }),
+      dot: 'bg-violet-400',
+      text: 'text-violet-300',
+    }
+  }
+  return { label: tr('health.status.active'), dot: 'bg-emerald-500', text: 'text-emerald-400' }
 })
 
 const mediaModeLabel = computed(() => {
   const mode = settings.value?.lockMediaMode ?? HEALTH_DEFAULT_MEDIA_MODE
-  return HEALTH_MEDIA_MODES.find((m) => m.value === mode)?.label ?? '暂停全部媒体'
+  const item = HEALTH_MEDIA_MODES.find((m) => m.value === mode)
+  return item ? tr(item.labelKey) : tr('health.media.all.label')
 })
 
 const soundPresetLabel = computed(() => {
   const s = settings.value
-  if (!s) return '清泉风铃'
-  if (!s.soundEnabled) return '已静音'
-  if (s.customSoundPath) return '自定义音频'
-  return HEALTH_SOUND_PRESETS.find((p) => p.id === s.soundPreset)?.name ?? '清泉风铃'
+  if (!s) return tr('health.preset.chime.name')
+  if (!s.soundEnabled) return tr('health.sound.muted')
+  if (s.customSoundPath) return tr('health.sound.custom')
+  const preset = HEALTH_SOUND_PRESETS.find((p) => p.id === s.soundPreset)
+  return preset?.nameKey ? tr(preset.nameKey) : tr('health.preset.chime.name')
 })
 
 const dynamicStrategyLabel = computed(() => {
   const key = dynamicSchedule.value?.strategy ?? settings.value?.dynamicSpacingStrategy ?? HEALTH_DEFAULT_DYNAMIC_STRATEGY
-  return HEALTH_DYNAMIC_STRATEGIES.find((item) => item.value === key)?.label ?? '智能均衡'
+  const strategy = HEALTH_DYNAMIC_STRATEGIES.find((item) => item.value === key)
+  return strategy ? tr(strategy.labelKey) : tr('health.strategy.balanced.label')
 })
 
 const dynamicPolicyLabel = computed(() => {
   const ds = dynamicSchedule.value
-  if (!settings.value?.enableDynamicSpacing) return '已关闭'
+  if (!settings.value?.enableDynamicSpacing) return tr('common.disabled')
   if (ds?.active) {
-    return `${ds.activeTaskCount} 项联动 · 间距 ${formatDynamicDuration(ds.safeGapSec)}`
+    return tr('health.dynamic.policyActive', {
+      count: ds.activeTaskCount,
+      gap: formatDynamicDuration(ds.safeGapSec, tr),
+    })
   }
-  return '待命（需 ≥2 项开启）'
+  return tr('health.dynamic.policyStandby')
 })
 
 const dynamicTooltipText = computed(() => {
   const ds = dynamicSchedule.value
-  if (!ds || !ds.enabled) {
-    return '动态错峰排程已关闭，可在「提醒设置」中开启以防止多闹钟连续打断。'
-  }
-  if (!ds.active) {
-    return '当前活跃闹钟不足 2 项；同时开启 2 项及以上提醒后将自动激活多闹钟动态错峰联动。'
-  }
-  const minMin = Math.max(1, Math.round(ds.minIntervalSec / 60))
-  const base = `动态错峰算法运行中（策略：${dynamicStrategyLabel.value}）：当前 ${ds.activeTaskCount} 个闹钟同时联动，最短周期 ${minMin} 分钟。任一休息完成后，剩余不足 ${formatDynamicDuration(ds.safeGapSec)} 的临近闹钟将结合休息时长与时间轴空隙自动追加合理时间，避免连环休息。`
-  return ds.adjustCountSession > 0 ? `${base} 本次运行已自动避让 ${ds.adjustCountSession} 次。` : base
+  if (!ds || !ds.enabled) return tr('health.dynamicTooltip.off')
+  if (!ds.active) return tr('health.dynamicTooltip.standby')
+  const base = tr('health.dynamicTooltip.active', {
+    strategy: dynamicStrategyLabel.value,
+    count: ds.activeTaskCount,
+    min: Math.max(1, Math.round(ds.minIntervalSec / 60)),
+    gap: formatDynamicDuration(ds.safeGapSec, tr),
+  })
+  return ds.adjustCountSession > 0
+    ? `${base} ${tr('health.dynamicTooltip.adjusted', { count: ds.adjustCountSession })}`
+    : base
 })
+
+function localizedTaskName(name: string): string {
+  if (!name) return ''
+  const match = tasks.value.find((task) => task.title === name)
+  return match ? localizedTaskTitle(match, tr) : name
+}
+
+const localizedIdleTaskNames = computed(() =>
+  (healthStore.idleResetBanner?.resetTasks ?? []).map(localizedTaskName).join(tr('health.listJoin')),
+)
 
 // ---------------------------------------------------------------------------
 // 任务新增 / 编辑弹窗
@@ -141,7 +169,7 @@ function openCreateDialog(): void {
   Object.assign(taskForm, {
     id: '',
     title: '',
-    desc: '稍微停下脚步，让身体和思绪喘口气',
+    desc: tr('health.dialog.defaultDesc'),
     icon: 'stretch',
     builtin: false,
     enabled: true,
@@ -171,7 +199,7 @@ function addDailyTime(): void {
   if (!raw) return
   const parsed = parseDailyTimesList([...taskForm.dailyTimes, raw])
   if (parsed.invalid.length > 0) {
-    ElMessage.warning('请输入有效时间格式 HH:mm（例如 11:00、16:30）')
+    ElMessage.warning(tr('health.msg.invalidTime'))
     return
   }
   taskForm.dailyTimes = parsed.valid
@@ -184,11 +212,11 @@ function removeDailyTime(val: string): void {
 
 async function submitTask(): Promise<void> {
   if (!taskForm.title.trim()) {
-    ElMessage.warning('请输入提醒名称')
+    ElMessage.warning(tr('health.msg.nameRequired'))
     return
   }
   if (taskForm.scheduleType === 'daily' && taskForm.dailyTimes.length === 0) {
-    ElMessage.warning('定点模式请至少添加一个 HH:mm 时间点')
+    ElMessage.warning(tr('health.msg.dailyTimeRequired'))
     return
   }
   savingTask.value = true
@@ -201,7 +229,7 @@ async function submitTask(): Promise<void> {
     })
     if (ok) {
       dialogVisible.value = false
-      ElMessage.success(taskForm.id ? '已更新提醒配置' : '已添加自定义健康提醒')
+      ElMessage.success(tr(taskForm.id ? 'health.msg.taskUpdated' : 'health.msg.taskAdded'))
     }
   } finally {
     savingTask.value = false
@@ -214,40 +242,50 @@ async function toggleTaskEnabled(t: HealthTaskConfig, enabled: boolean): Promise
 
 async function confirmDeleteTask(t: HealthTaskConfig): Promise<void> {
   try {
-    await ElMessageBox.confirm(`确定删除自定义提醒「${t.title}」吗？`, '删除提醒', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning',
-    })
+    await ElMessageBox.confirm(
+      tr('health.msg.confirmDelete', { title: localizedTaskTitle(t, tr) }),
+      tr('health.msg.confirmDeleteTitle'),
+      {
+        confirmButtonText: tr('common.delete'),
+        cancelButtonText: tr('common.cancel'),
+        type: 'warning',
+      },
+    )
   } catch {
     return
   }
   if (await healthStore.removeTask(t.id)) {
     dialogVisible.value = false
-    ElMessage.success(`已删除「${t.title}」`)
+    ElMessage.success(tr('health.msg.taskDeleted', { title: localizedTaskTitle(t, tr) }))
   }
 }
 
 async function confirmRestoreDefaultTasks(): Promise<void> {
   const message = h('div', { class: 'space-y-2 text-xs leading-relaxed' }, [
-    h('div', { class: 'text-c-secondary' }, '将内置 3 项闹钟恢复为初始推荐排程并重新计时：'),
+    h('div', { class: 'text-c-secondary' }, tr('health.msg.restoreIntro')),
     h(
       'ul',
       { class: 'space-y-1 rounded-lg border border-c-border-soft bg-c-surface px-3 py-2 font-mono text-[11.5px] tabular-nums' },
-      HEALTH_DEFAULT_BUILTIN_TASKS.map((t) =>
+      HEALTH_DEFAULT_BUILTIN_TASKS.map((task) =>
         h(
           'li',
-          { key: t.id },
-          `${t.title}：每 ${t.intervalMinutes} 分钟 · 休息 ${t.lockDurationSec} 秒 · 预告 ${t.preNotifySec} 秒 · 推迟 ${t.snoozeMinutes} 分钟`,
+          { key: task.id },
+          tr('health.msg.restoreItem', {
+            title: localizedTaskTitle(task, tr),
+            interval: task.intervalMinutes,
+            rest: task.lockDurationSec,
+            pre: task.preNotifySec,
+            snooze: task.snoozeMinutes,
+          }),
         ),
       ),
     ),
-    h('div', { class: 'text-[11px] text-c-muted' }, '保留自定义提醒、全局提醒设置与历史休息记录。'),
+    h('div', { class: 'text-[11px] text-c-muted' }, tr('health.msg.restoreKeep')),
   ])
   try {
-    await ElMessageBox.confirm(message, '恢复初始设置', {
-      confirmButtonText: '确认恢复',
-      cancelButtonText: '取消',
+    await ElMessageBox.confirm(message, tr('health.msg.restoreTitle'), {
+      confirmButtonText: tr('health.msg.restoreConfirm'),
+      cancelButtonText: tr('common.cancel'),
       type: 'info',
     })
   } catch {
@@ -280,11 +318,11 @@ function formatLogTime(unixSec: number): string {
 function logKindMeta(kind: string): { label: string; cls: string } {
   switch (kind) {
     case 'completed':
-      return { label: '完成休息', cls: 'bg-emerald-500/12 text-emerald-400' }
+      return { label: tr('health.log.completed'), cls: 'bg-emerald-500/12 text-emerald-400' }
     case 'snoozed':
-      return { label: '推迟提醒', cls: 'bg-amber-500/12 text-amber-400' }
+      return { label: tr('health.log.snoozed'), cls: 'bg-amber-500/12 text-amber-400' }
     default:
-      return { label: '提前结束', cls: 'bg-c-fill text-c-muted' }
+      return { label: tr('health.log.skipped'), cls: 'bg-c-fill text-c-muted' }
   }
 }
 
@@ -308,7 +346,7 @@ const trendOption = computed<EChartsCoreOption>(() => {
     yAxis: [
       {
         type: 'value',
-        name: '次数',
+        name: tr('health.chart.axisCount'),
         minInterval: 1,
         nameTextStyle: { color: c.label, fontSize: 10 },
         axisLabel: { color: c.label, fontSize: 10 },
@@ -316,7 +354,7 @@ const trendOption = computed<EChartsCoreOption>(() => {
       },
       {
         type: 'value',
-        name: '专注(分)',
+        name: tr('health.chart.axisFocus'),
         nameTextStyle: { color: c.label, fontSize: 10 },
         axisLabel: { color: c.label, fontSize: 10 },
         splitLine: { show: false },
@@ -324,14 +362,14 @@ const trendOption = computed<EChartsCoreOption>(() => {
     ],
     series: [
       {
-        name: '完成休息',
+        name: tr('health.chart.seriesRests'),
         type: 'bar',
         barMaxWidth: 22,
         itemStyle: { color: c.palette[0], borderRadius: [4, 4, 0, 0] },
         data: pts.map((p) => p.totalRests),
       },
       {
-        name: '活跃专注(分)',
+        name: tr('health.chart.seriesFocus'),
         type: 'line',
         yAxisIndex: 1,
         smooth: true,
@@ -356,17 +394,17 @@ onMounted(() => {
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div class="flex items-center gap-2">
-            <span class="wb-eyebrow">HEALTH GUARD · 科学作息</span>
+            <span class="wb-eyebrow">{{ tr('health.overview.eyebrow') }}</span>
             <span class="inline-flex items-center gap-1.5 rounded-full border border-c-border bg-c-surface-2 px-2.5 py-0.5 text-[11px] font-medium" :class="statusMeta.text">
               <span class="h-1.5 w-1.5 rounded-full" :class="statusMeta.dot" />
               {{ statusMeta.label }}
             </span>
           </div>
           <h1 class="mt-1 font-display text-xl font-semibold tracking-tight text-c-strong">
-            健康提醒
+            {{ tr('health.overview.title') }}
           </h1>
           <p class="mt-0.5 text-xs text-c-muted">
-            后台精准排程久坐、补水与用眼休息，支持多闹钟动态错峰防连环休息、强制锁屏屏蔽键盘、媒体暂停与多提示音。
+            {{ tr('health.overview.desc') }}
           </p>
         </div>
 
@@ -377,26 +415,26 @@ onMounted(() => {
             @click="healthStore.toggleGlobalPause()"
           >
             <el-icon class="mr-1"><component :is="snap?.paused ? VideoPlay : VideoPause" /></el-icon>
-            {{ snap?.paused ? '继续计时' : '全局暂停' }}
+            {{ snap?.paused ? tr('health.action.resumeAll') : tr('health.action.pauseAll') }}
           </el-button>
           <el-button size="small" @click="healthStore.resetAll()">
             <el-icon class="mr-1"><RefreshLeft /></el-icon>
-            全部重置
+            {{ tr('health.action.resetAll') }}
           </el-button>
           <el-button
             size="small"
             @click="healthStore.triggerNow('', true, 12)"
           >
             <el-icon class="mr-1"><Lock /></el-icon>
-            体验锁屏 (12s)
+            {{ tr('health.action.experienceLock', { sec: 12 }) }}
           </el-button>
           <el-button size="small" type="primary" @click="openCreateDialog">
             <el-icon class="mr-1"><Plus /></el-icon>
-            新建提醒
+            {{ tr('health.action.newTask') }}
           </el-button>
           <el-button size="small" plain @click="openWorkbenchView('health-settings')">
             <el-icon class="mr-1"><Setting /></el-icon>
-            提醒设置
+            {{ tr('health.action.settings') }}
           </el-button>
         </div>
       </header>
@@ -412,25 +450,29 @@ onMounted(() => {
               class="h-1.5 w-1.5 rounded-full"
               :class="settings.strictMode ? 'bg-rose-500' : 'bg-c-placeholder'"
             />
-            强制休息模式：
+            {{ tr('health.strictModeLabel') }}
             <strong :class="settings.strictMode ? 'text-rose-400' : 'text-c-strong'">
-              {{ settings.strictMode ? '已开启（全键盘屏蔽）' : '未开启' }}
+              {{ settings.strictMode ? tr('health.strictMode.on') : tr('health.strictMode.off') }}
             </strong>
           </span>
           <span class="text-c-divider">|</span>
           <span>
-            锁屏媒体：<strong class="text-c-strong">{{ mediaModeLabel }}</strong>
+            {{ tr('health.lockMediaLabel') }}<strong class="text-c-strong">{{ mediaModeLabel }}</strong>
           </span>
           <span class="text-c-divider">|</span>
           <span>
-            最大推迟：
+            {{ tr('health.maxSnoozeLabel') }}
             <strong class="font-mono tabular-nums text-c-strong">
-              {{ settings.maxSnoozeCount === 0 ? '禁止推迟' : `${settings.maxSnoozeCount} 次` }}
+              {{
+                settings.maxSnoozeCount === 0
+                  ? tr('health.maxSnooze.forbidden')
+                  : tr('health.maxSnooze.times', { count: settings.maxSnoozeCount })
+              }}
             </strong>
           </span>
           <span class="text-c-divider">|</span>
           <span>
-            提示音：<strong class="text-c-strong">{{ soundPresetLabel }}</strong>
+            {{ tr('health.soundLabel') }}<strong class="text-c-strong">{{ soundPresetLabel }}</strong>
           </span>
           <span class="text-c-divider">|</span>
           <span class="inline-flex items-center gap-1.5">
@@ -438,7 +480,7 @@ onMounted(() => {
               class="h-1.5 w-1.5 rounded-full"
               :class="dynamicSchedule?.active ? 'bg-sky-300' : 'bg-c-placeholder'"
             />
-            动态闹钟：
+            {{ tr('health.dynamicAlarmLabel') }}
             <strong :class="dynamicSchedule?.active ? 'text-sky-300' : 'text-c-strong'">
               {{ dynamicPolicyLabel }}
             </strong>
@@ -451,14 +493,14 @@ onMounted(() => {
             class="text-[11.5px] font-medium text-emerald-400 hover:underline"
             @click="openWorkbenchView('todo-game')"
           >
-            养生徽章 →
+            {{ tr('health.action.badge') }}
           </button>
           <button
             type="button"
             class="text-[11.5px] font-medium text-brand-400 hover:underline"
             @click="openWorkbenchView('health-settings')"
           >
-            调整策略 →
+            {{ tr('health.action.adjustStrategy') }}
           </button>
         </div>
       </section>
@@ -469,15 +511,15 @@ onMounted(() => {
         class="flex items-center justify-between gap-3 rounded-xl border border-sky-300/35 bg-sky-300/10 px-4 py-2.5 text-xs text-sky-300"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <span class="rounded bg-sky-300/15 px-1.5 py-0.5 text-[10.5px] font-semibold">动态闹钟</span>
-          <span>{{ summarizeDynamicAdjustEvent(healthStore.dynamicAdjustBanner) }}</span>
+          <span class="rounded bg-sky-300/15 px-1.5 py-0.5 text-[10.5px] font-semibold">{{ tr('health.dynamic.badge') }}</span>
+          <span>{{ summarizeDynamicAdjustEvent(healthStore.dynamicAdjustBanner, tr) }}</span>
         </div>
         <button
           type="button"
           class="shrink-0 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-sky-300/20"
           @click="healthStore.dismissDynamicBanner()"
         >
-          我知道了
+          {{ tr('health.dismiss') }}
         </button>
       </div>
 
@@ -487,15 +529,19 @@ onMounted(() => {
         class="flex items-center justify-between gap-3 rounded-xl border border-violet-500/35 bg-violet-500/10 px-4 py-2.5 text-xs text-violet-300"
       >
         <span>
-          检测到离开电脑 {{ Math.max(1, Math.round(healthStore.idleResetBanner.idleSeconds / 60)) }} 分钟，
-          已自动重置并重新开始计时：{{ healthStore.idleResetBanner.resetTasks.join('、') }}
+          {{
+            tr('health.idleBanner.message', {
+              minutes: Math.max(1, Math.round(healthStore.idleResetBanner.idleSeconds / 60)),
+              tasks: localizedIdleTaskNames,
+            })
+          }}
         </span>
         <button
           type="button"
           class="shrink-0 rounded px-2 py-0.5 text-[11px] font-medium hover:bg-violet-500/20"
           @click="healthStore.dismissIdleBanner()"
         >
-          我知道了
+          {{ tr('health.dismiss') }}
         </button>
       </div>
 
@@ -505,39 +551,41 @@ onMounted(() => {
       <!-- 今日 KPI 概览 -->
       <section v-if="snap" class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div class="wb-card px-4 py-3.5">
-          <div class="wb-label">今日久坐休息</div>
+          <div class="wb-label">{{ tr('health.kpi.sit') }}</div>
           <div class="mt-1.5 flex items-baseline gap-1.5">
             <span class="font-mono text-2xl font-semibold tabular-nums text-c-strong">
               {{ snap.todayStats.sitBreaks }}
             </span>
-            <span class="text-xs text-c-muted">次</span>
+            <span class="text-xs text-c-muted">{{ tr('health.unit.times') }}</span>
           </div>
         </div>
         <div class="wb-card px-4 py-3.5">
-          <div class="wb-label">今日补水喝水</div>
+          <div class="wb-label">{{ tr('health.kpi.water') }}</div>
           <div class="mt-1.5 flex items-baseline gap-1.5">
             <span class="font-mono text-2xl font-semibold tabular-nums text-c-strong">
               {{ snap.todayStats.waterCups }}
             </span>
-            <span class="text-xs text-c-muted">杯</span>
+            <span class="text-xs text-c-muted">{{ tr('health.unit.cups') }}</span>
           </div>
         </div>
         <div class="wb-card px-4 py-3.5">
-          <div class="wb-label">今日护眼放松</div>
+          <div class="wb-label">{{ tr('health.kpi.eye') }}</div>
           <div class="mt-1.5 flex items-baseline gap-1.5">
             <span class="font-mono text-2xl font-semibold tabular-nums text-c-strong">
               {{ snap.todayStats.eyeRests }}
             </span>
-            <span class="text-xs text-c-muted">次</span>
+            <span class="text-xs text-c-muted">{{ tr('health.unit.times') }}</span>
           </div>
         </div>
         <div class="wb-card px-4 py-3.5">
-          <div class="wb-label">今日活跃专注</div>
+          <div class="wb-label">{{ tr('health.kpi.focus') }}</div>
           <div class="mt-1.5 flex items-baseline gap-1.5">
             <span class="font-mono text-2xl font-semibold tabular-nums text-brand-400">
               {{ snap.todayStats.workMinutes }}
             </span>
-            <span class="text-xs text-c-muted">分钟 · 累计休息 {{ snap.todayStats.totalRests }} 次</span>
+            <span class="text-xs text-c-muted">
+              {{ tr('health.unit.minutesTotal', { count: snap.todayStats.totalRests }) }}
+            </span>
           </div>
         </div>
       </section>
@@ -548,7 +596,7 @@ onMounted(() => {
           <div class="flex flex-wrap items-center gap-2">
             <h2 class="wb-section-title flex items-center gap-1.5">
               <el-icon :size="14" class="text-brand-400"><AlarmClock /></el-icon>
-              提醒排程（{{ tasks.length }} 项）
+              {{ tr('health.tasks.title', { count: tasks.length }) }}
             </h2>
             <el-tooltip :content="dynamicTooltipText" placement="top" :show-after="200">
               <span
@@ -556,25 +604,30 @@ onMounted(() => {
                 class="inline-flex cursor-help items-center gap-1.5 rounded-full border border-sky-300/30 bg-sky-300/10 px-2.5 py-0.5 text-[11px] font-medium text-sky-300"
               >
                 <span class="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />
-                动态闹钟 · {{ dynamicSchedule.activeTaskCount }} 项联动 · 安全间距 {{ formatDynamicDuration(dynamicSchedule.safeGapSec) }}
+                {{
+                  tr('health.dynamic.pillActive', {
+                    count: dynamicSchedule.activeTaskCount,
+                    gap: formatDynamicDuration(dynamicSchedule.safeGapSec, tr),
+                  })
+                }}
               </span>
               <span
                 v-else-if="dynamicSchedule?.enabled"
                 class="inline-flex cursor-help items-center gap-1 rounded-full border border-c-border bg-c-surface px-2 py-0.5 text-[10.5px] text-c-muted"
               >
-                动态闹钟 · 待命（开启 ≥2 项自动联动）
+                {{ tr('health.dynamic.pillStandby') }}
               </span>
             </el-tooltip>
           </div>
           <div class="flex flex-wrap items-center gap-2.5">
             <span class="text-[11px] text-c-muted">
               <template v-if="dynamicSchedule?.adjustCountSession">
-                已动态错峰 {{ dynamicSchedule.adjustCountSession }} 次 ·
+                {{ tr('health.schedule.footerAdjust', { count: dynamicSchedule.adjustCountSession }) }}
               </template>
-              所有倒计时由 Go 后台驱动，最小化至系统托盘仍准时触发
+              {{ tr('health.schedule.footerHint') }}
             </span>
             <el-tooltip
-              content="将久坐(40m/180s)、喝水(60m/30s)、护眼(20m/30s)恢复为严格健康推荐排程（保留自定义提醒与历史记录）"
+              :content="tr('health.restore.tooltip')"
               placement="top"
             >
               <button
@@ -583,7 +636,7 @@ onMounted(() => {
                 @click="confirmRestoreDefaultTasks"
               >
                 <el-icon :size="12"><RefreshRight /></el-icon>
-                恢复初始设置
+                {{ tr('health.action.restore') }}
               </button>
             </el-tooltip>
           </div>
@@ -608,49 +661,49 @@ onMounted(() => {
                   </div>
                   <div class="min-w-0">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      <h3 class="truncate text-sm font-semibold text-c-strong">{{ task.title }}</h3>
+                      <h3 class="truncate text-sm font-semibold text-c-strong">{{ localizedTaskTitle(task, tr) }}</h3>
                       <span
                         v-if="!task.builtin"
                         class="rounded bg-c-fill px-1.5 py-0.5 text-[10px] text-c-muted"
                       >
-                        自定义
+                        {{ tr('health.task.custom') }}
                       </span>
                       <el-tooltip
                         v-if="task.enabled && (runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) > 0"
-                        :content="runtimeMap.get(task.id)?.dynamicReason || '已由动态错峰算法自动追加时间'"
+                        :content="runtimeMap.get(task.id)?.dynamicReason || tr('health.task.dynamicReasonFallback')"
                         placement="top"
                       >
                         <span
                           class="cursor-help rounded border border-sky-300/35 bg-sky-300/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-sky-300"
                         >
-                          动态 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }}
+                          {{ tr('health.task.dynamicBadge', { delta: formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }) }}
                         </span>
                       </el-tooltip>
                       <el-tooltip
                         v-else-if="task.enabled && (runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) > 0"
-                        :content="`${runtimeMap.get(task.id)?.dynamicPreviewSource} 休息完成后本项将过近，动态闹钟届时预计自动追加 ${formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0)} 以避免连环休息`"
+                        :content="tr('health.task.dynamicPreviewTooltip', { source: localizedTaskName(runtimeMap.get(task.id)?.dynamicPreviewSource ?? ''), delta: formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) })"
                         placement="top"
                       >
                         <span
                           class="cursor-help rounded border border-dashed border-sky-300/40 bg-sky-300/6 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-sky-300"
                         >
-                          预计错峰 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }}
+                          {{ tr('health.task.dynamicPreviewBadge', { delta: formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }) }}
                         </span>
                       </el-tooltip>
                       <el-tooltip
                         v-else-if="dynamicSchedule?.active && task.enabled && !runtimeMap.get(task.id)?.taskPaused && task.scheduleType !== 'daily'"
-                        content="已加入动态闹钟多任务联动：其他提醒完成休息后若本项临近，将自动动态追加合理时间"
+                        :content="tr('health.task.dynamicIdleTooltip')"
                         placement="top"
                       >
                         <span
                           class="cursor-help rounded border border-sky-300/25 bg-sky-300/8 px-1.5 py-0.5 text-[10px] font-medium text-sky-300"
                         >
-                          动态
+                          {{ tr('health.task.dynamicIdleBadge') }}
                         </span>
                       </el-tooltip>
                     </div>
-                    <p class="mt-0.5 truncate text-[11.5px] text-c-muted" :title="task.desc">
-                      {{ task.desc || '定时提醒，科学休息' }}
+                    <p class="mt-0.5 truncate text-[11.5px] text-c-muted" :title="localizedTaskDesc(task, tr)">
+                      {{ localizedTaskDesc(task, tr) || tr('health.task.descFallback') }}
                     </p>
                   </div>
                 </div>
@@ -673,27 +726,32 @@ onMounted(() => {
                     }}
                   </div>
                   <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-c-muted">
-                    <span v-if="!task.enabled">已停用</span>
-                    <span v-else-if="runtimeMap.get(task.id)?.taskPaused" class="text-amber-400">单任务已暂停</span>
+                    <span v-if="!task.enabled">{{ tr('health.task.disabled') }}</span>
+                    <span v-else-if="runtimeMap.get(task.id)?.taskPaused" class="text-amber-400">{{ tr('health.task.paused') }}</span>
                     <span v-else-if="runtimeMap.get(task.id)?.snoozed" class="text-brand-400">
-                      推迟中 · 已用 {{ runtimeMap.get(task.id)?.snoozeCount ?? 0 }}/{{ settings?.maxSnoozeCount ?? 0 }} 次
+                      {{
+                        tr('health.task.snoozing', {
+                          current: runtimeMap.get(task.id)?.snoozeCount ?? 0,
+                          max: settings?.maxSnoozeCount ?? 0,
+                        })
+                      }}
                     </span>
                     <span v-else-if="runtimeMap.get(task.id)?.nextTriggerAt">
-                      预计 {{ runtimeMap.get(task.id)?.nextTriggerAt }} 触发
+                      {{ tr('health.task.nextAt', { time: runtimeMap.get(task.id)?.nextTriggerAt }) }}
                       <span
                         v-if="(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) > 0"
                         class="ml-1 font-medium text-sky-300"
                       >
-                        · 已顺延 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }}
+                        · {{ tr('health.task.delayed', { delta: formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicShiftSec ?? 0) }) }}
                       </span>
                       <span
                         v-else-if="(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) > 0"
                         class="ml-1 text-sky-300"
                       >
-                        · {{ runtimeMap.get(task.id)?.dynamicPreviewSource }}后预计 {{ formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }}
+                        · {{ tr('health.task.previewAfter', { source: localizedTaskName(runtimeMap.get(task.id)?.dynamicPreviewSource ?? ''), delta: formatDynamicDeltaShort(runtimeMap.get(task.id)?.dynamicPreviewAddSec ?? 0) }) }}
                       </span>
                     </span>
-                    <span v-else>等待恢复计时</span>
+                    <span v-else>{{ tr('health.task.waiting') }}</span>
                   </div>
                 </div>
 
@@ -701,11 +759,13 @@ onMounted(() => {
                   <div class="font-medium text-c-secondary">
                     {{
                       task.scheduleType === 'daily'
-                        ? `定点 ${task.dailyTimes.slice(0, 2).join(' / ')}${task.dailyTimes.length > 2 ? '…' : ''}`
-                        : `每 ${task.intervalMinutes} 分钟`
+                        ? tr('health.task.dailyAt', { times: `${task.dailyTimes.slice(0, 2).join(' / ')}${task.dailyTimes.length > 2 ? '…' : ''}` })
+                        : tr('health.task.intervalEvery', { minutes: task.intervalMinutes })
                     }}
                   </div>
-                  <div class="mt-0.5">锁屏 {{ task.lockDurationSec }}s · 推迟 {{ task.snoozeMinutes }}m</div>
+                  <div class="mt-0.5">
+                    {{ tr('health.task.lockSnooze', { sec: task.lockDurationSec, min: task.snoozeMinutes }) }}
+                  </div>
                 </div>
               </div>
 
@@ -740,7 +800,7 @@ onMounted(() => {
             <div class="mt-4 flex items-center justify-between border-t border-c-divider pt-2.5">
               <div class="flex items-center gap-1">
                 <el-tooltip
-                  :content="runtimeMap.get(task.id)?.taskPaused ? '恢复该任务' : '暂停该任务'"
+                  :content="runtimeMap.get(task.id)?.taskPaused ? tr('health.task.resumeTip') : tr('health.task.pauseTip')"
                   placement="top"
                 >
                   <button
@@ -749,7 +809,7 @@ onMounted(() => {
                     :disabled="!task.enabled"
                     @click="healthStore.toggleTaskPause(task.id, !!runtimeMap.get(task.id)?.taskPaused)"
                   >
-                    {{ runtimeMap.get(task.id)?.taskPaused ? '恢复' : '暂停' }}
+                    {{ runtimeMap.get(task.id)?.taskPaused ? tr('health.task.resume') : tr('health.task.pause') }}
                   </button>
                 </el-tooltip>
                 <button
@@ -757,14 +817,14 @@ onMounted(() => {
                   class="rounded-md px-2 py-1 text-xs text-c-secondary transition hover:bg-c-fill hover:text-c-strong"
                   @click="healthStore.resetTask(task.id)"
                 >
-                  重置
+                  {{ tr('health.task.reset') }}
                 </button>
                 <button
                   type="button"
                   class="rounded-md px-2 py-1 text-xs font-medium text-brand-400 transition hover:bg-brand-500/10"
                   @click="healthStore.triggerNow(task.id, false, 0)"
                 >
-                  立即休息
+                  {{ tr('health.task.restNow') }}
                 </button>
               </div>
 
@@ -774,7 +834,7 @@ onMounted(() => {
                 @click="openEditDialog(task)"
               >
                 <el-icon :size="12"><EditPen /></el-icon>
-                编辑
+                {{ tr('health.task.edit') }}
               </button>
             </div>
           </article>
@@ -785,8 +845,8 @@ onMounted(() => {
       <section v-if="snap" class="grid grid-cols-1 gap-4 lg:grid-cols-5">
         <div class="wb-card p-4 lg:col-span-3">
           <div class="flex items-center justify-between">
-            <h2 class="wb-section-title">近 7 日休息与活跃专注趋势</h2>
-            <span class="text-[11px] text-c-muted">柱状：完成休息次数 · 折线：专注分钟</span>
+            <h2 class="wb-section-title">{{ tr('health.chart.title') }}</h2>
+            <span class="text-[11px] text-c-muted">{{ tr('health.chart.legend') }}</span>
           </div>
           <div class="mt-2 h-[210px] w-full">
             <EChart :option="trendOption" />
@@ -795,11 +855,11 @@ onMounted(() => {
 
         <div class="wb-card flex flex-col p-4 lg:col-span-2">
           <div class="flex items-center justify-between">
-            <h2 class="wb-section-title">最近记录</h2>
-            <span class="text-[11px] text-c-muted">今日推迟 {{ snap.todayStats.totalSnooze }} 次</span>
+            <h2 class="wb-section-title">{{ tr('health.logs.title') }}</h2>
+            <span class="text-[11px] text-c-muted">{{ tr('health.logs.snoozeToday', { count: snap.todayStats.totalSnooze }) }}</span>
           </div>
           <div v-if="!snap.recentLogs.length" class="grid flex-1 place-items-center py-8 text-xs text-c-placeholder">
-            暂无休息记录，完成首次休息后将自动记录在此
+            {{ tr('health.logs.empty') }}
           </div>
           <ul v-else class="mt-2.5 max-h-[210px] space-y-1.5 overflow-y-auto pr-1">
             <li
@@ -809,7 +869,7 @@ onMounted(() => {
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5">
-                  <span class="truncate font-medium text-c-strong">{{ item.taskTitle }}</span>
+                  <span class="truncate font-medium text-c-strong">{{ localizedTaskName(item.taskTitle) }}</span>
                   <span
                     class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium"
                     :class="logKindMeta(item.kind).cls"
@@ -833,46 +893,46 @@ onMounted(() => {
     <!-- 新建 / 编辑任务弹窗 -->
     <el-dialog
       v-model="dialogVisible"
-      :title="taskForm.id ? '编辑健康提醒' : '新建自定义健康提醒'"
+      :title="tr(taskForm.id ? 'health.dialog.editTitle' : 'health.dialog.createTitle')"
       width="520px"
       destroy-on-close
     >
       <el-form label-position="top" size="small" class="space-y-1">
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <el-form-item label="提醒名称" class="sm:col-span-2">
-            <el-input v-model="taskForm.title" maxlength="30" placeholder="例如：肩颈拉伸 / 泡脚提醒" />
+          <el-form-item :label="tr('health.dialog.name')" class="sm:col-span-2">
+            <el-input v-model="taskForm.title" maxlength="30" :placeholder="tr('health.dialog.namePh')" />
           </el-form-item>
-          <el-form-item label="图标">
+          <el-form-item :label="tr('health.dialog.icon')">
             <el-select v-model="taskForm.icon" class="w-full">
-              <el-option v-for="ic in HEALTH_TASK_ICONS" :key="ic.value" :label="ic.label" :value="ic.value" />
+              <el-option v-for="ic in HEALTH_TASK_ICONS" :key="ic.value" :label="tr(ic.labelKey)" :value="ic.value" />
             </el-select>
           </el-form-item>
         </div>
 
-        <el-form-item label="休息提示语">
-          <el-input v-model="taskForm.desc" maxlength="80" placeholder="锁屏界面上展示的温馨提醒文案" />
+        <el-form-item :label="tr('health.dialog.restHint')">
+          <el-input v-model="taskForm.desc" maxlength="80" :placeholder="tr('health.dialog.restHintPh')" />
         </el-form-item>
 
-        <el-form-item label="调度方式">
+        <el-form-item :label="tr('health.dialog.schedule')">
           <el-radio-group v-model="taskForm.scheduleType">
-            <el-radio-button value="interval">按间隔循环</el-radio-button>
-            <el-radio-button value="daily">每日定点 (HH:mm)</el-radio-button>
+            <el-radio-button value="interval">{{ tr('health.dialog.intervalMode') }}</el-radio-button>
+            <el-radio-button value="daily">{{ tr('health.dialog.dailyMode') }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
 
-        <el-form-item v-if="taskForm.scheduleType === 'interval'" label="提醒间隔（分钟）">
+        <el-form-item v-if="taskForm.scheduleType === 'interval'" :label="tr('health.dialog.intervalMinutes')">
           <el-input-number v-model="taskForm.intervalMinutes" :min="1" :max="720" />
         </el-form-item>
 
-        <el-form-item v-else label="每日定点时间（可添加多个 HH:mm）">
+        <el-form-item v-else :label="tr('health.dialog.dailyTimes')">
           <div class="w-full space-y-2">
             <div class="flex gap-2">
               <el-input
                 v-model="dailyTimeInput"
-                placeholder="例如 11:00 或 16:30"
+                :placeholder="tr('health.dialog.timePh')"
                 @keyup.enter="addDailyTime"
               />
-              <el-button @click="addDailyTime">添加</el-button>
+              <el-button @click="addDailyTime">{{ tr('health.dialog.add') }}</el-button>
             </div>
             <div v-if="taskForm.dailyTimes.length" class="flex flex-wrap gap-1.5">
               <el-tag
@@ -885,12 +945,12 @@ onMounted(() => {
                 {{ tm }}
               </el-tag>
             </div>
-            <p v-else class="text-[11px] text-c-muted">暂未添加时间点</p>
+            <p v-else class="text-[11px] text-c-muted">{{ tr('health.dialog.noTimes') }}</p>
           </div>
         </el-form-item>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <el-form-item label="锁屏时长（秒）">
+          <el-form-item :label="tr('health.dialog.lockDuration')">
             <div class="w-full space-y-1.5">
               <el-input-number v-model="taskForm.lockDurationSec" :min="5" :max="600" class="!w-full" />
               <div class="flex flex-wrap gap-1">
@@ -911,18 +971,18 @@ onMounted(() => {
               </div>
             </div>
           </el-form-item>
-          <el-form-item label="提前预告（秒）">
+          <el-form-item :label="tr('health.dialog.preNotify')">
             <el-input-number v-model="taskForm.preNotifySec" :min="0" :max="60" class="!w-full" />
           </el-form-item>
-          <el-form-item label="单次推迟（分钟）">
+          <el-form-item :label="tr('health.dialog.snoozeMinutes')">
             <el-input-number v-model="taskForm.snoozeMinutes" :min="1" :max="60" class="!w-full" />
           </el-form-item>
         </div>
 
         <div class="flex items-center justify-between rounded-lg border border-c-border-soft bg-c-surface px-3 py-2">
           <div>
-            <div class="text-xs font-medium text-c-strong">空闲/系统锁屏时自动重置本任务</div>
-            <div class="text-[11px] text-c-muted">离开电脑超过空闲阈值后重新计算本轮倒计时</div>
+            <div class="text-xs font-medium text-c-strong">{{ tr('health.dialog.autoReset') }}</div>
+            <div class="text-[11px] text-c-muted">{{ tr('health.dialog.autoResetHint') }}</div>
           </div>
           <el-switch v-model="taskForm.autoResetOnIdle" />
         </div>
@@ -939,13 +999,13 @@ onMounted(() => {
               @click="confirmDeleteTask(taskForm)"
             >
               <el-icon class="mr-1"><Delete /></el-icon>
-              删除任务
+              {{ tr('health.dialog.deleteTask') }}
             </el-button>
           </div>
           <div class="flex gap-2">
-            <el-button size="small" @click="dialogVisible = false">取消</el-button>
+            <el-button size="small" @click="dialogVisible = false">{{ tr('common.cancel') }}</el-button>
             <el-button size="small" type="primary" :loading="savingTask" @click="submitTask">
-              保存
+              {{ tr('common.save') }}
             </el-button>
           </div>
         </div>

@@ -12,19 +12,33 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Check, Lock, RefreshRight, Timer, Unlock } from '@element-plus/icons-vue'
 
 import HealthTaskIcon from '@/components/health/HealthTaskIcon.vue'
+import { useI18n } from '@/i18n'
 import { useHealthStore } from '@/stores/health'
 import type { HealthTaskIcon as HealthTaskIconType } from '@/types/health'
 import {
   evaluateLockSnooze,
   formatDynamicDeltaShort,
   formatLockClock,
+  localizedTaskDesc,
+  localizedTaskTitle,
   pickLockMedicalFact,
 } from '@/utils/health-rules'
 
 const healthStore = useHealthStore()
+const { t } = useI18n()
 
 const lock = computed(() => healthStore.activeLock)
-const snoozeState = computed(() => evaluateLockSnooze(lock.value))
+const snoozeState = computed(() => evaluateLockSnooze(lock.value, t))
+const lockTitle = computed(() =>
+  lock.value?.waitingConfirm
+    ? t('health.lock.confirmTitle')
+    : localizedTaskTitle({ id: lock.value?.primaryTaskId, title: lock.value?.title }, t),
+)
+const lockDesc = computed(() =>
+  lock.value?.waitingConfirm
+    ? t('health.lock.confirmDesc')
+    : localizedTaskDesc({ id: lock.value?.primaryTaskId, desc: lock.value?.desc }, t),
+)
 
 // ---------------------------------------------------------------------------
 // 分类型权威循证健康科普卡片（每次锁屏按类型呈现，支持合并切换与换一条）
@@ -45,12 +59,8 @@ const medicalCardState = computed(() =>
   pickLockMedicalFact(lock.value, selectedMedicalCategory.value, medicalFactOffset.value),
 )
 
-const MEDICAL_CATEGORY_SHORT_LABEL: Record<HealthTaskIconType, string> = {
-  sit: '久坐',
-  water: '喝水',
-  eye: '护眼',
-  stretch: '拉伸',
-  custom: '休息',
+function medicalCategoryLabel(cat: HealthTaskIconType): string {
+  return t(`health.lock.cat.${cat}`)
 }
 
 function medicalBadgeTone(cat: HealthTaskIconType): string {
@@ -260,7 +270,7 @@ onBeforeUnmount(() => {
       class="health-lock-root fixed inset-0 z-[99999] flex select-none flex-col items-center justify-center overflow-hidden bg-[#0c0d10] text-[#f5f6f8]"
       role="dialog"
       aria-modal="true"
-      aria-label="健康休息锁屏"
+      :aria-label="t('health.lock.aria')"
     >
       <!-- 可选自定义背景图 + 深色保护遮罩 -->
       <img
@@ -290,9 +300,9 @@ onBeforeUnmount(() => {
         >
           <el-icon :size="13"><Lock /></el-icon>
           <span v-if="lock.strictMode">
-            强制休息锁定中 · {{ lock.keyboardLocked ? '全键盘输入已全局屏蔽' : '已屏蔽键盘与紧急解锁' }}
+            {{ lock.keyboardLocked ? t('health.lock.strictKeyboard') : t('health.lock.strictBasic') }}
           </span>
-          <span v-else>健康休息锁屏</span>
+          <span v-else>{{ t('health.lock.normalBadge') }}</span>
         </div>
 
         <!-- 倒计时圆环 -->
@@ -328,17 +338,17 @@ onBeforeUnmount(() => {
               {{ lock.waitingConfirm ? '00:00' : clockText }}
             </div>
             <div class="mt-1.5 text-xs text-[#9ca3af]">
-              {{ lock.waitingConfirm ? '休息时间已到' : `总时长 ${lock.totalSec} 秒` }}
+              {{ lock.waitingConfirm ? t('health.lock.timeUp') : t('health.lock.totalSec', { sec: lock.totalSec }) }}
             </div>
           </div>
         </div>
 
         <!-- 标题与提示语 -->
         <h1 class="mt-5 font-display text-2xl font-semibold tracking-tight text-[#f5f6f8]">
-          {{ lock.waitingConfirm ? '已完成本轮休息？' : lock.title }}
+          {{ lockTitle }}
         </h1>
         <p class="mt-1.5 max-w-[480px] text-xs leading-relaxed text-[#b6bcc8]">
-          {{ lock.waitingConfirm ? '点击下方按钮确认返回工作状态。' : lock.desc }}
+          {{ lockDesc }}
         </p>
 
         <!-- 合并任务标识 -->
@@ -346,7 +356,7 @@ onBeforeUnmount(() => {
           v-if="lock.mergedTaskIds.length > 1"
           class="mt-2.5 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] text-[#b6bcc8]"
         >
-          已智能合并 {{ lock.mergedTaskIds.length }} 项临近提醒，一次性完成休息
+          {{ t('health.lock.merged', { count: lock.mergedTaskIds.length }) }}
         </div>
 
         <!-- 动态闹钟联动预演提示 -->
@@ -354,17 +364,17 @@ onBeforeUnmount(() => {
           v-if="lock.plannedDynamicAdjustments?.length"
           class="mt-2 rounded-md border border-sky-300/30 bg-sky-300/10 px-3 py-1.5 text-[11px] text-[#bae6fd]"
         >
-          动态闹钟联动：本次休息完成后，将自动为
+          {{ t('health.lock.plannedIntro') }}
           <span
             v-for="(adj, idx) in lock.plannedDynamicAdjustments"
             :key="adj.taskId"
             class="font-medium text-white"
-          >{{ idx > 0 ? '、' : '' }}「{{ adj.taskTitle }}」顺延 {{ formatDynamicDeltaShort(adj.addedSec) }}</span>，避免连续打断
+          >{{ idx > 0 ? t('health.lock.listJoin') : '' }}{{ t('health.lock.plannedItem', { name: localizedTaskTitle({ id: adj.taskId, title: adj.taskTitle }, t), delta: formatDynamicDeltaShort(adj.addedSec) }) }}</span>{{ t('health.lock.plannedOutro') }}
         </div>
 
         <!-- 分类型权威医疗健康科普卡 -->
         <section
-          aria-label="权威健康医学科普"
+          :aria-label="t('health.lock.medicalAria')"
           class="mt-4 w-full rounded-2xl border border-white/12 bg-white/[0.045] px-5 py-4 text-left"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -373,7 +383,7 @@ onBeforeUnmount(() => {
                 class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide"
                 :class="medicalBadgeTone(medicalCardState.category)"
               >
-                {{ medicalCardState.fact.badge }}
+                {{ t(medicalCardState.fact.badgeKey ?? 'health.fact.custom-plos-2022.badge') }}
               </span>
               <template v-if="medicalCardState.categories.length > 1">
                 <button
@@ -389,7 +399,7 @@ onBeforeUnmount(() => {
                   "
                   @click="selectMedicalCategory(cat)"
                 >
-                  {{ MEDICAL_CATEGORY_SHORT_LABEL[cat] }}科普
+                  {{ medicalCategoryLabel(cat) }}{{ t('health.lock.categorySuffix') }}
                 </button>
               </template>
             </div>
@@ -402,23 +412,23 @@ onBeforeUnmount(() => {
               @click="nextMedicalFact"
             >
               <el-icon :size="11"><RefreshRight /></el-icon>
-              <span>换一条 ({{ medicalCardState.index + 1 }}/{{ medicalCardState.total }})</span>
+              <span>{{ t('health.lock.nextFact', { index: medicalCardState.index + 1, total: medicalCardState.total }) }}</span>
             </button>
           </div>
 
           <h2 class="mt-2.5 text-[14px] font-semibold leading-snug text-[#f5f6f8]">
-            {{ medicalCardState.fact.headline }}
+            {{ t(medicalCardState.fact.headlineKey ?? 'health.fact.custom-plos-2022.headline') }}
           </h2>
           <p class="mt-1.5 text-xs leading-relaxed text-[#c6ccd7]">
-            {{ medicalCardState.fact.detail }}
+            {{ t(medicalCardState.fact.detailKey ?? 'health.fact.custom-plos-2022.detail') }}
           </p>
 
           <div class="mt-3 space-y-1 border-t border-white/10 pt-2.5 text-[11.5px]">
             <div class="text-[#fde68a]">
-              <span class="font-medium">此刻建议：</span>{{ medicalCardState.fact.action }}
+              <span class="font-medium">{{ t('health.lock.advice') }}</span>{{ t(medicalCardState.fact.actionKey ?? 'health.fact.custom-plos-2022.action') }}
             </div>
             <div class="text-[10.5px] text-[#8f98a8]">
-              权威来源：{{ medicalCardState.fact.source }}
+              {{ t('health.lock.source') }}{{ t(medicalCardState.fact.sourceKey ?? 'health.fact.custom-plos-2022.source') }}
             </div>
           </div>
         </section>
@@ -434,7 +444,7 @@ onBeforeUnmount(() => {
             @click="healthStore.completeLock()"
           >
             <el-icon :size="16"><Check /></el-icon>
-            已完成休息
+            {{ t('health.lock.done') }}
           </button>
 
           <template v-else>
@@ -447,7 +457,7 @@ onBeforeUnmount(() => {
               @click="healthStore.snoozeLock()"
             >
               <el-icon :size="14"><Timer /></el-icon>
-              <span>推迟 {{ lock.snoozeMinutes }} 分钟</span>
+              <span>{{ t('health.lock.snooze', { minutes: lock.snoozeMinutes }) }}</span>
               <span class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-brand-300">
                 {{ lock.currentSnooze }}/{{ lock.maxSnoozeCount }}
               </span>
@@ -477,7 +487,11 @@ onBeforeUnmount(() => {
               />
               <el-icon :size="13" class="relative z-10"><Unlock /></el-icon>
               <span class="relative z-10">
-                {{ holding ? `继续按住解锁 (${Math.ceil(((100 - holdProgress) / 100) * 3)}s)` : '长按 3 秒紧急解锁' }}
+                {{
+                  holding
+                    ? t('health.lock.holding', { sec: Math.ceil(((100 - holdProgress) / 100) * 3) })
+                    : t('health.lock.hold')
+                }}
               </span>
             </button>
           </template>
@@ -486,10 +500,10 @@ onBeforeUnmount(() => {
         <!-- 底部温和提示 -->
         <p class="mt-5 text-[11px] text-[#6b7280]">
           <template v-if="lock.strictMode">
-            强制休息期间所有键盘按键均已失效，请离开屏幕放松身心，倒计时结束后自动恢复。
+            {{ t('health.lock.footerStrict') }}
           </template>
           <template v-else>
-            好好照顾身体，每一次按时休息都在守护长久健康
+            {{ t('health.lock.footerNormal') }}
           </template>
         </p>
       </div>

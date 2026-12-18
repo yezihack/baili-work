@@ -7,9 +7,27 @@
 
 /** 默认提供的 3 个内置提示音（与 Go 侧 SoundPresetChime / Zen / Pulse 一一对应） */
 export const HEALTH_SOUND_PRESETS = [
-  { id: 'chime', name: '清泉风铃', description: '清澈温暖的大三和弦风铃音，舒缓不刺耳' },
-  { id: 'zen', name: '空灵颂钵', description: '柔和悠长的泛音颂钵声，适合闭目放松' },
-  { id: 'pulse', name: '轻快双音', description: '清晰利落的现代双音敲击，提示辨识度高' },
+  {
+    id: 'chime',
+    name: '清泉风铃',
+    nameKey: 'health.preset.chime.name',
+    description: '清澈温暖的大三和弦风铃音，舒缓不刺耳',
+    descriptionKey: 'health.preset.chime.desc',
+  },
+  {
+    id: 'zen',
+    name: '空灵颂钵',
+    nameKey: 'health.preset.zen.name',
+    description: '柔和悠长的泛音颂钵声，适合闭目放松',
+    descriptionKey: 'health.preset.zen.desc',
+  },
+  {
+    id: 'pulse',
+    name: '轻快双音',
+    nameKey: 'health.preset.pulse.name',
+    description: '清晰利落的现代双音敲击，提示辨识度高',
+    descriptionKey: 'health.preset.pulse.desc',
+  },
 ]
 
 /** 默认锁屏媒体处理策略（与 Go 侧 DefaultSettings().LockMediaMode 对齐） */
@@ -23,17 +41,23 @@ export const HEALTH_DYNAMIC_STRATEGIES = [
   {
     value: 'compact',
     label: '紧凑保频',
+    labelKey: 'health.strategy.compact.label',
     description: '温和避让连环打断，单次顺延幅度较小，优先贴近原始提醒频率。',
+    descriptionKey: 'health.strategy.compact.desc',
   },
   {
     value: 'balanced',
     label: '智能均衡',
+    labelKey: 'health.strategy.balanced.label',
     description: '根据活跃周期、休息时长与时间轴空隙动态居中错峰，兼顾专注与健康节奏。',
+    descriptionKey: 'health.strategy.balanced.desc',
   },
   {
     value: 'relaxed',
     label: '深度专注',
+    labelKey: 'health.strategy.relaxed.label',
     description: '每次休息后预留更充裕的无打扰专注窗口，最大程度减少短时连续中断。',
+    descriptionKey: 'health.strategy.relaxed.desc',
   },
 ]
 
@@ -45,7 +69,9 @@ export const HEALTH_DEFAULT_BUILTIN_TASKS = [
   {
     id: 'sit',
     title: '久坐提醒',
+    titleKey: 'health.task.sit.title',
     desc: '该起来活动筋骨了，起身走动两三分钟、舒展一下肩颈吧',
+    descKey: 'health.task.sit.desc',
     icon: 'sit',
     builtin: true,
     enabled: true,
@@ -60,7 +86,9 @@ export const HEALTH_DEFAULT_BUILTIN_TASKS = [
   {
     id: 'water',
     title: '喝水提醒',
+    titleKey: 'health.task.water.title',
     desc: '补水时间到，喝几口温水保持专注与代谢',
+    descKey: 'health.task.water.desc',
     icon: 'water',
     builtin: true,
     enabled: true,
@@ -75,7 +103,9 @@ export const HEALTH_DEFAULT_BUILTIN_TASKS = [
   {
     id: 'eye',
     title: '护眼提醒',
+    titleKey: 'health.task.eye.title',
     desc: '遵循 20-20-20 法则，向 6 米外远眺放松睫状肌',
+    descKey: 'health.task.eye.desc',
     icon: 'eye',
     builtin: true,
     enabled: true,
@@ -249,6 +279,15 @@ export const HEALTH_MEDICAL_FACTS = {
   ],
 }
 
+// 为每条科普卡片补上词典键，渲染层据此按当前语言取文案（中文原文保留作单测与回退）。
+for (const facts of Object.values(HEALTH_MEDICAL_FACTS)) {
+  for (const fact of facts) {
+    for (const field of ['categoryLabel', 'badge', 'headline', 'detail', 'action', 'source']) {
+      fact[`${field}Key`] = `health.fact.${fact.id}.${field}`
+    }
+  }
+}
+
 const MEDICAL_CATEGORY_PRIORITY = ['sit', 'water', 'eye', 'stretch', 'custom']
 
 /** 将任务 ID 或图标标识归一化到健康科普类别 */
@@ -303,27 +342,52 @@ export const HEALTH_MEDIA_MODES = [
   {
     value: 'none',
     label: '不暂停媒体',
+    labelKey: 'health.media.none.label',
     description: '锁屏休息时不干预任何外部播放器和内置音乐，保持当前音频继续播放。',
+    descriptionKey: 'health.media.none.desc',
   },
   {
     value: 'video',
     label: '仅暂停识别到的视频',
+    labelKey: 'health.media.video.label',
     description: '仅暂停 Windows 系统明确报告为视频的媒体会话（如网页/本地视频），不打断音乐。',
+    descriptionKey: 'health.media.video.desc',
   },
   {
     value: 'all',
     label: '暂停全部媒体',
+    labelKey: 'health.media.all.label',
     description: '暂停系统全部播放中的媒体会话、正在出声的本地播放器及工作台内置音乐。',
+    descriptionKey: 'health.media.all.desc',
   },
 ]
 
 export const HEALTH_TASK_ICONS = [
-  { value: 'sit', label: '久坐' },
-  { value: 'water', label: '补水' },
-  { value: 'eye', label: '护眼' },
-  { value: 'stretch', label: '拉伸' },
-  { value: 'custom', label: '自定义' },
+  { value: 'sit', label: '久坐', labelKey: 'health.icon.sit' },
+  { value: 'water', label: '补水', labelKey: 'health.icon.water' },
+  { value: 'eye', label: '护眼', labelKey: 'health.icon.eye' },
+  { value: 'stretch', label: '拉伸', labelKey: 'health.icon.stretch' },
+  { value: 'custom', label: '自定义', labelKey: 'health.icon.custom' },
 ]
+
+/** 后端下发的 3 项内建任务标题/提示语按当前语言展示；自定义任务保留用户原文。 */
+const BUILTIN_TASK_IDS = new Set(['sit', 'water', 'eye'])
+
+function builtinTaskTextKey(id, field) {
+  return BUILTIN_TASK_IDS.has(String(id ?? '').trim().toLowerCase())
+    ? `health.task.${String(id).trim().toLowerCase()}.${field}`
+    : ''
+}
+
+export function localizedTaskTitle(task, t) {
+  const key = builtinTaskTextKey(task?.id, 'title')
+  return key && typeof t === 'function' ? t(key) : task?.title ?? ''
+}
+
+export function localizedTaskDesc(task, t) {
+  const key = builtinTaskTextKey(task?.id, 'desc')
+  return key && typeof t === 'function' ? t(key) : task?.desc ?? ''
+}
 
 /** 把秒数格式化为等宽倒计时 MM:SS 或 HH:MM:SS */
 export function formatHealthCountdown(seconds) {
@@ -377,12 +441,20 @@ export function parseDailyTimesList(items) {
 }
 
 /** 计算锁屏是否允许推迟及提示文案（与 Go 侧 Engine.checkCanSnooze 语义对齐） */
-export function evaluateLockSnooze(lock) {
+export function evaluateLockSnooze(lock, t) {
   if (!lock) return { allowed: false, hint: '' }
+  const translate = typeof t === 'function' ? t : null
   if (lock.canSnooze) {
+    const count = Math.max(0, lock.maxSnoozeCount - lock.currentSnooze)
     return {
       allowed: true,
-      hint: `剩余可推迟 ${Math.max(0, lock.maxSnoozeCount - lock.currentSnooze)} 次`,
+      hint: translate ? translate('health.snooze.remaining', { count }) : `剩余可推迟 ${count} 次`,
+    }
+  }
+  if (translate) {
+    return {
+      allowed: false,
+      hint: lock.maxSnoozeCount <= 0 ? translate('health.snooze.disabled') : translate('health.snooze.limit'),
     }
   }
   return {
@@ -442,22 +514,36 @@ export function formatDynamicDeltaShort(seconds) {
   return `+${Math.floor(safe / 60)}m${safe % 60}s`
 }
 
-/** 将动态时长格式化为自然中文表达（如 5 分钟、45 秒、1 分 30 秒） */
-export function formatDynamicDuration(seconds) {
+/** 将动态时长格式化为自然表达（传入 t 时按当前语言输出） */
+export function formatDynamicDuration(seconds, t) {
   const safe = Math.max(0, Math.round(Number(seconds) || 0))
-  if (safe === 0) return '0 秒'
-  if (safe % 60 === 0) return `${safe / 60} 分钟`
-  if (safe < 60) return `${safe} 秒`
-  return `${Math.floor(safe / 60)} 分 ${safe % 60} 秒`
+  const translate = typeof t === 'function' ? t : null
+  if (safe === 0) return translate ? translate('health.duration.zero') : '0 秒'
+  if (safe % 60 === 0) {
+    return translate ? translate('health.duration.minutes', { n: safe / 60 }) : `${safe / 60} 分钟`
+  }
+  if (safe < 60) return translate ? translate('health.duration.seconds', { n: safe }) : `${safe} 秒`
+  const m = Math.floor(safe / 60)
+  const s = safe % 60
+  return translate ? translate('health.duration.mixed', { m, s }) : `${m} 分 ${s} 秒`
 }
 
-/** 汇总单次动态错峰事件为可读中文说明 */
-export function summarizeDynamicAdjustEvent(ev) {
+/** 汇总单次动态错峰事件为可读说明（传入 t 时按当前语言输出） */
+export function summarizeDynamicAdjustEvent(ev, t) {
   if (!ev || !Array.isArray(ev.adjustments) || ev.adjustments.length === 0) return ''
-  const parts = ev.adjustments.map(
-    (item) => `「${item.taskTitle}」+${formatDynamicDuration(item.addedSec)}`,
-  )
-  return `${ev.triggerTitle} 休息完成后，动态闹钟已自动为临近的 ${parts.join('、')} 错峰顺延`
+  const translate = typeof t === 'function' ? t : null
+  const parts = ev.adjustments.map((item) => {
+    const name = localizedTaskTitle({ id: item.taskId, title: item.taskTitle }, translate)
+    const delta = formatDynamicDuration(item.addedSec, translate)
+    return translate
+      ? translate('health.dynamic.adjustItem', { name, delta })
+      : `「${name}」+${delta}`
+  })
+  const trigger = localizedTaskTitle({ id: ev.triggerTaskIds?.[0], title: ev.triggerTitle }, translate)
+  const joined = parts.join(translate ? translate('health.lock.listJoin') : '、')
+  return translate
+    ? translate('health.dynamic.adjustSummary', { trigger, parts: joined })
+    : `${trigger} 休息完成后，动态闹钟已自动为临近的 ${joined} 错峰顺延`
 }
 
 /** 按策略档位与活跃闹钟最短周期估算预览态动态安全间距（秒，与 Go 侧算法对齐） */

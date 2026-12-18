@@ -32,7 +32,7 @@ import {
   readPreviewConfirmOnQuit,
   setConfirmOnQuit,
 } from '@/api/backend'
-import { WORKBENCH_MANUAL_URL } from '@/utils/links'
+import { getManualUrl } from '@/utils/links'
 import LanguageSwitcher from '@/components/layout/LanguageSwitcher.vue'
 import { getDateLocale, useI18n } from '@/i18n'
 import type { ResourceBarSettings, ResourceOverview } from '@/types/settings'
@@ -66,7 +66,7 @@ const tabsStore = useTabsStore()
 const focusStore = useTodoFocusStore()
 const healthStore = useHealthStore()
 const player = useMusicPlayerStore()
-const { t, translateViewTitle } = useI18n()
+const { t, locale, translateViewTitle } = useI18n()
 
 function openView(viewKey: string): void {
   const node = navStore.findByViewKey(viewKey)
@@ -401,7 +401,7 @@ async function executeQuit(saveDirectMode: boolean): Promise<void> {
 }
 
 function openManual(): void {
-  void openExternal(WORKBENCH_MANUAL_URL)
+  void openExternal(getManualUrl(locale.value))
 }
 
 async function onQuit(): Promise<void> {

@@ -9,10 +9,12 @@
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { getDateLocale, useI18n } from '@/i18n'
 import type { TrafficPoint } from '@/types/traffic'
 import { useChartColors, withAlpha } from '@/utils/chartColors'
 import { formatSpeed } from '@/utils/traffic-format'
 
+const { t, locale } = useI18n()
 const colors = useChartColors()
 
 const props = defineProps<{
@@ -173,7 +175,7 @@ function draw(): void {
   const xLabels: { x: number; text: string; align: CanvasTextAlign }[] = [
     { x: PAD_LEFT + 1, text: fmtSpan(props.windowSec), align: 'left' },
     { x: PAD_LEFT + drawW / 2, text: fmtSpan(Math.round(props.windowSec / 2)), align: 'center' },
-    { x: PAD_LEFT + drawW - 1, text: '现在', align: 'right' },
+    { x: PAD_LEFT + drawW - 1, text: t('traffic.chart.now'), align: 'right' },
   ]
   for (const l of xLabels) {
     ctx.textAlign = l.align
@@ -275,7 +277,7 @@ function handleMove(e: MouseEvent): void {
   hoverX.value = Math.min(Math.max(rawX, 96), Math.max(96, rect.width - 96))
   hoverRx.value = formatSpeed(best.rxBytesPerSec)
   hoverTx.value = formatSpeed(best.txBytesPerSec)
-  hoverClock.value = new Date(best.time).toLocaleTimeString('zh-CN', { hour12: false })
+  hoverClock.value = new Date(best.time).toLocaleTimeString(getDateLocale(), { hour12: false })
   hoverVisible.value = true
   draw()
 }
@@ -302,6 +304,7 @@ onBeforeUnmount(() => {
 watch(() => props.points, draw, { flush: 'post' })
 watch(() => [props.windowSec, props.showRx, props.showTx], draw, { flush: 'post' })
 watch(() => colors.value, draw, { flush: 'post' })
+watch(locale, draw, { flush: 'post' })
 </script>
 
 <template>

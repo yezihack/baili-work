@@ -22,6 +22,7 @@ import {
   triggerHealthNow,
   updateHealthSettings,
 } from '@/api/health'
+import { t } from '@/i18n'
 import { useMusicPlayerStore } from '@/stores/musicPlayer'
 import type {
   HealthActiveLock,
@@ -34,7 +35,7 @@ import type {
   HealthSoundPresetId,
   HealthTaskConfig,
 } from '@/types/health'
-import { pickNextDueTask, summarizeDynamicAdjustEvent } from '@/utils/health-rules'
+import { localizedTaskTitle, pickNextDueTask, summarizeDynamicAdjustEvent } from '@/utils/health-rules'
 
 /**
  * 健康管理全局状态 store：挂载在 MainLayout 生命周期中，无论用户停留在哪个选项卡，
@@ -94,8 +95,10 @@ export const useHealthStore = defineStore('health', () => {
           preNotifyTimer = null
         }, Math.max(4000, (ev.remainingSeconds + 2) * 1000))
         ElNotification({
-          title: `即将提醒：${ev.title}`,
-          message: `还有 ${ev.remainingSeconds} 秒将进入休息锁屏，请先保存工作。`,
+          title: t('health.notify.preTitle', {
+            title: localizedTaskTitle({ id: ev.taskId, title: ev.title }, t),
+          }),
+          message: t('health.notify.preBody', { sec: ev.remainingSeconds }),
           type: 'warning',
           duration: Math.max(3500, ev.remainingSeconds * 1000),
         })
@@ -118,10 +121,10 @@ export const useHealthStore = defineStore('health', () => {
       },
       onDynamicAdjust: (ev) => {
         dynamicAdjustBanner.value = ev
-        const msg = summarizeDynamicAdjustEvent(ev)
+        const msg = summarizeDynamicAdjustEvent(ev, t)
         if (msg) {
           ElNotification({
-            title: '动态闹钟已自动错峰',
+            title: t('health.notify.dynamicTitle'),
             message: msg,
             type: 'info',
             duration: 5000,
@@ -208,7 +211,7 @@ export const useHealthStore = defineStore('health', () => {
   async function resetTask(taskId: string): Promise<void> {
     try {
       applySnapshot(await resetHealthTask(taskId))
-      ElMessage.success('已重置该任务倒计时')
+      ElMessage.success(t('health.msg.resetTask'))
     } catch (err) {
       ElMessage.error(err instanceof Error ? err.message : String(err))
     }
@@ -217,7 +220,7 @@ export const useHealthStore = defineStore('health', () => {
   async function resetAll(): Promise<void> {
     try {
       applySnapshot(await resetAllHealthTasks())
-      ElMessage.success('已重置全部健康提醒计时')
+      ElMessage.success(t('health.msg.resetAll'))
     } catch (err) {
       ElMessage.error(err instanceof Error ? err.message : String(err))
     }
@@ -226,7 +229,7 @@ export const useHealthStore = defineStore('health', () => {
   async function restoreDefaultTasks(): Promise<boolean> {
     try {
       applySnapshot(await restoreDefaultHealthTasks())
-      ElMessage.success('已恢复 3 项内置闹钟的初始推荐排程')
+      ElMessage.success(t('health.msg.restored'))
       return true
     } catch (err) {
       ElMessage.error(err instanceof Error ? err.message : String(err))
