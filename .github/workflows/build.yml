@@ -149,7 +149,7 @@ jobs:
         run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.zip" "${{ matrix.output_name }}-Setup.exe"
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-build-${{ matrix.arch }}-${{ github.sha }}
           path: |
@@ -296,7 +296,7 @@ jobs:
         run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.dmg" "${{ matrix.output_name }}.zip"
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-build-${{ matrix.arch }}-${{ github.sha }}
           path: |
@@ -502,7 +502,7 @@ jobs:
         run: node scripts/generate-sha256.mjs "SHA256SUMS-${{ matrix.output_name }}.txt" "${{ matrix.output_name }}.tar.gz"
 
       - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-build-${{ matrix.arch }}-${{ github.sha }}
           path: |
