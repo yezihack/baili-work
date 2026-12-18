@@ -8,7 +8,8 @@
       - run:   构建后运行（仅在 build 模式下可用）
 
     针对本项目已知的几个坑做了处理：
-      1. Wails v2.16 要求 CLI 版本与 go.mod 中的 wails 库版本一致；
+      1. Wails 要求 CLI 版本与 go.mod 中的 wails 库版本一致；版本从 go.mod
+         动态读取，不一致时自动升级 CLI，避免依赖升级后脚本提示过期；
       2. Windows 上用 npm.cmd（而非 npm）调用，规避 PowerShell 执行策略 / 沙箱拦截；
       3. 纯 Go 构建，无 CGO 依赖，直接 `wails build` 即可，
          工作台库与配置统一存放在用户目录 ~/.bailiwork/；
@@ -114,16 +115,9 @@ Write-Host "go 就绪：$(go version 2>&1 | Select-Object -First 1)" -Foreground
 # 3. Wails CLI
 # ---------------------------------------------------------------------------
 Write-Step "检查 Wails CLI ..."
-if (-not (Test-Command wails)) {
-    Write-Host "未找到 wails 命令。" -ForegroundColor Red
-    Write-Host "请先安装：go install github.com/wailsapp/wails/v2/cmd/wails@v2.16.0" -ForegroundColor Red
-    Write-Host "并确保 %GOPATH%\bin 在 PATH 中。" -ForegroundColor Red
-    exit 1
-}
 
-# 校验 CLI 版本与 go.mod 一致（项目硬性约束）
-$cliVerRaw = (& wails version 2>&1 | Select-Object -First 1)
-$cliVer = ($cliVerRaw -replace '[^0-9.]').Trim()
+# 项目硬性约束：CLI 版本必须与 go.mod 中的 wails 库版本一致。
+# 版本从 go.mod 动态读取，避免依赖升级后脚本提示仍停留在旧版本。
 $wailsLibVer = $null
 if (Test-Path go.mod) {
     $goMod = Get-Content go.mod -Raw
@@ -131,15 +125,53 @@ if (Test-Path go.mod) {
         $wailsLibVer = $matches[1]
     }
 }
+
+if (-not (Test-Command wails)) {
+    Write-Host "未找到 wails 命令。" -ForegroundColor Red
+    if ($wailsLibVer) {
+        Write-Host "请先安装：go install github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer" -ForegroundColor Red
+    }
+    Write-Host "并确保 %GOPATH%\bin 在 PATH 中。" -ForegroundColor Red
+    exit 1
+}
+
+function Get-WailsCliVersion {
+    $raw = (& wails version 2>&1 | Select-Object -First 1)
+    if ($raw -match 'v?(\d+\.\d+\.\d+)') { return $matches[1] }
+    return $null
+}
+
+$cliVer = Get-WailsCliVersion
 Write-Host "Wails CLI: v$cliVer" -ForegroundColor Green
 if ($wailsLibVer) {
     Write-Host "go.mod 要求 wails 库版本: v$wailsLibVer" -ForegroundColor Green
     if ($cliVer -ne $wailsLibVer) {
         Write-Host "  [!] 版本不一致：CLI 为 v$cliVer，go.mod 要求 v$wailsLibVer。" -ForegroundColor Yellow
-        Write-Host "    Wails v2.16 要求 CLI 与库同版本，否则构建可能异常。" -ForegroundColor Yellow
-        Write-Host "    请升级 CLI：go install github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer" -ForegroundColor Yellow
-        $reply = Read-Host "是否仍要以当前 CLI 继续？(y/N)"
-        if ($reply -notmatch '^[yY]') { exit 1 }
+        Write-Host "    Wails 要求 CLI 与库同版本，否则构建可能异常。" -ForegroundColor Yellow
+        $reply = Read-Host "是否自动升级 CLI 到 v$wailsLibVer 并继续？(Y/n)"
+        if ($reply -match '^[nN]') {
+            Write-Host "已跳过升级。请手动执行后重试：" -ForegroundColor Yellow
+            Write-Host "  go install github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer" -ForegroundColor Yellow
+            $force = Read-Host "是否仍要以当前 CLI v$cliVer 继续？(y/N)"
+            if ($force -notmatch '^[yY]') { exit 1 }
+        }
+        else {
+            Write-Step "升级 Wails CLI 到 v$wailsLibVer ..."
+            & go install "github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer"
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "CLI 升级失败（退出码 $LASTEXITCODE）。请手动执行：" -ForegroundColor Red
+                Write-Host "  go install github.com/wailsapp/wails/v2/cmd/wails@v$wailsLibVer" -ForegroundColor Red
+                exit 1
+            }
+            # go install 覆盖的是同一路径下的 wails.exe，重新读取确认版本。
+            $cliVer = Get-WailsCliVersion
+            if ($cliVer -ne $wailsLibVer) {
+                Write-Host "CLI 已安装但版本仍为 v$cliVer（期望 v$wailsLibVer）。" -ForegroundColor Red
+                Write-Host "请确认 %GOPATH%\bin 在 PATH 中，且排在旧版 wails 之前。" -ForegroundColor Red
+                exit 1
+            }
+            Write-Host "Wails CLI 已升级到 v$cliVer。" -ForegroundColor Green
+        }
     }
 }
 
