@@ -85,6 +85,11 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+          # 以 tag 版本为准同步源码版本文件（仅 tag 构建），确保 exe 元数据 / wails.json / 关于页版本一致。
+          # dev 构建（main push / 手动触发）跳过，沿用仓库内版本。
+          if [[ "$VERSION" != "dev" ]]; then
+            node scripts/sync-version.mjs "$VERSION"
+          fi
 
       - name: Build Windows application
         shell: bash
@@ -209,6 +214,11 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+          # 以 tag 版本为准同步源码版本文件（仅 tag 构建），确保 exe 元数据 / wails.json / 关于页版本一致。
+          # dev 构建（main push / 手动触发）跳过，沿用仓库内版本。
+          if [[ "$VERSION" != "dev" ]]; then
+            node scripts/sync-version.mjs "$VERSION"
+          fi
 
       - name: Build macOS application
         shell: bash
@@ -360,6 +370,11 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "ldflags=-X github.com/yezihack/baili-work/internal/version.Version=${VERSION} -X github.com/yezihack/baili-work/internal/version.Commit=${COMMIT} -X github.com/yezihack/baili-work/internal/version.BuildTime=${BUILDTIME}" >> "$GITHUB_OUTPUT"
           echo "Version=${VERSION} Commit=${COMMIT} BuildTime=${BUILDTIME}"
+          # 以 tag 版本为准同步源码版本文件（仅 tag 构建），确保 exe 元数据 / wails.json / 关于页版本一致。
+          # dev 构建（main push / 手动触发）跳过，沿用仓库内版本。
+          if [[ "$VERSION" != "dev" ]]; then
+            node scripts/sync-version.mjs "$VERSION"
+          fi
 
       - name: Build Linux amd64 application
         if: matrix.arch == 'amd64'

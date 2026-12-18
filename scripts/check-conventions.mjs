@@ -225,6 +225,16 @@ if (existsSync(dashCountdownVue)) {
   }
 }
 
+// 12. Version single source of truth: all displayed versions must match frontend/package.json.
+import { spawnSync } from 'node:child_process'
+const versionCheck = spawnSync(process.execPath, [join(ROOT, 'scripts/sync-version.mjs'), '--check'], {
+  cwd: ROOT,
+  encoding: 'utf8',
+})
+if (versionCheck.status !== 0) {
+  note(`version: ${(versionCheck.stderr || versionCheck.stdout).trim().replace(/\n/g, '; ')}`)
+}
+
 if (errors.length) {
   console.error(`check-conventions: ${errors.length} violation(s)`)
   for (const e of errors) console.error(`  - ${e}`)

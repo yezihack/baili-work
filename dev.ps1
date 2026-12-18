@@ -173,7 +173,18 @@ if ($Mode -eq 'dev') {
 elseif ($Mode -eq 'build') {
     Write-Step "构建生产版本 ..."
     $buildDir = Join-Path $ProjectRoot 'build\bin'
-    & wails build
+
+    # 版本元数据：以 frontend/package.json 为版本源，Commit 取当前 Git 提交，构建时间取 UTC。
+    # 与 CI（build.yml）注入方式保持一致，避免本地构建显示 dev/unknown。
+    $appVersion = (Get-Content (Join-Path $ProjectRoot 'frontend\package.json') -Raw | ConvertFrom-Json).version
+    $commit = (& git -C $ProjectRoot rev-parse --short HEAD 2>$null)
+    if (-not $commit) { $commit = 'dev' }
+    $buildTime = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    $pkg = 'github.com/yezihack/baili-work/internal/version'
+    $ldflags = "-X $pkg.Version=$appVersion -X $pkg.Commit=$commit -X $pkg.BuildTime=$buildTime"
+    Write-Host "版本 $appVersion · 提交 $commit · 构建时间 $buildTime" -ForegroundColor DarkGray
+
+    & wails build -ldflags $ldflags
 
     if ($LASTEXITCODE -ne 0) {
         Write-Host "wails build 失败（退出码 $LASTEXITCODE）" -ForegroundColor Red
@@ -190,7 +201,7 @@ elseif ($Mode -eq 'build') {
             Write-Host "未找到 iscc 命令，请先安装 Inno Setup 6 并加入 PATH。" -ForegroundColor Red
             exit 1
         }
-        & iscc /DMyAppVersion=dev (Join-Path $ProjectRoot 'build\installer.iss')
+        & iscc /DMyAppVersion=$appVersion (Join-Path $ProjectRoot 'build\installer.iss')
         if ($LASTEXITCODE -ne 0) {
             throw "Inno Setup 打包失败（退出码 $LASTEXITCODE）"
         }
